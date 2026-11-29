@@ -35,46 +35,58 @@ class SeekPreviewClientTest {
         """{"ServerName":"x","FutureSetting":{"a":1},"TrickplayOptions":{"EnableKeyFrameOnlyExtraction":true,"Interval":10000,""" +
             """"TileWidth":10,"TileHeight":10,"ProcessPriority":"BelowNormal","WidthResolutions":[320]}}"""
     private val folders =
-        """[{"Name":"Movies","ItemId":"m","CollectionType":"movies","LibraryOptions":{"EnableTrickplayImageExtraction":true,"Other":"keep"}},""" +
+        """[{"Name":"Movies","ItemId":"m","CollectionType":"movies",""" +
+            """"LibraryOptions":{"EnableTrickplayImageExtraction":true,"Other":"keep"}},""" +
             """{"Name":"Music","ItemId":"a","CollectionType":"music","LibraryOptions":{}},""" +
             """{"Name":"Home","ItemId":"h","LibraryOptions":{"EnableTrickplayImageExtraction":false}}]"""
     private val tasks =
         """[{"Name":"Scan","Key":"RefreshLibrary","Id":"x","State":"Idle"},""" +
-            """{"Name":"Generate Trickplay Images","Key":"RefreshTrickplayImages","Id":"t","State":"Running","CurrentProgressPercentage":37.5,""" +
+            """{"Name":"Generate Trickplay Images","Key":"RefreshTrickplayImages","Id":"t",""" +
+            """"State":"Running","CurrentProgressPercentage":37.5,""" +
             """"Triggers":[{"Type":"DailyTrigger","TimeOfDayTicks":108000000000,"MaxRuntimeTicks":144000000000}]}]"""
 
-    private fun http(admin: Boolean, seen: MutableList<String>, bodies: MutableMap<String, String>, test: kotlinx.coroutines.test.TestScope) =
-        HttpClient(MockEngine) {
-            engine {
-                dispatcher = StandardTestDispatcher(test.testScheduler)
-                addHandler { request ->
-                    val path = request.url.encodedPath.removePrefix("/jf/")
-                    seen += "${request.method.value} $path"
-                    if (request.method == HttpMethod.Post) bodies[path] = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
-                    when {
-                        request.method == HttpMethod.Post -> respond("", HttpStatusCode.NoContent)
-                        path == "Users/Me" -> respond("""{"Name":"Admin","Policy":{"IsAdministrator":$admin}}""")
-                        path == "System/Configuration" -> respond(configuration)
-                        path == "Library/VirtualFolders" -> respond(folders)
-                        path == "ScheduledTasks" -> respond(tasks)
-                        path == "Items" -> {
-                            val start = request.url.parameters["startIndex"]!!.toInt()
-                            assertEquals("Trickplay", request.url.parameters["fields"])
-                            assertEquals("false", request.url.parameters["isMissing"])
-                            if (start == 0) {
-                                respond(
-                                    """{"TotalRecordCount":3,"Items":[{"RunTimeTicks":72000000000,"VideoType":"VideoFile",""" +
-                                        """"Trickplay":{"s":{"320":{"TileWidth":10,"TileHeight":10}}}},{"RunTimeTicks":72000000000}]}"""
-                                )
-                            } else {
-                                respond("""{"TotalRecordCount":3,"Items":[{"RunTimeTicks":72000000000,"Trickplay":{"s":{"320":{"TileWidth":8,"TileHeight":8}},"t":{"320":{"TileWidth":8,"TileHeight":8}}}}]}""")
-                            }
+    private fun http(
+        admin: Boolean,
+        seen: MutableList<String>,
+        bodies: MutableMap<String, String>,
+        test: kotlinx.coroutines.test.TestScope
+    ) = HttpClient(MockEngine) {
+        engine {
+            dispatcher = StandardTestDispatcher(test.testScheduler)
+            addHandler { request ->
+                val path = request.url.encodedPath.removePrefix("/jf/")
+                seen += "${request.method.value} $path"
+                if (request.method ==
+                    HttpMethod.Post
+                ) {
+                    bodies[path] = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                }
+                when {
+                    request.method == HttpMethod.Post -> respond("", HttpStatusCode.NoContent)
+                    path == "Users/Me" -> respond("""{"Name":"Admin","Policy":{"IsAdministrator":$admin}}""")
+                    path == "System/Configuration" -> respond(configuration)
+                    path == "Library/VirtualFolders" -> respond(folders)
+                    path == "ScheduledTasks" -> respond(tasks)
+                    path == "Items" -> {
+                        val start = request.url.parameters["startIndex"]!!.toInt()
+                        assertEquals("Trickplay", request.url.parameters["fields"])
+                        assertEquals("false", request.url.parameters["isMissing"])
+                        if (start == 0) {
+                            respond(
+                                """{"TotalRecordCount":3,"Items":[{"RunTimeTicks":72000000000,"VideoType":"VideoFile",""" +
+                                    """"Trickplay":{"s":{"320":{"TileWidth":10,"TileHeight":10}}}},{"RunTimeTicks":72000000000}]}"""
+                            )
+                        } else {
+                            respond(
+                                """{"TotalRecordCount":3,"Items":[{"RunTimeTicks":72000000000,"Trickplay":{"s":{"320":{"TileWidth":8,"TileHeight":8}},"t":{"320":{"TileWidth":8,"TileHeight":8}}}}]}"""
+                            )
                         }
-                        else -> respond("", HttpStatusCode.NotFound)
                     }
+                    else -> respond("", HttpStatusCode.NotFound)
                 }
             }
         }
+    }
 
     @Test fun loadsAdminStateAndSkipsAdminCallsForViewers() = runTest {
         val seen = mutableListOf<String>()
@@ -118,7 +130,12 @@ class SeekPreviewClientTest {
         assertTrue(bodies.getValue("ScheduledTasks/t/Triggers").contains("\"TimeOfDayTicks\":108000000000"))
 
         val pages = mutableListOf<Pair<Int, Int>>()
-        val items = assertIs<ClientResult.Success<List<PreviewItem>>>(client.count(account, listOf("m"), pageSize = 2) { c, t -> pages += c to t }).value
+        val items = assertIs<ClientResult.Success<List<PreviewItem>>>(
+            client.count(account, listOf("m"), pageSize = 2) { c, t ->
+                pages +=
+                    c to t
+            }
+        ).value
         assertEquals(listOf(2 to 3, 3 to 3), pages)
         assertEquals(listOf(listOf(PreviewGrid(10, 10)), emptyList(), listOf(PreviewGrid(8, 8))), items.map { it.grids })
         val progress = SeekPreviewPolicy.progress(items, PreviewOptions(false, PreviewGrid(8, 8), 10_000), SeekPreviewMode.Exact)

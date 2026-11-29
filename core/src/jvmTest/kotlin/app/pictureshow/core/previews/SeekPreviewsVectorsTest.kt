@@ -36,7 +36,14 @@ class SeekPreviewsVectorsTest {
             val input = case.getValue("input").jsonObject
             val actual: JsonElement = when (case.getValue("operation").jsonPrimitive.content) {
                 "library-kind" -> JsonPrimitive(SeekPreviewPolicy.isVideoLibrary(input["collectionType"]?.jsonPrimitive?.contentOrNull))
-                "mode" -> JsonPrimitive(SeekPreviewPolicy.mode(options(input), input.getValue("libraries").jsonArray.map { library(it.jsonObject) }).name)
+                "mode" -> JsonPrimitive(
+                    SeekPreviewPolicy.mode(
+                        options(input),
+                        input.getValue("libraries").jsonArray.map {
+                            library(it.jsonObject)
+                        }
+                    ).name
+                )
                 "options-for" -> encode(
                     SeekPreviewPolicy.optionsFor(
                         SeekPreviewMode.valueOf(input.getValue("target").jsonPrimitive.content),
@@ -44,7 +51,9 @@ class SeekPreviewsVectorsTest {
                         SeekPreviewMode.valueOf(input.getValue("currentMode").jsonPrimitive.content)
                     )
                 )
-                "eligible" -> JsonPrimitive(SeekPreviewPolicy.eligible(item(input.getValue("item").jsonObject), input.getValue("intervalMs").jsonPrimitive.int))
+                "eligible" -> JsonPrimitive(
+                    SeekPreviewPolicy.eligible(item(input.getValue("item").jsonObject), input.getValue("intervalMs").jsonPrimitive.int)
+                )
                 "progress" -> SeekPreviewPolicy.progress(
                     input.getValue("items").jsonArray.map { item(it.jsonObject) },
                     options(input),
@@ -84,7 +93,11 @@ class SeekPreviewsVectorsTest {
 
     private fun options(input: JsonObject): PreviewOptions {
         val o = input.getValue("options").jsonObject
-        return PreviewOptions(o["keyframeOnly"]?.jsonPrimitive?.booleanOrNull, grid(o.getValue("grid").jsonObject), o.getValue("intervalMs").jsonPrimitive.int)
+        return PreviewOptions(
+            o["keyframeOnly"]?.jsonPrimitive?.booleanOrNull,
+            grid(o.getValue("grid").jsonObject),
+            o.getValue("intervalMs").jsonPrimitive.int
+        )
     }
 
     private fun encode(o: PreviewOptions) = buildJsonObject {

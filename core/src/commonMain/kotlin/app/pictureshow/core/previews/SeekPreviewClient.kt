@@ -163,10 +163,14 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
     suspend fun scheduleNightly(account: Account, taskId: String): ClientResult<Unit> = send(
         account,
         "ScheduledTasks/${taskId.encodeURLPathPart()}/Triggers",
-        JsonArray(listOf(buildJsonObject {
-            put("Type", "DailyTrigger")
-            put("TimeOfDayTicks", NIGHTLY_TICKS)
-        }))
+        JsonArray(
+            listOf(
+                buildJsonObject {
+                    put("Type", "DailyTrigger")
+                    put("TimeOfDayTicks", NIGHTLY_TICKS)
+                }
+            )
+        )
     )
 
     private fun options(configuration: JsonObject): PreviewOptions? {
@@ -231,7 +235,13 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
             is ClientResult.Failure -> result
         }
 
-    private suspend fun call(account: Account, path: String, method: HttpMethod, body: JsonElement?, timeoutMs: Long): ClientResult<JsonElement> = try {
+    private suspend fun call(
+        account: Account,
+        path: String,
+        method: HttpMethod,
+        body: JsonElement?,
+        timeoutMs: Long
+    ): ClientResult<JsonElement> = try {
         withTimeoutOrNull(timeoutMs) {
             val response = client.request("${account.server.url.trimEnd('/')}/$path") {
                 this.method = method

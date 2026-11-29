@@ -42,8 +42,7 @@ object SeekPreviewPolicy {
     private val discTypes = setOf("iso", "dvd", "bluray")
 
     /** Libraries that hold videos; a library without a content type is Jellyfin's "mixed" kind. */
-    fun isVideoLibrary(collectionType: String?): Boolean =
-        collectionType.isNullOrBlank() || collectionType.lowercase() in videoCollections
+    fun isVideoLibrary(collectionType: String?): Boolean = collectionType.isNullOrBlank() || collectionType.lowercase() in videoCollections
 
     fun mode(options: PreviewOptions, libraries: List<PreviewLibrary>): SeekPreviewMode = when {
         libraries.none { it.enabled && isVideoLibrary(it.collectionType) } -> SeekPreviewMode.Off
@@ -93,15 +92,22 @@ object SeekPreviewPolicy {
     fun percent(done: Int, total: Int): Int? = if (total <= 0) null else (done.coerceIn(0, total).toLong() * 100 / total).toInt()
 
     /** The count the setting reports for [mode]: exact previews while upgrading, otherwise previews made. */
-    fun done(progress: PreviewProgress, mode: SeekPreviewMode): Int =
-        if (mode == SeekPreviewMode.Exact) progress.exact else progress.made
+    fun done(progress: PreviewProgress, mode: SeekPreviewMode): Int = if (mode == SeekPreviewMode.Exact) progress.exact else progress.made
 
     /**
      * The snapshot to keep for the pace estimate: the stored one unless there is none, the mode changed, the count
      * went down (a library was turned off) or it is older than 14 days, when [now] starts a new measurement.
      */
     fun keptSnapshot(stored: PreviewSnapshot?, storedMode: SeekPreviewMode?, mode: SeekPreviewMode, now: PreviewSnapshot): PreviewSnapshot =
-        if (stored == null || storedMode != mode || now.done < stored.done || now.epochMs - stored.epochMs > 14 * 86_400_000L) now else stored
+        if (stored == null ||
+            storedMode != mode ||
+            now.done < stored.done ||
+            now.epochMs - stored.epochMs > 14 * 86_400_000L
+        ) {
+            now
+        } else {
+            stored
+        }
 
     /**
      * Days until [remaining] are done at the pace between [earlier] and [now]. Needs at least 18 hours between them

@@ -70,7 +70,8 @@ internal class SeekPreviewMemory(context: Context) {
         val done = SeekPreviewPolicy.done(progress, mode)
         val now = PreviewSnapshot(nowMs, done)
         val storedMode = stored.getString("$server.snapMode", null)?.let { runCatching { SeekPreviewMode.valueOf(it) }.getOrNull() }
-        val storedSnapshot = stored.getLong("$server.snapAt", -1).takeIf { it >= 0 }?.let { PreviewSnapshot(it, stored.getInt("$server.snapDone", 0)) }
+        val snapAt = stored.getLong("$server.snapAt", -1)
+        val storedSnapshot = if (snapAt >= 0) PreviewSnapshot(snapAt, stored.getInt("$server.snapDone", 0)) else null
         val kept = SeekPreviewPolicy.keptSnapshot(storedSnapshot, storedMode, mode, now)
         stored.edit()
             .putString("$server.mode", mode.name)
@@ -204,7 +205,11 @@ internal fun rememberSeekPreviewModel(): SeekPreviewModel? {
     LaunchedEffect(account.key) {
         val client = SeekPreviewClient(
             http,
-            ClientIdentity(deviceDisplayName(context), account.deviceId?.takeIf(String::isNotBlank) ?: identity.getOrCreate(), BuildConfig.VERSION_NAME)
+            ClientIdentity(
+                deviceDisplayName(context),
+                account.deviceId?.takeIf(String::isNotBlank) ?: identity.getOrCreate(),
+                BuildConfig.VERSION_NAME
+            )
         )
         model = SeekPreviewModel(client, account, SeekPreviewMemory(context), accounts, scope).also { it.load() }
     }
@@ -219,10 +224,13 @@ internal fun seekPreviewSummary(state: SeekPreviewUi): String {
     val progress = state.progress
     return when (mode) {
         SeekPreviewMode.Off -> "Off"
-        SeekPreviewMode.Keyframes -> "Keyframes" + (progress?.let { p -> SeekPreviewPolicy.percent(p.made, p.eligible)?.let { " · $it% made" } } ?: "")
-        SeekPreviewMode.Exact -> "Exact frames" + (progress?.let { p -> SeekPreviewPolicy.percent(p.exact, p.eligible)?.let { " · $it%" } } ?: "")
+        SeekPreviewMode.Keyframes -> "Keyframes" + (percentOf(progress?.made, progress)?.let { " · $it% made" } ?: "")
+        SeekPreviewMode.Exact -> "Exact frames" + (percentOf(progress?.exact, progress)?.let { " · $it%" } ?: "")
     }
 }
+
+private fun percentOf(done: Int?, progress: PreviewProgress?): Int? =
+    if (done == null || progress == null) null else SeekPreviewPolicy.percent(done, progress.eligible)
 
 /** "42% · 6,401 of 15,324 · about 12 nights left", or the running count. */
 internal fun seekPreviewProgressLine(state: SeekPreviewUi): String? {
@@ -286,7 +294,10 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
         TvSettingsSectionHeader(
             status,
             Modifier.testTag("previews:status"),
-            supportingText = listOfNotNull(seekPreviewProgressLine(state), if (mode == SeekPreviewMode.Off) null else seekPreviewScheduleLine(context, state))
+            supportingText = listOfNotNull(
+                seekPreviewProgressLine(state),
+                if (mode == SeekPreviewMode.Off) null else seekPreviewScheduleLine(context, state)
+            )
                 .joinToString("\n").ifBlank { null }
         )
         when (mode) {
@@ -294,7 +305,7 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
             SeekPreviewMode.Off -> TvSettingsActionRow(
                 "Turn on",
                 Modifier.focusRequester(first).testTag("previews:turn-on"),
-                supportingText = "Keyframe previews for every video library. Fast: a library takes a night or a few.",
+                supportingText = "Keyframe previews for every video library. Fast: a library takes a night or a few."
             ) { model.turnOn() }
             else -> TvSettingsToggleRow(
                 "Exact frames",
@@ -308,7 +319,7 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
                 enabled = server?.options?.keyframeOnly != null
             ) { model.setExact(it) }
         }
-        if (server?.task != null && server.task.triggerCount == 0 && mode != SeekPreviewMode.Off) {
+        if (server?.task?.triggerCount == 0 && mode != SeekPreviewMode.Off) {
             TvSettingsActionRow(
                 "Run every night",
                 Modifier.testTag("previews:schedule"),
