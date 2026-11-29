@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -169,6 +170,12 @@ internal fun PlaybackSettingsScreen(
     val aboutFocus = remember { FocusRequester() }
     val supportFocus = remember { FocusRequester() }
     val seerrFocus = remember { FocusRequester() }
+    val previewsFocus = remember { FocusRequester() }
+    var showPreviews by rememberSaveable { mutableStateOf(false) }
+    var restorePreviews by remember { mutableStateOf(false) }
+    // SET-24: only a server admin sees seek previews; the row appears once the server says so.
+    val previews = rememberSeekPreviewModel()
+    val previewState = previews?.let { it.state.collectAsStateWithLifecycle().value }
     val advancedFocus = remember { mutableMapOf<String, FocusRequester>() }
     var restoreEntry by rememberSaveable { mutableStateOf("") }
     var restoreAdvanced by remember { mutableStateOf<String?>(null) }
@@ -375,6 +382,15 @@ internal fun PlaybackSettingsScreen(
             state.error?.let { error ->
                 TvSettingsActionRow("Retry", supportingText = error, onClick = onRetry)
             }
+            if (previews != null && previewState?.server?.admin == true) {
+                TvSettingsSectionHeader("Server", supportingText = "Changes apply for everyone on this server.")
+                TvSettingsActionRow(
+                    "Seek previews",
+                    Modifier.focusRequester(previewsFocus).testTag("settings:seek-previews"),
+                    navigation = true,
+                    summary = seekPreviewSummary(previewState)
+                ) { showPreviews = true }
+            }
             TvSettingsSectionHeader("Pictureshow")
             TvSettingsActionRow(
                 androidx.compose.ui.res.stringResource(R.string.sync_title),
@@ -417,6 +433,19 @@ internal fun PlaybackSettingsScreen(
             advanced = null
             restoreAdvanced = group
         }, supportedPassthrough = supportedPassthrough)
+    }
+    if (showPreviews && previews != null) {
+        TvSeekPreviewPanel(previews, onClose = {
+            showPreviews = false
+            restorePreviews = true
+        })
+    }
+    LaunchedEffect(restorePreviews) {
+        if (restorePreviews) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { previewsFocus.requestFocus() }
+            restorePreviews = false
+        }
     }
     LaunchedEffect(restoreAdvanced) {
         restoreAdvanced?.let { group ->

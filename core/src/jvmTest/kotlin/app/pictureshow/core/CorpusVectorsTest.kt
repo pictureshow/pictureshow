@@ -52,7 +52,9 @@ class CorpusVectorsTest {
                     // HomeHeroVectorsTest executes HOME-20..23.
                     "home-hero",
                     // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.
-                    "detail-actions"
+                    "detail-actions",
+                    // SeekPreviewsVectorsTest executes SET-24 seek previews for server admins.
+                    "seek-previews"
                 ),
             "control-vectors" to
                 setOf(
