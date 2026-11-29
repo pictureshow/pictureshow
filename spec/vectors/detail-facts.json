@@ -1,0 +1,768 @@
+{
+  "schemaVersion": 1,
+  "suite": "detail-facts",
+  "description": "CAT-05a/05b: TV Detail file facts (resolution class, video codec, dynamic range, spatial audio, default audio and subtitle summaries with the count of others, using the player's track labels and default-stream rule), the credits line, the tagline, and the Resume pill's progress.",
+  "cases": [
+    {
+      "id": "facts-1080p-scope-sdr-tracks",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "hevc",
+              "Width": 1920,
+              "Height": 804,
+              "VideoRangeType": "SDR"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "ac3",
+              "Language": "eng",
+              "Channels": 6,
+              "ChannelLayout": "5.1",
+              "IsDefault": true
+            },
+            {
+              "Type": "Audio",
+              "Index": 2,
+              "Codec": "dts",
+              "Language": "eng",
+              "Channels": 6,
+              "ChannelLayout": "5.1"
+            },
+            {
+              "Type": "Audio",
+              "Index": 3,
+              "Codec": "ac3",
+              "Language": "eng",
+              "Channels": 2,
+              "ChannelLayout": "stereo"
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 4,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 5,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 6,
+              "Codec": "subrip",
+              "Language": "spa",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 7,
+              "Codec": "subrip",
+              "Language": "fra",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 8,
+              "Codec": "subrip",
+              "Language": "por",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 9,
+              "Codec": "subrip",
+              "Language": "hrv",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 10,
+              "Codec": "subrip",
+              "Language": "ces",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 11,
+              "Codec": "subrip",
+              "Language": "rom",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 12,
+              "Codec": "subrip",
+              "Language": "srp",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 13,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsDefault": true,
+              "IsForced": true,
+              "IsTextSubtitleStream": true
+            }
+          ],
+          "DefaultAudioStreamIndex": 1,
+          "DefaultSubtitleStreamIndex": 13
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "1080p",
+          "HEVC",
+          "SDR"
+        ],
+        "audio": {
+          "label": "English · AC-3 5.1",
+          "others": 2,
+          "text": "English · AC-3 5.1 (+2)"
+        },
+        "subtitle": {
+          "label": "English · SRT · Forced",
+          "others": 9,
+          "text": "English · SRT · Forced (+9)"
+        },
+        "spoken": "1080p, HEVC, SDR. Audio: English, AC-3 5.1, 2 more audio tracks. Subtitles: English, SRT, Forced, 9 more subtitles"
+      },
+      "description": "A 1920x804 scope film is 1080p; the server's default audio and subtitle are summarised with the count of the others."
+    },
+    {
+      "id": "facts-4k-dv-atmos-no-subtitles",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "hevc",
+              "Width": 3840,
+              "Height": 1600,
+              "VideoRangeType": "DOVIWithHDR10"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "eac3",
+              "Language": "eng",
+              "Channels": 6,
+              "ChannelLayout": "5.1",
+              "AudioSpatialFormat": "DolbyAtmos",
+              "IsDefault": true
+            }
+          ],
+          "DefaultAudioStreamIndex": 1
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "4K",
+          "HEVC",
+          "Dolby Vision",
+          "Atmos"
+        ],
+        "audio": {
+          "label": "English · E-AC-3 5.1",
+          "others": 0,
+          "text": "English · E-AC-3 5.1"
+        },
+        "subtitle": null,
+        "spoken": "4K, HEVC, Dolby Vision, Atmos. Audio: English, E-AC-3 5.1"
+      },
+      "description": "Cropped 4K, Dolby Vision with an HDR10 base and Atmos; a file without subtitles has no subtitle summary."
+    },
+    {
+      "id": "facts-subtitles-off-counts-all",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "h264",
+              "Width": 1280,
+              "Height": 720,
+              "VideoRangeType": "SDR"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "aac",
+              "Language": "eng",
+              "Channels": 2,
+              "IsDefault": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 2,
+              "Codec": "subrip",
+              "Language": "eng"
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 3,
+              "Codec": "subrip",
+              "Language": "fra"
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 4,
+              "Codec": "subrip",
+              "Language": "deu"
+            }
+          ],
+          "DefaultAudioStreamIndex": 1
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "720p",
+          "H.264",
+          "SDR"
+        ],
+        "audio": {
+          "label": "English · AAC stereo",
+          "others": 0,
+          "text": "English · AAC stereo"
+        },
+        "subtitle": {
+          "label": "Off",
+          "others": 3,
+          "text": "Off (+3)"
+        },
+        "spoken": "720p, H.264, SDR. Audio: English, AAC stereo. Subtitles: off, 3 available"
+      },
+      "description": "No default subtitle (the viewer's mode chose none): Off, and every subtitle counts as another."
+    },
+    {
+      "id": "facts-server-audio-choice-wins",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "hevc",
+              "Width": 1920,
+              "Height": 1080,
+              "VideoRangeType": "SDR"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "eac3",
+              "Language": "jpn",
+              "Channels": 6,
+              "IsDefault": true
+            },
+            {
+              "Type": "Audio",
+              "Index": 2,
+              "Codec": "eac3",
+              "Language": "deu",
+              "Channels": 6
+            },
+            {
+              "Type": "Audio",
+              "Index": 3,
+              "Codec": "eac3",
+              "Language": "eng",
+              "Channels": 6
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 4,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsForced": true
+            }
+          ],
+          "DefaultAudioStreamIndex": 3,
+          "DefaultSubtitleStreamIndex": 4
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "1080p",
+          "HEVC",
+          "SDR"
+        ],
+        "audio": {
+          "label": "English · E-AC-3 5.1",
+          "others": 2,
+          "text": "English · E-AC-3 5.1 (+2)"
+        },
+        "subtitle": {
+          "label": "English · SRT · Forced",
+          "others": 0,
+          "text": "English · SRT · Forced"
+        },
+        "spoken": "1080p, HEVC, SDR. Audio: English, E-AC-3 5.1, 2 more audio tracks. Subtitles: English, SRT, Forced"
+      },
+      "description": "The server's per-viewer default (English) beats the file's default flag (Japanese), as in the player."
+    },
+    {
+      "id": "facts-no-server-default-uses-flag-then-language",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "av1",
+              "Width": 3840,
+              "Height": 2160,
+              "VideoRangeType": "HDR10Plus"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "opus",
+              "Language": "fra",
+              "Channels": 2
+            },
+            {
+              "Type": "Audio",
+              "Index": 2,
+              "Codec": "opus",
+              "Language": "eng",
+              "Channels": 2
+            }
+          ]
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "4K",
+          "AV1",
+          "HDR10+"
+        ],
+        "audio": {
+          "label": "English · Opus stereo",
+          "others": 1,
+          "text": "English · Opus stereo (+1)"
+        },
+        "subtitle": null,
+        "spoken": "4K, AV1, HDR10+. Audio: English, Opus stereo, 1 more audio track"
+      },
+      "description": "Without a server default or flag, the device language picks the audio, as the player's default-stream rule does."
+    },
+    {
+      "id": "facts-no-source",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": null,
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": null,
+        "spoken": ""
+      },
+      "description": "A title with no version (a series, or a read without MediaSources) has no facts."
+    },
+    {
+      "id": "facts-sd-unknown-codec-invalid-dv",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "mpeg2video",
+              "Width": 720,
+              "Height": 480,
+              "VideoRangeType": "DOVIInvalid"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "mp2",
+              "Channels": 2
+            }
+          ]
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "SD",
+          "MPEG-2"
+        ],
+        "audio": {
+          "label": "MP2 stereo · Track 1",
+          "others": 0,
+          "text": "MP2 stereo · Track 1"
+        },
+        "subtitle": null,
+        "spoken": "SD, MPEG-2. Audio: MP2 stereo, Track 1"
+      },
+      "description": "Below 720p is SD; invalid Dolby Vision claims no range; an audio track without a language reads by format and number."
+    },
+    {
+      "id": "facts-8k-hlg-unknown-codec",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "prores",
+              "Width": 7680,
+              "Height": 4320,
+              "VideoRangeType": "HLG"
+            }
+          ]
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "8K",
+          "PRORES",
+          "HLG"
+        ],
+        "audio": null,
+        "subtitle": null,
+        "spoken": "8K, PRORES, HLG"
+      },
+      "description": "8K, an uncommon codec shown upper-cased, HLG; no audio, no audio summary."
+    },
+    {
+      "id": "facts-no-size-no-range",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "h264"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "truehd",
+              "Language": "eng",
+              "Channels": 8,
+              "AudioSpatialFormat": "None",
+              "Profile": "Dolby TrueHD + Dolby Atmos",
+              "IsDefault": true
+            }
+          ],
+          "DefaultAudioStreamIndex": 1
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "H.264"
+        ],
+        "audio": {
+          "label": "English · TrueHD 7.1",
+          "others": 0,
+          "text": "English · TrueHD 7.1"
+        },
+        "subtitle": null,
+        "spoken": "H.264. Audio: English, TrueHD 7.1"
+      },
+      "description": "Unknown size and range say nothing; a server that reports AudioSpatialFormat None is believed over the profile."
+    },
+    {
+      "id": "facts-older-server-atmos-from-profile",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "hevc",
+              "Width": 1920,
+              "Height": 1080,
+              "VideoRangeType": "SDR"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "truehd",
+              "Language": "eng",
+              "Channels": 8,
+              "Profile": "Dolby TrueHD + Dolby Atmos",
+              "IsDefault": true
+            },
+            {
+              "Type": "Audio",
+              "Index": 2,
+              "Codec": "ac3",
+              "Language": "eng",
+              "Channels": 6,
+              "Title": "Commentary"
+            }
+          ]
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "1080p",
+          "HEVC",
+          "SDR",
+          "Atmos"
+        ],
+        "audio": {
+          "label": "English · TrueHD 7.1",
+          "others": 1,
+          "text": "English · TrueHD 7.1 (+1)"
+        },
+        "subtitle": null,
+        "spoken": "1080p, HEVC, SDR, Atmos. Audio: English, TrueHD 7.1, 1 more audio track"
+      },
+      "description": "Servers before AudioSpatialFormat: Atmos from the profile. A titled commentary track still counts as another."
+    },
+    {
+      "id": "credits-director-and-writers",
+      "operation": "detail-credits",
+      "input": {
+        "people": [
+          {
+            "Name": "Jorge R. Gutierrez",
+            "Type": "Director"
+          },
+          {
+            "Name": "Diego Luna",
+            "Type": "Actor"
+          },
+          {
+            "Name": "Jorge R. Gutierrez",
+            "Type": "Writer"
+          },
+          {
+            "Name": "Doug Langdale",
+            "Type": "Writer"
+          }
+        ]
+      },
+      "expected": "Directed by Jorge R. Gutierrez · Written by Jorge R. Gutierrez and Doug Langdale",
+      "description": "Directors then writers; a director who also wrote is still listed in both when the sets differ."
+    },
+    {
+      "id": "credits-same-people-both-roles",
+      "operation": "detail-credits",
+      "input": {
+        "people": [
+          {
+            "Name": "Greta Gerwig",
+            "Type": "Director"
+          },
+          {
+            "Name": "Greta Gerwig",
+            "Type": "Writer"
+          }
+        ]
+      },
+      "expected": "Written and directed by Greta Gerwig",
+      "description": "The same people in both roles read once."
+    },
+    {
+      "id": "credits-many-writers",
+      "operation": "detail-credits",
+      "input": {
+        "people": [
+          {
+            "Name": "A One",
+            "Type": "Writer"
+          },
+          {
+            "Name": "B Two",
+            "Type": "Writer"
+          },
+          {
+            "Name": "C Three",
+            "Type": "Writer"
+          },
+          {
+            "Name": "D Four",
+            "Type": "Writer"
+          },
+          {
+            "Name": "B Two",
+            "Type": "Writer"
+          }
+        ]
+      },
+      "expected": "Written by A One, B Two and 2 more",
+      "description": "Two names at most, then a count; repeats dropped."
+    },
+    {
+      "id": "credits-two-directors",
+      "operation": "detail-credits",
+      "input": {
+        "people": [
+          {
+            "Name": "Joel Coen",
+            "Type": "Director"
+          },
+          {
+            "Name": "Ethan Coen",
+            "Type": "Director"
+          }
+        ]
+      },
+      "expected": "Directed by Joel Coen and Ethan Coen",
+      "description": "Two names join with and."
+    },
+    {
+      "id": "credits-none",
+      "operation": "detail-credits",
+      "input": {
+        "people": [
+          {
+            "Name": "Actor One",
+            "Type": "Actor"
+          },
+          {
+            "Name": "Guest",
+            "Type": "GuestStar"
+          },
+          {
+            "Name": "  ",
+            "Type": "Director"
+          }
+        ]
+      },
+      "expected": null,
+      "description": "Actors and blank names give no line."
+    },
+    {
+      "id": "tagline-first",
+      "operation": "detail-tagline",
+      "input": {
+        "taglines": [
+          "Two worlds. One love.",
+          "Other"
+        ]
+      },
+      "expected": "Two worlds. One love.",
+      "description": "The first tagline."
+    },
+    {
+      "id": "tagline-skips-blank",
+      "operation": "detail-tagline",
+      "input": {
+        "taglines": [
+          "  ",
+          " Trimmed. "
+        ]
+      },
+      "expected": "Trimmed.",
+      "description": "Blank ones are skipped, text is trimmed."
+    },
+    {
+      "id": "tagline-none",
+      "operation": "detail-tagline",
+      "input": {
+        "taglines": []
+      },
+      "expected": null,
+      "description": "No tagline, nothing."
+    },
+    {
+      "id": "resume-progress-movie",
+      "operation": "resume-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "RunTimeTicks": 57000000000,
+          "UserData": {
+            "PlaybackPositionTicks": 18000000000,
+            "PlayedPercentage": 31.578947
+          }
+        }
+      },
+      "expected": {
+        "fraction": 0.316,
+        "remaining": "1h 5m left"
+      },
+      "description": "A 95-minute film at 30 minutes: the card's fraction and the time left in runtime words."
+    },
+    {
+      "id": "resume-progress-no-runtime",
+      "operation": "resume-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 18000000000
+          }
+        }
+      },
+      "expected": {
+        "fraction": 0.0,
+        "remaining": null
+      },
+      "description": "Unknown runtime: no fraction to draw from ticks, no time left."
+    },
+    {
+      "id": "resume-progress-none",
+      "operation": "resume-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "RunTimeTicks": 57000000000,
+          "UserData": {
+            "PlaybackPositionTicks": 0
+          }
+        }
+      },
+      "expected": null,
+      "description": "No progress, no bar."
+    },
+    {
+      "id": "resume-progress-short-clip",
+      "operation": "resume-progress",
+      "input": {
+        "item": {
+          "Id": "c",
+          "Type": "Video",
+          "RunTimeTicks": 900000000,
+          "UserData": {
+            "PlaybackPositionTicks": 300000000
+          }
+        }
+      },
+      "expected": {
+        "fraction": 0.333,
+        "remaining": "1m left"
+      },
+      "description": "A 90-second clip at 30 s: one minute left."
+    }
+  ]
+}

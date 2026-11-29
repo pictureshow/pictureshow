@@ -1,0 +1,186 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow.core
+
+import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStream
+import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.VideoRangeType
+import app.pictureshow.core.playback.trackLabelPolicy
+
+/**
+ * CAT-05a: one track summary on Detail. [label] is the player menu's label for that track without its Default badge
+ * (spec/features/track-labels.md), so the page and the player never disagree; [others] counts the remaining tracks of
+ * the same kind; [text] is what the chip shows ("English · AC-3 5.1 (+2)"). A file with subtitles but none chosen by
+ * default has [label] "Off".
+ */
+data class TrackSummary(val label: String, val others: Int, val text: String)
+
+/** CAT-05a: the file facts for the version Play would use: video badges in order, then audio and subtitle summaries. */
+data class DetailMediaFacts(
+    val badges: List<String>,
+    val audio: TrackSummary?,
+    val subtitle: TrackSummary?
+) {
+    val isEmpty: Boolean get() = badges.isEmpty() && audio == null && subtitle == null
+}
+
+/**
+ * Resolution class from the coded size. Either axis counts, because scope and cropped masters keep their width and lose
+ * height (1920x804 is 1080p, 3840x1600 is 4K). Below 720p reads "SD"; no size, nothing.
+ */
+fun resolutionClass(width: Int?, height: Int?): String? {
+    val w = width ?: 0
+    val h = height ?: 0
+    return when {
+        w <= 0 && h <= 0 -> null
+        w >= 6400 || h >= 4000 -> "8K"
+        w >= 3200 || h >= 2000 -> "4K"
+        w >= 1800 || h >= 1000 -> "1080p"
+        w >= 1200 || h >= 700 -> "720p"
+        else -> "SD"
+    }
+}
+
+/** A video codec as viewers and other clients name it; an unknown codec is shown upper-cased, a blank one not at all. */
+fun videoCodecName(codec: String?): String? = when (val c = codec?.trim()?.lowercase()) {
+    null, "" -> null
+    "hevc", "h265", "h.265" -> "HEVC"
+    "h264", "avc", "h.264" -> "H.264"
+    "av1" -> "AV1"
+    "vp9" -> "VP9"
+    "vp8" -> "VP8"
+    "mpeg2video", "mpeg2" -> "MPEG-2"
+    "mpeg4" -> "MPEG-4"
+    "vc1" -> "VC-1"
+    "msmpeg4v3" -> "DivX"
+    else -> c.uppercase()
+}
+
+/** The dynamic range from VideoRangeType. Invalid Dolby Vision and unknown values say nothing rather than guess. */
+fun dynamicRangeName(range: VideoRangeType?): String? = when (range) {
+    VideoRangeType.DOVI, VideoRangeType.DOVIWithHDR10, VideoRangeType.DOVIWithHLG, VideoRangeType.DOVIWithSDR,
+    VideoRangeType.DOVIWithEL, VideoRangeType.DOVIWithHDR10Plus, VideoRangeType.DOVIWithELHDR10Plus -> "Dolby Vision"
+    VideoRangeType.HDR10Plus -> "HDR10+"
+    VideoRangeType.HDR10 -> "HDR10"
+    VideoRangeType.HLG -> "HLG"
+    VideoRangeType.SDR -> "SDR"
+    else -> null
+}
+
+private fun spatialAudioName(stream: MediaStream): String? {
+    val format = stream.audioSpatialFormat
+    val profile = stream.profile.orEmpty()
+    return when {
+        format.equals("DolbyAtmos", ignoreCase = true) -> "Atmos"
+        format.equals("DTSX", ignoreCase = true) -> "DTS:X"
+        format != null -> null
+        profile.contains("Dolby Atmos", ignoreCase = true) -> "Atmos"
+        profile.contains("DTS:X", ignoreCase = true) -> "DTS:X"
+        else -> null
+    }
+}
+
+private fun summary(label: String, others: Int) = TrackSummary(label, others, if (others > 0) "$label (+$others)" else label)
+
+/**
+ * CAT-05a. [audioIndex] and [subtitleIndex] are the streams the player would open (the platform's default-stream policy,
+ * `default-stream` vectors); -1 or an index not in the file means none. [languageName] and [names] are the same adapters
+ * the player's track labels use.
+ */
+fun detailMediaFactsPolicy(
+    source: MediaSourceInfo?,
+    audioIndex: Int,
+    subtitleIndex: Int,
+    languageName: (String?) -> String?,
+    names: (String, String) -> Boolean
+): DetailMediaFacts {
+    if (source == null) return DetailMediaFacts(emptyList(), null, null)
+    val video = source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video && !it.isExternal }
+    val audios = source.mediaStreams.filter { it.type == MediaStreamType.Audio }
+    val subtitles = source.mediaStreams.filter { it.type == MediaStreamType.Subtitle }
+    val audioPosition = audios.indexOfFirst { it.index == audioIndex }
+    val audio = audios.getOrNull(audioPosition)
+    val badges = buildList {
+        video?.let {
+            resolutionClass(it.width, it.height)?.let(::add)
+            videoCodecName(it.codec)?.let(::add)
+            dynamicRangeName(it.videoRangeType)?.let(::add)
+        }
+        audio?.let(::spatialAudioName)?.let(::add)
+    }
+    val audioSummary = audio?.let {
+        summary(trackLabelPolicy(it, audioPosition + 1, showDefault = false, languageName, names), audios.size - 1)
+    }
+    val subtitlePosition = subtitles.indexOfFirst { it.index == subtitleIndex }
+    val subtitleSummary = when {
+        subtitles.isEmpty() -> null
+        subtitlePosition < 0 -> summary("Off", subtitles.size)
+        else -> summary(
+            trackLabelPolicy(subtitles[subtitlePosition], subtitlePosition + 1, showDefault = false, languageName, names),
+            subtitles.size - 1
+        )
+    }
+    return DetailMediaFacts(badges, audioSummary, subtitleSummary)
+}
+
+/** CAT-05a: what a reader hears for the facts row, one sentence per group. */
+fun detailMediaFactsSpoken(facts: DetailMediaFacts): String = buildList {
+    if (facts.badges.isNotEmpty()) add(facts.badges.joinToString(", "))
+    facts.audio?.let { add("Audio: ${it.label.replace(" · ", ", ")}" + spokenOthers(it.others, "audio track")) }
+    facts.subtitle?.let {
+        if (it.label == "Off") {
+            add("Subtitles: off, ${it.others} available")
+        } else {
+            add("Subtitles: ${it.label.replace(" · ", ", ")}" + spokenOthers(it.others, "subtitle"))
+        }
+    }
+}.joinToString(". ")
+
+private fun spokenOthers(count: Int, noun: String) = when (count) {
+    0 -> ""
+    1 -> ", 1 more $noun"
+    else -> ", $count more ${noun}s"
+}
+
+/**
+ * CAT-05a: the credits line. Directors then writers, each in server order with repeats dropped, two names at most and
+ * "and n more" after; one person or the same people in both roles read "Written and directed by". Null when neither.
+ */
+fun detailCreditsLine(people: List<MediaPerson>): String? {
+    fun names(type: String) = people.filter { it.type.equals(type, ignoreCase = true) }
+        .map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
+    fun list(all: List<String>): String = when {
+        all.size <= 2 -> all.joinToString(" and ")
+        else -> "${all[0]}, ${all[1]} and ${all.size - 2} more"
+    }
+    val directors = names("Director")
+    val writers = names("Writer")
+    return when {
+        directors.isEmpty() && writers.isEmpty() -> null
+        directors.isNotEmpty() && directors.toSet() == writers.toSet() -> "Written and directed by ${list(directors)}"
+        else -> listOfNotNull(
+            directors.takeIf { it.isNotEmpty() }?.let { "Directed by ${list(it)}" },
+            writers.takeIf { it.isNotEmpty() }?.let { "Written by ${list(it)}" }
+        ).joinToString(" · ")
+    }
+}
+
+/** CAT-05a: the first tagline with text, trimmed; none for series pages that never send one. */
+fun detailTagline(item: MediaItem): String? = item.taglines.firstNotNullOfOrNull { it.trim().takeIf(String::isNotEmpty) }
+
+/**
+ * CAT-05b: the Resume pill's progress. [fraction] in 0..1 (the card rule, [progress]); [remaining] is the runtime left
+ * in the runtime label's words ("42m left"), absent when the runtime is unknown. Null when nothing is in progress.
+ */
+data class ResumeProgress(val fraction: Float, val remaining: String?)
+
+fun resumeProgress(item: MediaItem): ResumeProgress? {
+    val position = item.userData.playbackPositionTicks
+    if (position <= 0 || item.isMissing) return null
+    val ticks = item.runTimeTicks?.takeIf { it in 1..864_000_000_000L }
+    val left = ticks?.let { (it - position.coerceAtMost(it)).coerceAtLeast(0) }
+    val remaining = left?.let(::runtimeLabel)?.takeIf(String::isNotBlank)?.let { "$it left" }
+    return ResumeProgress(progress(item), remaining)
+}

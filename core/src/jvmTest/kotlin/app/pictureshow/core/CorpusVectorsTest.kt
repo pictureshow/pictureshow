@@ -52,7 +52,9 @@ class CorpusVectorsTest {
                     // HomeHeroVectorsTest executes HOME-20..23.
                     "home-hero",
                     // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.
-                    "detail-actions"
+                    "detail-actions",
+                    // DetailFactsVectorsTest executes CAT-05a/05b Detail file facts and Resume progress.
+                    "detail-facts"
                 ),
             "control-vectors" to
                 setOf(

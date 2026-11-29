@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,7 +73,9 @@ internal fun DetailPillButton(
     modifier: Modifier = Modifier,
     labelModifier: Modifier = Modifier,
     stableWidth: Dp? = null,
-    maxWidth: Dp = 360.dp
+    maxWidth: Dp = 360.dp,
+    /** CAT-05b: the Resume pill's watched fraction, drawn as a thin bar under the label; null draws none. */
+    progress: Float? = null
 ) {
     val pillHeight = with(LocalDensity.current) { maxOf(DETAIL_PILL_HEIGHT, 44.sp.toDp()) }
     val sizeModifier = if (stableWidth != null) {
@@ -102,6 +106,7 @@ internal fun DetailPillButton(
                 Modifier.width(stableWidth - 40.dp).height(pillHeight - 20.dp),
                 contentAlignment = Alignment.Center
             ) {
+                progress?.let { PillProgress(it, 26.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
                 Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.align(Alignment.CenterStart).size(20.dp))
                 Text(
                     label,
@@ -113,7 +118,8 @@ internal fun DetailPillButton(
                 )
             }
         } else {
-            Box(Modifier.heightIn(min = pillHeight - 20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = pillHeight - 20.dp).width(IntrinsicSize.Max), contentAlignment = Alignment.Center) {
+                progress?.let { PillProgress(it, 0.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))

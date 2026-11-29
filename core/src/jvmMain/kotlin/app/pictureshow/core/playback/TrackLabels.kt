@@ -67,3 +67,21 @@ fun trackLabel(stream: MediaStream, trackNumber: Int? = null, showDefault: Boole
     trackLabelPolicy(stream, trackNumber, showDefault, ::trackLanguage, ::trackMetadataNames)
 
 fun trackLabels(streams: List<MediaStream>): List<String> = trackLabelsPolicy(streams, ::trackLanguage, ::trackMetadataNames)
+
+/**
+ * CAT-05a on JVM/Android: the facts for an item's first version (the one Play opens), with the audio and subtitle the
+ * player would choose ([StreamDefaults.choose]; [preferredLanguage] is the device language the player passes).
+ */
+fun detailMediaFacts(item: app.pictureshow.core.MediaItem, preferredLanguage: String): app.pictureshow.core.DetailMediaFacts =
+    detailMediaFacts(item.mediaSources.firstOrNull(), preferredLanguage)
+
+fun detailMediaFacts(source: MediaSourceInfo?, preferredLanguage: String): app.pictureshow.core.DetailMediaFacts {
+    val streams = source?.mediaStreams.orEmpty()
+    return app.pictureshow.core.detailMediaFactsPolicy(
+        source,
+        StreamDefaults.choose(streams, MediaStreamType.Audio, source?.defaultAudioStreamIndex, preferredLanguage),
+        StreamDefaults.choose(streams, MediaStreamType.Subtitle, source?.defaultSubtitleStreamIndex, preferredLanguage),
+        ::trackLanguage,
+        ::trackMetadataNames
+    )
+}

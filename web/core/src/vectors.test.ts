@@ -64,6 +64,8 @@ const pendingPortSuites = new Set([
     "home-hero",
     // CAT-05/06 TV detail action order and presentation (Android leg 191 Part D): web port owed.
     "detail-actions",
+    // CAT-05a/05b TV Detail file facts, credits, tagline and Resume progress (Android leg 196 Part G): web port owed.
+    "detail-facts",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",
