@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import android.app.Application
+import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
@@ -58,10 +59,15 @@ class LauncherBrandingTest {
             assertIs<BitmapDrawable>(round)
         }
         val banner = assertIs<BitmapDrawable>(app.packageManager.getApplicationBanner(info)).bitmap
-        assertEquals(0xff10131c.toInt(), banner.getPixel(0, 0))
+        // tools/brand/tv_banner.svg: navy wordmark on a solid marquee-amber field.
+        assertEquals(0xffffb547.toInt(), banner.getPixel(0, 0))
         val pixels = IntArray(banner.width * banner.height)
         banner.getPixels(pixels, 0, banner.width, 0, 0, banner.width, banner.height)
-        assertTrue(pixels.any { it == 0xffffb547.toInt() }, "Marquee amber bulbs must be present")
-        assertTrue(pixels.any { it == 0xffb8c4ff.toInt() }, "Marquee periwinkle screen and wordmark must be present")
+        assertTrue(pixels.all { Color.alpha(it) == 0xff }, "Banner must be opaque")
+        assertTrue(pixels.any { it == 0xff10131c.toInt() }, "Navy wordmark must be present")
+        assertTrue(
+            pixels.count { it == 0xffffb547.toInt() } > pixels.size * 3 / 4,
+            "Banner must be a solid marquee-amber field",
+        )
     }
 }
