@@ -9,7 +9,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,15 +20,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.tv.material3.MaterialTheme
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -52,14 +48,11 @@ class CardClippingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val account = Account(Server("s", "Screen room", "https://media.example.test", "12.0.0"), User("u", "Jamie"), "fake")
     private val movies = (0..9).map { MediaItem("film-$it", "A Film", "Movie") }
-    private var border = 0
+    private val ring = Color.WHITE
 
     private fun show(content: @Composable () -> Unit) {
         compose.setContent {
-            PictureshowTheme {
-                border = MaterialTheme.colorScheme.border.toArgb()
-                content()
-            }
+            PictureshowTheme { content() }
         }
     }
 
@@ -83,27 +76,38 @@ class CardClippingTest {
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
-        // tv-material1.1.0: 1.1 focused scale and a centered 3dp stroke. Sample each full side's midpoint.
-        val start = if (vertical) bounds.top.value else bounds.left.value
-        val end = if (vertical) bounds.bottom.value else bounds.right.value
-        val outset = (end - start) * .05f + 1.65f
-        val middle = if (vertical) (bounds.left.value + bounds.right.value) / 2 else (bounds.top.value + bounds.bottom.value) / 2
+        // CAT-02a (Round 4): the whole card scales CardFocusScale about its centre and a 3dp white ring is drawn just inside
+        // its art. The art spans the card's width from its top; these grid cards are posters (2:3). Sample a band across
+        // each scaled art edge, so a container clipping at the unscaled bounds would cut the ring away.
+        val scale = CardFocusScale
+        val width = bounds.right.value - bounds.left.value
+        val centreX = (bounds.left.value + bounds.right.value) / 2
+        val centreY = (bounds.top.value + bounds.bottom.value) / 2
+        fun scaledX(x: Float) = centreX + (x - centreX) * scale
+        fun scaledY(y: Float) = centreY + (y - centreY) * scale
+        val edges = if (vertical) {
+            listOf(scaledY(bounds.top.value) to 1, scaledY(bounds.top.value + width * 1.5f) to -1)
+        } else {
+            listOf(scaledX(bounds.left.value) to 1, scaledX(bounds.right.value) to -1)
+        }
+        // Across: a quarter of the card's width down from its top, inside the art for posters and wide cards alike.
+        val cross = ((if (vertical) centreX else scaledY(bounds.top.value + width * .25f)) * density).roundToInt()
         try {
-            for ((side, edge) in listOf(start - outset, end + outset).withIndex()) {
-                val axis = if (side == 0) ceil(edge * density + .5f).toInt() else floor(edge * density - 1.5f).toInt()
-                val cross = (middle * density).roundToInt()
-                val pixels = listOf(0).map {
-                    val x = if (vertical) cross else axis + it
-                    val y = if (vertical) axis + it else cross
+            for ((edge, inward) in edges) {
+                val axis = (edge * density).roundToInt()
+                val pixels = (-2..(CardRingWidth.value * density).toInt()).map { step ->
+                    val along = axis + step * inward
+                    val x = if (vertical) cross else along
+                    val y = if (vertical) along else cross
                     if (x in 0..1919 && y in 0..1079) bitmap.getPixel(x, y) else Color.TRANSPARENT
                 }
                 assertTrue(
                     pixels.any {
-                        abs(Color.red(it) - Color.red(border)) < 35 &&
-                            abs(Color.green(it) - Color.green(border)) < 35 &&
-                            abs(Color.blue(it) - Color.blue(border)) < 35
+                        abs(Color.red(it) - Color.red(ring)) < 35 &&
+                            abs(Color.green(it) - Color.green(ring)) < 35 &&
+                            abs(Color.blue(it) - Color.blue(ring)) < 35
                     },
-                    "$tag missing focused border on ${if (vertical) "vertical" else "horizontal"} axis=$axis: $pixels; expected=$border"
+                    "$tag missing focused ring on ${if (vertical) "vertical" else "horizontal"} axis=$axis: $pixels"
                 )
             }
         } finally {

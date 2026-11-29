@@ -1,0 +1,465 @@
+{
+  "schemaVersion": 1,
+  "suite": "browse-cards",
+  "description": "CAT-02a and BROWSE-08: the one corner badge a card wears, its progress line, the quiet line under its title, which tabs a library page shows, and when the letter rail shows (BROWSE-05). Items are Jellyfin wire items (PascalCase). Progress is compared to 1e-6.",
+  "cases": [
+    {
+      "id": "card-badge.watched-movie-wears-the-check",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "UserData": {
+            "Played": true
+          }
+        }
+      },
+      "expected": {
+        "badge": "watched"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.unwatched-movie-wears-nothing",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie"
+        }
+      },
+      "expected": {
+        "badge": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.series-with-episodes-left-shows-the-count",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "IsFolder": true,
+          "ChildCount": 3,
+          "UserData": {
+            "UnplayedItemCount": 12
+          }
+        }
+      },
+      "expected": {
+        "badge": "unplayed",
+        "label": "12"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.count-past-three-digits-caps",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "IsFolder": true,
+          "ChildCount": 40,
+          "UserData": {
+            "UnplayedItemCount": 1204
+          }
+        }
+      },
+      "expected": {
+        "badge": "unplayed",
+        "label": "999+"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.zero-left-says-nothing",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "IsFolder": true,
+          "ChildCount": 3,
+          "UserData": {
+            "UnplayedItemCount": 0
+          }
+        }
+      },
+      "expected": {
+        "badge": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.watched-wins-over-a-count",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "IsFolder": true,
+          "ChildCount": 3,
+          "UserData": {
+            "Played": true,
+            "UnplayedItemCount": 2
+          }
+        }
+      },
+      "expected": {
+        "badge": "watched"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-badge.empty-container-wears-nothing",
+      "operation": "card-badge",
+      "input": {
+        "item": {
+          "Id": "b",
+          "Type": "BoxSet",
+          "IsFolder": true,
+          "ChildCount": 0,
+          "UserData": {
+            "Played": true
+          }
+        }
+      },
+      "expected": {
+        "badge": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-progress.part-watched-shows-its-fraction",
+      "operation": "card-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "RunTimeTicks": 1000,
+          "UserData": {
+            "PlayedPercentage": 25.0
+          }
+        }
+      },
+      "expected": {
+        "progress": 0.25
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-progress.unstarted-shows-none",
+      "operation": "card-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "RunTimeTicks": 1000
+        }
+      },
+      "expected": {
+        "progress": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-progress.watched-shows-none",
+      "operation": "card-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "UserData": {
+            "Played": true,
+            "PlayedPercentage": 40.0
+          }
+        }
+      },
+      "expected": {
+        "progress": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-progress.caller-fraction-shows-even-when-watched",
+      "operation": "card-progress",
+      "input": {
+        "item": {
+          "Id": "r",
+          "Type": "Movie",
+          "UserData": {
+            "Played": true
+          }
+        },
+        "override": 0.5
+      },
+      "expected": {
+        "progress": 0.5
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-progress.over-full-is-full",
+      "operation": "card-progress",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "UserData": {
+            "PlayedPercentage": 140.0
+          }
+        }
+      },
+      "expected": {
+        "progress": 1.0
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-progress.empty-container-shows-none",
+      "operation": "card-progress",
+      "input": {
+        "item": {
+          "Id": "b",
+          "Type": "BoxSet",
+          "IsFolder": true,
+          "ChildCount": 0,
+          "UserData": {
+            "PlayedPercentage": 50.0
+          }
+        }
+      },
+      "expected": {
+        "progress": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.movie-shows-its-year",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "ProductionYear": 1978
+        }
+      },
+      "expected": {
+        "caption": "1978"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.movie-without-a-year-shows-nothing",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie"
+        }
+      },
+      "expected": {
+        "caption": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.series-shows-its-year",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "ProductionYear": 2008
+        }
+      },
+      "expected": {
+        "caption": "2008"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.episode-shows-series-number-and-length",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "SeriesName": "Show",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 2,
+          "RunTimeTicks": 27000000000
+        }
+      },
+      "expected": {
+        "caption": "Show · S1:E2 · 45m"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.episode-without-a-length-leaves-it-out",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "SeriesName": "Show",
+          "ParentIndexNumber": 0,
+          "IndexNumber": 3
+        }
+      },
+      "expected": {
+        "caption": "Show · Special E3"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.a-folder-shows-nothing",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "f",
+          "Type": "Folder",
+          "ProductionYear": 2001
+        }
+      },
+      "expected": {
+        "caption": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tabs.movies-with-collections-and-genres",
+      "operation": "library-tabs",
+      "input": {
+        "collectionType": "movies",
+        "collections": 1,
+        "genres": 19
+      },
+      "expected": {
+        "tabs": [
+          "Library",
+          "Collections",
+          "Genres"
+        ]
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tabs.shows-without-collections",
+      "operation": "library-tabs",
+      "input": {
+        "collectionType": "tvshows",
+        "collections": 0,
+        "genres": 34
+      },
+      "expected": {
+        "tabs": [
+          "Library",
+          "Genres"
+        ]
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tabs.counts-still-loading-show-no-tabs",
+      "operation": "library-tabs",
+      "input": {
+        "collectionType": "movies",
+        "collections": null,
+        "genres": null
+      },
+      "expected": {
+        "tabs": []
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tabs.library-alone-shows-no-row",
+      "operation": "library-tabs",
+      "input": {
+        "collectionType": "movies",
+        "collections": 0,
+        "genres": 0
+      },
+      "expected": {
+        "tabs": []
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tabs.music-library-has-none",
+      "operation": "library-tabs",
+      "input": {
+        "collectionType": "music",
+        "collections": 3,
+        "genres": 10
+      },
+      "expected": {
+        "tabs": []
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tabs.folder-library-has-none",
+      "operation": "library-tabs",
+      "input": {
+        "collectionType": null,
+        "collections": 3,
+        "genres": 10
+      },
+      "expected": {
+        "tabs": []
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "letter-rail-shown.title-sort-two-letters",
+      "operation": "letter-rail-shown",
+      "input": {
+        "sortBy": "SortName",
+        "available": [
+          "A",
+          "B"
+        ]
+      },
+      "expected": {
+        "shown": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "letter-rail-shown.title-sort-one-letter",
+      "operation": "letter-rail-shown",
+      "input": {
+        "sortBy": "SortName",
+        "available": [
+          "A"
+        ]
+      },
+      "expected": {
+        "shown": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "letter-rail-shown.other-sort-hides",
+      "operation": "letter-rail-shown",
+      "input": {
+        "sortBy": "DateCreated",
+        "available": [
+          "#",
+          "A",
+          "B"
+        ]
+      },
+      "expected": {
+        "shown": false
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow.core
+
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.float
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** CAT-02a and BROWSE-08 (`browse-cards.json`). Web, Apple and desktop owe them. */
+class BrowseCardsVectorsTest {
+    private val wire = Json { ignoreUnknownKeys = true }
+
+    private fun value(operation: String, input: JsonObject): JsonElement {
+        fun item() = wire.decodeFromJsonElement<MediaItem>(input.getValue("item"))
+        return when (operation) {
+            "card-badge" -> buildJsonObject {
+                when (val badge = cardBadge(item())) {
+                    null -> put("badge", JsonNull)
+                    CardBadge.Watched -> put("badge", "watched")
+                    is CardBadge.Unplayed -> {
+                        put("badge", "unplayed")
+                        put("label", badge.label)
+                    }
+                }
+            }
+
+            "card-progress" -> buildJsonObject {
+                put("progress", cardProgress(item(), input["override"]?.jsonPrimitive?.floatOrNull)?.let(::JsonPrimitive) ?: JsonNull)
+            }
+
+            "card-caption" -> buildJsonObject { put("caption", cardCaption(item())?.let(::JsonPrimitive) ?: JsonNull) }
+
+            "library-tabs" -> buildJsonObject {
+                val tabs = libraryTabs(
+                    input["collectionType"]?.jsonPrimitive?.takeIf { it !is JsonNull }?.content,
+                    input["collections"]?.jsonPrimitive?.intOrNull,
+                    input["genres"]?.jsonPrimitive?.intOrNull
+                )
+                put("tabs", JsonArray(tabs.map { JsonPrimitive(it.label) }))
+            }
+
+            "letter-rail-shown" -> buildJsonObject {
+                put(
+                    "shown",
+                    letterRailShown(
+                        input.getValue("sortBy").jsonPrimitive.content,
+                        input.getValue("available").jsonArray.map { it.jsonPrimitive.content }
+                    )
+                )
+            }
+
+            else -> error("Unknown operation $operation")
+        }
+    }
+
+    @Test fun vectors() {
+        val text = requireNotNull(javaClass.classLoader.getResourceAsStream("grid-vectors/browse-cards.json"))
+            .bufferedReader().use { it.readText() }
+        val cases = Json.parseToJsonElement(text).jsonObject.getValue("cases").jsonArray
+        assertTrue(cases.isNotEmpty())
+        for (case in cases.map { it.jsonObject }) {
+            val id = case.getValue("id").jsonPrimitive.content
+            val operation = case.getValue("operation").jsonPrimitive.content
+            val expected = case.getValue("expected").jsonObject
+            val actual = value(operation, case.getValue("input").jsonObject).jsonObject
+            if (operation == "card-progress" && expected["progress"] !is JsonNull) {
+                val want = expected.getValue("progress").jsonPrimitive.float
+                val got = actual["progress"]?.jsonPrimitive?.floatOrNull
+                assertTrue(got != null && abs(got - want) < 1e-6f, "$id: $got")
+            } else {
+                assertEquals(expected, actual, id)
+            }
+        }
+    }
+
+    /** The rail's letters are computed once per name list; a large library must not make it quadratic. */
+    @Test fun aLargeLibrarysLettersStayLinear() {
+        val names = List(20_000) { "${('A' + it % 26)}title $it" }
+        assertEquals(26, letterJump(names, "").available.size)
+        assertEquals(1, letterJump(names, "B").index)
+    }
+}

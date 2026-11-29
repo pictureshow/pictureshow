@@ -538,7 +538,7 @@ fun SearchScreen(
                 },
                 // Room for the last row's focus scale, which this list would otherwise clip.
                 contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(if (editing) 4.dp else 16.dp)
             ) {
                 if (headInList) item(key = "search:head") { head() }
                 rows.forEachIndexed { rowIndex, row ->
@@ -562,9 +562,9 @@ fun SearchScreen(
                                     LazyRow(
                                         modifier = rowSemantics,
                                         state = rowStates.getValue(row.key),
-                                        // Room for a focused card's 1.1x scale: 5% of a card with a long title is about 12 dp.
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        // Room for a focused card's scale; less while typing, when the art stands alone.
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (editing) 6.dp else 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (editing) 10.dp else 16.dp)
                                     ) {
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                             val target = "${row.key}:${item.id}"
@@ -573,7 +573,15 @@ fun SearchScreen(
                                                     item,
                                                     account,
                                                     row.wide,
-                                                    width = if (row.wide) SearchWideCardWidth else SearchPosterWidth,
+                                                    // While the keyboard is up the shelves shrink to art alone, so the first two sit
+                                                    // above it (a TV keyboard floats over the lower ~45% of the screen).
+                                                    width = when {
+                                                        editing && row.wide -> SearchTypingWideWidth
+                                                        editing -> SearchTypingPosterWidth
+                                                        row.wide -> SearchWideCardWidth
+                                                        else -> SearchPosterWidth
+                                                    },
+                                                    showText = !editing,
                                                     onClick = {
                                                         editing = false
                                                         keyboard?.hide()
@@ -748,6 +756,8 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
  */
 private val SearchPosterWidth = 104.dp
 private val SearchWideCardWidth = 200.dp
+private val SearchTypingPosterWidth = 60.dp
+private val SearchTypingWideWidth = 160.dp
 
 /** The field's text centre sits near 38 dp, where the results strip puts its own, clear of a TV's overscan margin. */
 private val SearchTopPadding = 16.dp

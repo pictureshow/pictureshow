@@ -192,6 +192,26 @@ internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
                     close()
                 }
             }
+            // A funnel: the library's Filters.
+            "filter" -> {
+                moveTo(3f, 4f)
+                lineTo(21f, 4f)
+                lineTo(14f, 12.5f)
+                lineTo(14f, 19f)
+                lineTo(10f, 21f)
+                lineTo(10f, 12.5f)
+                close()
+            }
+            // Three bars getting shorter: the library's Sort.
+            "sort" -> {
+                for ((y, end) in listOf(5f to 21f, 11f to 16f, 17f to 11f)) {
+                    moveTo(3f, y)
+                    lineTo(end, y)
+                    lineTo(end, y + 2.5f)
+                    lineTo(3f, y + 2.5f)
+                    close()
+                }
+            }
             "grid" -> {
                 for (x in listOf(3f, 13f)) {
                     for (y in listOf(3f, 13f)) {

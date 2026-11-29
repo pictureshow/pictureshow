@@ -36,8 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
 /**
- * A focused card shows one outline: its own scaled focus border. Native Canvas draws the real borders; a second
- * outline at the card's unscaled bounds would cross the badge at the top and the label at the bottom.
+ * A focused card shows one outline: its own white ring on the art (CAT-02a, Round 4). Native Canvas draws the real rings;
+ * a second outline at the art's unscaled edges would cross the badge at the top and the art's foot at the bottom.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
@@ -76,9 +76,15 @@ class CardFocusOutlineTest {
         abs(Color.green(pixel) - Color.green(color)) < 35 &&
         abs(Color.blue(pixel) - Color.blue(color)) < 35
 
-    /** Pixels 1dp inside the card's unscaled layout bounds: the top edge through the badge, the bottom under the label. */
-    private fun innerEdges(node: SemanticsNodeInteraction): List<Int> {
+    /** A poster's art: the card's width from its top, 2:3. Its title and lines sit under it. */
+    private fun art(node: SemanticsNodeInteraction): androidx.compose.ui.unit.DpRect {
         val bounds = node.getUnclippedBoundsInRoot()
+        return androidx.compose.ui.unit.DpRect(bounds.left, bounds.top, bounds.right, bounds.top + (bounds.right - bounds.left) * 1.5f)
+    }
+
+    /** Pixels 1dp inside the art's unscaled edges: the top edge through the badge, the bottom along the art's foot. */
+    private fun innerEdges(node: SemanticsNodeInteraction): List<Int> {
+        val bounds = art(node)
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
@@ -121,9 +127,9 @@ class CardFocusOutlineTest {
         innerEdges(selected).forEach {
             assertFalse(close(it, outline), "second outline inside the focused selected season: ${Integer.toHexString(it)}")
         }
-        // Unfocused, the selected season keeps an outline of its own on all four sides.
+        // Unfocused, the selected season keeps an outline of its own on all four sides of its art.
         focus("detail:seasons:season-1")
-        val bounds = compose.onNodeWithTag("detail:seasons:season-2").getUnclippedBoundsInRoot()
+        val bounds = art(compose.onNodeWithTag("detail:seasons:season-2"))
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
@@ -156,7 +162,10 @@ class CardFocusOutlineTest {
         }
         val card = focus("home:latest:film-1")
         innerEdges(card).forEach {
-            assertFalse(close(it, outline) || close(it, focusBorder), "inner outline on a focused home card: ${Integer.toHexString(it)}")
+            assertFalse(
+                close(it, outline) || close(it, focusBorder) || close(it, Color.WHITE),
+                "inner outline on a focused home card: ${Integer.toHexString(it)}"
+            )
         }
     }
 }

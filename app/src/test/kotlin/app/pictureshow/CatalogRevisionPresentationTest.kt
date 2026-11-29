@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -89,7 +90,9 @@ class CatalogRevisionPresentationTest {
             val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertEquals(sort.bottom - sort.top, bounds.bottom - bounds.top, tag)
         }
-        compose.onNodeWithText("View: List").assertExists()
+        // Round 4: icon controls; the words are their spoken names, and the active filter count shows as a number.
+        compose.onNodeWithContentDescription("View: List").assertExists()
+        compose.onNodeWithContentDescription("Filters (1)").assertExists()
         for (tag in listOf("grid:sort:SortName", "grid:display")) {
             compose.onNodeWithTag(tag).assert(
                 SemanticsMatcher("Actions expose neither a selection nor a toggle state") {
@@ -172,7 +175,8 @@ class CatalogRevisionPresentationTest {
         }
         compose.onNodeWithText("No movies match these filters").assertExists()
         compose.onNodeWithText("This library is empty. Items appear here when your server adds them.").assertDoesNotExist()
-        compose.onNodeWithText("Filters (3)").assertExists()
+        compose.onNodeWithContentDescription("Filters (3)").assertExists()
+        compose.onNodeWithTag("grid:filters").assert(hasText("3"))
         compose.onNodeWithTag("grid:filters").assertIsSelected()
         compose.onNodeWithTag("grid:clear-filters").assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertTrue(cleared) }

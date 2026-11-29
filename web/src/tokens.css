@@ -155,7 +155,7 @@
   --dimension-dp8: 8px;
   --dimension-dp96: 96px;
   --focus-tv-cardInnerKeyline: 3px;
-  --focus-tv-cardRingColor: #9A95A1FF;
+  --focus-tv-cardRingColor: #FFFFFFFF;
   --focus-tv-cardRingWidth: 3px;
   --focus-tv-fieldRestingRingWidth: 1px;
   --focus-tv-fieldRingColor: #B8C4FFFF;
@@ -166,7 +166,7 @@
   --focus-tv-selectedSeasonRingColor: #B8C4FFFF;
   --focus-tv-selectedSeasonRingWidth: 2px;
   --motion-tv-button-focusScale: 1.1;
-  --motion-tv-card-focusScale: 1.1;
+  --motion-tv-card-focusScale: 1.06;
   --motion-tv-playerButton-accessibilityFocusScale: 1;
   --motion-tv-surface-focus: 300ms;
   --motion-tv-surface-press: 120ms;

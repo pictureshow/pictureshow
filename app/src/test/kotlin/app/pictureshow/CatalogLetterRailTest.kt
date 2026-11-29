@@ -25,7 +25,9 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
@@ -33,6 +35,7 @@ import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import app.pictureshow.core.jumpLetter
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Rule
@@ -74,8 +77,14 @@ class CatalogLetterRailTest {
     private inner class Library : CatalogService by CatalogModelsTest.FakeCatalog() {
         val asked = mutableListOf<Pair<Int, Int>>()
         var sortNamesAsked = 0
+        /** Pages past the first wait on this while it is set. */
+        var laterPages: CompletableDeferred<Unit>? = null
+        var failItems = false
+        var failSortNames = 0
         override suspend fun items(account: Account, query: BrowseQuery): ClientResult<ItemPage> {
             asked += query.startIndex to query.limit
+            if (failItems) return failure
+            if (query.startIndex > 0) laterPages?.await()
             val ordered = if (query.descending) titles.reversed() else titles
             // A card read carries no sort name, as CARD_FIELDS leaves it out: the rail's letters come from sortNames alone.
             val page = ordered.drop(query.startIndex).take(query.limit).map { it.copy(sortName = null) }
@@ -84,11 +93,13 @@ class CatalogLetterRailTest {
 
         override suspend fun sortNames(account: Account, query: BrowseQuery): ClientResult<ItemPage> {
             sortNamesAsked++
+            if (failSortNames-- > 0) return failure
             val ordered = if (query.descending) titles.reversed() else titles
             return ClientResult.Success(ItemPage(ordered.map { MediaItem(it.id, it.name, it.type, sortName = it.sortName) }, ordered.size))
         }
     }
 
+    private val failure = ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Can't reach the server"))
     private val library = Library()
     private lateinit var vm: CatalogGridViewModel
 
@@ -212,5 +223,67 @@ class CatalogLetterRailTest {
         settle()
         compose.onNodeWithTag("grid:rail").assertDoesNotExist()
         assertEquals(1, library.sortNamesAsked, "a date sort reads no sort names")
+    }
+
+    // Review of Round 3 (Gemini), finding 4: a jump still paging must not take focus after a newer letter's jump.
+    @Test fun aNewerLetterWinsOverAJumpStillLoading() {
+        show()
+        library.laterPages = CompletableDeferred()
+        vm.jump("Z")
+        settle()
+        val b = titles.indexOfFirst { jumpLetter(it.sortName!!) == "B" }
+        assertTrue(b < 60, "B is on the first page ($b)")
+        vm.jump("B")
+        settle()
+        assertEquals("grid:film-$b", focusedTag())
+        library.laterPages!!.complete(Unit)
+        settle()
+        assertEquals("grid:film-$b", focusedTag(), "the older Z jump took focus back")
+    }
+
+    // Finding 6: a failed rail read is asked again when the next page lands, instead of never.
+    @Test fun aFailedRailReadIsAskedAgainWithTheNextPage() {
+        library.failSortNames = 1
+        show()
+        compose.onNodeWithTag("grid:rail").assertDoesNotExist()
+        vm.nearEnd(vm.state.value.items.lastIndex)
+        settle()
+        assertEquals(2, library.sortNamesAsked)
+        compose.onNodeWithTag("grid:rail").assertIsDisplayed()
+    }
+
+    // Finding 5: with no cards (a failed first page) there is no rail to trap focus in.
+    @Test fun noRailBesideAFailedFirstPage() {
+        library.failItems = true
+        show()
+        assertEquals(1, library.sortNamesAsked)
+        compose.onNodeWithTag("grid:rail").assertDoesNotExist()
+    }
+
+    // Finding 7 / BROWSE-07: the count shows only while a card holds focus, and Down from the header after a new sort
+    // starts at the new list's first card.
+    @Test fun thePositionHidesOffTheCardsAndANewSortStartsAtTheTop() {
+        show()
+        press(Key.DirectionRight)
+        press(Key.DirectionDown)
+        assertEquals("grid:film-7", focusedTag())
+        press(Key.DirectionUp)
+        press(Key.DirectionUp)
+        assertTrue(!focusedTag().startsWith("grid:film-"), "focus is in the header: ${focusedTag()}")
+        compose.onNodeWithTag("grid:position").assertDoesNotExist()
+        vm.sort("SortName", true)
+        settle()
+        press(Key.DirectionDown)
+        assertEquals("grid:film-329", focusedTag())
+        assertEquals("1 / 330", position())
+    }
+
+    // Finding 10 / BROWSE-05: the rail is one tab stop; Tab from a letter leaves the rail rather than visiting the next.
+    @Test fun theRailIsOneTabStop() {
+        show()
+        repeat(6) { press(Key.DirectionRight) }
+        assertEquals("grid:rail:A", focusedTag())
+        press(Key.Tab)
+        assertTrue(!focusedTag().startsWith("grid:rail:"), "Tab stayed in the rail: ${focusedTag()}")
     }
 }

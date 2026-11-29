@@ -131,7 +131,7 @@ class CorpusVectorsTest {
                     "sync-source",
                     "sync-state"
                 ),
-            "grid-vectors" to setOf("grid-navigation", "home-browse", "search-presentation"),
+            "grid-vectors" to setOf("grid-navigation", "home-browse", "search-presentation", "browse-cards"),
             "live-vectors" to setOf("live-guide", "live-dvr", "live-source"),
             "android-native-vectors" to
                 setOf(

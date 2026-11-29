@@ -1174,12 +1174,18 @@ internal fun Pictureshow(
             }
         }
         composable(
-            "item?item={item}&liveRecording={liveRecording}",
+            "item?item={item}&liveRecording={liveRecording}&genre={genre}",
             arguments = listOf(
                 navArgument("item") { type = NavType.StringType },
                 navArgument("liveRecording") {
                     type = NavType.BoolType
                     defaultValue = false
+                },
+                // BROWSE-08: a genre card's page, the library narrowed to that genre.
+                navArgument("genre") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
                 }
             )
         ) { entry ->
@@ -1195,21 +1201,16 @@ internal fun Pictureshow(
                         ) ||
                     item.type in listOf("CollectionFolder", "BoxSet", "Folder")
                 ) {
-                    val vm: CatalogGridViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
-                    val screen by vm.state.collectAsStateWithLifecycle()
-                    var filtering by remember { mutableStateOf(false) }
-                    if (filtering) LibraryFilterEditor(screen, catalogService, vm::filter) { filtering = false }
-                    CatalogGrid(
-                        screen,
-                        { nav.navigate(if (it.type == "Photo") photoRoute(it, screen.sortBy, screen.descending) else itemRoute(it)) },
-                        vm::nearEnd,
-                        vm::sort,
-                        vm::retry,
-                        onFilters = { filtering = true },
-                        onDisplayList = vm::displayList,
-                        onClearFilters = { vm.filter(app.pictureshow.core.LibraryFilters()) },
-                        onJump = vm::jump,
-                        onJumpDone = vm::jumpDone
+                    TvLibraryPage(
+                        account,
+                        item,
+                        entry.arguments?.getString("genre"),
+                        catalog,
+                        catalogService,
+                        onOpen = { opened, screen ->
+                            nav.navigate(if (opened.type == "Photo") photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
+                        },
+                        onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) }
                     )
                 } else {
                     val vm: CatalogDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })

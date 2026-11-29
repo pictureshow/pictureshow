@@ -500,13 +500,25 @@ data class CatalogGridState(
 
 /** BROWSE-05: the rail shows under Name sort while the titles fall under at least two entries. */
 internal val CatalogGridState.railLetters: List<String>
-    get() = if (sortBy == "SortName" && railIds.size == railNames.size) {
-        app.pictureshow.core.letterJump(railNames, "").available.takeIf { it.size >= 2 }.orEmpty()
+    get() = if (railIds.size == railNames.size) {
+        app.pictureshow.core.letterJump(railNames, "").available.takeIf { app.pictureshow.core.letterRailShown(sortBy, it) }.orEmpty()
     } else {
         emptyList()
     }
 
-class CatalogGridViewModel(val account: Account, parent: MediaItem, private val session: CatalogSession) : ViewModel() {
+/**
+ * BROWSE-08: what a library page's grid lists beyond its parent. A tab or a genre page keeps its own saved sort under
+ * [preferenceKey]; [genre] narrows the titles without becoming a filter the viewer has to clear.
+ */
+data class GridScope(val preferenceKey: String? = null, val genre: String? = null, val boxSets: Boolean = false)
+
+class CatalogGridViewModel(
+    val account: Account,
+    parent: MediaItem,
+    private val session: CatalogSession,
+    private val scope: GridScope = GridScope()
+) : ViewModel() {
+    private val preferenceKey = scope.preferenceKey ?: parent.id
     private val mutableState = MutableStateFlow(CatalogGridState(account, parent))
     val state = mutableState.asStateFlow()
     private var job: Job? = null
@@ -515,6 +527,8 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
     private var generation = 0
     private var railJob: Job? = null
     private var railGeneration = -1
+    // The one letter jump in flight: a newer letter, a sort or a filter replaces it (review of Round 3, finding 4).
+    private var jumpJob: Job? = null
     private val refresher = CatalogCardRefresher(
         viewModelScope,
         account,
@@ -526,7 +540,7 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
 
     init {
         viewModelScope.launch {
-            val preferences = session.homePreferences.read(account).preferences.libraries[parent.id]
+            val preferences = session.homePreferences.read(account).preferences.libraries[preferenceKey]
             if (preferences != null && generation == 0) {
                 mutableState.update {
                     it.copy(sortBy = preferences.sortBy, descending = preferences.descending, list = preferences.list)
@@ -567,7 +581,7 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
     private fun saveDisplay() {
         val display = app.pictureshow.core.LibraryDisplay(state.value.sortBy, state.value.descending, state.value.list)
         viewModelScope.launch {
-            val saved = session.homePreferences.change(account) { it.copy(libraries = it.libraries + (state.value.parent.id to display)) }
+            val saved = session.homePreferences.change(account) { it.copy(libraries = it.libraries + (preferenceKey to display)) }
             mutableState.update { it.copy(preferenceStatus = saved.status) }
         }
     }
@@ -586,6 +600,8 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
     private fun restart(sortBy: String, descending: Boolean, filters: app.pictureshow.core.LibraryFilters) {
         generation++
         job?.cancel()
+        railJob?.cancel()
+        jumpJob?.cancel()
         refresher.cancel()
         offset = 0
         ended = false
@@ -610,18 +626,22 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
 
     private fun query(from: CatalogGridState, startIndex: Int, limit: Int) = BrowseQuery(
         parentId = from.parent.id,
-        includeItemTypes = when (from.parent.collectionType) {
-            "movies" -> "Movie"
-            "tvshows" -> "Series"
-            "boxsets" -> "BoxSet"
-            else -> null
+        includeItemTypes = if (scope.boxSets) {
+            "BoxSet"
+        } else {
+            when (from.parent.collectionType) {
+                "movies" -> "Movie"
+                "tvshows" -> "Series"
+                "boxsets" -> "BoxSet"
+                else -> null
+            }
         },
-        recursive = from.parent.collectionType in listOf("movies", "tvshows", "boxsets"),
+        recursive = scope.boxSets || from.parent.collectionType in listOf("movies", "tvshows", "boxsets"),
         sortBy = from.sortBy,
         descending = from.descending,
         startIndex = startIndex,
         limit = limit,
-        filters = from.filters
+        filters = if (scope.genre != null && from.filters.genre == null) from.filters.copy(genre = scope.genre) else from.filters
     )
 
     /**
@@ -636,7 +656,12 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
         val epoch = generation
         railJob = viewModelScope.launch {
             val result = session.call(account) { sortNames(account, query(before, 0, 0)) }
-            if (epoch != generation || result !is ClientResult.Success) return@launch
+            if (epoch != generation) return@launch
+            if (result !is ClientResult.Success) {
+                // A failed read leaves the rail owed: the next page that lands (a Retry, a scroll) asks again (finding 6).
+                railGeneration = -1
+                return@launch
+            }
             val titles = result.value.items
             mutableState.update { current ->
                 current.copy(railIds = titles.map(MediaItem::id), railNames = titles.map { it.sortName ?: it.name })
@@ -652,12 +677,13 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
         val current = state.value
         val index = app.pictureshow.core.letterJump(current.railNames, letter).index
         val target = current.railIds.getOrNull(index) ?: return
+        jumpJob?.cancel()
         if (current.items.any { it.id == target }) {
             mutableState.update { it.copy(jumpTarget = target) }
             return
         }
         val epoch = generation
-        viewModelScope.launch {
+        jumpJob = viewModelScope.launch {
             job?.join()
             var guard = 0
             while (epoch == generation && state.value.items.none { it.id == target } && !ended && guard++ < JUMP_PAGE_CAP) {
@@ -666,6 +692,7 @@ class CatalogGridViewModel(val account: Account, parent: MediaItem, private val 
                 job?.join()
                 if (state.value.error != null) return@launch
             }
+            currentCoroutineContext().ensureActive()
             if (epoch == generation && state.value.items.any { it.id == target }) {
                 mutableState.update { it.copy(jumpTarget = target) }
             }
