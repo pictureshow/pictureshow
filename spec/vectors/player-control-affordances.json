@@ -110,17 +110,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": [
-          "Pause",
-          "Audio",
-          "Subtitles",
-          "Chapters",
-          "Speed \u00b7 1.25\u00d7",
-          "Playback info",
-          "Watch together",
-          "Quality \u00b7 Auto",
-          "Stop"
-        ]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
       },
       "expected": {
         "minimumTargetDp": 48,

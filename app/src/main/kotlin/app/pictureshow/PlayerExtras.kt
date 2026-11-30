@@ -10,7 +10,9 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +57,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
@@ -135,14 +139,16 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
     val focusIndex = if (initialFocusReady) current else initialCurrent
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current)
     Column(
-        Modifier.background(Color(0xF510131C)).padding(32.dp).then(with(entry) { Modifier.entry(focusIndex) })
+        Modifier.fillMaxHeight().width(TV_CHAPTER_SHEET_WIDTH).background(TV_SHEET_COLOR)
+            .padding(horizontal = 20.dp, vertical = 28.dp).then(with(entry) { Modifier.entry(focusIndex) }),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             "Chapters",
             color = Color.White,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             // The window/pane announces Chapters; entry focus chooses the current row.
-            modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() }
+            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { hideFromAccessibility() }
         )
         LazyColumn(
             state = list,
@@ -150,13 +156,16 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                 isTraversalGroup = true
                 traversalIndex = 0f
             },
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(chapters) { index, chapter ->
                 Button(
-                    scale = playerButtonScale(),
+                    scale = ButtonDefaults.scale(focusedScale = 1f),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = tvSheetRowColors(),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     onClick = { onSeek(chapter.startMs) },
-                    modifier = Modifier.testTag("chapter:$index").semantics {
+                    modifier = Modifier.fillMaxWidth().height(TV_CHAPTER_ROW_HEIGHT).testTag("chapter:$index").semantics {
                         selected = index == focusIndex
                         traversalIndex =
                             if (index == focusIndex) -1f else 0f
@@ -168,15 +177,33 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                         }
                     )
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        chapter.imageTag?.let { tag ->
-                            AsyncImage(
-                                chapterImageUrl(account.server, itemId, index, tag),
-                                contentDescription = null,
-                                modifier = Modifier.width(128.dp).height(72.dp)
+                    val name = chapter.name.ifBlank { "Chapter ${index + 1}" }
+                    Row(
+                        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$name · ${playerTime(chapter.startMs)}" },
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TvSheetRadioDot(index == current)
+                        Box(
+                            Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(6.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                        ) {
+                            chapter.imageTag?.let { tag ->
+                                AsyncImage(
+                                    chapterImageUrl(account.server, itemId, index, tag),
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                playerTime(chapter.startMs),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalContentColor.current.copy(alpha = 0.7f)
                             )
                         }
-                        Text("${chapter.name.ifBlank { "Chapter ${index + 1}" }} · ${playerTime(chapter.startMs)}")
                     }
                 }
             }

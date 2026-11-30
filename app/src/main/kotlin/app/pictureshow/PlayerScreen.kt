@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -207,6 +208,8 @@ internal fun PlayerItemScreen(
     var extraPanel by remember { mutableStateOf<String?>(null) }
     // SUB-DL: the Download subtitles panel, opened from the Subtitles chooser.
     var subtitleDownloadOpen by remember { mutableStateOf(false) }
+    // PLAY-11: Subtitle delay, its own sheet opened from the Subtitles sheet.
+    var subtitleDelayOpen by remember { mutableStateOf(false) }
     val foreground by output.foreground.collectAsState()
     val pauseIntent by output.pauseIntent.collectAsState()
     val setupError by host::setupError
@@ -253,15 +256,22 @@ internal fun PlayerItemScreen(
     val qualityFocus = remember { FocusRequester() }
     val syncFocus = remember { FocusRequester() }
     val stopFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
+    val rewindFocus = remember { FocusRequester() }
+    val forwardFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
     // PLAY-03 (TV review T-3): a viewer who brings the controls back soon after they hid returns to the action they were on.
     val lastAction = remember { PlayerLastAction<FocusRequester>() }
     val remembersAction: (FocusRequester) -> Modifier = { requester ->
         Modifier.focusRequester(requester).onFocusChanged { if (it.isFocused) lastAction.focused(requester) }
     }
     var preferLastAction by remember { mutableStateOf(false) }
-    fun extraPanelFocus(title: String?) = when (title) {
-        "Playback speed" -> speedFocus
-        "Quality" -> qualityFocus
+
+    // VOD reaches Speed, Quality, Playback info and Watch together through the settings sheet, so they return there.
+    fun extraPanelFocus(title: String?) = when {
+        !host.isLive -> moreFocus
+        title == "Playback speed" -> speedFocus
+        title == "Quality" -> qualityFocus
         else -> infoFocus
     }
     fun openExtraPanel(title: String, opener: FocusRequester) {
@@ -313,6 +323,7 @@ internal fun PlayerItemScreen(
             speedFocus -> "player:speed"
             infoFocus -> "player:info"
             qualityFocus -> "player:quality"
+            moreFocus -> "player:more"
             else -> null
         }
     }
@@ -756,13 +767,36 @@ internal fun PlayerItemScreen(
                 shown = player != null && foreground && !state.preparing && error == null && !switching,
                 modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = TV_PLAYER_SIDE_INSET, vertical = 36.dp)
             )
+            // Status notices are brief toasts at the top, never a sentence under the controls.
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TvPlayerToast(
+                    host.adaptiveQualityNotice.takeUnless { state.preparing || offline != null || error != null || switching },
+                    tag = "player:quality-notice",
+                    durationMs = 8_000
+                )
+                TvPlayerToast(
+                    state.reportError?.takeIf { error == null }?.let { "Could not save progress: $it" },
+                    tag = "player:report-error",
+                    durationMs = 8_000
+                )
+            }
             if (switching) PlaybackStatus("Starting next episode…", Modifier.align(Alignment.Center))
             if (ended && (nextLookup == null || nextLookup?.result is ClientResult.Failure) && !exitRequested && !switching) {
                 PlaybackStatus("Finding next episode…", Modifier.align(Alignment.Center))
             }
             val preparingShown = state.preparing && !state.bufferingSlow && setupError == null && !switching
             // Waiting for data after the picture started (a seek, a slow stretch) shows a spinner, never a silent freeze.
-            val rebuffering = playback.buffering && !state.preparing && !state.bufferingSlow && error == null && !switching && !ended
+            val rebuffering = playerRebuffering(
+                playback.buffering,
+                hasPlayer = player != null,
+                preparing = state.preparing,
+                slow = state.bufferingSlow,
+                blocked = error != null || switching || ended || exitRequested
+            )
             // A start that stalls gets a spinner after 2 s; a normal start never draws one, because the animation took
             // 1-1.5 s off a CPU-rendered device's start-up (leg 194). A wait for data mid-play gets one after 500 ms.
             val preparingSpinner = rememberAfterDelay(preparingShown, PLAYER_PREPARING_INDICATOR_DELAY_MS)
@@ -843,19 +877,32 @@ internal fun PlayerItemScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        Text(
-                            if (host.isLive) host.liveProgram?.name ?: item.name else item.name,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).then(
+                        val (heading, subline) = if (host.isLive) (host.liveProgram?.name ?: item.name) to null else playerTitleLines(item)
+                        Column(
+                            Modifier.weight(1f).then(
                                 if (restoringSeekFocus || openerReturnTag != null) {
                                     Modifier.clearAndSetSemantics { hideFromAccessibility() }
                                 } else {
                                     Modifier
                                 }
                             )
-                        )
+                        ) {
+                            Text(
+                                heading,
+                                style = if (host.isLive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            subline?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFFB8BFCE),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                         if (!host.isLive && !ended) {
                             val endsAt = SeekSteps.endsAtEpochMs(
                                 System.currentTimeMillis(),
@@ -918,179 +965,273 @@ internal fun PlayerItemScreen(
                             seekOpen = true
                         }
                     )
-                    // Keep every direct opener composed; native focus scrolls and the passive cue exposes overflow.
-                    TvPlayerActions(
-                        modifier = Modifier.then(
-                            if (restoringSeekFocus) {
-                                Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
-                            } else {
-                                Modifier
-                            }
-                        ),
-                        verticalAlignment = if (host.isLive) Alignment.CenterVertically else Alignment.Top
-                    ) {
-                        PlaybackToggle(
-                            paused,
-                            primaryAction != "pause",
-                            remembersAction(playFocus).then(readerOpenerOnly("player:play"))
-                                .then(
-                                    if (host.isLive) {
-                                        Modifier.width(liveControlWidth()).heightIn(min = 48.dp).align(Alignment.CenterVertically)
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            ended,
-                            enabled = primaryEnabled,
-                            liveStyle = host.isLive,
-                            primaryState = primaryState,
-                            actionLabel = primaryLabel
+                    if (host.isLive) {
+                        // Keep every direct opener composed; native focus scrolls and the passive cue exposes overflow.
+                        TvPlayerActions(
+                            modifier = Modifier.then(
+                                if (restoringSeekFocus) {
+                                    Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                            verticalAlignment = if (host.isLive) Alignment.CenterVertically else Alignment.Top
                         ) {
-                            val pending = deferredNext
-                            if (pending != null) finish(pending) else host.player?.performTouchPrimaryAction(host.sync)
-                            interaction++
-                        }
-                        if (host.isLive) {
-                            Box(Modifier.align(Alignment.CenterVertically).wholePlayerActionPaint()) {
-                                PlayerLiveEdgeChip(host.liveWindow, position, host.liveBufferExpired, paused) {
-                                    host.goLive()
-                                    if (!accessibleControls) playFocus.requestFocus()
+                            PlaybackToggle(
+                                paused,
+                                primaryAction != "pause",
+                                remembersAction(playFocus).then(readerOpenerOnly("player:play"))
+                                    .then(
+                                        if (host.isLive) {
+                                            Modifier.width(liveControlWidth()).heightIn(min = 48.dp).align(Alignment.CenterVertically)
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                ended,
+                                enabled = primaryEnabled,
+                                liveStyle = host.isLive,
+                                primaryState = primaryState,
+                                actionLabel = primaryLabel
+                            ) {
+                                val pending = deferredNext
+                                if (pending != null) finish(pending) else host.player?.performTouchPrimaryAction(host.sync)
+                                interaction++
+                            }
+                            if (host.isLive) {
+                                Box(Modifier.align(Alignment.CenterVertically).wholePlayerActionPaint()) {
+                                    PlayerLiveEdgeChip(host.liveWindow, position, host.liveBufferExpired, paused) {
+                                        host.goLive()
+                                        if (!accessibleControls) playFocus.requestFocus()
+                                    }
                                 }
                             }
-                        }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("audio"),
-                            onClick = {
-                                chooserRequest = PlayerTrackChooserRequest(
-                                    MediaStreamType.Audio,
-                                    trackMenus,
-                                    state.decision == null,
-                                    trackMenus.menus != null && state.decision != null,
-                                    state.audioIndex
-                                )
-                            },
-                            modifier = remembersAction(audioFocus).then(readerOpenerOnly("player:audio"))
-                        ) { Text("Audio", maxLines = 1, softWrap = false) }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("cc"),
-                            onClick = {
-                                chooserRequest = PlayerTrackChooserRequest(
-                                    MediaStreamType.Subtitle,
-                                    trackMenus,
-                                    state.decision == null,
-                                    trackMenus.menus != null && state.decision != null,
-                                    state.subtitleIndex
-                                )
-                            },
-                            modifier = remembersAction(subtitleFocus).then(readerOpenerOnly("player:subtitles"))
-                        ) {
-                            Text("Subtitles", maxLines = 1, softWrap = false)
-                        }
-                        if (metadata.chapters.isNotEmpty()) {
                             PlayerActionButton(
                                 liveStyle = host.isLive,
                                 scale = playerButtonScale(),
-                                icon = if (host.isLive) null else playerActionIcon("chapters"),
+                                icon = if (host.isLive) null else playerActionIcon("audio"),
                                 onClick = {
-                                    chaptersOpen = true
-                                    seekPreview = null
+                                    chooserRequest = PlayerTrackChooserRequest(
+                                        MediaStreamType.Audio,
+                                        trackMenus,
+                                        state.decision == null,
+                                        trackMenus.menus != null && state.decision != null,
+                                        state.audioIndex
+                                    )
                                 },
-                                modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
+                                modifier = remembersAction(audioFocus).then(readerOpenerOnly("player:audio"))
+                            ) { Text("Audio", maxLines = 1, softWrap = false) }
+                            PlayerActionButton(
+                                liveStyle = host.isLive,
+                                scale = playerButtonScale(),
+                                icon = if (host.isLive) null else playerActionIcon("cc"),
+                                onClick = {
+                                    chooserRequest = PlayerTrackChooserRequest(
+                                        MediaStreamType.Subtitle,
+                                        trackMenus,
+                                        state.decision == null,
+                                        trackMenus.menus != null && state.decision != null,
+                                        state.subtitleIndex
+                                    )
+                                },
+                                modifier = remembersAction(subtitleFocus).then(readerOpenerOnly("player:subtitles"))
                             ) {
-                                Text("Chapters", maxLines = 1, softWrap = false)
+                                Text("Subtitles", maxLines = 1, softWrap = false)
+                            }
+                            if (metadata.chapters.isNotEmpty()) {
+                                PlayerActionButton(
+                                    liveStyle = host.isLive,
+                                    scale = playerButtonScale(),
+                                    icon = if (host.isLive) null else playerActionIcon("chapters"),
+                                    onClick = {
+                                        chaptersOpen = true
+                                        seekPreview = null
+                                    },
+                                    modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
+                                ) {
+                                    Text("Chapters", maxLines = 1, softWrap = false)
+                                }
+                            }
+                            PlayerActionButton(
+                                liveStyle = host.isLive,
+                                scale = playerButtonScale(),
+                                icon = if (host.isLive) null else playerActionIcon("speed"),
+                                onClick = {
+                                    openExtraPanel("Playback speed", speedFocus)
+                                },
+                                modifier = remembersAction(speedFocus).testTag("player:speed").then(readerOpenerOnly("player:speed"))
+                                    .playerTouchClick {
+                                        openExtraPanel("Playback speed", speedFocus)
+                                    }
+                            ) {
+                                Text(
+                                    "Speed · ${app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed)}",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            PlayerActionButton(
+                                liveStyle = host.isLive,
+                                scale = playerButtonScale(),
+                                icon = if (host.isLive) null else playerActionIcon("info"),
+                                onClick = {
+                                    openExtraPanel("Playback info", infoFocus)
+                                },
+                                modifier = remembersAction(infoFocus).testTag("player:info").then(readerOpenerOnly("player:info"))
+                                    .playerTouchClick { openExtraPanel("Playback info", infoFocus) }
+                            ) {
+                                Text("Playback info", maxLines = 1, softWrap = false)
+                            }
+                            PlayerActionButton(
+                                liveStyle = host.isLive,
+                                scale = playerButtonScale(),
+                                icon = if (host.isLive) null else playerActionIcon("syncplay"),
+                                onClick = {
+                                    host.sync?.show()
+                                },
+                                modifier = remembersAction(syncFocus).testTag("player:syncplay")
+                            ) {
+                                Text(androidx.compose.ui.res.stringResource(R.string.sync_title), maxLines = 1, softWrap = false)
+                            }
+                            PlayerActionButton(
+                                liveStyle = host.isLive,
+                                scale = playerButtonScale(),
+                                icon = if (host.isLive) null else playerActionIcon("quality"),
+                                onClick = {
+                                    openExtraPanel("Quality", qualityFocus)
+                                    interaction++
+                                },
+                                modifier = remembersAction(qualityFocus).testTag("player:quality").then(readerOpenerOnly("player:quality"))
+                                    .playerTouchClick {
+                                        if (offline == null &&
+                                            !state.preparing &&
+                                            state.decision != null
+                                        ) {
+                                            openExtraPanel("Quality", qualityFocus)
+                                        }
+                                    },
+                                enabled = offline == null && !state.preparing && state.decision != null
+                            ) {
+                                Text(
+                                    "Quality · ${if (offline != null) "Download" else host.qualityLabel}",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            PlayerActionButton(
+                                liveStyle = host.isLive,
+                                scale = playerButtonScale(),
+                                icon = if (host.isLive) null else playerActionIcon("stop"),
+                                onClick = { finish(reason = "stop-button") },
+                                modifier = remembersAction(stopFocus).then(readerOpenerOnly("player:stop"))
+                            ) {
+                                Text("Stop", maxLines = 1, softWrap = false)
                             }
                         }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("speed"),
-                            onClick = {
-                                openExtraPanel("Playback speed", speedFocus)
-                            },
-                            modifier = remembersAction(speedFocus).testTag("player:speed").then(readerOpenerOnly("player:speed"))
-                                .playerTouchClick {
-                                    openExtraPanel("Playback speed", speedFocus)
-                                }
-                        ) {
-                            Text(
-                                "Speed · ${app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed)}",
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("info"),
-                            onClick = {
-                                openExtraPanel("Playback info", infoFocus)
-                            },
-                            modifier = remembersAction(infoFocus).testTag("player:info").then(readerOpenerOnly("player:info"))
-                                .playerTouchClick { openExtraPanel("Playback info", infoFocus) }
-                        ) {
-                            Text("Playback info", maxLines = 1, softWrap = false)
-                        }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("syncplay"),
-                            onClick = {
-                                host.sync?.show()
-                            },
-                            modifier = remembersAction(syncFocus).testTag("player:syncplay")
-                        ) {
-                            Text(androidx.compose.ui.res.stringResource(R.string.sync_title), maxLines = 1, softWrap = false)
-                        }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("quality"),
-                            onClick = {
-                                openExtraPanel("Quality", qualityFocus)
-                                interaction++
-                            },
-                            modifier = remembersAction(qualityFocus).testTag("player:quality").then(readerOpenerOnly("player:quality"))
-                                .playerTouchClick {
-                                    if (offline == null &&
-                                        !state.preparing &&
-                                        state.decision != null
-                                    ) {
-                                        openExtraPanel("Quality", qualityFocus)
-                                    }
-                                },
-                            enabled = offline == null && !state.preparing && state.decision != null
-                        ) {
-                            Text(
-                                "Quality · ${if (offline != null) "Download" else host.qualityLabel}",
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        PlayerActionButton(
-                            liveStyle = host.isLive,
-                            scale = playerButtonScale(),
-                            icon = if (host.isLive) null else playerActionIcon("stop"),
-                            onClick = { finish(reason = "stop-button") },
-                            modifier = remembersAction(stopFocus).then(readerOpenerOnly("player:stop"))
-                        ) {
-                            Text("Stop", maxLines = 1, softWrap = false)
-                        }
-                    }
-                    val qualityNotice = if (offline !=
-                        null
-                    ) {
-                        "Quality is fixed for this download."
                     } else {
-                        host.adaptiveQualityNotice.takeUnless { state.preparing }
+                        TvVodControlRow(
+                            modifier = if (restoringSeekFocus) {
+                                Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
+                            } else {
+                                Modifier
+                            },
+                            start = {
+                                TvChromeButton(
+                                    tvIcon("settings"),
+                                    "Playback settings",
+                                    onClick = { openExtraPanel("Playback settings", moreFocus) },
+                                    modifier = remembersAction(moreFocus).testTag("player:more").then(readerOpenerOnly("player:more"))
+                                        .playerTouchClick { openExtraPanel("Playback settings", moreFocus) }
+                                )
+                            },
+                            center = {
+                                TvChromeButton(
+                                    playerActionIcon("back10"),
+                                    "Back 10 seconds",
+                                    onClick = {
+                                        seek(-10_000)
+                                        interaction++
+                                    },
+                                    modifier = remembersAction(rewindFocus).testTag("player:rewind"),
+                                    caption = false
+                                )
+                                PlaybackToggle(
+                                    paused,
+                                    primaryAction != "pause",
+                                    remembersAction(playFocus).then(readerOpenerOnly("player:play")),
+                                    ended,
+                                    enabled = primaryEnabled,
+                                    primaryState = primaryState,
+                                    actionLabel = primaryLabel
+                                ) {
+                                    val pending = deferredNext
+                                    if (pending != null) finish(pending) else host.player?.performTouchPrimaryAction(host.sync)
+                                    interaction++
+                                }
+                                TvChromeButton(
+                                    playerActionIcon("forward10"),
+                                    "Forward 10 seconds",
+                                    onClick = {
+                                        seek(10_000)
+                                        interaction++
+                                    },
+                                    modifier = remembersAction(forwardFocus).testTag("player:forward"),
+                                    caption = false
+                                )
+                                val next = nextEpisode
+                                if (next != null && host.sync?.participating != true) {
+                                    TvChromeButton(
+                                        touchActionIcon("next"),
+                                        "Next episode",
+                                        onClick = { finish(next) },
+                                        modifier = remembersAction(nextFocus).testTag("player:next"),
+                                        caption = false
+                                    )
+                                }
+                            },
+                            end = {
+                                if (metadata.chapters.isNotEmpty()) {
+                                    TvChromeButton(
+                                        playerActionIcon("chapters"),
+                                        "Chapters",
+                                        onClick = {
+                                            chaptersOpen = true
+                                            seekPreview = null
+                                        },
+                                        modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
+                                    )
+                                }
+                                TvChromeButton(
+                                    playerActionIcon("cc"),
+                                    "Subtitles",
+                                    onClick = {
+                                        chooserRequest = PlayerTrackChooserRequest(
+                                            MediaStreamType.Subtitle,
+                                            trackMenus,
+                                            state.decision == null,
+                                            trackMenus.menus != null && state.decision != null,
+                                            state.subtitleIndex
+                                        )
+                                    },
+                                    modifier = remembersAction(subtitleFocus).then(readerOpenerOnly("player:subtitles"))
+                                )
+                                TvChromeButton(
+                                    playerActionIcon("audio"),
+                                    "Audio",
+                                    onClick = {
+                                        chooserRequest = PlayerTrackChooserRequest(
+                                            MediaStreamType.Audio,
+                                            trackMenus,
+                                            state.decision == null,
+                                            trackMenus.menus != null && state.decision != null,
+                                            state.audioIndex
+                                        )
+                                    },
+                                    modifier = remembersAction(audioFocus).then(readerOpenerOnly("player:audio"))
+                                )
+                            }
+                        )
                     }
-                    qualityNotice?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("player:quality-notice"))
-                    }
-                    state.reportError?.let { Text("Could not save progress: $it") }
                 }
             }
             if (backExitHint && !controlsVisible && error == null && !switching && !accessibleControls) {
@@ -1266,19 +1407,68 @@ internal fun PlayerItemScreen(
                         if (type == MediaStreamType.Subtitle) {
                             val burnedIn = streams.firstOrNull { it.index == selected }?.deliveryMethod ==
                                 app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode
-                            if (burnedIn) {
-                                Text("These subtitles are burned into the video. Timing and appearance cannot be changed during playback.")
-                            }
-                            SubtitleDelayControls(subtitleDelayMs, !burnedIn) {
-                                subtitleDelayMs = it
-                                output.setSubtitleDelayMs(it)
-                            }
-                            if (offersDownload) {
-                                Button(onClick = openDownload, modifier = Modifier.testTag("player:subtitle-download")) {
-                                    Text(stringResource(R.string.subtitle_download_open))
+                            // PLAY-11: delay is its own small sheet; burned-in subtitles say in one line why it can't change.
+                            if (selected != null && selected >= 0) {
+                                TvSheetLinkRow(
+                                    "Subtitle delay",
+                                    {
+                                        close {
+                                            closeChooser()
+                                            subtitleDelayOpen = true
+                                        }
+                                    },
+                                    Modifier.testTag("player:subtitle-delay"),
+                                    value = if (burnedIn) null else subtitleDelayValue(subtitleDelayMs),
+                                    enabled = !burnedIn
+                                )
+                                if (burnedIn) {
+                                    Text(
+                                        app.pictureshow.core.playback.SubtitleTiming.BURNED_IN,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFB8BFCE),
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    )
                                 }
                             }
+                            if (offersDownload) {
+                                TvSheetLinkRow(
+                                    stringResource(R.string.subtitle_download_open),
+                                    openDownload,
+                                    Modifier.testTag("player:subtitle-download")
+                                )
+                            }
                         }
+                    }
+                }
+            }
+            if (subtitleDelayOpen && error == null && !switching && !exitRequested) {
+                val closeDelay: () -> Unit = {
+                    subtitleDelayOpen = false
+                    returnFocus = subtitleFocus
+                }
+                PlayerPanel("Subtitle delay", closeDelay, scrollable = false) {
+                    val first = remember { FocusRequester() }
+                    Column(
+                        Modifier.fillMaxHeight().width(TV_SHEET_WIDTH).background(TV_SHEET_COLOR)
+                            .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup()
+                            .focusProperties { onEnter = { first.requestFocus() } }
+                    ) {
+                        Text(
+                            "Subtitle delay",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(start = 12.dp, bottom = 24.dp).clearAndSetSemantics { hideFromAccessibility() }
+                        )
+                        Box(Modifier.focusRequester(first).focusGroup()) {
+                            SubtitleDelayControls(subtitleDelayMs, true) {
+                                subtitleDelayMs = it
+                                output.setSubtitleDelayMs(it)
+                                interaction++
+                            }
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        first.requestFocus()
                     }
                 }
             }
@@ -1322,7 +1512,30 @@ internal fun PlayerItemScreen(
                 extraPanel = null
                 returnFocus = extraPanelFocus(title)
             }
-            if (title == "Quality") {
+            if (title == "Playback settings") {
+                PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
+                    TvPlaybackSettingsSheet(
+                        speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed),
+                        quality = if (offline != null) "Download" else host.qualityLabel,
+                        qualityDetail = if (offline != null) "Quality is fixed for this download." else null,
+                        qualityEnabled = offline == null && !state.preparing && state.decision != null,
+                        watchTogether = androidx.compose.ui.res.stringResource(R.string.sync_title),
+                        onSpeed = { extraPanel = "Playback speed" },
+                        onQuality = {
+                            extraPanel = "Quality"
+                            interaction++
+                        },
+                        onInfo = { extraPanel = "Playback info" },
+                        onWatchTogether = {
+                            close {
+                                dismiss()
+                                host.sync?.show()
+                            }
+                        },
+                        onStop = { finish(reason = "stop-button") }
+                    )
+                }
+            } else if (title == "Quality") {
                 PlayerQualityMenu(host.qualityOverrideMbps, host.automaticQualityContext, host.adaptiveQualityNotice, false, {
                     if (!exitRequested && !switching && offline == null) {
                         host.setQualityOverride(it)
@@ -1374,6 +1587,16 @@ internal fun PlayerItemScreen(
             }
         }
     })
+}
+
+/** The player's quiet title: a series name over "S1 · E2 · Episode", or a film's name over its year. */
+internal fun playerTitleLines(item: MediaItem): Pair<String, String?> {
+    val series = item.seriesName?.takeIf { it.isNotBlank() && item.type == "Episode" }
+    if (series != null) {
+        val number = listOfNotNull(item.parentIndexNumber?.let { "S$it" }, item.indexNumber?.let { "E$it" }).joinToString(" · ")
+        return series to listOf(number, item.name).filter(String::isNotBlank).joinToString(" · ")
+    }
+    return item.name to item.productionYear?.toString()
 }
 
 internal fun playerTime(milliseconds: Long): String {
@@ -1474,10 +1697,10 @@ internal const val PLAYER_PREPARING_INDICATOR_DELAY_MS = 2_000L
 
 /** True once [active] has held for [delayMs] without a break; false again as soon as it stops. */
 @Composable
-private fun rememberAfterDelay(active: Boolean, delayMs: Long): Boolean {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(active) {
-        shown = false
+internal fun rememberAfterDelay(active: Boolean, delayMs: Long): Boolean {
+    // Keyed so a new wait starts unshown in the same composition: a stale "shown" from the previous wait never flashes.
+    var shown by remember(active, delayMs) { mutableStateOf(false) }
+    LaunchedEffect(active, delayMs) {
         if (active) {
             delay(delayMs)
             shown = true
@@ -1485,6 +1708,13 @@ private fun rememberAfterDelay(active: Boolean, delayMs: Long): Boolean {
     }
     return active && shown
 }
+
+/**
+ * The mid-play wait spinner's condition. No player means the stream is gone (exit or a switch), not a wait for data,
+ * and an exit in progress never shows one over the closing screen.
+ */
+internal fun playerRebuffering(buffering: Boolean, hasPlayer: Boolean, preparing: Boolean, slow: Boolean, blocked: Boolean): Boolean =
+    buffering && hasPlayer && !preparing && !slow && !blocked
 
 @Composable
 internal fun PlayerWaitIndicator(modifier: Modifier = Modifier) {

@@ -357,6 +357,61 @@
       "expected": true
     },
     {
+      "id": "playback-settings.quality.shortage-start-continues",
+      "operation": "quality-shortage-start",
+      "description": "The previous sample was already short of data 1 s ago: the shortage began then.",
+      "input": {
+        "previousSampleMs": 0,
+        "previousBufferedAheadMs": 4000,
+        "nowMs": 1000
+      },
+      "expected": 0
+    },
+    {
+      "id": "playback-settings.quality.shortage-start-after-healthy",
+      "operation": "quality-shortage-start",
+      "description": "The previous sample had a full buffer: the shortage starts now, not at that sample.",
+      "input": {
+        "previousSampleMs": 0,
+        "previousBufferedAheadMs": 40000,
+        "nowMs": 15000
+      },
+      "expected": 15000
+    },
+    {
+      "id": "playback-settings.quality.shortage-start-at-threshold",
+      "operation": "quality-shortage-start",
+      "description": "Exactly 5 s ahead is not short of data.",
+      "input": {
+        "previousSampleMs": 7000,
+        "previousBufferedAheadMs": 5000,
+        "nowMs": 8000
+      },
+      "expected": 8000
+    },
+    {
+      "id": "playback-settings.quality.shortage-start-after-gap",
+      "operation": "quality-shortage-start",
+      "description": "Short of data, but 15 s ago (a pause or idle reads): the gap is not counted.",
+      "input": {
+        "previousSampleMs": 0,
+        "previousBufferedAheadMs": 4000,
+        "nowMs": 15000
+      },
+      "expected": 15000
+    },
+    {
+      "id": "playback-settings.quality.shortage-start-gap-limit",
+      "operation": "quality-shortage-start",
+      "description": "5 s since a short sample still counts from it.",
+      "input": {
+        "previousSampleMs": 0,
+        "previousBufferedAheadMs": 4000,
+        "nowMs": 5000
+      },
+      "expected": 0
+    },
+    {
       "id": "playback-settings.resume.clamp-zero",
       "operation": "resume-position",
       "input": {

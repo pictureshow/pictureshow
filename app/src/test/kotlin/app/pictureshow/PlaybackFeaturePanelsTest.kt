@@ -85,7 +85,7 @@ class PlaybackFeaturePanelsTest {
             }
         }
         listOf(50, 75, 100, 125, 150, 175, 200).forEach {
-            compose.onNodeWithTag("track:$it").assertIsDisplayed().assertHeightIsEqualTo(40.dp)
+            compose.onNodeWithTag("track:$it").assertIsDisplayed().assertHeightIsEqualTo(TV_SHEET_ROW_HEIGHT)
         }
         compose.onNodeWithTag("track:150").assertIsFocused().assertIsSelected()
         compose.onRoot().performKeyInput {

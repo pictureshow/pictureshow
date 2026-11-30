@@ -193,6 +193,10 @@ internal class PlaybackHostState(
         configuredQualityBitrate,
         reducedStreamBitrate ?: app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
     )
+
+    /** PLAY-26: a paused viewer's reads say nothing about the connection; the next sample starts a fresh baseline. */
+    fun interruptQualitySamples() = qualityGuard.interrupt()
+
     fun resetAutomaticQuality() {
         estimatedBandwidth = null
         reducedStreamBitrate = null
@@ -220,7 +224,12 @@ internal class PlaybackHostState(
         positionMs: Long = 0,
         speed: Float = 1f
     ) {
-        if (!localPreferences.tuning.autoAdjustQuality || qualityOverrideMbps != null || state.preparing || atEnd) return
+        if (!localPreferences.tuning.autoAdjustQuality || qualityOverrideMbps != null || atEnd) return
+        if (state.preparing) {
+            qualityGuard.interrupt()
+            return
+        }
+        val streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
         val lower = qualityGuard.reduction(
             effectiveSettings.maxStreamingBitrate,
             estimate,
@@ -229,13 +238,16 @@ internal class PlaybackHostState(
             bufferedPositionMs,
             positionMs,
             speed
-        ) ?: return
-        val cap = localPreferences.tuning.bitrate(localPreferences.bitrateMbps, network, lower)
-        val streamBitrate = app.pictureshow.core.playback.PlaybackInformation.streamBitrate(state.decision)
-        if (!app.pictureshow.core.playback.PlaybackNetworkPolicy.reroutes(cap, lower, streamBitrate)) {
-            PlaybackDiagnostics.write("quality-keep estimate=$lower stream=$streamBitrate cap=$cap network=${network.name}")
-            return
-        }
+        ) { proposed ->
+            val proposedCap = localPreferences.tuning.bitrate(localPreferences.bitrateMbps, network, proposed)
+            app.pictureshow.core.playback.PlaybackNetworkPolicy.reroutes(proposedCap, proposed, streamBitrate).also {
+                if (!it) {
+                    PlaybackDiagnostics.write(
+                        "quality-keep estimate=$proposed stream=$streamBitrate cap=$proposedCap network=${network.name}"
+                    )
+                }
+            }
+        } ?: return
         reducedStreamBitrate = streamBitrate
         estimatedBandwidth = lower
         PlaybackDiagnostics.write(
@@ -763,14 +775,18 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 }
                 output.onBandwidthEstimate = { estimate, bytes ->
                     val active = output.player.value
-                    bandwidthSample(
-                        estimate,
-                        bytes,
-                        android.os.SystemClock.elapsedRealtime(),
-                        active?.bufferedPosition,
-                        active?.currentPosition ?: 0L,
-                        active?.playbackParameters?.speed ?: 1f
-                    )
+                    if (active != null && !active.playWhenReady) {
+                        interruptQualitySamples()
+                    } else {
+                        bandwidthSample(
+                            estimate,
+                            bytes,
+                            android.os.SystemClock.elapsedRealtime(),
+                            active?.bufferedPosition,
+                            active?.currentPosition ?: 0L,
+                            active?.playbackParameters?.speed ?: 1f
+                        )
+                    }
                 }
                 reportScope.launch {
                     session.state.collect { value ->

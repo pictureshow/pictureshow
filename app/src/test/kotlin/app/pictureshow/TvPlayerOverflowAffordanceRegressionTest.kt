@@ -449,9 +449,29 @@ class TvPlayerOverflowAffordanceRegressionTest {
         launch(c)
         val names = labels(c)
         requestFocus(action(names.first()))
-        wholeFocusedLabel(c, names.first())
         val row = generateSequence(action(names.first()).fetchSemanticsNode().parent) { it.parent }
-            .first { it.config.contains(SemanticsProperties.HorizontalScrollAxisRange) }
+            .firstOrNull { it.config.contains(SemanticsProperties.HorizontalScrollAxisRange) }
+        if (row == null) {
+            // Round 4 VOD row: nothing scrolls, so every action and its focus caption must be whole in the window.
+            names.forEachIndexed { index, label ->
+                if (index > 0) action(names[index - 1]).performKeyInput { pressKey(Key.DirectionRight) }
+                settle()
+                wholeFocusedTarget(c, action(label))
+                compose.onAllNodesWithTag("player:caption", useUnmergedTree = true).fetchSemanticsNodes().forEach {
+                    val b = it.boundsInRoot
+                    assertTrue(b.left >= 0f && b.right <= window.width && b.bottom <= window.height, "Caption whole: $label $b")
+                }
+            }
+            for (index in names.lastIndex downTo 1) {
+                action(names[index]).performKeyInput { pressKey(Key.DirectionLeft) }
+                settle()
+                wholeFocusedTarget(c, action(names[index - 1]))
+            }
+            assertEquals(c.metric("groupCommands").toInt(), transportSent().size, "Traversal sends no transport")
+            assertEquals(c.metric("exitCalls").toInt(), exitCalls)
+            return
+        }
+        wholeFocusedLabel(c, names.first())
         val range = row.config[SemanticsProperties.HorizontalScrollAxisRange]
         val overflows = range.maxValue() > 0f
         val start = range.value()

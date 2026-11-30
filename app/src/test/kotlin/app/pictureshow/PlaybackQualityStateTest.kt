@@ -103,18 +103,99 @@ class PlaybackQualityStateTest {
 
             // Short of data for 12 s, but 8 Mbps carries a 5.7 Mbps file with the 20% margin: ladder rounding alone doesn't restart it.
             host.resetAutomaticQuality()
-            for (step in 0L..12L) host.bandwidthSample(8_000_000, 262_144, 20_000 + step * 1_000, 30_000 + step * 200, 27_000 + step * 900)
+            for (step in 0L..12L) host.bandwidthSample(8_000_000, 262_144, 20_000 + step * 1_000, 30_000 + step * 200, 27_000 + step * 150)
             assertNull(host.estimatedBandwidth)
             assertNull(host.adaptiveQualityNotice)
 
             // Short of data at 4 Mbps really can't carry it: under 10 s short of data rides out; the 10th second lowers it.
             host.resetAutomaticQuality()
-            for (step in 0L..9L) host.bandwidthSample(4_000_000, 262_144, 40_000 + step * 1_000, 50_000 + step * 300, 47_000 + step * 900)
+            for (step in 0L..9L) host.bandwidthSample(4_000_000, 262_144, 40_000 + step * 1_000, 50_000 + step * 300, 47_000 + step * 250)
             assertNull(host.estimatedBandwidth)
             assertNull(host.adaptiveQualityNotice)
-            host.bandwidthSample(4_000_000, 262_144, 50_000, 53_000, 56_000)
+            host.bandwidthSample(4_000_000, 262_144, 50_000, 53_000, 49_500)
             assertEquals(4_000_000, host.effectiveSettings.maxStreamingBitrate)
             assertEquals("Lowered to 4 Mbps because the connection slowed. Choose Quality → Auto to try again.", host.adaptiveQualityNotice)
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
+    private fun PlaybackHostState.playHomeFilm(bitrate: Int) {
+        network = PlaybackNetwork.Home
+        stateSource = androidx.compose.runtime.mutableStateOf(
+            PlaybackState(
+                preparing = false,
+                decision = app.pictureshow.core.playback.PlayDecision(
+                    "item",
+                    app.pictureshow.core.playback.MediaSourceInfo(bitrate = bitrate),
+                    app.pictureshow.core.playback.PlayMethod.DirectPlay,
+                    "https://example.test/film",
+                    emptyMap(),
+                    null
+                )
+            )
+        )
+    }
+
+    /**
+     * Review r3 finding 2: an 8 Mbps reading for a 5.7 Mbps file proposes 4 Mbps but doesn't reroute (quality-keep).
+     * That non-change must not start the 30 s cooldown or end the shortage: when the link then falls to 3 Mbps in the
+     * same shortage, the next sample lowers it.
+     */
+    @Test fun aKeptStreamDoesNotStartTheCooldownForASlowerSampleInTheSameShortage() {
+        val host = createHost()
+        try {
+            host.playHomeFilm(5_728_998)
+            // Buffered end gains 300 ms per wall second with 3-3.5 s ahead: short of data on every sample.
+            fun sample(estimate: Long, step: Long) =
+                host.bandwidthSample(estimate, 262_144, 1_000 + step * 1_000, 13_000 + step * 300, 10_000 + step * 250)
+            for (step in 0L..10L) sample(8_000_000, step)
+            assertNull(host.estimatedBandwidth) // 80% of 8 Mbps carries 5.7 Mbps: kept.
+            sample(3_000_000, 11)
+            assertEquals(3_000_000L, host.estimatedBandwidth)
+            assertEquals(4_000_000, host.effectiveSettings.maxStreamingBitrate)
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
+    /** Review r3 finding 3: an HLS playlist or subtitle fetch (under 128 KiB) mid-shortage neither counts nor breaks it. */
+    @Test fun smallTransfersDoNotRestartAShortage() {
+        val host = createHost()
+        try {
+            host.playHomeFilm(5_728_998)
+            for (step in 0L..10L) {
+                host.bandwidthSample(4_000_000, 262_144, 1_000 + step * 1_000, 13_000 + step * 300, 10_000 + step * 250)
+                if (step < 10) {
+                    host.bandwidthSample(9_000_000, 2_048, 1_500 + step * 1_000, 13_150 + step * 300, 10_125 + step * 250)
+                }
+            }
+            assertEquals(4_000_000L, host.estimatedBandwidth)
+        } finally {
+            host.reportScope.cancel()
+            host.output.release()
+        }
+    }
+
+    /** Review r3 finding 1: samples while the stream prepares carry no evidence and restart the baseline. */
+    @Test fun preparingRestartsTheShortageBaseline() {
+        val host = createHost()
+        try {
+            host.playHomeFilm(5_728_998)
+            fun sample(step: Long) = host.bandwidthSample(4_000_000, 262_144, step * 1_000, 13_000 + step * 300, 10_000 + step * 250)
+            for (step in 0L..8L) sample(step)
+            val playing = host.stateSource.value
+            host.stateSource = androidx.compose.runtime.mutableStateOf(playing.copy(preparing = true))
+            host.bandwidthSample(4_000_000, 262_144, 8_500, 15_500, 12_000)
+            host.stateSource = androidx.compose.runtime.mutableStateOf(playing)
+            // Without the restart the shortage would date from 0 s and lower at 10 s. The sample at 9 s is a new
+            // baseline, so the shortage dates from 9 s and 19 s is the first moment 10 s of it have passed.
+            for (step in 9L..18L) sample(step)
+            assertNull(host.estimatedBandwidth)
+            sample(19)
+            assertEquals(4_000_000L, host.estimatedBandwidth)
         } finally {
             host.reportScope.cancel()
             host.output.release()

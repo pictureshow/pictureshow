@@ -97,6 +97,13 @@ class PlaybackSettingsVectorsTest {
             "quality-shortage-sustained" -> JsonPrimitive(
                 PlaybackNetworkPolicy.shortageSustained(input.getValue("shortageMs").jsonPrimitive.long)
             )
+            "quality-shortage-start" -> JsonPrimitive(
+                PlaybackNetworkPolicy.shortageStart(
+                    input.getValue("previousSampleMs").jsonPrimitive.long,
+                    input.getValue("previousBufferedAheadMs").jsonPrimitive.long,
+                    input.getValue("nowMs").jsonPrimitive.long
+                )
+            )
             "quality-falling-behind" -> JsonPrimitive(
                 PlaybackNetworkPolicy.fallingBehind(
                     input.getValue("bufferedAheadMs").jsonPrimitive.long,

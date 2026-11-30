@@ -36,14 +36,26 @@ internal fun classifyPlaybackNetwork(metered: Boolean, localEndpoint: Boolean): 
 /**
  * Reduce at most once per 30 seconds, and require two substantial samples taken while the player was short of data
  * (PLAY-26 `fallingBehind`: under 5 s buffered ahead and the buffered end gaining less media time than wall time since
- * the previous sample), with the shortage unbroken for 10 s (`shortageSustained`). Never auto-raise within a viewing.
- * The first sample of a viewing only sets the baseline.
+ * the previous sample), with the shortage unbroken for 10 s (`shortageSustained`, counted from `shortageStart`). Never
+ * auto-raise within a viewing. The first sample of a viewing only sets the baseline. A sample too small to measure
+ * (under 131,072 bytes: an HLS playlist, init segment or subtitle fetch) is no evidence either way and changes nothing.
+ * The cooldown starts only when the caller really applies the reduction ([applies]); a proposal the stream doesn't
+ * need (`reroutes` false) keeps the shortage running, so a slower sample in the same shortage can still lower it.
  */
 internal class BandwidthQualityGuard {
+    private class Baseline(val atMs: Long, val bufferedPositionMs: Long, val bufferedAheadMs: Long)
+
     private var samples = 0
     private var lastChangeMs: Long? = null
-    private var previous: Pair<Long, Long>? = null
+    private var previous: Baseline? = null
     private var shortSince: Long? = null
+
+    /** A paused viewer or a re-prepared source carries no evidence: the next sample starts a fresh baseline. */
+    fun interrupt() {
+        previous = null
+        samples = 0
+        shortSince = null
+    }
 
     /** [bufferedPositionMs] is null when no player reports one; the sample rule then stands alone. */
     fun reduction(
@@ -53,30 +65,34 @@ internal class BandwidthQualityGuard {
         nowMs: Long,
         bufferedPositionMs: Long? = null,
         positionMs: Long = 0,
-        speed: Float = 1f
+        speed: Float = 1f,
+        applies: (Long) -> Boolean = { true }
     ): Long? {
+        if (bytes < 131_072 || estimatedBitrate <= 0) return null
         val baseline = previous
         val behind = if (bufferedPositionMs == null) {
             true
         } else {
-            previous = nowMs to bufferedPositionMs
+            val ahead = bufferedPositionMs - positionMs
+            previous = Baseline(nowMs, bufferedPositionMs, ahead)
             baseline != null &&
                 PlaybackNetworkPolicy.fallingBehind(
-                    bufferedPositionMs - positionMs,
-                    bufferedPositionMs - baseline.second,
-                    nowMs - baseline.first,
+                    ahead,
+                    bufferedPositionMs - baseline.bufferedPositionMs,
+                    nowMs - baseline.atMs,
                     speed
                 )
         }
         val proposedCap = app.pictureshow.core.playback.PlaybackTuning.automaticCap(currentCap, estimatedBitrate)
-        if (!behind || bytes < 131_072 || estimatedBitrate <= 0 || estimatedBitrate >= currentCap || proposedCap >= currentCap) {
+        if (!behind || estimatedBitrate >= currentCap || proposedCap >= currentCap) {
             samples = 0
             shortSince = null
             return null
         }
         samples++
         if (baseline != null) {
-            val since = shortSince ?: baseline.first.also { shortSince = it }
+            val since = shortSince
+                ?: PlaybackNetworkPolicy.shortageStart(baseline.atMs, baseline.bufferedAheadMs, nowMs).also { shortSince = it }
             if (!PlaybackNetworkPolicy.shortageSustained(nowMs - since)) return null
         }
         if (!PlaybackNetworkPolicy.shouldReduce(
@@ -91,6 +107,7 @@ internal class BandwidthQualityGuard {
         ) {
             return null
         }
+        if (!applies(estimatedBitrate)) return null
         samples = 0
         shortSince = null
         lastChangeMs = nowMs

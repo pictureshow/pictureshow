@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -113,7 +114,7 @@ class PlayerBackFeedbackTest {
             compose.waitForIdle()
         }
         readyPaused()
-        compose.onNodeWithTag("player:quality").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        openQuality()
         compose.onNodeWithText("Auto").assertIsFocused().assertIsSelected()
         val firstPlayer = output.player.value
         compose.onNodeWithText("40 Mbps").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
@@ -122,8 +123,9 @@ class PlayerBackFeedbackTest {
             output.player.value != null && output.player.value !== firstPlayer
         }
         readyPaused()
-        compose.onNodeWithText("Quality · 40 Mbps").assertIsDisplayed().assertIsFocused()
-        compose.onNodeWithTag("player:quality").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        // Round 4: Quality lives in the Playback settings sheet; closing the choice returns to the gear that opened it.
+        compose.onNodeWithTag("player:more").assertIsDisplayed().assertIsFocused()
+        openQuality(expected = "40 Mbps")
         compose.onNodeWithText("40 Mbps").assertIsFocused().assertIsSelected()
         val manualPlayer = output.player.value
         compose.onNodeWithText("Auto").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
@@ -132,11 +134,19 @@ class PlayerBackFeedbackTest {
             output.player.value != null && output.player.value !== manualPlayer
         }
         readyPaused()
-        compose.onNodeWithText("Quality · Auto").assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithTag("player:more").assertIsDisplayed().assertIsFocused()
         compose.runOnIdle {
             assertTrue(!output.player.value!!.playWhenReady)
             assertEquals(0, exits)
         }
+    }
+
+    private fun openQuality(expected: String = "Auto") {
+        compose.onNodeWithTag("player:more").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:quality").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("player:quality").assert(hasText(expected))
+        compose.onNodeWithTag("player:quality").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:quality").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun ordinaryFirstBackKeepsItsExistingSilentHideAndPlaybackIntent() {

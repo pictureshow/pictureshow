@@ -117,7 +117,9 @@ internal fun rememberPlayerPlayback(
             }
         }
         player.addListener(listener)
+        // The player may have changed state between composition and attaching the listener without another event.
         paused = !player.playWhenReady
+        buffering = player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE
         showPlayButton = Util.shouldShowPlayButton(player)
         if (paused && latestRevealPause) latestPause()
         onDispose { player.removeListener(listener) }
@@ -176,6 +178,21 @@ internal fun PlaybackToggle(
     val beforeEnd = remember { arrayOf(current) }
     if (!ended) beforeEnd[0] = current
     var focused by remember { mutableStateOf(false) }
+    if (!liveStyle) {
+        // The anchor of the transport row: larger, no caption (the icon is universal); its words stay in semantics.
+        TvChromeButton(
+            touchActionIcon(if (showPlayButton) "play" else "pause"),
+            actionLabel ?: if (showPlayButton) "Play" else "Pause",
+            onClick = onClick,
+            modifier = modifier.onFocusChanged { focused = it.isFocused }.semantics {
+                stateDescription = if (ended && focused && primaryState == null) beforeEnd[0] else current
+            },
+            enabled = enabled,
+            primary = true,
+            caption = false
+        )
+        return
+    }
     PlayerActionButton(
         onClick = onClick,
         enabled = enabled,

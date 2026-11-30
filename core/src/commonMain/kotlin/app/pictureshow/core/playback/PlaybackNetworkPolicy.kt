@@ -52,6 +52,15 @@ object PlaybackNetworkPolicy {
     fun shortageSustained(shortageMs: Long): Boolean = shortageMs >= SUSTAINED_SHORTAGE_MS
 
     /**
+     * PLAY-26: when the current shortage began, given the first sample found [fallingBehind]. The window since the
+     * previous sample counts toward the shortage only when that sample was itself short of data (under
+     * [LOW_BUFFER_MS] buffered ahead) and at most [LOW_BUFFER_MS] ago; otherwise (a full buffer, a pause, reads idle
+     * for minutes) the shortage starts now, so a hiccup after a long quiet gap never counts the gap as shortage.
+     */
+    fun shortageStart(previousSampleMs: Long, previousBufferedAheadMs: Long, nowMs: Long): Long =
+        if (previousBufferedAheadMs < LOW_BUFFER_MS && nowMs - previousSampleMs in 0..LOW_BUFFER_MS) previousSampleMs else nowMs
+
+    /**
      * PLAY-26: an automatic [cap] replaces the playing stream only when the cap is below the stream's bitrate and the
      * measured rate's 80% budget can't carry that bitrate either. Ladder rounding alone (8 Mbps measured, 5.7 Mbps file,
      * next rung down 4 Mbps) never interrupts a stream the connection is carrying.

@@ -79,17 +79,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": [
-          "Pause",
-          "Audio",
-          "Subtitles",
-          "Chapters",
-          "Speed · 1.25×",
-          "Playback info",
-          "Watch together",
-          "Quality · Auto",
-          "Stop"
-        ]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
       },
       "expected": {
         "minimumTargetDp": 48,
@@ -111,17 +101,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": [
-          "Pause",
-          "Audio",
-          "Subtitles",
-          "Chapters",
-          "Speed · 1.25×",
-          "Playback info",
-          "Watch together",
-          "Quality · Auto",
-          "Stop"
-        ]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
       },
       "expected": {
         "minimumTargetDp": 48,
@@ -143,17 +123,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": [
-          "Pause",
-          "Audio",
-          "Subtitles",
-          "Chapters",
-          "Speed · 1.25×",
-          "Playback info",
-          "Watch together",
-          "Quality · Auto",
-          "Stop"
-        ]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
       },
       "expected": {
         "minimumTargetDp": 48,
@@ -178,17 +148,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": [
-          "Pause",
-          "Audio",
-          "Subtitles",
-          "Chapters",
-          "Speed · 1.25×",
-          "Playback info",
-          "Watch together",
-          "Quality · Auto",
-          "Stop"
-        ]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
       },
       "expected": {
         "minimumTargetDp": 48,

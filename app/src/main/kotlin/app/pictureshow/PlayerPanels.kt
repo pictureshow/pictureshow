@@ -11,24 +11,26 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,13 +53,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -73,14 +73,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlin.coroutines.resume
@@ -249,7 +247,7 @@ internal fun PlayerPanelContent(
     val information = title == "Playback info"
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         Column(
-            Modifier.widthIn(max = 680.dp).fillMaxSize(.85f).testTag("player:panel")
+            Modifier.widthIn(max = 680.dp).fillMaxWidth(.85f).fillMaxHeight().testTag("player:panel")
                 .then(
                     if (scrollable) {
                         Modifier.background(
@@ -276,7 +274,8 @@ internal fun PlayerPanelContent(
                     if (announcePane) paneTitle = paneTitleText
                     testTagsAsResourceId = true
                 },
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = if (scrollable) Alignment.Start else Alignment.End
         ) { content() }
     }
 }
@@ -364,8 +363,6 @@ internal fun TrackChoices(
     footer: (@Composable () -> Unit)? = null
 ) {
     val entry = remember { PlayerPanelEntryFocus() }
-    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val speedRowHeight = if (windowWidth >= 600.dp) 40.dp else 48.dp
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val host = LocalView.current
     val accessible = rememberAssistiveServiceInUse()
@@ -378,76 +375,62 @@ internal fun TrackChoices(
     Column(
         (
             if (title != null) {
-                (if (touchEnabled) Modifier.fillMaxWidth() else Modifier)
-                    .background(if (touchEnabled) Color(0xFF10131C) else Color(0xF510131C)).padding(32.dp)
+                // One side sheet for every TV list (audio, subtitles, speed, quality, settings): full height, same width.
+                Modifier.fillMaxHeight().width(TV_SHEET_WIDTH).background(TV_SHEET_COLOR)
+                    .padding(horizontal = 20.dp, vertical = 28.dp)
             } else {
                 Modifier
             }
             )
             .then(with(entry) { Modifier.entry(initialIndex) }),
-        verticalArrangement = Arrangement.spacedBy(if (touchEnabled) 8.dp else 12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (title !=
             null
         ) {
             Text(
                 title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 // The window/pane already names the modal. Keeping this duplicate title
                 // in the tree lets TV TalkBack choose it instead of the selected row.
-                modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { hideFromAccessibility() }
             )
-        }
-        if (touchEnabled && footer != null) {
-            Column(
-                modifier = if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) { footer() }
         }
         LazyColumn(
             state = list,
-            modifier = (
-                if (touchEnabled) {
-                    Modifier.weight(1f).fillMaxWidth().drawWithContent {
-                        drawContent()
-                        val fade = 24.dp.toPx().coerceAtMost(size.height / 2)
-                        val surface = Color(0xFF10131C)
-                        if (list.canScrollBackward) {
-                            drawRect(
-                                Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade),
-                                size = Size(size.width, fade)
-                            )
-                        }
-                        if (list.canScrollForward) {
-                            drawRect(
-                                Brush.verticalGradient(listOf(Color.Transparent, surface), startY = size.height - fade, endY = size.height),
-                                topLeft = Offset(0f, size.height - fade),
-                                size = Size(size.width, fade)
-                            )
-                        }
-                    }
-                } else {
-                    Modifier
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().drawWithContent {
+                drawContent()
+                val fade = 24.dp.toPx().coerceAtMost(size.height / 2)
+                val surface = TV_SHEET_COLOR
+                if (list.canScrollBackward) {
+                    drawRect(
+                        Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade),
+                        size = Size(size.width, fade)
+                    )
                 }
-                ).semantics {
+                if (list.canScrollForward) {
+                    drawRect(
+                        Brush.verticalGradient(listOf(Color.Transparent, surface), startY = size.height - fade, endY = size.height),
+                        topLeft = Offset(0f, size.height - fade),
+                        size = Size(size.width, fade)
+                    )
+                }
+            }.semantics {
                 isTraversalGroup = true
                 traversalIndex = 0f
             },
-            verticalArrangement = Arrangement.spacedBy(if (touchEnabled) 4.dp else 12.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(choices, key = { _, choice -> choice.first }) { _, (index, label) ->
                 Button(
-                    scale = if (touchEnabled) ButtonDefaults.scale(focusedScale = 1f) else playerButtonScale(),
+                    scale = ButtonDefaults.scale(focusedScale = 1f),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = tvSheetRowColors(),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     onClick = { onSelect(index) },
-                    modifier = (
-                        if (touchEnabled) {
-                            Modifier.fillMaxWidth().height(speedRowHeight).playerTouchClick {
-                                onSelect(index)
-                            }
-                        } else {
-                            Modifier
-                        }
-                        ).testTag("track:$index").semantics {
+                    modifier = Modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT).then(
+                        if (touchEnabled) Modifier.playerTouchClick { onSelect(index) } else Modifier
+                    ).testTag("track:$index").semantics {
                         selected = index == selectedIndex
                         traversalIndex = if (index == initialIndex) -1f else 0f
                         // A row may be the panel's only focus stop; it then carries what the footer explains.
@@ -461,32 +444,19 @@ internal fun TrackChoices(
                             }
                         )
                 ) {
-                    if (touchEnabled) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(label, fontWeight = if (index == selectedIndex) FontWeight.SemiBold else FontWeight.Normal)
-                            val marker = LocalContentColor.current
-                            Canvas(Modifier.size(24.dp).clearAndSetSemantics { }) {
-                                drawCircle(marker, radius = 10.dp.toPx(), style = Stroke(2.dp.toPx()))
-                                if (index == selectedIndex) drawCircle(marker, radius = 5.dp.toPx())
-                            }
-                        }
-                    } else {
-                        Text(
-                            if (index == selectedIndex) "$label · selected" else label,
-                            modifier = Modifier.clearAndSetSemantics { contentDescription = label }
-                        )
-                    }
+                    TvSheetRowContent(
+                        label,
+                        selected = index == selectedIndex,
+                        textSemantics = touchEnabled
+                    )
                 }
             }
-            if (footer != null && !touchEnabled) {
+            if (footer != null) {
                 item {
                     Column(
-                        modifier = if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = (if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) { footer() }
                 }
             }
