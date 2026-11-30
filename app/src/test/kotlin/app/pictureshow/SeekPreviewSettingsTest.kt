@@ -5,12 +5,15 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.tv.material3.MaterialTheme
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
@@ -120,7 +123,8 @@ class SeekPreviewSettingsTest {
         compose.onNodeWithTag("previews:exact").assertIsFocused().assertIsOff()
         compose.onNodeWithTag("previews:library:t").assertIsOff()
 
-        compose.onNodeWithTag("previews:exact").performClick()
+        // The remote's Select on the focused switch.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitUntil(10_000) { posts.containsKey("System/Configuration") }
         val saved = posts.getValue("System/Configuration")
         assertTrue(saved.contains("\"EnableKeyFrameOnlyExtraction\":false"), saved)
