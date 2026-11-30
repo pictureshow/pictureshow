@@ -7,7 +7,7 @@ import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.VideoRangeType
-import app.pictureshow.core.playback.trackLabelPolicy
+import app.pictureshow.core.playback.trackLabelsPolicy
 
 /**
  * CAT-05a: one track summary on Detail. [label] is the player menu's label for that track without its Default badge
@@ -80,17 +80,65 @@ private fun spatialAudioName(stream: MediaStream): String? {
 
 private fun summary(label: String, others: Int) = TrackSummary(label, others, if (others > 0) "$label (+$others)" else label)
 
-private fun squeeze(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
-
 /**
  * The Detail chip has one line, so a part of the track label that an earlier part already says goes: a track titled
- * "English AC3 5.1" reads "English AC3 5.1", not "English AC3 5.1 · AC-3 5.1". Compared without case or punctuation.
+ * "English AC3 5.1" reads "English AC3 5.1", not "English AC3 5.1 · AC-3 5.1". Compared without case or punctuation,
+ * and only as whole words, so "ASS" stays beside "English Classic". The role badges and a "Track n" number always stay:
+ * the label policy adds them only when nothing else says them ("Non-Forced" is not "Forced", PLAY-08).
  */
 internal fun compactTrackLabel(label: String): String {
     val parts = label.split(" · ")
     val kept = mutableListOf<String>()
-    parts.forEach { part -> if (kept.none { squeeze(it).contains(squeeze(part)) }) kept += part }
+    parts.forEach { part -> if (part in keptBadges || part.startsWith("Track ") || kept.none { saysWhole(it, part) }) kept += part }
     return kept.joinToString(" · ")
+}
+
+private val keptBadges = setOf("Forced", "SDH", "External")
+
+/** Whether [part], without case or punctuation, is a run of whole words of [earlier]. */
+private fun saysWhole(earlier: String, part: String): Boolean {
+    val needle = part.lowercase().filter { it.isLetterOrDigit() }
+    if (needle.isEmpty()) return true
+    val squeezed = StringBuilder()
+    val starts = mutableSetOf<Int>()
+    val ends = mutableSetOf<Int>()
+    var inWord = false
+    earlier.lowercase().forEach { c ->
+        if (c.isLetterOrDigit()) {
+            if (!inWord) starts += squeezed.length
+            squeezed.append(c)
+            inWord = true
+        } else {
+            if (inWord) ends += squeezed.length
+            inWord = false
+        }
+    }
+    if (inWord) ends += squeezed.length
+    var from = 0
+    while (true) {
+        val at = squeezed.indexOf(needle, from)
+        if (at < 0) return false
+        if (at in starts && at + needle.length in ends) return true
+        from = at + 1
+    }
+}
+
+/**
+ * A track's label in its own chooser, as the player's menu lists it ([trackLabelsPolicy]: menu order, "Track n" on
+ * duplicates), without the Default badge the menu adds when exactly one track is the default.
+ */
+private fun menuLabel(
+    tracks: List<MediaStream>,
+    position: Int,
+    languageName: (String?) -> String?,
+    names: (String, String) -> Boolean
+): String {
+    val label = trackLabelsPolicy(tracks, languageName, names)[position]
+    val badged = tracks[position].isDefault && tracks.count { it.isDefault } == 1 && tracks.size > 1
+    if (!badged) return label
+    val parts = label.split(" · ").toMutableList()
+    parts.remove("Default")
+    return parts.joinToString(" · ")
 }
 
 /**
@@ -120,18 +168,13 @@ fun detailMediaFactsPolicy(
         audio?.let(::spatialAudioName)?.let(::add)
     }
     val audioSummary = audio?.let {
-        summary(compactTrackLabel(trackLabelPolicy(it, audioPosition + 1, showDefault = false, languageName, names)), audios.size - 1)
+        summary(compactTrackLabel(menuLabel(audios, audioPosition, languageName, names)), audios.size - 1)
     }
     val subtitlePosition = subtitles.indexOfFirst { it.index == subtitleIndex }
     val subtitleSummary = when {
         subtitles.isEmpty() -> null
         subtitlePosition < 0 -> summary("Off", subtitles.size)
-        else -> summary(
-            compactTrackLabel(
-                trackLabelPolicy(subtitles[subtitlePosition], subtitlePosition + 1, showDefault = false, languageName, names)
-            ),
-            subtitles.size - 1
-        )
+        else -> summary(compactTrackLabel(menuLabel(subtitles, subtitlePosition, languageName, names)), subtitles.size - 1)
     }
     return DetailMediaFacts(badges, audioSummary, subtitleSummary)
 }
@@ -159,7 +202,13 @@ private fun spokenOthers(count: Int, noun: String) = when (count) {
  * CAT-05a: the credits line. Directors then writers, each in server order with repeats dropped, two names at most and
  * "and n more" after; one person or the same people in both roles read "Written and directed by". Null when neither.
  */
-fun detailCreditsLine(people: List<MediaPerson>): String? {
+fun detailCreditsLine(people: List<MediaPerson>): String? = detailCreditsChoices(people).firstOrNull()
+
+/**
+ * CAT-05a: the credits lines from longest to shortest, for a line that shows the longest one that fits whole and never
+ * cuts a name: the full line, then the directors alone ("Directed by …"), then nothing. Empty when neither role is known.
+ */
+fun detailCreditsChoices(people: List<MediaPerson>): List<String> {
     fun names(type: String) = people.filter { it.type.equals(type, ignoreCase = true) }
         .map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
     fun list(all: List<String>): String = when {
@@ -168,14 +217,13 @@ fun detailCreditsLine(people: List<MediaPerson>): String? {
     }
     val directors = names("Director")
     val writers = names("Writer")
-    return when {
+    val directed = directors.takeIf { it.isNotEmpty() }?.let { "Directed by ${list(it)}" }
+    val full = when {
         directors.isEmpty() && writers.isEmpty() -> null
         directors.isNotEmpty() && directors.toSet() == writers.toSet() -> "Written and directed by ${list(directors)}"
-        else -> listOfNotNull(
-            directors.takeIf { it.isNotEmpty() }?.let { "Directed by ${list(it)}" },
-            writers.takeIf { it.isNotEmpty() }?.let { "Written by ${list(it)}" }
-        ).joinToString(" · ")
+        else -> listOfNotNull(directed, writers.takeIf { it.isNotEmpty() }?.let { "Written by ${list(it)}" }).joinToString(" · ")
     }
+    return listOfNotNull(full, directed).distinct()
 }
 
 /** CAT-05a: the first tagline with text, trimmed; none for series pages that never send one. */

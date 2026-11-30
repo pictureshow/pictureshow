@@ -18,7 +18,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -176,7 +175,8 @@ class CatalogRevisionPresentationTest {
         compose.onNodeWithText("No movies match these filters").assertExists()
         compose.onNodeWithText("This library is empty. Items appear here when your server adds them.").assertDoesNotExist()
         compose.onNodeWithContentDescription("Filters (3)").assertExists()
-        compose.onNodeWithTag("grid:filters").assert(hasText("3"))
+        // The visible count is decoration: the chip says "Filters (3)" once (review of Round 4, finding 10).
+        compose.onNodeWithTag("grid:filters").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
         compose.onNodeWithTag("grid:filters").assertIsSelected()
         compose.onNodeWithTag("grid:clear-filters").assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertTrue(cleared) }

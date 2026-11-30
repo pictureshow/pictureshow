@@ -598,6 +598,266 @@
       "description": "Servers before AudioSpatialFormat: Atmos from the profile. A titled commentary track still counts as another."
     },
     {
+      "id": "facts-forced-track-titled-non-forced-keeps-forced",
+      "note": "Review of Round 4, finding 8: 'Non-Forced' is not 'Forced' (PLAY-08), so the badge stays on the chip.",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Subtitle",
+              "Index": 2,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true,
+              "Title": "Non-Forced",
+              "IsForced": true
+            }
+          ],
+          "DefaultSubtitleStreamIndex": 2
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": {
+          "label": "English · SRT · Non-Forced · Forced",
+          "others": 0,
+          "text": "English · SRT · Non-Forced · Forced"
+        },
+        "spoken": "Subtitles: English, SRT, Non-Forced, Forced"
+      },
+      "description": "A part is dropped only when an earlier part says it as whole words; role badges always stay.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
+      "id": "facts-codec-inside-a-word-of-the-title-stays",
+      "note": "'ASS' is inside 'Classic' but not a word of it.",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Subtitle",
+              "Index": 0,
+              "Codec": "ass",
+              "Language": "eng",
+              "IsTextSubtitleStream": true,
+              "Title": "English Classic"
+            }
+          ],
+          "DefaultSubtitleStreamIndex": 0
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": {
+          "label": "English Classic · ASS",
+          "others": 0,
+          "text": "English Classic · ASS"
+        },
+        "spoken": "Subtitles: English Classic, ASS"
+      },
+      "description": "Compaction compares whole words, so a codec spelled inside a title word is still shown.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
+      "id": "facts-duplicate-tracks-are-numbered-as-in-the-menu",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Subtitle",
+              "Index": 0,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 1,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            }
+          ],
+          "DefaultSubtitleStreamIndex": 0
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": {
+          "label": "English · SRT · Track 1",
+          "others": 1,
+          "text": "English · SRT · Track 1 (+1)"
+        },
+        "spoken": "Subtitles: English, SRT, Track 1, 1 more subtitle"
+      },
+      "description": "Two tracks the menu can tell apart only by number carry that number on Detail too.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
+      "id": "facts-default-badge-that-tells-tracks-apart-is-left-out-without-a-number",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Subtitle",
+              "Index": 0,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true,
+              "IsDefault": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 1,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            }
+          ],
+          "DefaultSubtitleStreamIndex": 0
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": {
+          "label": "English · SRT",
+          "others": 1,
+          "text": "English · SRT (+1)"
+        },
+        "spoken": "Subtitles: English, SRT, 1 more subtitle"
+      },
+      "description": "The menu separates these by its Default badge, not by number; Detail drops only that badge.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
+      "id": "facts-remembered-audio-off-opens-the-first-track",
+      "note": "Play pins a remembered Audio Off (-1) to the file's default track, else the first, without the device language.",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "aac",
+              "Language": "jpn",
+              "Channels": 2
+            },
+            {
+              "Type": "Audio",
+              "Index": 2,
+              "Codec": "aac",
+              "Language": "eng",
+              "Channels": 2
+            }
+          ],
+          "DefaultAudioStreamIndex": -1
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": {
+          "label": "Japanese · AAC stereo",
+          "others": 1,
+          "text": "Japanese · AAC stereo (+1)"
+        },
+        "subtitle": null,
+        "spoken": "Audio: Japanese, AAC stereo, 1 more audio track"
+      },
+      "description": "Detail names the audio Play opens after a remembered Off.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
+      "id": "facts-system-captions-fill-a-missing-subtitle",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Subtitle",
+              "Index": 1,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 2,
+              "Codec": "subrip",
+              "Language": "spa",
+              "IsTextSubtitleStream": true
+            }
+          ]
+        },
+        "preferredLanguage": "en",
+        "captionLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": {
+          "label": "English · SRT",
+          "others": 1,
+          "text": "English · SRT (+1)"
+        },
+        "spoken": "Subtitles: English, SRT, 1 more subtitle"
+      },
+      "description": "PLAY-10: with the TV's captions on and no server choice, Play opens the caption-language track, and Detail says so.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
+      "id": "facts-system-captions-keep-a-remembered-off",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Subtitle",
+              "Index": 1,
+              "Codec": "subrip",
+              "Language": "eng",
+              "IsTextSubtitleStream": true
+            },
+            {
+              "Type": "Subtitle",
+              "Index": 2,
+              "Codec": "subrip",
+              "Language": "spa",
+              "IsTextSubtitleStream": true
+            }
+          ],
+          "DefaultSubtitleStreamIndex": -1
+        },
+        "preferredLanguage": "en",
+        "captionLanguage": "en"
+      },
+      "expected": {
+        "badges": [],
+        "audio": null,
+        "subtitle": {
+          "label": "Off",
+          "others": 2,
+          "text": "Off (+2)"
+        },
+        "spoken": "Subtitles: off, 2 available"
+      },
+      "description": "PLAY-10: system captions never replace the viewer's remembered Off.",
+      "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"
+    },
+    {
       "id": "credits-director-and-writers",
       "operation": "detail-credits",
       "input": {
@@ -710,6 +970,114 @@
       },
       "expected": null,
       "description": "Actors and blank names give no line."
+    },
+    {
+      "id": "credits-choices-full-then-directors-alone",
+      "operation": "detail-credits-choices",
+      "input": {
+        "people": [
+          {
+            "Name": "Jorge R. Gutierrez",
+            "Type": "Director"
+          },
+          {
+            "Name": "Diego Luna",
+            "Type": "Actor"
+          },
+          {
+            "Name": "Jorge R. Gutierrez",
+            "Type": "Writer"
+          },
+          {
+            "Name": "Doug Langdale",
+            "Type": "Writer"
+          }
+        ]
+      },
+      "expected": [
+        "Directed by Jorge R. Gutierrez · Written by Jorge R. Gutierrez and Doug Langdale",
+        "Directed by Jorge R. Gutierrez"
+      ],
+      "description": "Design review, Round 4: the line shows the longest choice that fits whole, never a cut name; nothing fits, no credits.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFacts.kt"
+    },
+    {
+      "id": "credits-choices-written-and-directed-falls-back-to-directed",
+      "operation": "detail-credits-choices",
+      "input": {
+        "people": [
+          {
+            "Name": "Greta Gerwig",
+            "Type": "Director"
+          },
+          {
+            "Name": "Greta Gerwig",
+            "Type": "Writer"
+          }
+        ]
+      },
+      "expected": [
+        "Written and directed by Greta Gerwig",
+        "Directed by Greta Gerwig"
+      ],
+      "description": "The shorter choice is the directors alone.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFacts.kt"
+    },
+    {
+      "id": "credits-choices-writers-only-have-no-shorter-line",
+      "operation": "detail-credits-choices",
+      "input": {
+        "people": [
+          {
+            "Name": "A One",
+            "Type": "Writer"
+          },
+          {
+            "Name": "B Two",
+            "Type": "Writer"
+          },
+          {
+            "Name": "C Three",
+            "Type": "Writer"
+          },
+          {
+            "Name": "D Four",
+            "Type": "Writer"
+          },
+          {
+            "Name": "B Two",
+            "Type": "Writer"
+          }
+        ]
+      },
+      "expected": [
+        "Written by A One, B Two and 2 more"
+      ],
+      "description": "Without a director the only shorter choice is none.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFacts.kt"
+    },
+    {
+      "id": "credits-choices-none",
+      "operation": "detail-credits-choices",
+      "input": {
+        "people": [
+          {
+            "Name": "Actor One",
+            "Type": "Actor"
+          },
+          {
+            "Name": "Guest",
+            "Type": "GuestStar"
+          },
+          {
+            "Name": "  ",
+            "Type": "Director"
+          }
+        ]
+      },
+      "expected": [],
+      "description": "No director or writer, no choices.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/DetailFacts.kt"
     },
     {
       "id": "tagline-first",

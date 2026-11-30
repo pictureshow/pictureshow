@@ -82,13 +82,58 @@ class DetailFactsHeaderTest {
         userData = ItemUserData(playbackPositionTicks = position)
     )
 
-    private fun show(item: MediaItem) {
+    private fun show(item: MediaItem, captionLanguage: String? = null) {
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         compose.setContent {
             PictureshowTheme {
-                CatalogDetail(CatalogDetailState(account, item, loading = false), {}, {}, {}, {}, {}, { _, _ -> })
+                CatalogDetail(
+                    CatalogDetailState(account, item, loading = false, captionLanguage = captionLanguage),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    { _, _ -> }
+                )
             }
         }
+    }
+
+    private fun line() = compose.onNodeWithTag("detail:genres-credits", useUnmergedTree = true).fetchSemanticsNode()
+        .config[SemanticsProperties.Text].joinToString("") { it.text }
+
+    /** Design review, Round 4, D2: the credits that fit whole, never a name cut by an ellipsis. */
+    @Test
+    fun creditsShowTheLongestLineThatFitsWhole() {
+        val writers = listOf(
+            MediaPerson("d", "Jorge R. Gutierrez", type = "Director"),
+            MediaPerson("w1", "Jorge R. Gutierrez", type = "Writer"),
+            MediaPerson("w2", "Doug Langdale", type = "Writer"),
+            MediaPerson("w3", "Another Longnamed Writer", type = "Writer")
+        )
+        show(movie().copy(people = writers))
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        // The full line is too long for the row at 960 dp; the directors alone fit, so that is what shows.
+        assertEquals("Animation · Family · Fantasy · Directed by Jorge R. Gutierrez", line())
+    }
+
+    @Test
+    fun creditsThatCannotFitWholeLeaveTheGenresAlone() {
+        val genres = listOf("Animation", "Family", "Fantasy", "Adventure", "Comedy", "Romance", "Music", "Musical", "Drama")
+        val people = listOf(MediaPerson("d", "Jorge R. Gutierrez and Somebody With A Very Long Name Indeed", type = "Director"))
+        show(movie().copy(genres = genres, people = people))
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        assertEquals(genres.joinToString(" · "), line())
+    }
+
+    /** Review of Round 4, finding 8: with the TV's captions on, the chip names the caption Play fills in (PLAY-10). */
+    @Test
+    fun systemCaptionsFillTheSubtitleChipAsThePlayerDoes() {
+        val noServerChoice = movie().copy(mediaSources = listOf(source.copy(defaultSubtitleStreamIndex = null)))
+        show(noServerChoice, captionLanguage = "es")
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        val facts = compose.onNodeWithTag("detail:facts").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertTrue(facts.endsWith("Subtitles: Spanish, SRT, 1 more subtitle"), facts)
     }
 
     @Test
@@ -101,7 +146,7 @@ class DetailFactsHeaderTest {
             facts.config[SemanticsProperties.ContentDescription]
         )
         compose.onNodeWithTag("detail:tagline").assertExists()
-        compose.onNodeWithText("Directed by Invented Director").assertExists()
+        compose.onNodeWithText("Animation · Family · Fantasy · Directed by Invented Director").assertExists()
         // No progress, no bar.
         assertTrue(compose.onAllNodesWithTagCount("detail:play-progress") == 0)
         val cast = compose.onNodeWithText("Cast & crew").getUnclippedBoundsInRoot()

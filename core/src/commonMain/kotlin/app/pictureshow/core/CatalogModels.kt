@@ -192,9 +192,10 @@ fun runtimeLabel(ticks: Long?): String {
  * that are a date in disguise (a season that is a year, or an episode of five digits or more, as date-numbered video
  * libraries get) mean nothing to a viewer, so they give no code. Executed by `browse-cards.json` (`episode-code`).
  */
-fun episodeCode(item: MediaItem): String? {
-    val season = item.parentIndexNumber
-    val episode = item.indexNumber
+fun episodeCode(item: MediaItem): String? = episodeCode(item.parentIndexNumber, item.indexNumber)
+
+/** [episodeCode] from the numbers alone, for a line that has no [MediaItem] (a download's saved labels). */
+fun episodeCode(season: Int?, episode: Int?): String? {
     if ((season != null && season >= DATED_SEASON) || (episode != null && episode >= DATED_EPISODE)) return null
     return when {
         season == 0 && episode != null -> "Special E$episode"

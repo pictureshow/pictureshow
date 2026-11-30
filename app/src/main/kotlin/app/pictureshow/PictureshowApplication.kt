@@ -264,7 +264,13 @@ class PictureshowApplication : Application() {
                         )
                     }
                     viewModel { (account: Account, item: app.pictureshow.core.MediaItem, session: CatalogSession) ->
-                        CatalogDetailViewModel(account, item, session)
+                        val context = androidContext()
+                        CatalogDetailViewModel(account, item, session) {
+                            (
+                                context.getSystemService(android.content.Context.CAPTIONING_SERVICE) as?
+                                    android.view.accessibility.CaptioningManager
+                                )?.isEnabled == true
+                        }
                     }
                 }
             )

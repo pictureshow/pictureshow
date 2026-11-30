@@ -350,13 +350,7 @@ private fun catalogFailure(kind: ErrorKind, message: String) = ClientResult.Fail
 
 /** Image GET is public in the server API; no access token is put in URLs or image cache keys. */
 fun imageUrl(server: Server, item: MediaItem, width: Int, height: Int? = null, wide: Boolean = false): String? {
-    // Container artwork can be a server-generated collage of children this viewer cannot access.
-    // Image GET is public, so a permitted container/image tag cannot authorize those child pixels.
-    if (item.type in setOf("CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist", "Genre", "MusicGenre", "Studio") ||
-        !item.collectionType.isNullOrBlank()
-    ) {
-        return null
-    }
+    if (artworkWithheld(item)) return null
     val image = cardImage(item, wide) ?: return null
     return URLBuilder("${server.url.trimEnd('/')}/Items/${image.itemId.encodeURLPathPart()}/Images/${image.type}").apply {
         parameters.append("tag", image.tag)
@@ -365,6 +359,15 @@ fun imageUrl(server: Server, item: MediaItem, width: Int, height: Int? = null, w
         parameters.append("quality", "85")
     }.buildString()
 }
+
+/**
+ * ACCESS-01: containers get neutral artwork. Their art can be a server-generated collage of children this viewer cannot
+ * access, and image GET is public, so a permitted container/image tag cannot authorize those child pixels. Their cards
+ * show the name on the tint instead (CAT-02a).
+ */
+fun artworkWithheld(item: MediaItem): Boolean =
+    item.type in setOf("CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist", "Genre", "MusicGenre", "Studio") ||
+        !item.collectionType.isNullOrBlank()
 
 private typealias ItemImage = ImageRef
 

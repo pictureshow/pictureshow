@@ -103,7 +103,8 @@ class DiagnosticMemoryAndSpeechTest {
         }
         val semantics = compose.onNodeWithTag("grid:sort:SortName").fetchSemanticsNode().config
         assertTrue(semantics[SemanticsProperties.StateDescription] == "Ascending")
-        assertFalse(semantics.contains(SemanticsProperties.ContentDescription))
-        assertEquals("Name", semantics[SemanticsProperties.Text].joinToString("") { it.text })
+        // BROWSE-08: "Sort: Name", and the visible "Name" is not read a second time.
+        assertEquals(listOf("Sort: Name"), semantics[SemanticsProperties.ContentDescription])
+        assertFalse(semantics.contains(SemanticsProperties.Text))
     }
 }

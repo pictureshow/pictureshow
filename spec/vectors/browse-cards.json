@@ -332,6 +332,22 @@
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
     {
+      "id": "card-caption.a-collection-shows-no-year",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "c",
+          "Type": "BoxSet",
+          "IsFolder": true,
+          "ProductionYear": 1949
+        }
+      },
+      "expected": {
+        "caption": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
       "id": "library-tabs.movies-with-collections-and-genres",
       "operation": "library-tabs",
       "input": {
@@ -414,6 +430,90 @@
       "expected": {
         "tabs": []
       },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tab-count.first-read-loading-says-nothing",
+      "operation": "library-tab-count",
+      "input": {
+        "heldAny": false,
+        "total": 0,
+        "settled": false
+      },
+      "expected": {
+        "count": null
+      },
+      "description": "A count still loading shows no tab.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tab-count.first-read-landed",
+      "operation": "library-tab-count",
+      "input": {
+        "heldAny": false,
+        "total": 3,
+        "settled": true
+      },
+      "expected": {
+        "count": 3
+      },
+      "description": "A finished read's count decides the tab.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tab-count.empty-library-has-no-tab",
+      "operation": "library-tab-count",
+      "input": {
+        "heldAny": false,
+        "total": 0,
+        "settled": true
+      },
+      "expected": {
+        "count": 0
+      },
+      "description": "A library with no collections never gets the tab.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tab-count.reloading-after-a-sort-keeps-the-tab",
+      "operation": "library-tab-count",
+      "input": {
+        "heldAny": true,
+        "total": 0,
+        "settled": false
+      },
+      "expected": {
+        "count": 1
+      },
+      "description": "Review of Round 4, finding 1: a sort or filter reload clears the cards but not the tab.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tab-count.filter-matching-nothing-keeps-the-tab",
+      "operation": "library-tab-count",
+      "input": {
+        "heldAny": true,
+        "total": 0,
+        "settled": true
+      },
+      "expected": {
+        "count": 1
+      },
+      "description": "The viewer stays on the tab to clear the filter.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-tab-count.failed-reload-keeps-the-tab",
+      "operation": "library-tab-count",
+      "input": {
+        "heldAny": true,
+        "total": 0,
+        "settled": false
+      },
+      "expected": {
+        "count": 1
+      },
+      "description": "The viewer stays on the tab to retry.",
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
     {

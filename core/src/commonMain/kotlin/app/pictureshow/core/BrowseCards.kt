@@ -37,12 +37,13 @@ fun cardProgress(item: MediaItem, override: Float? = null): Float? {
 
 /**
  * CAT-02a: the quiet line under a card's title when the caller has none of its own: an episode's series, number and
- * length; a movie's, show's or video's year; nothing for anything else.
+ * length; a movie's, show's or video's year; nothing for anything else, a collection included.
  */
 fun cardCaption(item: MediaItem): String? = when (item.type) {
     "Episode" -> listOfNotNull(item.seriesName, episodeCode(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
         .joinToString(" · ")
-    "Movie", "Series", "Video", "MusicVideo", "Trailer", "BoxSet" -> item.productionYear?.toString()
+    // A collection's year is its oldest film's, which says nothing about the collection (design review, Round 4).
+    "Movie", "Series", "Video", "MusicVideo", "Trailer" -> item.productionYear?.toString()
     else -> null
 }
 
@@ -65,6 +66,17 @@ fun libraryTabs(collectionType: String?, collections: Int?, genres: Int?): List<
         if ((collections ?: 0) > 0) add(LibraryTab.COLLECTIONS)
         if ((genres ?: 0) > 0) add(LibraryTab.GENRES)
     }.takeIf { it.size > 1 }.orEmpty()
+}
+
+/**
+ * BROWSE-08: the count a tab passes to [libraryTabs]. Once a read of the tab has found something ([heldAny]) the tab
+ * stays, through a sort, a filter that matches nothing or a failed reload, so the viewer can clear or retry it where it
+ * is; before that, only a [settled] read (finished, no error) counts.
+ */
+fun libraryTabCount(heldAny: Boolean, total: Int, settled: Boolean): Int? = if (heldAny) {
+    total.coerceAtLeast(1)
+} else {
+    total.takeIf { settled }
 }
 
 /**

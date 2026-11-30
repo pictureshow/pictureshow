@@ -192,6 +192,23 @@ class OfflineDownloadsModelTest {
         job = job(phase, failure)
     )
 
+    @Test
+    fun `a download's episode line uses the one episode code`() {
+        fun line(season: Int?, episode: Int?, year: Int? = null) = offlineSubtitle(
+            row("e", OfflinePhase.ready).copy(
+                kind = OfflineMediaKind.episode,
+                labels = OfflineLabels("e", seriesName = "Show", seasonNumber = season, episodeNumber = episode, year = year)
+            )
+        )
+        val preset = offlinePresetLabel(OfflinePreset.video720)
+        assertEquals("Show · S1:E2 · $preset", line(1, 2))
+        assertEquals("Show · Special E3 · $preset", line(0, 3))
+        assertEquals("Show · S4 · $preset", line(4, null))
+        assertEquals("Show · E7 · $preset", line(null, 7))
+        // CAT-02b: a dated episode has no code; the line keeps the rest.
+        assertEquals("Show · $preset", line(2024, 20240115))
+    }
+
     private fun library(vararg entries: OfflineEntry, flag: Boolean = false, recoverable: Boolean = false) =
         OfflineLibrary(OfflineManifest(entries = entries.toList()), needsPassword = flag, recoverable = recoverable)
 

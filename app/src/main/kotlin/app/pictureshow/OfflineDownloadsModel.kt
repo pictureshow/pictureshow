@@ -281,10 +281,8 @@ internal fun offlineSubtitle(entry: OfflineEntry): String? {
     if (entry.kind == OfflineMediaKind.audio) {
         return listOfNotNull(labels.artist, labels.album, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }
     }
-    val place = when {
-        labels.seasonNumber != null && labels.episodeNumber != null -> "S${labels.seasonNumber}:E${labels.episodeNumber}"
-        else -> labels.year?.toString()
-    }
+    // CAT-02b: the one episode code (a special, a season or episode alone, nothing for a dated episode).
+    val place = app.pictureshow.core.episodeCode(labels.seasonNumber, labels.episodeNumber) ?: labels.year?.toString()
     return listOfNotNull(labels.seriesName, place, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }
 }
 
