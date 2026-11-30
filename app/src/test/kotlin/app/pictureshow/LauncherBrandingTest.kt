@@ -67,7 +67,7 @@ class LauncherBrandingTest {
         assertTrue(pixels.any { it == 0xff10131c.toInt() }, "Navy wordmark must be present")
         assertTrue(
             pixels.count { it == 0xffffb547.toInt() } > pixels.size * 3 / 4,
-            "Banner must be a solid marquee-amber field",
+            "Banner must be a solid marquee-amber field"
         )
     }
 }
