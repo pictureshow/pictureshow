@@ -11,7 +11,6 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.tv.material3.MaterialTheme
@@ -123,8 +122,8 @@ class SeekPreviewSettingsTest {
         compose.onNodeWithTag("previews:exact").assertIsFocused().assertIsOff()
         compose.onNodeWithTag("previews:library:t").assertIsOff()
 
-        // The remote's Select on the focused switch.
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        // The remote's Select on the focused switch (the panel is its own window, so send it to the row).
+        compose.onNodeWithTag("previews:exact").performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitUntil(10_000) { posts.containsKey("System/Configuration") }
         val saved = posts.getValue("System/Configuration")
         assertTrue(saved.contains("\"EnableKeyFrameOnlyExtraction\":false"), saved)
