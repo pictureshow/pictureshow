@@ -4,15 +4,15 @@
 package app.pictureshow
 
 import android.app.Application
+import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.tv.material3.MaterialTheme
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
@@ -42,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** SET-24 on the TV: what an admin sees, and that the one switch makes the change that upgrades previews. */
@@ -122,9 +123,16 @@ class SeekPreviewSettingsTest {
         compose.onNodeWithTag("previews:exact").assertIsFocused().assertIsOff()
         compose.onNodeWithTag("previews:library:t").assertIsOff()
 
-        // The remote's Select on the focused switch (the panel is its own window, so send it to the row).
-        compose.onNodeWithTag("previews:exact").performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitUntil(10_000) { posts.containsKey("System/Configuration") }
+        // Select on the switch, through the row's click action (the panel is its own window).
+        compose.onNodeWithTag("previews:exact").performSemanticsAction(SemanticsActions.OnClick)
+        // The save resumes on the main looper, which a condition that reads no UI does not advance by itself.
+        runCatching {
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                posts.containsKey("System/Configuration")
+            }
+        }
+            .onFailure { throw AssertionError("No configuration saved; state ${model.state.value}, posts ${posts.keys}", it) }
         val saved = posts.getValue("System/Configuration")
         assertTrue(saved.contains("\"EnableKeyFrameOnlyExtraction\":false"), saved)
         assertTrue(saved.contains("\"TileWidth\":8") && saved.contains("\"TileHeight\":8"), saved)
