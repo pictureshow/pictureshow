@@ -86,10 +86,41 @@ class PlaybackTuningRuntimeTest {
         val interrupted = BandwidthQualityGuard()
         for (step in 0L..6L) assertNull(interrupted.slow(step * 1_000, 14_000 + step * 900, 10_000 + step * 1_000))
         assertNull(interrupted.slow(7_000, 22_000, 17_000)) // caught up
-        for (step in 8L..16L) {
+        // The caught-up sample at 7 s had 5 s ahead (not short), so the new shortage starts at 8 s: lowered at 18 s.
+        for (step in 8L..17L) {
             assertNull(interrupted.slow(step * 1_000, 22_000 + (step - 7) * 900, 10_000 + step * 1_000))
         }
-        assertEquals(4_000_000L, interrupted.slow(17_000, 31_000, 27_000))
+        assertEquals(4_000_000L, interrupted.slow(18_000, 31_900, 28_000))
+        // Review r3 finding 1: a healthy sample, 15 s with no sample (paused, reads idle), then a hiccup. The quiet gap
+        // is not shortage: 1 s later is far from 10 s of shortage.
+        val sparse = BandwidthQualityGuard()
+        assertNull(sparse.slow(0, 50_000, 10_000))
+        assertNull(sparse.slow(15_000, 54_000, 50_000))
+        assertNull(sparse.slow(16_000, 54_500, 51_000))
+        // Short of data, then 15 s with no sample: the gap doesn't count either.
+        val gap = BandwidthQualityGuard()
+        assertNull(gap.slow(0, 14_000, 10_000))
+        assertNull(gap.slow(15_000, 28_000, 24_000))
+        assertNull(gap.slow(16_000, 28_500, 25_000))
+        // Review r3 finding 3: a 2 KiB playlist fetch neither counts nor breaks the streak.
+        val withPlaylists = BandwidthQualityGuard()
+        for (step in 0L..9L) {
+            assertNull(withPlaylists.slow(step * 1_000, 14_000 + step * 900, 10_000 + step * 1_000))
+            assertNull(
+                withPlaylists.reduction(20_000_000, 9_000_000, 2_048, step * 1_000 + 500, 14_500 + step * 900, 10_500 + step * 1_000)
+            )
+        }
+        assertEquals(4_000_000L, withPlaylists.slow(10_000, 23_000, 20_000))
+        // Review r3 finding 2: a proposal the caller doesn't apply starts no cooldown and keeps the shortage.
+        val kept = BandwidthQualityGuard()
+        for (step in 0L..9L) assertNull(kept.slow(step * 1_000, 14_000 + step * 900, 10_000 + step * 1_000))
+        assertNull(kept.reduction(20_000_000, 4_000_000, 262_144, 10_000, 23_000, 20_000) { false })
+        assertEquals(4_000_000L, kept.slow(11_000, 23_900, 21_000))
+        // A pause interrupts the baseline: the next sample only sets a new one.
+        val paused = BandwidthQualityGuard()
+        for (step in 0L..9L) assertNull(paused.slow(step * 1_000, 14_000 + step * 900, 10_000 + step * 1_000))
+        paused.interrupt()
+        assertNull(paused.slow(10_000, 23_000, 20_000))
     }
 
     @Test fun keepScenesDoesNotOfferEarlyContinuationAtCreditsBeforeATailScene() {

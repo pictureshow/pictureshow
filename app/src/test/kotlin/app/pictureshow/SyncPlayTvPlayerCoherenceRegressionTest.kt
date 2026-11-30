@@ -490,11 +490,12 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
         launch(c)
         val names = labels(c)
         val boxes = names.map { nativeBounds(action(it)) }
-        val top = boxes.first().top
+        // Play/Pause is the larger primary button, so one row means one shared centre line rather than one top edge.
+        val centre = boxes.first().center.y
         for ((label, b) in names.zip(boxes)) {
             assertTrue(
-                abs(b.top - top) <= c.metric("sameRowTolerancePx"),
-                "All actual actions share one native row: $label=$b firstTop=$top"
+                abs(b.center.y - centre) <= c.metric("sameRowTolerancePx"),
+                "All actual actions share one native row: $label=$b firstCentre=$centre"
             )
         }
         requestFocus(action(names.first()))
@@ -533,7 +534,9 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
             "Actual title glyph ink, independently of layout box: $ink expectedLeft=$expectedLeft"
         )
         assertEquals(expectedLeft, nativeBounds(compose.onNodeWithTag("player:position")).left, 1f)
-        assertEquals(expectedLeft, nativeBounds(primary()).left, 1f)
+        // Round 4: the row starts with Playback settings at the safe edge; Play/Pause sits centred.
+        assertEquals(expectedLeft, nativeBounds(action(labels(c).first())).left, 1f)
+        primary().assertIsDisplayed()
         val skip = compose.onNodeWithTag("skip:Intro").assertIsDisplayed()
         assertEquals(window.width - expectedLeft, nativeBounds(skip).right, 1f, "Actual Skip shares48dp right safe edge")
         val hit = skip.fetchSemanticsNode().touchBoundsInRoot

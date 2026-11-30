@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -113,7 +114,7 @@ class PlayerBackFeedbackTest {
             compose.waitForIdle()
         }
         readyPaused()
-        compose.onNodeWithTag("player:quality").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        openQuality()
         compose.onNodeWithText("Auto").assertIsFocused().assertIsSelected()
         val firstPlayer = output.player.value
         compose.onNodeWithText("40 Mbps").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
@@ -122,8 +123,9 @@ class PlayerBackFeedbackTest {
             output.player.value != null && output.player.value !== firstPlayer
         }
         readyPaused()
-        compose.onNodeWithText("Quality · 40 Mbps").assertIsDisplayed().assertIsFocused()
-        compose.onNodeWithTag("player:quality").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        // Round 4: Quality lives in the Playback settings sheet; closing the choice returns to the gear that opened it.
+        compose.onNodeWithTag("player:more").assertIsDisplayed().assertIsFocused()
+        openQuality(expected = "40 Mbps")
         compose.onNodeWithText("40 Mbps").assertIsFocused().assertIsSelected()
         val manualPlayer = output.player.value
         compose.onNodeWithText("Auto").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
@@ -132,11 +134,19 @@ class PlayerBackFeedbackTest {
             output.player.value != null && output.player.value !== manualPlayer
         }
         readyPaused()
-        compose.onNodeWithText("Quality · Auto").assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithTag("player:more").assertIsDisplayed().assertIsFocused()
         compose.runOnIdle {
             assertTrue(!output.player.value!!.playWhenReady)
             assertEquals(0, exits)
         }
+    }
+
+    private fun openQuality(expected: String = "Auto") {
+        compose.onNodeWithTag("player:more").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:quality").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("player:quality").assert(hasText(expected))
+        compose.onNodeWithTag("player:quality").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:quality").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun ordinaryFirstBackKeepsItsExistingSilentHideAndPlaybackIntent() {
@@ -223,6 +233,78 @@ class PlayerBackFeedbackTest {
         verifyPendingOpenCancellation(stopActivity = true)
     }
 
+    /** PLAY-11 round 4: the delay sheet is a sheet like the others, so the controls stand aside and Back returns to Subtitles. */
+    @Test fun theSubtitleDelaySheetHidesTheControlsAndBackReturnsToSubtitles() {
+        launch(false)
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            output.player.value != null
+        }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("player:subtitle-delay").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("player:subtitle-delay").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Without the fix the whole control row stayed drawn behind the delay sheet.
+        compose.onNodeWithTag("player:transport").assertDoesNotExist()
+        compose.onNodeWithTag("player:more").assertDoesNotExist()
+        // The sheet is its own window: Back goes to it, not to the activity.
+        compose.runOnIdle {
+            (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog)
+                .onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Subtitles").assertIsFocused()
+        compose.runOnIdle { assertEquals(0, exits) }
+    }
+
+    /** PLAY-27 since round 4: touching the notice opens Playback info from the gear, the button that leads there. */
+    @Test fun touchingTheConversionNoticeOpensPlaybackInfoAndReturnsToTheGear() {
+        launch(false, transcodeReasons = "VideoCodecNotSupported")
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            output.player.value != null
+        }
+        // The notice waits for playback to be ready.
+        compose.runOnIdle {
+            val decision = Media3PlaybackOutput::class.java.getDeclaredField("current")
+                .apply { isAccessible = true }.get(output) as app.pictureshow.core.playback.PlayDecision
+            output.onReady(decision, output.position(), output.position().milliseconds)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("player:conversion-notice").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Press Down, then Playback settings, Playback info.", substring = true).assertExists()
+        compose.onNodeWithTag("player:conversion-notice").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText("Server-reported media").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText("Server-reported media").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("player:more").assertIsFocused()
+        compose.runOnIdle { assertEquals(0, exits) }
+    }
+
     @Test fun aPreDecisionTrackOpenUsesTheFirstSourceWhenItsMetadataArrives() = verifyPreDecisionTrackOpen(true)
 
     @Test fun aPreDecisionTrackOpenAlsoUsesAPlayableSourceWithoutAnId() = verifyPreDecisionTrackOpen(false)
@@ -296,7 +378,12 @@ class PlayerBackFeedbackTest {
         }
     }
 
-    private fun launch(accessible: Boolean, pendingDecision: CompletableDeferred<Unit>? = null, sourceWithId: Boolean = true) {
+    private fun launch(
+        accessible: Boolean,
+        pendingDecision: CompletableDeferred<Unit>? = null,
+        sourceWithId: Boolean = true,
+        transcodeReasons: String? = null
+    ) {
         val account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "fake")
         val item = MediaItem("episode", "An episode", "Episode", seriesId = "series")
         val store = object : DataStore<Preferences> {
@@ -305,6 +392,7 @@ class PlayerBackFeedbackTest {
                 transform(data.value).also { data.value = it }
         }
         val sourceIdField = if (sourceWithId) "\"Id\":\"source\"," else ""
+        val reasonsQuery = transcodeReasons?.let { "?TranscodeReasons=$it" } ?: ""
         http = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
@@ -318,7 +406,7 @@ class PlayerBackFeedbackTest {
                         ) ->
                             """{"PlaySessionId":"viewing","MediaSources":[{$sourceIdField"RunTimeTicks":600000000,
                                 "SupportsTranscoding":true,"DefaultSubtitleStreamIndex":73,"TranscodingContainer":"ts","TranscodingSubProtocol":"hls",
-                                "TranscodingUrl":"/Videos/episode/master.m3u8","MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264"},
+                                "TranscodingUrl":"/Videos/episode/master.m3u8$reasonsQuery","MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264"},
                                 {"Type":"Subtitle","Index":73,"Language":"en","Codec":"srt","Title":"Source track"}]}]}"""
                         request.url.encodedPath.endsWith(
                             "/Episodes"

@@ -122,18 +122,18 @@ class SeekReturnFocusTest {
         if (!accessible) {
             compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Playback settings").fetchSemanticsNodes().isNotEmpty() }
         val labels = compose.runOnIdle { treeWalkLabels() }
         println("tree-walk accessible=$accessible: $labels")
         assertTrue(labels.any { it.startsWith("Play") || it.startsWith("Pause") }, "No playback toggle in the walk: $labels")
-        listOf("An episode", "Stop", "Playback position").forEach { label ->
+        listOf("An episode", "Playback settings", "Playback position").forEach { label ->
             assertTrue(labels.any { it.startsWith(label) }, "$label missing from the walk: $labels")
         }
         assertTrue(labels.any { it.startsWith("Skip intro") }, "Skip intro missing from the walk: $labels")
         if (!accessible) {
             // Hidden controls leave the surface as the walk's one target, named.
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Playback settings").fetchSemanticsNodes().isEmpty() }
             val hidden = compose.runOnIdle { treeWalkLabels() }
             assertTrue("Video player" in hidden, "The surface is missing from the walk: $hidden")
         }
@@ -223,15 +223,14 @@ class SeekReturnFocusTest {
         compose.runOnIdle { assertEquals(0, exits) }
     }
 
-    @Test fun speedReturnOffersTheReaderOnlyItsOpenerUntilFocusIsAcknowledged() = openerReturn("player:speed")
-
-    @Test fun playbackInfoReturnOffersTheReaderOnlyItsOpenerUntilFocusIsAcknowledged() = openerReturn("player:info")
+    /** Round 4: Speed, Quality, Playback info, Watch together and Stop live in the Playback settings sheet the gear opens. */
+    @Test fun settingsReturnOffersTheReaderOnlyItsOpenerUntilFocusIsAcknowledged() = openerReturn("player:more")
 
     /** rc29: after Back from these panels the reader landed on the title, sent there by the host view's empty focus event. */
     private fun openerReturn(tag: String) {
         launch(true)
         val titleId = compose.onNodeWithText("An episode").fetchSemanticsNode().id
-        val stopId = compose.onNodeWithText("Stop").fetchSemanticsNode().id
+        val otherId = compose.onNodeWithText("Audio").fetchSemanticsNode().id
         val positionId = compose.onNodeWithContentDescription("Playback position").fetchSemanticsNode().id
         val opener = compose.onNodeWithTag(tag)
         opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { check(it()) }
@@ -246,7 +245,7 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag(tag).assertIsFocused()
         compose.runOnIdle {
             val provider = host.accessibilityNodeProvider!!
-            listOf(titleId, stopId, positionId).forEach { id ->
+            listOf(titleId, otherId, positionId).forEach { id ->
                 val node = provider.createAccessibilityNodeInfo(id)
                 assertTrue(node == null || !node.isVisibleToUser, "Only the opener is offered while the reader returns to it")
             }
@@ -262,7 +261,7 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag(tag).assertIsFocused()
         compose.runOnIdle {
             val provider = host.accessibilityNodeProvider!!
-            listOf(titleId, stopId, positionId).forEach { id ->
+            listOf(titleId, otherId, positionId).forEach { id ->
                 assertTrue(checkNotNull(provider.createAccessibilityNodeInfo(id)).isVisibleToUser)
             }
             assertTrue(hostFocusReachesReader())
@@ -452,8 +451,8 @@ class SeekReturnFocusTest {
     @Test fun backWhileTheReaderReturnsToItsOpenerEndsTheReturnAtOnce() {
         launch(true)
         val surfaceId = compose.onNodeWithTag("player:surface").fetchSemanticsNode().id
-        closePanelFrom("player:speed")
-        compose.onNodeWithTag("player:speed").assertIsFocused()
+        closePanelFrom("player:more")
+        compose.onNodeWithTag("player:more").assertIsFocused()
         // Back again hides the controls: the opener is gone, so nothing may stay suppressed for it.
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         frames(3)
@@ -497,15 +496,15 @@ class SeekReturnFocusTest {
         val paneEvents = {
             sent.filter { it.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED }.map { it.contentChangeTypes }
         }
-        val opener = compose.onNodeWithTag("player:speed")
+        val opener = compose.onNodeWithTag("player:more")
         opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { check(it()) }
         opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { check(it()) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:speed").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:more").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(5_000) {
             paneEvents().contains(AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED)
         }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:speed").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:more").fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.advanceTimeBy(2_000)
         compose.runOnIdle {
             assertTrue(paneEvents().none { it and AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED != 0 }, paneEvents().toString())
@@ -522,27 +521,27 @@ class SeekReturnFocusTest {
     @Test fun reopeningThePanelGivesTalkBackADifferentTitleWithTheSameWords() {
         launch(true)
         val titles = (1..3).map {
-            val opener = compose.onNodeWithTag("player:info")
+            val opener = compose.onNodeWithTag("player:more")
             opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { check(it()) }
             opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { check(it()) }
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:panel").fetchSemanticsNodes().isNotEmpty() }
             val title = compose.onNodeWithTag("player:panel").fetchSemanticsNode().config[SemanticsProperties.PaneTitle]
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:panel").fetchSemanticsNodes().isEmpty() }
-            compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:info").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:more").fetchSemanticsNodes().isNotEmpty() }
             title
         }
-        assertEquals("Playback info", titles[0])
+        assertEquals("Playback settings", titles[0])
         assertTrue(titles[0] != titles[1] && titles[1] != titles[2], titles.toString())
-        assertEquals(setOf("Playback info"), titles.map { it.replace("\u200B", "") }.toSet())
+        assertEquals(setOf("Playback settings"), titles.map { it.replace("\u200B", "") }.toSet())
     }
 
     /** rc30: "Button. Skip credits" was spoken at +215 ms, ahead of the opener. It's offered once the opener has been reached. */
     @Test fun aSkipOfferWaitsForTheOpenerAfterAPanelCloses() {
         launch(true)
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("skip:Intro").fetchSemanticsNodes().isNotEmpty() }
-        closePanelFrom("player:speed")
-        compose.onNodeWithTag("player:speed").assertIsFocused()
+        closePanelFrom("player:more")
+        compose.onNodeWithTag("player:more").assertIsFocused()
         compose.onNodeWithTag("skip:Intro").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(1_600)
         frames(3)
@@ -554,9 +553,9 @@ class SeekReturnFocusTest {
         spokenServiceEnabled()
         launch(true)
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("skip:Intro").fetchSemanticsNodes().isNotEmpty() }
-        closePanelFrom("player:speed")
+        closePanelFrom("player:more")
         compose.onNodeWithTag("skip:Intro").assertDoesNotExist()
-        val opener = compose.onNodeWithTag("player:speed").fetchSemanticsNode().id
+        val opener = compose.onNodeWithTag("player:more").fetchSemanticsNode().id
         compose.runOnIdle {
             val focused = host.accessibilityNodeProvider!!.performAction(
                 opener,
@@ -574,11 +573,11 @@ class SeekReturnFocusTest {
     @Test fun aSkipOfferDoesNotWaitOnAnOpenerThatHasGone() {
         launch(true)
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("skip:Intro").fetchSemanticsNodes().isNotEmpty() }
-        closePanelFrom("player:speed")
+        closePanelFrom("player:more")
         compose.onNodeWithTag("skip:Intro").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         frames(6)
-        compose.onNodeWithTag("player:speed").assertDoesNotExist()
+        compose.onNodeWithTag("player:more").assertDoesNotExist()
         compose.onNodeWithTag("skip:Intro").assertExists()
         compose.mainClock.autoAdvance = true
     }
@@ -730,15 +729,15 @@ class SeekReturnFocusTest {
 
     @Test fun reopeningAPanelDuringTheReturnHidesNothingAndTheNextReturnEnds() {
         launch(true)
-        closePanelFrom("player:info")
-        compose.onNodeWithTag("player:info").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {
+        closePanelFrom("player:more")
+        compose.onNodeWithTag("player:more").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {
             check(it())
         }
         frames(6)
         compose.runOnIdle { assertTrue(hostFocusReachesReader(), "Nothing is suppressed for a return while a panel is open") }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         frames(6)
-        compose.onNodeWithTag("player:info").assertIsFocused()
+        compose.onNodeWithTag("player:more").assertIsFocused()
         compose.mainClock.advanceTimeBy(1_600)
         frames(3)
         assertControlsOffered()
@@ -751,9 +750,9 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag("player:surface").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {
             check(it())
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:speed").fetchSemanticsNodes().isNotEmpty() }
-        closePanelFrom("player:speed")
-        compose.onNodeWithTag("player:speed").assertIsFocused()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:more").fetchSemanticsNodes().isNotEmpty() }
+        closePanelFrom("player:more")
+        compose.onNodeWithTag("player:more").assertIsFocused()
         val lines = playbackLines()
         assertTrue(lines.any { it.startsWith("panel-return requested=true") }, lines.toString())
         assertTrue(lines.none { it.startsWith("panel-return target=") }, "No reader acknowledgment is awaited: $lines")
@@ -775,7 +774,7 @@ class SeekReturnFocusTest {
     private fun assertControlsOffered() {
         val ids = listOf(
             compose.onNodeWithText("An episode").fetchSemanticsNode().id,
-            compose.onNodeWithText("Stop").fetchSemanticsNode().id,
+            compose.onNodeWithText("Playback settings").fetchSemanticsNode().id,
             compose.onNodeWithContentDescription("Playback position").fetchSemanticsNode().id
         )
         compose.runOnIdle {

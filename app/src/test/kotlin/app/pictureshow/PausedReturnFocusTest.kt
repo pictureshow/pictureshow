@@ -103,9 +103,9 @@ class PausedReturnFocusTest {
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
         compose.onNodeWithText("Pause").assertIsFocused()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithText("Audio").assertIsFocused()
+        compose.onNodeWithText("Forward 10 seconds").assertIsFocused()
         backgroundAndReturn()
-        compose.onNodeWithText("Audio").assertIsFocused()
+        compose.onNodeWithText("Forward 10 seconds").assertIsFocused()
     }
 
     @Test fun nativeLivePauseMovesSurfaceFocusToPlayAndOneRightReachesGoLive() {

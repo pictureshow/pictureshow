@@ -50,7 +50,8 @@ internal fun SpeedChoices(state: PlaybackSpeedState, transcode: Boolean, onSelec
             Text(PLAYBACK_SPEED_NOTE)
             state.message?.let { Text(it) }
             if (transcode) Text(PlaybackSpeeds.TRANSCODE)
-        }
+        },
+        pinnedFooter = true
     )
 }
 
