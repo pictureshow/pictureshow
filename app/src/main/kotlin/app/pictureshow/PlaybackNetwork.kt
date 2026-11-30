@@ -89,11 +89,6 @@ internal class BandwidthQualityGuard {
             shortSince = null
             return null
         }
-        if (baseline != null && nowMs - baseline.atMs > PlaybackNetworkPolicy.LOW_BUFFER_MS) {
-            samples = 1
-            shortSince = nowMs
-            return null
-        }
         samples++
         if (baseline != null) {
             val since = shortSince

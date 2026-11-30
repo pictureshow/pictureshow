@@ -123,21 +123,14 @@ class PlaybackTuningRuntimeTest {
         assertNull(paused.slow(10_000, 23_000, 20_000))
     }
 
-    @Test fun midShortageQuietGapDoesNotCountTowardTenSecondShortage() {
-        fun BandwidthQualityGuard.slow(now: Long, buffered: Long, position: Long) =
-            reduction(20_000_000, 4_000_000, 262_144, now, buffered, position)
+    @Test fun starvedLinkWithSegmentsArrivingSlowerThanFiveSecondsStillLowersQuality() {
+        // PLAY-26: a 6 s segment on a link at half the bitrate lands about every 12 s. Readings that far apart during a
+        // real shortage must still add up to the 10 s sustained window (a pause is handled by interrupt(), not by gaps).
         val guard = BandwidthQualityGuard()
-        // Baseline at t=0 (4 s ahead), then a short sample at t=1 s starts shortSince=0.
-        assertNull(guard.slow(0, 14_000, 10_000))
-        assertNull(guard.slow(1_000, 14_900, 11_000))
-        // 15 s quiet gap (no substantial samples): must not count toward the 10 s sustained shortage.
-        assertNull(guard.slow(16_000, 29_500, 26_000))
-        assertNull(guard.slow(17_000, 30_400, 27_000))
-        // Only after 10 s of continuous shortage from t=16 s (at t=26 s) should quality drop.
-        for (step in 18L..25L) {
-            assertNull(guard.slow(step * 1_000, 29_500 + (step - 16) * 900, 26_000 + (step - 16) * 1_000))
-        }
-        assertEquals(4_000_000L, guard.slow(26_000, 38_500, 36_000))
+        assertNull(guard.reduction(20_000_000, 4_000_000, 3_000_000, 0, 13_000, 10_000))
+        assertNull(guard.reduction(20_000_000, 4_000_000, 3_000_000, 4_000, 14_000, 13_000))
+        assertNull(guard.reduction(20_000_000, 4_000_000, 3_000_000, 9_000, 16_000, 15_000))
+        assertEquals(4_000_000L, guard.reduction(20_000_000, 4_000_000, 3_000_000, 21_000, 22_000, 21_000))
     }
 
     @Test fun keepScenesDoesNotOfferEarlyContinuationAtCreditsBeforeATailScene() {
