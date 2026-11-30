@@ -2807,7 +2807,9 @@ fun CatalogDetail(
                                     app.pictureshow.core.detailTagline(headerItem)?.takeUnless { compactHeader }?.let { tagline ->
                                         Text(
                                             tagline,
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                                            ),
                                             color = Color(0xFFDDE2EE),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,

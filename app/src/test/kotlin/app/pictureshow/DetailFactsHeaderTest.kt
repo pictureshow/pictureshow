@@ -49,7 +49,14 @@ class DetailFactsHeaderTest {
     private val source = MediaSourceInfo(
         id = "v1",
         mediaStreams = listOf(
-            MediaStream(type = MediaStreamType.Video, index = 0, codec = "hevc", width = 1920, height = 804, videoRangeType = VideoRangeType.SDR),
+            MediaStream(
+                type = MediaStreamType.Video,
+                index = 0,
+                codec = "hevc",
+                width = 1920,
+                height = 804,
+                videoRangeType = VideoRangeType.SDR
+            ),
             MediaStream(type = MediaStreamType.Audio, index = 1, codec = "ac3", language = "eng", channels = 6, isDefault = true),
             MediaStream(type = MediaStreamType.Audio, index = 2, codec = "dts", language = "eng", channels = 6),
             MediaStream(type = MediaStreamType.Subtitle, index = 3, codec = "subrip", language = "eng"),
@@ -77,7 +84,11 @@ class DetailFactsHeaderTest {
 
     private fun show(item: MediaItem) {
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
-        compose.setContent { PictureshowTheme { CatalogDetail(CatalogDetailState(account, item, loading = false), {}, {}, {}, {}, {}, { _, _ -> }) } }
+        compose.setContent {
+            PictureshowTheme {
+                CatalogDetail(CatalogDetailState(account, item, loading = false), {}, {}, {}, {}, {}, { _, _ -> })
+            }
+        }
     }
 
     @Test

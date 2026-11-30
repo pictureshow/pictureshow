@@ -59,7 +59,13 @@ internal fun DetailFactsRow(facts: DetailMediaFacts, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun RowScope.FactChip(text: String, bold: Boolean = false, icon: ImageVector? = null, shrinks: Boolean = false, tag: String? = null) {
+private fun RowScope.FactChip(
+    text: String,
+    bold: Boolean = false,
+    icon: ImageVector? = null,
+    shrinks: Boolean = false,
+    tag: String? = null
+) {
     Row(
         modifier = Modifier
             .then(if (shrinks) Modifier.weight(1f, fill = false) else Modifier)
