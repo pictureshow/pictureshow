@@ -342,12 +342,13 @@ class LiveRecordingLayoutTest {
         }
     }
 
-    @Test fun ordinaryCatalogDetailRetainsItsExisting220dpHero() {
+    @Test fun ordinaryCatalogDetailKeepsTheCompactFilmHero() {
         compose.setContent {
             PictureshowTheme { CatalogDetail(CatalogDetailState(account, recording, loading = false), {}, {}, {}, {}, {}) }
         }
         val hero = compose.onNodeWithTag("detail:hero", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(220.dp, hero.bottom - hero.top)
+        // CAT-05 (leg 196): the film hero is 88 dp so the cast row shows above the fold.
+        assertEquals(88.dp, hero.bottom - hero.top)
     }
 
     @Test fun recordingCardLongPressAndMenuOpenOptionsWithoutActivatingPlayback() {
