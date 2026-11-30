@@ -79,6 +79,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlin.coroutines.resume
@@ -360,6 +361,8 @@ internal fun TrackChoices(
     title: String? = null,
     touchEnabled: Boolean = false,
     rowDescription: (Int, String) -> String? = { _, _ -> null },
+    /** A text-only footer stays under the list instead of scrolling with it, where D-pad focus could never reach it. */
+    pinnedFooter: Boolean = false,
     footer: (@Composable () -> Unit)? = null
 ) {
     val entry = remember { PlayerPanelEntryFocus() }
@@ -376,7 +379,7 @@ internal fun TrackChoices(
         (
             if (title != null) {
                 // One side sheet for every TV list (audio, subtitles, speed, quality, settings): full height, same width.
-                Modifier.fillMaxHeight().width(TV_SHEET_WIDTH).background(TV_SHEET_COLOR)
+                Modifier.tvSheetSurface(TV_SHEET_WIDTH)
                     .padding(horizontal = 20.dp, vertical = 28.dp)
             } else {
                 Modifier
@@ -385,9 +388,7 @@ internal fun TrackChoices(
             .then(with(entry) { Modifier.entry(initialIndex) }),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (title !=
-            null
-        ) {
+        if (title != null) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,
@@ -396,12 +397,13 @@ internal fun TrackChoices(
                 modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { hideFromAccessibility() }
             )
         }
+        val sheetColor = tvSheetColor()
         LazyColumn(
             state = list,
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth().drawWithContent {
                 drawContent()
                 val fade = 24.dp.toPx().coerceAtMost(size.height / 2)
-                val surface = TV_SHEET_COLOR
+                val surface = sheetColor
                 if (list.canScrollBackward) {
                     drawRect(
                         Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade),
@@ -451,7 +453,7 @@ internal fun TrackChoices(
                     )
                 }
             }
-            if (footer != null) {
+            if (footer != null && !pinnedFooter) {
                 item {
                     Column(
                         modifier = (if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
@@ -459,6 +461,18 @@ internal fun TrackChoices(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) { footer() }
                 }
+            }
+        }
+        if (footer != null && pinnedFooter) {
+            Column(
+                modifier = (if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+                    .padding(start = 12.dp, top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalContentColor provides Color(0xFFB8BFCE),
+                    androidx.tv.material3.LocalTextStyle provides MaterialTheme.typography.bodySmall
+                ) { footer() }
             }
         }
     }

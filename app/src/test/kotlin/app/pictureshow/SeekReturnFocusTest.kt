@@ -230,7 +230,7 @@ class SeekReturnFocusTest {
     private fun openerReturn(tag: String) {
         launch(true)
         val titleId = compose.onNodeWithText("An episode").fetchSemanticsNode().id
-        val settingsId = compose.onNodeWithText("Playback settings").fetchSemanticsNode().id
+        val otherId = compose.onNodeWithText("Audio").fetchSemanticsNode().id
         val positionId = compose.onNodeWithContentDescription("Playback position").fetchSemanticsNode().id
         val opener = compose.onNodeWithTag(tag)
         opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { check(it()) }
@@ -245,7 +245,7 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag(tag).assertIsFocused()
         compose.runOnIdle {
             val provider = host.accessibilityNodeProvider!!
-            listOf(titleId, settingsId, positionId).forEach { id ->
+            listOf(titleId, otherId, positionId).forEach { id ->
                 val node = provider.createAccessibilityNodeInfo(id)
                 assertTrue(node == null || !node.isVisibleToUser, "Only the opener is offered while the reader returns to it")
             }
@@ -261,7 +261,7 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag(tag).assertIsFocused()
         compose.runOnIdle {
             val provider = host.accessibilityNodeProvider!!
-            listOf(titleId, settingsId, positionId).forEach { id ->
+            listOf(titleId, otherId, positionId).forEach { id ->
                 assertTrue(checkNotNull(provider.createAccessibilityNodeInfo(id)).isVisibleToUser)
             }
             assertTrue(hostFocusReachesReader())

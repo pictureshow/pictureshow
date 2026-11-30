@@ -6,7 +6,6 @@ package app.pictureshow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -38,7 +37,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
@@ -63,7 +61,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 
 /** Every TV player list (audio, subtitles, speed, settings, subtitle delay) is one right-hand sheet of this width. */
-internal val TV_SHEET_WIDTH = 460.dp
+internal val TV_SHEET_WIDTH = 420.dp
 
 /** Chapters carry a thumbnail, so their sheet is wider; the rows look the same. */
 internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
@@ -71,7 +69,14 @@ internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
 /** One height for every sheet row, with or without a second line, so a list never looks ragged. */
 internal val TV_SHEET_ROW_HEIGHT = 56.dp
 internal val TV_CHAPTER_ROW_HEIGHT = 72.dp
-internal val TV_SHEET_COLOR = Color(0xF7121620)
+
+/** The app's one side-sheet look (TvSettingsPanel: Sort, Speed, genres, Quality), so the player's sheets match it. */
+@Composable
+internal fun tvSheetColor() = MaterialTheme.colorScheme.surface
+
+@Composable
+internal fun Modifier.tvSheetSurface(width: androidx.compose.ui.unit.Dp): Modifier =
+    fillMaxHeight().width(width).background(tvSheetColor(), RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
 
 /** Small round chrome buttons; Play/Pause is larger and anchors the transport. */
 internal val TV_CHROME_BUTTON = 44.dp
@@ -83,24 +88,18 @@ internal val TV_CHROME_CAPTION = 22.dp
 @Composable
 internal fun tvSheetRowColors() = ButtonDefaults.colors(
     containerColor = Color.Transparent,
-    contentColor = Color(0xFFE6E9F0),
-    focusedContainerColor = Color(0xFFF2F4F8),
-    focusedContentColor = Color(0xFF10131C),
-    pressedContainerColor = Color(0xFFF2F4F8),
-    pressedContentColor = Color(0xFF10131C),
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = MaterialTheme.colorScheme.inverseSurface,
+    focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
+    pressedContainerColor = MaterialTheme.colorScheme.inverseSurface,
+    pressedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
     disabledContainerColor = Color.Transparent,
-    disabledContentColor = Color(0xFF7A8090)
+    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 )
 
-/** The selected-choice marker: an outlined ring, filled for the current choice. */
+/** The selected-choice marker: the settings pickers' own radio, at the row's end. */
 @Composable
-internal fun TvSheetRadioDot(selected: Boolean) {
-    val marker = LocalContentColor.current
-    Canvas(Modifier.size(20.dp).clearAndSetSemantics { }) {
-        drawCircle(marker.copy(alpha = if (selected) 1f else 0.45f), radius = 8.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-        if (selected) drawCircle(marker, radius = 4.dp.toPx())
-    }
-}
+internal fun TvSheetRadioDot(selected: Boolean) = TvSettingsRadioIndicator(selected)
 
 /**
  * A choice label's first part is its name and the rest its details ("English · AC-3 5.1 · Default" reads as "English"
@@ -115,11 +114,12 @@ internal fun sheetRowLines(label: String): Pair<String, String?> {
 internal fun TvSheetRowContent(label: String, selected: Boolean?, textSemantics: Boolean = false, trailing: String? = null) {
     val (name, detail) = sheetRowLines(label)
     Row(
-        Modifier.fillMaxWidth().then(if (textSemantics) Modifier else Modifier.clearAndSetSemantics { contentDescription = label }),
+        // The button lays its content out from the top; filling the row's height centres the text on the radio and the row.
+        Modifier.fillMaxWidth().fillMaxHeight()
+            .then(if (textSemantics) Modifier else Modifier.clearAndSetSemantics { contentDescription = label }),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (selected != null) TvSheetRadioDot(selected)
         Column(Modifier.weight(1f)) {
             Text(
                 name,
@@ -141,6 +141,7 @@ internal fun TvSheetRowContent(label: String, selected: Boolean?, textSemantics:
         trailing?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.copy(alpha = 0.8f), maxLines = 1)
         }
+        if (selected != null) TvSheetRadioDot(selected)
     }
 }
 
@@ -153,7 +154,7 @@ internal fun TvSheetLinkRow(
     value: String? = null,
     detail: String? = null,
     enabled: Boolean = true,
-    indent: Boolean = true,
+    indent: Boolean = false,
     chevron: Boolean = true
 ) {
     androidx.tv.material3.Button(
@@ -166,7 +167,7 @@ internal fun TvSheetLinkRow(
         modifier = modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = if (indent) 34.dp else 0.dp),
+            Modifier.fillMaxWidth().fillMaxHeight().padding(start = if (indent) 34.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -319,7 +320,7 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
 ) {
     val first = remember { FocusRequester() }
     Column(
-        Modifier.fillMaxHeight().width(TV_SHEET_WIDTH).background(TV_SHEET_COLOR)
+        Modifier.tvSheetSurface(TV_SHEET_WIDTH)
             .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

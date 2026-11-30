@@ -35,8 +35,11 @@ internal const val CONVERSION_NOTICE_MS = 10_000L
 /** The TV app names the device this way everywhere (Settings "This TV", "This TV's audio output"). */
 internal const val CONVERSION_NOTICE_DEVICE = "this TV"
 
-/** Down always opens the player controls (OK may skip an intro instead); Playback info is a button there. */
-internal const val CONVERSION_NOTICE_ACTION = "Press Down, then choose Playback info."
+/**
+ * Down always opens the player controls (OK may skip an intro instead); since round 4 Playback info is a row in the
+ * Playback settings sheet the gear opens. Seven words, so the longest reason and fix still fit the 30-word line.
+ */
+internal const val CONVERSION_NOTICE_ACTION = "Press Down, then Playback settings, Playback info."
 
 /** What the player composes: the viewer's switch (SET-11) decides whether a qualifying decision becomes a notice. */
 @Composable

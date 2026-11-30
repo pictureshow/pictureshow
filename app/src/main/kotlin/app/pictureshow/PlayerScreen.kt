@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -315,8 +314,12 @@ internal fun PlayerItemScreen(
     // as the Seek return does for the position control and the detail page does after playback.
     // The return ends early once its opener cannot be shown (controls hidden, an error, the next item),
     // and nothing is hidden for it while a panel is open again.
+    // Any sheet over the video, the subtitle delay sheet included: the controls stand aside while one is open.
+    val sheetOpen = chooser != null || extraPanel != null || subtitleDelayOpen || chaptersOpen || seekOpen
     val openerShown = controls && error == null && !switching
-    val openerReturnTag = if (!accessibleControls || !openerShown || chooser != null || extraPanel != null || chaptersOpen || seekOpen) {
+    val openerReturnTag = if (
+        !accessibleControls || !openerShown || chooser != null || extraPanel != null || subtitleDelayOpen || chaptersOpen || seekOpen
+    ) {
         null
     } else {
         when (returnFocus) {
@@ -485,8 +488,9 @@ internal fun PlayerItemScreen(
         if (conversionDetailsRequested && controls) {
             androidx.compose.runtime.withFrameNanos { }
             conversionDetailsRequested = false
-            if (chooser == null && extraPanel == null && !chaptersOpen && !seekOpen && error == null && !switching) {
-                openExtraPanel("Playback info", infoFocus)
+            if (!sheetOpen && error == null && !switching) {
+                // VOD has no Playback info button since round 4; the gear that leads to it is the opener.
+                openExtraPanel("Playback info", if (host.isLive) infoFocus else moreFocus)
             }
         }
     }
@@ -545,19 +549,20 @@ internal fun PlayerItemScreen(
             }
         }
     }
-    val openerReturnGone = !openerShown && (returnFocus == speedFocus || returnFocus == infoFocus || returnFocus == qualityFocus)
+    val openerReturnGone = !openerShown && returnFocus in listOf(speedFocus, infoFocus, qualityFocus, moreFocus)
     LaunchedEffect(openerReturnGone) {
         if (openerReturnGone) {
             PlaybackDiagnostics.write("panel-return cancelled controls=$controls error=${error != null} switching=$switching")
             returnFocus = null
         }
     }
-    LaunchedEffect(returnFocus, chooser, chaptersOpen, seekOpen, extraPanel, windowFocused, state.preparing) {
+    LaunchedEffect(returnFocus, chooser, chaptersOpen, seekOpen, extraPanel, subtitleDelayOpen, windowFocused, state.preparing) {
         val target = returnFocus
         if (target != null &&
             windowFocused &&
             chooser == null &&
             extraPanel == null &&
+            !subtitleDelayOpen &&
             !chaptersOpen &&
             !seekOpen &&
             (target != qualityFocus || !state.preparing)
@@ -572,6 +577,7 @@ internal fun PlayerItemScreen(
                     speedFocus -> "player:speed"
                     infoFocus -> "player:info"
                     qualityFocus -> "player:quality"
+                    moreFocus -> "player:more"
                     else -> null
                 }
             }
@@ -595,7 +601,7 @@ internal fun PlayerItemScreen(
     }
     ControlsAutoHide(
         controls,
-        accessibleControls || paused || actionsFocused || chooser != null || extraPanel != null || chaptersOpen || seekOpen,
+        accessibleControls || paused || actionsFocused || sheetOpen,
         interaction
     ) {
         controls = false
@@ -609,13 +615,13 @@ internal fun PlayerItemScreen(
             Modifier.fillMaxSize().background(Color.Black).testTag("player:frame")
                 .onGloballyPositioned { playerTop = it.positionInRoot().y.toInt() }
                 .playerTouchClick {
-                    if (chooser == null && extraPanel == null && !chaptersOpen && !seekOpen && error == null && !switching) {
+                    if (!sheetOpen && error == null && !switching) {
                         controls = true
                         interaction++
                     }
                 }
                 .playerRemoteKeys(
-                    enabled = chooser == null && extraPanel == null && !chaptersOpen && !seekOpen && error == null && !switching,
+                    enabled = !sheetOpen && error == null && !switching,
                     rootFocused = rootFocused,
                     seek = ::keySeek,
                     showControls = ::showRemoteControls,
@@ -642,9 +648,9 @@ internal fun PlayerItemScreen(
             val presentationPlayer = remember(player) { player?.let(::ListenerCleanupPlayer) }
             ContentFrame(presentationPlayer, Modifier.fillMaxSize().clearAndSetSemantics {})
             val controlsVisible =
-                controls && chooser == null && extraPanel == null && !chaptersOpen && !seekOpen && error == null && !switching
+                controls && !sheetOpen && error == null && !switching
             val actionsVisible =
-                !restoringSeekFocus && chooser == null && extraPanel == null && !chaptersOpen && !seekOpen && error == null && !switching
+                !restoringSeekFocus && !sheetOpen && error == null && !switching
             // Removal can run after the composition that created the callback; read current state.
             val actionReturnVisible by rememberUpdatedState(actionsVisible)
             val actionReturnControls by rememberUpdatedState(controlsVisible)
@@ -752,6 +758,7 @@ internal fun PlayerItemScreen(
                     !switching &&
                     chooser == null &&
                     extraPanel == null &&
+                    !subtitleDelayOpen &&
                     !chaptersOpen &&
                     !seekOpen,
                 // 48 dp is the TV overscan-safe side margin.
@@ -1449,7 +1456,7 @@ internal fun PlayerItemScreen(
                 PlayerPanel("Subtitle delay", closeDelay, scrollable = false) {
                     val first = remember { FocusRequester() }
                     Column(
-                        Modifier.fillMaxHeight().width(TV_SHEET_WIDTH).background(TV_SHEET_COLOR)
+                        Modifier.tvSheetSurface(TV_SHEET_WIDTH)
                             .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup()
                             .focusProperties { onEnter = { first.requestFocus() } }
                     ) {

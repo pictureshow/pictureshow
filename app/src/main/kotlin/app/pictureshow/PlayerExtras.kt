@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,7 +138,7 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
     val focusIndex = if (initialFocusReady) current else initialCurrent
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current)
     Column(
-        Modifier.fillMaxHeight().width(TV_CHAPTER_SHEET_WIDTH).background(TV_SHEET_COLOR)
+        Modifier.tvSheetSurface(TV_CHAPTER_SHEET_WIDTH)
             .padding(horizontal = 20.dp, vertical = 28.dp).then(with(entry) { Modifier.entry(focusIndex) }),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -183,7 +182,6 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TvSheetRadioDot(index == current)
                         Box(
                             Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(6.dp))
                                 .background(Color.White.copy(alpha = 0.08f))
@@ -204,6 +202,7 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                                 color = LocalContentColor.current.copy(alpha = 0.7f)
                             )
                         }
+                        TvSheetRadioDot(index == current)
                     }
                 }
             }

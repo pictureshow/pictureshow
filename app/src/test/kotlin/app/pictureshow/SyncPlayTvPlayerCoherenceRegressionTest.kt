@@ -490,11 +490,12 @@ class SyncPlayTvPlayerCoherenceRegressionTest {
         launch(c)
         val names = labels(c)
         val boxes = names.map { nativeBounds(action(it)) }
-        val top = boxes.first().top
+        // Play/Pause is the larger primary button, so one row means one shared centre line rather than one top edge.
+        val centre = boxes.first().center.y
         for ((label, b) in names.zip(boxes)) {
             assertTrue(
-                abs(b.top - top) <= c.metric("sameRowTolerancePx"),
-                "All actual actions share one native row: $label=$b firstTop=$top"
+                abs(b.center.y - centre) <= c.metric("sameRowTolerancePx"),
+                "All actual actions share one native row: $label=$b firstCentre=$centre"
             )
         }
         requestFocus(action(names.first()))

@@ -64,7 +64,9 @@ class PlayerWaitIndicatorTest {
         assertTrue(shown, "the preparing wait shows after 2 s")
     }
 
+    /** A state write from the test thread schedules its frame only once applied, so apply it before the clock moves. */
     private fun step(ms: Long) {
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(maxOf(ms, 16))
         compose.waitForIdle()
     }
