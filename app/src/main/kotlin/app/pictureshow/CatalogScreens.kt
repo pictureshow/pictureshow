@@ -2682,7 +2682,7 @@ fun CatalogDetail(
                         }
                     },
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "body") {
                     Box(Modifier.fillMaxWidth()) {
@@ -2698,7 +2698,13 @@ fun CatalogDetail(
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
                                     val logo = app.pictureshow.core.heroLogo(headerItem)
                                     Column(
-                                        Modifier.fillMaxWidth().height(if (actionsWrapped) 84.dp else 112.dp).testTag("detail:hero"),
+                                        Modifier.fillMaxWidth().height(
+                                            when {
+                                                actionsWrapped -> 84.dp
+                                                childOfSeries -> 112.dp
+                                                else -> 88.dp
+                                            }
+                                        ).testTag("detail:hero"),
                                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
                                     ) {
                                         Box(contentAlignment = Alignment.BottomStart) {
@@ -2713,7 +2719,7 @@ fun CatalogDetail(
                                                     onSuccess = { logoShown = true },
                                                     onError = { logoShown = false },
                                                     modifier = Modifier.fillMaxWidth(.5f)
-                                                        .height(if (childOfSeries || actionsWrapped) 56.dp else 104.dp)
+                                                        .height(if (childOfSeries || actionsWrapped) 56.dp else 84.dp)
                                                         .clearAndSetSemantics {}
                                                 )
                                             }
@@ -2787,6 +2793,9 @@ fun CatalogDetail(
                                         }
                                     }
                                 }
+                                // At 1.3x type (or once the actions wrap) the header gives up the tagline and an overview line,
+                                // so the facts and the actions still land on screen together (CAT-05a).
+                                val compactHeader = actionsWrapped || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.15f
                                 // CAT-05a: resolution, codec, range, then the audio and subtitle Play would choose, from the
                                 // published header's own version, so a playback return never adds a row above the actions.
                                 if (!recordingContext) {
@@ -2794,7 +2803,8 @@ fun CatalogDetail(
                                         app.pictureshow.core.playback.detailMediaFacts(headerItem, java.util.Locale.getDefault().language)
                                     }
                                     DetailFactsRow(facts, arrivalMetadataSemantics)
-                                    app.pictureshow.core.detailTagline(headerItem)?.let { tagline ->
+                                    // Large type has no room for it above the actions; it is decoration, the overview is not.
+                                    app.pictureshow.core.detailTagline(headerItem)?.takeUnless { compactHeader }?.let { tagline ->
                                         Text(
                                             tagline,
                                             style = MaterialTheme.typography.bodyLarge.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
@@ -2817,9 +2827,10 @@ fun CatalogDetail(
                                 headerItem.overview?.let(::summaryWithoutLinks)?.let {
                                     Text(
                                         it,
-                                        // Three lines, so the cast row stays above the fold; the full text is still the node's text.
+                                        // Three lines (two in large type), so the cast row stays above the fold; the full text is
+                                        // still the node's text.
                                         modifier = arrivalMetadataSemantics.fillMaxWidth(.62f),
-                                        maxLines = 3,
+                                        maxLines = if (compactHeader) 2 else 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }

@@ -141,6 +141,59 @@
       "description": "A 1920x804 scope film is 1080p; the server's default audio and subtitle are summarised with the count of the others."
     },
     {
+      "id": "facts-title-repeating-codec-is-said-once",
+      "note": "A track titled 'English AC3 5.1' would otherwise read 'English AC3 5.1 · AC-3 5.1' on a one-line chip.",
+      "operation": "detail-media-facts",
+      "input": {
+        "source": {
+          "MediaStreams": [
+            {
+              "Type": "Video",
+              "Index": 0,
+              "Codec": "h264",
+              "Width": 1920,
+              "Height": 1080,
+              "VideoRangeType": "SDR"
+            },
+            {
+              "Type": "Audio",
+              "Index": 1,
+              "Codec": "ac3",
+              "Language": "eng",
+              "Title": "English AC3 5.1",
+              "Channels": 6,
+              "ChannelLayout": "5.1",
+              "IsDefault": true
+            },
+            {
+              "Type": "Audio",
+              "Index": 2,
+              "Codec": "aac",
+              "Language": "spa",
+              "Channels": 2,
+              "ChannelLayout": "stereo"
+            }
+          ],
+          "DefaultAudioStreamIndex": 1
+        },
+        "preferredLanguage": "en"
+      },
+      "expected": {
+        "badges": [
+          "1080p",
+          "H.264",
+          "SDR"
+        ],
+        "audio": {
+          "label": "English AC3 5.1",
+          "others": 1,
+          "text": "English AC3 5.1 (+1)"
+        },
+        "subtitle": null,
+        "spoken": "1080p, H.264, SDR. Audio: English AC3 5.1, 1 more audio track"
+      }
+    },
+    {
       "id": "facts-4k-dv-atmos-no-subtitles",
       "operation": "detail-media-facts",
       "input": {

@@ -84,6 +84,19 @@ private fun spatialAudioName(stream: MediaStream): String? {
 
 private fun summary(label: String, others: Int) = TrackSummary(label, others, if (others > 0) "$label (+$others)" else label)
 
+private fun squeeze(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+
+/**
+ * The Detail chip has one line, so a part of the track label that an earlier part already says goes: a track titled
+ * "English AC3 5.1" reads "English AC3 5.1", not "English AC3 5.1 · AC-3 5.1". Compared without case or punctuation.
+ */
+internal fun compactTrackLabel(label: String): String {
+    val parts = label.split(" · ")
+    val kept = mutableListOf<String>()
+    parts.forEach { part -> if (kept.none { squeeze(it).contains(squeeze(part)) }) kept += part }
+    return kept.joinToString(" · ")
+}
+
 /**
  * CAT-05a. [audioIndex] and [subtitleIndex] are the streams the player would open (the platform's default-stream policy,
  * `default-stream` vectors); -1 or an index not in the file means none. [languageName] and [names] are the same adapters
@@ -111,14 +124,16 @@ fun detailMediaFactsPolicy(
         audio?.let(::spatialAudioName)?.let(::add)
     }
     val audioSummary = audio?.let {
-        summary(trackLabelPolicy(it, audioPosition + 1, showDefault = false, languageName, names), audios.size - 1)
+        summary(compactTrackLabel(trackLabelPolicy(it, audioPosition + 1, showDefault = false, languageName, names)), audios.size - 1)
     }
     val subtitlePosition = subtitles.indexOfFirst { it.index == subtitleIndex }
     val subtitleSummary = when {
         subtitles.isEmpty() -> null
         subtitlePosition < 0 -> summary("Off", subtitles.size)
         else -> summary(
-            trackLabelPolicy(subtitles[subtitlePosition], subtitlePosition + 1, showDefault = false, languageName, names),
+            compactTrackLabel(
+                trackLabelPolicy(subtitles[subtitlePosition], subtitlePosition + 1, showDefault = false, languageName, names)
+            ),
             subtitles.size - 1
         )
     }

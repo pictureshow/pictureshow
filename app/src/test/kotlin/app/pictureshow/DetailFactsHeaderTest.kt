@@ -28,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -93,7 +94,25 @@ class DetailFactsHeaderTest {
         // No progress, no bar.
         assertTrue(compose.onAllNodesWithTagCount("detail:play-progress") == 0)
         val cast = compose.onNodeWithText("Cast & crew").getUnclippedBoundsInRoot()
-        assertTrue(cast.top.value < 540f, "Cast & crew starts below the fold: $cast")
+        // The heading and the top of the cast cards are in view, as other 10-foot clients show their cast.
+        assertTrue(cast.top.value < 470f, "Cast & crew too low to show the cards: $cast")
+    }
+
+    @Test
+    fun largeTypeKeepsFactsAndActionsOnScreen() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            show(movie(position = 18_000_000_000))
+            compose.onNodeWithTag("detail:play").assertIsFocused()
+            // Large type gives up the tagline so the facts and actions land together.
+            assertEquals(0, compose.onAllNodesWithTagCount("detail:tagline"))
+            listOf("detail:facts", "detail:play", "detail:play-progress").forEach { tag ->
+                val b = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                assertTrue(b.bottom.value <= 540f && b.top.value >= 0f, "$tag off screen at 1.3x: $b")
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
     }
 
     @Test

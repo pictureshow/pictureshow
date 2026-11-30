@@ -83,8 +83,9 @@ private fun RowScope.FactChip(text: String, bold: Boolean = false, icon: ImageVe
 }
 
 /**
- * CAT-05b: the Resume pill's progress, a thin track along the bottom of the pill as on cards. [fraction] in 0..1.
- * Drawn inside the pill's rounded ends so it reads as part of the button, dark on the light pill.
+ * CAT-05b: the Resume pill's progress, the cards' 4 dp rounded bar along the bottom of the pill. [fraction] in 0..1.
+ * Drawn inside the pill's rounded ends so it reads as part of the button. Dark, not the cards' light accent: the Resume
+ * pill is light whether focused or not, and the accent would vanish on it.
  */
 @Composable
 internal fun PillProgress(fraction: Float, inset: Dp, modifier: Modifier = Modifier) {
@@ -92,8 +93,8 @@ internal fun PillProgress(fraction: Float, inset: Dp, modifier: Modifier = Modif
         modifier
             .padding(horizontal = inset)
             .fillMaxWidth()
-            .height(3.dp)
-            .clip(RoundedCornerShape(2.dp))
+            .height(4.dp)
+            .clip(RoundedCornerShape(50))
             .background(Color(0x33101420))
             .testTag("detail:play-progress")
     ) {
