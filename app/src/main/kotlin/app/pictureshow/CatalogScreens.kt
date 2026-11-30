@@ -4356,15 +4356,17 @@ internal fun CatalogArtwork(
         // own grey for the length of the fade (BlurHash, grey, art on the rc42 projector, leg 190).
         if (showPlaceholder && shown < 1f) ArtPlaceholder(item, ref, Modifier.matchParentSize())
         if (!loaded && showPlaceholder && placeholderName && !blurred) {
-            // Set like a title card on its tint, so a poster still loading (or one the server has none of) looks meant.
+            // Set like a title card on its tint, so a poster still loading (or one the server has none of) looks meant. A card
+            // narrowed while the viewer types in Search gets a smaller line, so a name doesn't break mid-word.
+            val narrow = maxWidth < 100.dp
             Text(
                 item.name,
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier.padding(if (narrow) 4.dp else 14.dp),
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 color = Color.White.copy(alpha = .86f),
-                style = MaterialTheme.typography.titleSmall
+                style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall
             )
         }
         if (url != null) {

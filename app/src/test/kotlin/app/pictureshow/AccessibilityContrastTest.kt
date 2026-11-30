@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -53,12 +54,15 @@ class AccessibilityContrastTest {
     private fun ratio(a: Color, b: Color): Float =
         (maxOf(a.luminance(), b.luminance()) + .05f) / (minOf(a.luminance(), b.luminance()) + .05f)
 
-    private fun assertArtworkKeyline(focused: Boolean) {
-        var outline = Color.Transparent
+    /**
+     * CAT-02a: the focus ring (white, 3dp) and a selected season's ring (2dp) sit on the art's own edge, inside it, with
+     * at least 3:1 against the page around the card and against the art they frame (here a season's tint placeholder).
+     */
+    private fun assertArtworkRing(focused: Boolean) {
+        val outline = if (focused) Color.White else SelectedSeasonOutline
         val account = Account(Server("s", "Screen room", "https://media.example.test", "12.0.0"), User("u", "Viewer"), "fake")
         compose.setContent {
             PictureshowTheme {
-                outline = if (focused) MaterialTheme.colorScheme.border else SelectedSeasonOutline
                 Box(Modifier.fillMaxSize().background(Color(0xFF10131C)).padding(40.dp)) {
                     CatalogCard(MediaItem("season", "Season 1", "Season"), account, false, {
                     }, Modifier.testTag("card"), selected = !focused)
@@ -71,49 +75,90 @@ class AccessibilityContrastTest {
         compose.waitForIdle()
         val bounds = node.getUnclippedBoundsInRoot()
         val width = bounds.right.value - bounds.left.value
-        val height = bounds.bottom.value - bounds.top.value
-        val expansion = if (focused) .05f else 0f
-        val left = bounds.left.value - width * expansion
-        val right = bounds.right.value + width * expansion
-        val top = bounds.top.value - height * expansion
-        val bottom = bounds.bottom.value + height * expansion
+        val scale = if (focused) CARD_FOCUS_SCALE else 1f
+        // The art is the card's 2:3 top; focus scales the whole card about its centre.
+        val centreX = (bounds.left.value + bounds.right.value) / 2
+        val centreY = (bounds.top.value + bounds.bottom.value) / 2
+        fun x(v: Float) = centreX + (v - centreX) * scale
+        fun y(v: Float) = centreY + (v - centreY) * scale
+        val left = x(bounds.left.value)
+        val right = x(bounds.right.value)
+        val top = y(bounds.top.value)
+        val bottom = y(bounds.top.value + width * 1.5f)
         val midX = (left + right) / 2
-        val midY = top + (bottom - top) / 4
+        val midY = (top + bottom) / 2
+        val inset = if (focused) 1.5f else 1f
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
-        val expected = Color(0xFF10131C).toArgb()
+        fun at(px: Float, py: Float) = Color(bitmap.getPixel((px * density).roundToInt(), (py * density).roundToInt()))
         try {
-            listOf(left + 2.5f to midY, right - 2.5f to midY, midX to top + 2.5f, midX to bottom - 2.5f).forEach { (x, y) ->
-                val pixel = bitmap.getPixel((x * density).roundToInt(), (y * density).roundToInt())
+            listOf(left + inset to midY, right - inset to midY, midX to top + inset, midX to bottom - inset).forEach { (px, py) ->
+                val pixel = at(px, py)
                 assertTrue(
-                    listOf(16, 8, 0).all { shift -> abs(((pixel shr shift) and 255) - ((expected shr shift) and 255)) <= 8 },
-                    "Artwork reaches outline's inner adjacency at ($x,$y): ${Integer.toHexString(pixel)}"
+                    listOf(pixel.red to outline.red, pixel.green to outline.green, pixel.blue to outline.blue)
+                        .all { (seen, want) -> abs(seen - want) <= 35f / 255f },
+                    "Ring missing at ($px,$py): ${Integer.toHexString(pixel.toArgb())}"
                 )
             }
-            listOf(left to midY, right - .5f to midY, midX to top, midX to bottom - .5f).forEach { (x, y) ->
-                val pixel = bitmap.getPixel((x * density).roundToInt(), (y * density).roundToInt())
-                val color = Color(pixel)
-                assertTrue(ratio(color, Color(expected)) >= 3f, "Outline lost contrast at ($x,$y): ${Integer.toHexString(pixel)}")
-                assertTrue(
-                    listOf(16, 8, 0).all { shift ->
-                        abs(((pixel shr shift) and 255) - ((outline.toArgb() shr shift) and 255)) <= 35
-                    },
-                    "Outline missing"
-                )
-            }
-            val gutter = Color(bitmap.getPixel(((left - 4f) * density).roundToInt(), (midY * density).roundToInt()))
-            assertTrue(ratio(outline, gutter) >= 3f, "Outline lost contrast against outer gutter")
+            val gutter = at(left - 4f, midY)
+            assertTrue(ratio(outline, gutter) >= 3f, "Ring lost contrast against the page")
+            val art = at(midX, top + 16f)
+            assertTrue(ratio(outline, art) >= 3f, "Ring lost contrast against the art: ${Integer.toHexString(art.toArgb())}")
         } finally {
             bitmap.recycle()
         }
     }
 
+    /** CAT-02a: the watched mark is a dark check on a solid light disc, so it reads over any artwork, focused or not. */
     @Test
-    fun focusedCardOutlineHasKnownDarkPixelsOnItsArtworkSide() = assertArtworkKeyline(true)
+    fun focusedWatchedMarkKeepsItsCheckAgainstItsOwnDisc() {
+        compose.setContent {
+            PictureshowTheme {
+                CatalogCard(
+                    MediaItem("movie", "A Film", "Movie", userData = app.pictureshow.core.ItemUserData(played = true)),
+                    Account(Server("s", "Screen room", "https://media.example.test", "12.0.0"), User("u", "Viewer"), "fake"),
+                    false,
+                    {
+                    },
+                    Modifier.testTag("card")
+                )
+            }
+        }
+        compose.onNodeWithTag("card").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        val mark = compose.onNode(androidx.compose.ui.test.hasTestTag("card:watched"), useUnmergedTree = true).getBoundsInRoot()
+        val density = compose.activity.resources.displayMetrics.density
+        val bitmap = android.graphics.Bitmap.createBitmap(1920, 1080, android.graphics.Bitmap.Config.ARGB_8888)
+        compose.runOnIdle { compose.activity.window.decorView.draw(android.graphics.Canvas(bitmap)) }
+        val lums = mutableListOf<Float>()
+        try {
+            // The inner half of the disc: the check's strokes and the disc around them, none of the art behind.
+            val cx = (mark.left.value + mark.right.value) / 2
+            val cy = (mark.top.value + mark.bottom.value) / 2
+            val r = (mark.right.value - mark.left.value) / 4
+            var py = cy - r
+            while (py <= cy + r) {
+                var px = cx - r
+                while (px <= cx + r) {
+                    lums += androidx.compose.ui.graphics.Color(bitmap.getPixel((px * density).toInt(), (py * density).toInt())).luminance()
+                    px += .5f
+                }
+                py += .5f
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        val ratio = (lums.max() + .05f) / (lums.min() + .05f)
+        kotlin.test.assertTrue(ratio >= 4.5f, "watched mark contrast $ratio")
+    }
 
     @Test
-    fun selectedCardOutlineHasKnownDarkPixelsOnItsArtworkSide() = assertArtworkKeyline(false)
+    fun focusedCardRingSitsOnTheArtsEdgeWithContrast() = assertArtworkRing(true)
+
+    @Test
+    fun selectedSeasonRingSitsOnTheArtsEdgeWithContrast() = assertArtworkRing(false)
 
     /** A music row's artist line and track number follow the row, so they stay readable when focus turns it light. */
     private fun assertMusicRowSecondaryText(focused: Boolean) {
