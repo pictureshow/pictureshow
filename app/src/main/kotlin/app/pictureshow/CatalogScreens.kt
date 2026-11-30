@@ -4177,7 +4177,7 @@ internal fun CatalogCard(
                         "Episode"
                     ) {
                         Text(
-                            listOfNotNull(item.seriesName, episodeLabel(item)).joinToString(" · "),
+                            listOfNotNull(item.seriesName, app.pictureshow.core.episodeCode(item)).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }

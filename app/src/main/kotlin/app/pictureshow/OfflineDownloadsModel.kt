@@ -282,7 +282,7 @@ internal fun offlineSubtitle(entry: OfflineEntry): String? {
         return listOfNotNull(labels.artist, labels.album, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }
     }
     val place = when {
-        labels.seasonNumber != null && labels.episodeNumber != null -> "S${labels.seasonNumber} E${labels.episodeNumber}"
+        labels.seasonNumber != null && labels.episodeNumber != null -> "S${labels.seasonNumber}:E${labels.episodeNumber}"
         else -> labels.year?.toString()
     }
     return listOfNotNull(labels.seriesName, place, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }

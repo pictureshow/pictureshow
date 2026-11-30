@@ -40,7 +40,7 @@ fun cardProgress(item: MediaItem, override: Float? = null): Float? {
  * length; a movie's, show's or video's year; nothing for anything else.
  */
 fun cardCaption(item: MediaItem): String? = when (item.type) {
-    "Episode" -> listOfNotNull(item.seriesName, episodeLabel(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
+    "Episode" -> listOfNotNull(item.seriesName, episodeCode(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
         .joinToString(" · ")
     "Movie", "Series", "Video", "MusicVideo", "Trailer", "BoxSet" -> item.productionYear?.toString()
     else -> null

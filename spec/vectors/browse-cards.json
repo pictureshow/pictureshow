@@ -460,6 +460,148 @@
         "shown": false
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "episode-code.season-and-episode",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 2
+        }
+      },
+      "expected": {
+        "code": "S1:E2"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.special",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 0,
+          "IndexNumber": 3
+        }
+      },
+      "expected": {
+        "code": "Special E3"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.season-only",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 4
+        }
+      },
+      "expected": {
+        "code": "S4"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.episode-only",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "IndexNumber": 7
+        }
+      },
+      "expected": {
+        "code": "E7"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.unnumbered-says-nothing",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode"
+        }
+      },
+      "expected": {
+        "code": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.year-as-season-says-nothing",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201
+        }
+      },
+      "expected": {
+        "code": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.dated-episode-number-says-nothing",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 20101222
+        }
+      },
+      "expected": {
+        "code": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "episode-code.long-running-absolute-numbering-keeps-its-code",
+      "operation": "episode-code",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 1100
+        }
+      },
+      "expected": {
+        "code": "S1:E1100"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
+    },
+    {
+      "id": "card-caption.dated-episode-shows-series-and-length",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "SeriesName": "Science Channel",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "RunTimeTicks": 1450000000
+        }
+      },
+      "expected": {
+        "caption": "Science Channel · 2m 25s"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     }
   ]
 }

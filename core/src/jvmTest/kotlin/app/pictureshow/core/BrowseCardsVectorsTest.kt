@@ -45,6 +45,7 @@ class BrowseCardsVectorsTest {
                 put("progress", cardProgress(item(), input["override"]?.jsonPrimitive?.floatOrNull)?.let(::JsonPrimitive) ?: JsonNull)
             }
 
+            "episode-code" -> buildJsonObject { put("code", episodeCode(item())?.let(::JsonPrimitive) ?: JsonNull) }
             "card-caption" -> buildJsonObject { put("caption", cardCaption(item())?.let(::JsonPrimitive) ?: JsonNull) }
 
             "library-tabs" -> buildJsonObject {

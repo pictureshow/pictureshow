@@ -185,18 +185,30 @@ fun runtimeLabel(ticks: Long?): String {
     return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
 }
 
-fun episodeLabel(item: MediaItem): String {
+/**
+ * CAT-02b: an episode's one code, "S1:E2", on every card, row, hero and player line. A special is "Special E3". Numbers
+ * that are a date in disguise (a season that is a year, or an episode of five digits or more, as date-numbered video
+ * libraries get) mean nothing to a viewer, so they give no code. Executed by `browse-cards.json` (`episode-code`).
+ */
+fun episodeCode(item: MediaItem): String? {
     val season = item.parentIndexNumber
     val episode = item.indexNumber
+    if ((season != null && season >= DATED_SEASON) || (episode != null && episode >= DATED_EPISODE)) return null
     return when {
         season == 0 && episode != null -> "Special E$episode"
         season == 0 -> "Special"
         season != null && episode != null -> "S$season:E$episode"
         season != null -> "S$season"
         episode != null -> "E$episode"
-        else -> "Episode"
+        else -> null
     }
 }
+
+private const val DATED_SEASON = 1900
+private const val DATED_EPISODE = 10_000
+
+/** [episodeCode], or "Episode" where a line needs a word (a dated or unnumbered episode). */
+fun episodeLabel(item: MediaItem): String = episodeCode(item) ?: "Episode"
 
 /** Fraction in 0..1, with a tick-based fallback when the server omits PlayedPercentage. */
 fun progress(item: MediaItem): Float {
