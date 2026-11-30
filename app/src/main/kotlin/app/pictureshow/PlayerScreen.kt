@@ -89,13 +89,13 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
-import app.pictureshow.core.episodeCode
 import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.activeSegment
 import app.pictureshow.core.chapterAt
 import app.pictureshow.core.chooseTrickplay
 import app.pictureshow.core.creditsStartMs
 import app.pictureshow.core.displayRuntimeMillis
+import app.pictureshow.core.episodeCode
 import app.pictureshow.core.nextEpisodeWillAutoAdvance
 import app.pictureshow.core.playback.BACK_EXIT_HINT_MS
 import app.pictureshow.core.playback.BackPressGate
@@ -349,6 +349,7 @@ internal fun PlayerItemScreen(
         host.onFinishing = {
             extraPanel = null
             chooserRequest = null
+            subtitleDelayOpen = false
         }
         host.onSeekShown = {
             controls = true
@@ -429,6 +430,11 @@ internal fun PlayerItemScreen(
                 extraPanel = null
             }
 
+            subtitleDelayOpen -> {
+                subtitleDelayOpen = false
+                returnFocus = subtitleFocus
+            }
+
             chaptersOpen -> {
                 chaptersOpen = false
                 returnFocus = chaptersFocus
@@ -460,8 +466,8 @@ internal fun PlayerItemScreen(
     }
     LaunchedEffect(Unit) { rootFocus.requestFocus() }
     PlaybackHostEffects(host, account, catalog, paused)
-    LaunchedEffect(controls, focusControls, chaptersOpen, chooser, seekOpen, extraPanel, restoringSeekFocus) {
-        if (controls && focusControls && !chaptersOpen && chooser == null && !seekOpen && extraPanel == null && !restoringSeekFocus) {
+    LaunchedEffect(controls, focusControls, sheetOpen, error, switching, restoringSeekFocus) {
+        if (controls && focusControls && !sheetOpen && error == null && !switching && !restoringSeekFocus) {
             val restore = lastAction.restorable(android.os.SystemClock.uptimeMillis()).takeIf { preferLastAction }
             preferLastAction = false
             if (restore == null || runCatching { restore.requestFocus() }.isFailure) {
@@ -520,12 +526,14 @@ internal fun PlayerItemScreen(
     }
     LaunchedEffect(error) {
         if (error != null) {
+            focusControls = false
             restoringSeekFocus = false
             returnFocus = null
             seekOpen = false
             chooserRequest = null
             chaptersOpen = false
             extraPanel = null
+            subtitleDelayOpen = false
         }
     }
     LaunchedEffect(accessibleControls) {
@@ -1160,7 +1168,8 @@ internal fun PlayerItemScreen(
                                         seek(-10_000)
                                         interaction++
                                     },
-                                    modifier = remembersAction(rewindFocus).testTag("player:rewind"),
+                                    modifier = remembersAction(rewindFocus).testTag("player:rewind")
+                                        .then(readerOpenerOnly("player:rewind")),
                                     caption = false
                                 )
                                 PlaybackToggle(
@@ -1183,7 +1192,8 @@ internal fun PlayerItemScreen(
                                         seek(10_000)
                                         interaction++
                                     },
-                                    modifier = remembersAction(forwardFocus).testTag("player:forward"),
+                                    modifier = remembersAction(forwardFocus).testTag("player:forward")
+                                        .then(readerOpenerOnly("player:forward")),
                                     caption = false
                                 )
                                 val next = nextEpisode
@@ -1192,7 +1202,7 @@ internal fun PlayerItemScreen(
                                         touchActionIcon("next"),
                                         "Next episode",
                                         onClick = { finish(next) },
-                                        modifier = remembersAction(nextFocus).testTag("player:next"),
+                                        modifier = remembersAction(nextFocus).testTag("player:next").then(readerOpenerOnly("player:next")),
                                         caption = false
                                     )
                                 }
@@ -1415,26 +1425,26 @@ internal fun PlayerItemScreen(
                         if (type == MediaStreamType.Subtitle) {
                             val burnedIn = streams.firstOrNull { it.index == selected }?.deliveryMethod ==
                                 app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode
-                            // PLAY-11: delay is its own small sheet; burned-in subtitles say in one line why it can't change.
+                            // PLAY-11: delay is its own small sheet; burned-in subtitles explain in one line and offer no delay controls.
                             if (selected != null && selected >= 0) {
-                                TvSheetLinkRow(
-                                    "Subtitle delay",
-                                    {
-                                        close {
-                                            closeChooser()
-                                            subtitleDelayOpen = true
-                                        }
-                                    },
-                                    Modifier.testTag("player:subtitle-delay"),
-                                    value = if (burnedIn) null else subtitleDelayValue(subtitleDelayMs),
-                                    enabled = !burnedIn
-                                )
                                 if (burnedIn) {
                                     Text(
                                         app.pictureshow.core.playback.SubtitleTiming.BURNED_IN,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFFB8BFCE),
-                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                } else {
+                                    TvSheetLinkRow(
+                                        "Subtitle delay",
+                                        {
+                                            close {
+                                                closeChooser()
+                                                subtitleDelayOpen = true
+                                            }
+                                        },
+                                        Modifier.testTag("player:subtitle-delay"),
+                                        value = subtitleDelayValue(subtitleDelayMs)
                                     )
                                 }
                             }

@@ -18,8 +18,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -320,5 +323,26 @@ class PlayerExtrasTest {
             pressKey(Key.DirectionCenter)
         }
         compose.runOnIdle { assertEquals(90_000, sought) }
+    }
+
+    @Test
+    fun chapterPanelOmitsThumbnailColumnAndUsesStandardSheetWidthWhenNoChapterHasAnImage() {
+        val chapters = listOf(Chapter(0, "Intro"), Chapter(300_000_000, "Story"))
+        compose.setContent { MaterialTheme { ChapterPanel(account, "item", chapters, 0) {} } }
+        compose.onNodeWithTag("chapter:0")
+            .assertHeightIsEqualTo(TV_SHEET_ROW_HEIGHT)
+            .assertWidthIsEqualTo(TV_SHEET_WIDTH - 40.dp)
+        compose.onNodeWithTag("chapter:thumb:0", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun chapterPanelKeepsThumbnailColumnAndWideLayoutWhenAnyChapterHasAnImage() {
+        val chapters = listOf(Chapter(0, "Intro", imageTag = "tag-0"), Chapter(300_000_000, "Story"))
+        compose.setContent { MaterialTheme { ChapterPanel(account, "item", chapters, 0) {} } }
+        compose.onNodeWithTag("chapter:0")
+            .assertHeightIsEqualTo(TV_CHAPTER_ROW_HEIGHT)
+            .assertWidthIsEqualTo(TV_CHAPTER_SHEET_WIDTH - 40.dp)
+        compose.onNodeWithTag("chapter:thumb:0", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("chapter:thumb:1", useUnmergedTree = true).assertExists()
     }
 }

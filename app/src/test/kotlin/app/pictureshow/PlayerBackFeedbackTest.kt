@@ -51,6 +51,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.InterruptedIOException
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -272,6 +273,190 @@ class PlayerBackFeedbackTest {
         compose.runOnIdle { assertEquals(0, exits) }
     }
 
+    /** Review finding 6: focusControls firing while Subtitle delay is open must not touch detached control FocusRequesters. */
+    @Test fun enablingAccessibilityWhileSubtitleDelayIsOpenDoesNotCrashFocusRequest() {
+        launch(false)
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            output.player.value != null
+        }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("player:subtitle-delay").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("player:subtitle-delay").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Enabling TalkBack sets controls = true; focusControls = true while controls are unmounted behind the delay sheet.
+        val out = java.io.ByteArrayOutputStream()
+        val prevOut = System.out
+        System.setOut(java.io.PrintStream(out))
+        try {
+            compose.runOnIdle {
+                val manager = compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+                shadowOf(manager).setScreenReader(true)
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("delay:later").assertExists()
+            // Direct Back through the activity's handleBack() must close the delay sheet rather than hiding controls or exiting.
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(10_000) {
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isEmpty()
+            }
+            compose.waitUntil(10_000) {
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnIdle { assertEquals(0, exits) }
+        } finally {
+            System.setOut(prevOut)
+        }
+        val printed = out.toString()
+        assertTrue("FocusRequester is not initialized" !in printed, "Must not request focus on detached controls: $printed")
+    }
+
+    /** Review finding 6: a playback error closes the Subtitle delay sheet cleanly. */
+    @Test fun playbackErrorClosesSubtitleDelaySheet() {
+        launch(false)
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            output.player.value != null
+        }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("player:subtitle-delay").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("player:subtitle-delay").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            val decision = Media3PlaybackOutput::class.java.getDeclaredField("current")
+                .apply { isAccessible = true }.get(output) as app.pictureshow.core.playback.PlayDecision
+            output.onFailure(false, decision)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("delay:later").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Back to details").assertExists()
+    }
+
+    /** PLAY-11 (review finding 7): burned-in Encode subtitles explain in one line and offer no delay controls. */
+    @Test fun burnedInSubtitlesShowExplanationWithoutDelayRow() {
+        launch(false, subtitleDeliveryMethod = "Encode")
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            output.player.value != null
+        }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText(app.pictureshow.core.playback.SubtitleTiming.BURNED_IN).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("player:subtitle-delay").assertDoesNotExist()
+    }
+
+    /** PLAY-26 (review finding 4): pausing with no transfers during the pause must still interrupt the quality guard. */
+    @Test fun pausingWithoutBandwidthCallbacksInterruptsQualitySamples() {
+        val account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "fake")
+        val item = MediaItem("movie", "A film", "Movie")
+        val store = object : DataStore<Preferences> {
+            override val data = MutableStateFlow(emptyPreferences())
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                transform(data.value).also { data.value = it }
+        }
+        http = HttpClient(MockEngine) {
+            engine {
+                addHandler { request ->
+                    val json = when {
+                        request.url.encodedPath.endsWith("/PlaybackInfo") ->
+                            """{"PlaySessionId":"viewing","MediaSources":[{"Id":"source","RunTimeTicks":600000000,
+                                "SupportsDirectPlay":true,"Container":"mkv","Bitrate":12000000,
+                                "MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264","BitRate":12000000}]}]}"""
+                        request.url.encodedPath == "/Items/movie" -> """{"Id":"movie","Name":"A film","Type":"Movie"}"""
+                        request.url.encodedPath.startsWith("/MediaSegments") -> """{"Items":[]}"""
+                        else -> return@addHandler respond("", HttpStatusCode.NoContent)
+                    }
+                    respond(json, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+            }
+        }
+        startKoin {
+            modules(
+                module {
+                    syncPlayFixture()
+                    single { inertRemoteTarget() }
+                    single { http }
+                    single { DeviceIdentityStore(store) }
+                    single { PlaybackPreferencesStore(store) }
+                }
+            )
+        }
+        val accounts = AccountStore(object : TextPersistence {
+            override suspend fun read(): String? = null
+            override suspend fun write(value: String) = Unit
+        })
+        val catalog = CatalogSession(CatalogModelsTest.FakeCatalog(), accounts)
+        output = Media3PlaybackOutput(compose.activity, account.server, upstream = DataSource.Factory { WaitingSource() })
+        lateinit var host: PlaybackHostState
+        compose.setContent {
+            PictureshowTheme {
+                host = rememberPlaybackHost(account, item, 0, catalog, {}, { exits++ }, providedOutput = output)
+            }
+        }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            output.player.value != null && host.state.decision != null
+        }
+        compose.runOnIdle {
+            val decision = host.state.decision!!
+            output.onReady(decision, output.position(), output.position().milliseconds)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.waitUntil(10_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            !host.state.preparing
+        }
+        compose.runOnIdle {
+            // Robolectric's default ConnectivityManager reports metered (4 Mbps cap); use Remote (20 Mbps) so 4 Mbps samples can reduce.
+            host.network = app.pictureshow.core.playback.PlaybackNetwork.Remote
+            assertEquals(20_000_000, host.effectiveSettings.maxStreamingBitrate)
+            assertEquals(12_000_000, app.pictureshow.core.playback.PlaybackInformation.streamBitrate(host.state.decision))
+            for (step in 0L..9L) {
+                host.bandwidthSample(4_000_000, 262_144, step * 1_000, 14_000 + step * 900, 10_000 + step * 1_000)
+            }
+            assertNull(host.estimatedBandwidth)
+            // Pause and resume with no onBandwidthEstimate callbacks during the pause.
+            output.player.value!!.playWhenReady = false
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            output.player.value!!.playWhenReady = true
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            host.bandwidthSample(4_000_000, 262_144, 10_000, 23_000, 20_000)
+            assertNull(host.estimatedBandwidth, "A pause with no transfers must interrupt the shortage baseline")
+        }
+    }
+
     /** PLAY-27 since round 4: touching the notice opens Playback info from the gear, the button that leads there. */
     @Test fun touchingTheConversionNoticeOpensPlaybackInfoAndReturnsToTheGear() {
         launch(false, transcodeReasons = "VideoCodecNotSupported")
@@ -382,7 +567,8 @@ class PlayerBackFeedbackTest {
         accessible: Boolean,
         pendingDecision: CompletableDeferred<Unit>? = null,
         sourceWithId: Boolean = true,
-        transcodeReasons: String? = null
+        transcodeReasons: String? = null,
+        subtitleDeliveryMethod: String? = null
     ) {
         val account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "fake")
         val item = MediaItem("episode", "An episode", "Episode", seriesId = "series")
@@ -393,6 +579,7 @@ class PlayerBackFeedbackTest {
         }
         val sourceIdField = if (sourceWithId) "\"Id\":\"source\"," else ""
         val reasonsQuery = transcodeReasons?.let { "?TranscodeReasons=$it" } ?: ""
+        val deliveryField = subtitleDeliveryMethod?.let { ",\"DeliveryMethod\":\"$it\"" } ?: ""
         http = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
@@ -407,7 +594,7 @@ class PlayerBackFeedbackTest {
                             """{"PlaySessionId":"viewing","MediaSources":[{$sourceIdField"RunTimeTicks":600000000,
                                 "SupportsTranscoding":true,"DefaultSubtitleStreamIndex":73,"TranscodingContainer":"ts","TranscodingSubProtocol":"hls",
                                 "TranscodingUrl":"/Videos/episode/master.m3u8$reasonsQuery","MediaStreams":[{"Type":"Video","Index":0,"Codec":"h264"},
-                                {"Type":"Subtitle","Index":73,"Language":"en","Codec":"srt","Title":"Source track"}]}]}"""
+                                {"Type":"Subtitle","Index":73,"Language":"en","Codec":"srt","Title":"Source track"$deliveryField}]}]}"""
                         request.url.encodedPath.endsWith(
                             "/Episodes"
                         ) ->

@@ -229,9 +229,14 @@ class SeekReturnFocusTest {
     /** rc29: after Back from these panels the reader landed on the title, sent there by the host view's empty focus event. */
     private fun openerReturn(tag: String) {
         launch(true)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:next").fetchSemanticsNodes().isNotEmpty() }
         val titleId = compose.onNodeWithText("An episode").fetchSemanticsNode().id
         val otherId = compose.onNodeWithText("Audio").fetchSemanticsNode().id
         val positionId = compose.onNodeWithContentDescription("Playback position").fetchSemanticsNode().id
+        val rewindId = compose.onNodeWithTag("player:rewind").fetchSemanticsNode().id
+        val forwardId = compose.onNodeWithTag("player:forward").fetchSemanticsNode().id
+        val nextId = compose.onNodeWithTag("player:next").fetchSemanticsNode().id
+        val hiddenIds = listOf(titleId, otherId, positionId, rewindId, forwardId, nextId)
         val opener = compose.onNodeWithTag(tag)
         opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { check(it()) }
         opener.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { check(it()) }
@@ -245,7 +250,7 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag(tag).assertIsFocused()
         compose.runOnIdle {
             val provider = host.accessibilityNodeProvider!!
-            listOf(titleId, otherId, positionId).forEach { id ->
+            hiddenIds.forEach { id ->
                 val node = provider.createAccessibilityNodeInfo(id)
                 assertTrue(node == null || !node.isVisibleToUser, "Only the opener is offered while the reader returns to it")
             }
@@ -261,7 +266,7 @@ class SeekReturnFocusTest {
         compose.onNodeWithTag(tag).assertIsFocused()
         compose.runOnIdle {
             val provider = host.accessibilityNodeProvider!!
-            listOf(titleId, otherId, positionId).forEach { id ->
+            hiddenIds.forEach { id ->
                 assertTrue(checkNotNull(provider.createAccessibilityNodeInfo(id)).isVisibleToUser)
             }
             assertTrue(hostFocusReachesReader())
