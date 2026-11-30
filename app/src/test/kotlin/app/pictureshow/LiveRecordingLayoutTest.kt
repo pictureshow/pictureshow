@@ -342,12 +342,13 @@ class LiveRecordingLayoutTest {
         }
     }
 
-    @Test fun ordinaryCatalogDetailRetainsItsExisting220dpHero() {
+    @Test fun ordinaryCatalogDetailKeepsTheCompactEpisodeHero() {
         compose.setContent {
             PictureshowTheme { CatalogDetail(CatalogDetailState(account, recording, loading = false), {}, {}, {}, {}, {}) }
         }
         val hero = compose.onNodeWithTag("detail:hero", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(220.dp, hero.bottom - hero.top)
+        // CAT-05 (leg 196): compact hero so the first shelf shows above the fold; an episode keeps 112 dp for its own name.
+        assertEquals(112.dp, hero.bottom - hero.top)
     }
 
     @Test fun recordingCardLongPressAndMenuOpenOptionsWithoutActivatingPlayback() {

@@ -1,0 +1,111 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import app.pictureshow.core.DetailMediaFacts
+
+private val FactChipShape = RoundedCornerShape(6.dp)
+private val FactChipFill = Color(0x2EFFFFFF)
+private val FactChipBorder = Color(0x40FFFFFF)
+private val FactChipText = Color(0xFFE8EBF2)
+
+/**
+ * CAT-05a on TV: the file's facts as one row of quiet chips under the metadata line. Format badges (1080p, HEVC, SDR,
+ * Atmos) keep their width; the audio and subtitle chips share what is left and end in an ellipsis rather than wrap,
+ * so the header's height never depends on a track title. One node for a reader, read in the same order.
+ */
+@Composable
+internal fun DetailFactsRow(facts: DetailMediaFacts, modifier: Modifier = Modifier) {
+    if (facts.isEmpty) return
+    val spoken = app.pictureshow.core.detailMediaFactsSpoken(facts)
+    Row(
+        modifier = modifier.fillMaxWidth(.72f).testTag("detail:facts").clearAndSetSemantics { contentDescription = spoken },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        facts.badges.forEach { FactChip(it, bold = true) }
+        facts.audio?.let { FactChip(it.text, icon = playerActionIcon("audio"), shrinks = true, tag = "detail:facts-audio") }
+        facts.subtitle?.let { FactChip(it.text, icon = tvIcon("captions"), shrinks = true, tag = "detail:facts-subtitle") }
+    }
+}
+
+@Composable
+private fun RowScope.FactChip(
+    text: String,
+    bold: Boolean = false,
+    icon: ImageVector? = null,
+    shrinks: Boolean = false,
+    tag: String? = null
+) {
+    Row(
+        modifier = Modifier
+            .then(if (shrinks) Modifier.weight(1f, fill = false) else Modifier)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .clip(FactChipShape)
+            .background(FactChipFill)
+            .border(1.dp, FactChipBorder, FactChipShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon?.let { Icon(it, contentDescription = null, tint = FactChipText, modifier = Modifier.size(14.dp)) }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium),
+            color = FactChipText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * CAT-05b: the Resume pill's progress, the cards' 4 dp rounded bar along the bottom of the pill. [fraction] in 0..1.
+ * Drawn inside the pill's rounded ends so it reads as part of the button. Dark, not the cards' light accent: the Resume
+ * pill is light whether focused or not, and the accent would vanish on it.
+ */
+@Composable
+internal fun PillProgress(fraction: Float, inset: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .padding(horizontal = inset)
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x33101420))
+            .testTag("detail:play-progress")
+    ) {
+        Box(
+            Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color(0xFF10131C))
+        )
+    }
+}

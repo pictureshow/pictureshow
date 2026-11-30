@@ -2682,11 +2682,11 @@ fun CatalogDetail(
                         }
                     },
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "body") {
                     Box(Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!playbackWaiting && state.loading && item == null) Text("Loading item…")
                             if (item != null && headerItem != null) {
                                 if (!recordingContext) {
@@ -2698,7 +2698,13 @@ fun CatalogDetail(
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
                                     val logo = app.pictureshow.core.heroLogo(headerItem)
                                     Column(
-                                        Modifier.fillMaxWidth().height(if (actionsWrapped) 140.dp else 220.dp).testTag("detail:hero"),
+                                        Modifier.fillMaxWidth().height(
+                                            when {
+                                                actionsWrapped -> 84.dp
+                                                childOfSeries -> 112.dp
+                                                else -> 88.dp
+                                            }
+                                        ).testTag("detail:hero"),
                                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
                                     ) {
                                         Box(contentAlignment = Alignment.BottomStart) {
@@ -2713,7 +2719,7 @@ fun CatalogDetail(
                                                     onSuccess = { logoShown = true },
                                                     onError = { logoShown = false },
                                                     modifier = Modifier.fillMaxWidth(.5f)
-                                                        .height(if (childOfSeries || actionsWrapped) 72.dp else 120.dp)
+                                                        .height(if (childOfSeries || actionsWrapped) 56.dp else 84.dp)
                                                         .clearAndSetSemantics {}
                                                 )
                                             }
@@ -2750,14 +2756,13 @@ fun CatalogDetail(
                                 app.pictureshow.core.missingItemLabel(headerItem, localToday())?.let { missing ->
                                     Text(missing, color = CatalogMuted, modifier = arrivalMetadataSemantics.testTag("detail:missing"))
                                 }
-                                // Format badges (4K, HDR10, Dolby Vision, 5.1, Atmos) follow the runtime, from the item's
-                                // default version as the server reported it (T-11).
+                                // The file's facts (CAT-05a) have their own row of chips below; this line is the title's.
                                 val metadata = listOfNotNull(
                                     headerItem.productionYear?.toString(),
                                     headerItem.officialRating,
                                     headerItem.communityRating?.let(::communityRatingLabel),
                                     headerItem.runTimeTicks?.let(::runtimeLabel)?.takeIf(String::isNotBlank)
-                                ) + app.pictureshow.core.mediaBadges(headerItem).ifEmpty { app.pictureshow.core.mediaBadges(item) }
+                                )
                                 // HOME-21 on Detail: when it would end if started now, from what is left of it.
                                 val endsAt = if (recordingContext) {
                                     null
@@ -2788,6 +2793,30 @@ fun CatalogDetail(
                                         }
                                     }
                                 }
+                                // At 1.3x type (or once the actions wrap) the header gives up the tagline and an overview line,
+                                // so the facts and the actions still land on screen together (CAT-05a).
+                                val compactHeader = actionsWrapped || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.15f
+                                // CAT-05a: resolution, codec, range, then the audio and subtitle Play would choose, from the
+                                // published header's own version, so a playback return never adds a row above the actions.
+                                if (!recordingContext) {
+                                    val facts = remember(headerItem) {
+                                        app.pictureshow.core.playback.detailMediaFacts(headerItem, java.util.Locale.getDefault().language)
+                                    }
+                                    DetailFactsRow(facts, arrivalMetadataSemantics)
+                                    // Large type has no room for it above the actions; it is decoration, the overview is not.
+                                    app.pictureshow.core.detailTagline(headerItem)?.takeUnless { compactHeader }?.let { tagline ->
+                                        Text(
+                                            tagline,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                                            ),
+                                            color = Color(0xFFDDE2EE),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = arrivalMetadataSemantics.fillMaxWidth(.62f).testTag("detail:tagline")
+                                        )
+                                    }
+                                }
                                 // PLAY-17: the return from a viewing that played to its end says so, above the actions.
                                 state.finishedLine?.let { line ->
                                     Text(
@@ -2800,18 +2829,39 @@ fun CatalogDetail(
                                 headerItem.overview?.let(::summaryWithoutLinks)?.let {
                                     Text(
                                         it,
-                                        // Four lines beside the art, as on Home's hero; the full text is still the node's text.
+                                        // Three lines (two in large type), so the cast row stays above the fold; the full text is
+                                        // still the node's text.
                                         modifier = arrivalMetadataSemantics.fillMaxWidth(.62f),
-                                        maxLines = 4,
+                                        maxLines = if (compactHeader) 2 else 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                if (!recordingContext && headerItem.genres.isNotEmpty()) {
-                                    Text(
-                                        headerItem.genres.joinToString(" · "),
-                                        color = CatalogMuted,
-                                        modifier = arrivalMetadataSemantics
-                                    )
+                                // Genres, then who made it (CAT-05a), on one line; credits give way first when it is short.
+                                val credits = if (recordingContext) null else app.pictureshow.core.detailCreditsLine(headerItem.people)
+                                if (!recordingContext && (headerItem.genres.isNotEmpty() || credits != null)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(.72f),
+                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (headerItem.genres.isNotEmpty()) {
+                                            Text(
+                                                headerItem.genres.joinToString(" · "),
+                                                color = CatalogMuted,
+                                                maxLines = 1,
+                                                modifier = arrivalMetadataSemantics
+                                            )
+                                        }
+                                        credits?.let {
+                                            Text(
+                                                it,
+                                                color = Color(0xFFC9CFDC),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = arrivalMetadataSemantics.weight(1f, fill = false).testTag("detail:credits")
+                                            )
+                                        }
+                                    }
                                 }
                                 // CAT-05/06: Movie, Episode, Video, Series and Season share the same header order and action bar.
                                 if (hasActions && (!playbackWaiting || pendingEnabled || recoveryActive || recoveryHandoff)) {
@@ -3464,6 +3514,8 @@ private fun DetailActions(
     // CAT-21: a missing episode offers nothing that plays, including the returning layout's reserved Play from start.
     val offersFromStart = !item.isMissing && !playsAgain
     val resumes = !playsAgain && position > 0
+    // CAT-05b: the Resume pill shows how far in the viewer is, and a reader hears what is left.
+    val resumeBar = playItem?.takeIf { resumes && pending == null }?.let { app.pictureshow.core.resumeProgress(it) }
     val labels = mapOf(
         "primary" to (pending?.playLabel ?: app.pictureshow.core.detailPlayLabel(item, playItem, playsAgain)),
         "from-start" to (pending?.fromStartLabel ?: "Play from start"),
@@ -3615,6 +3667,7 @@ private fun DetailActions(
                         role = Role.Button
                     }
                     val currentState = when (target) {
+                        "primary" -> resumeBar?.remaining
                         "played" -> if (item.isWatched) "Watched" else "Unwatched"
                         "favorite" -> if (item.userData.isFavorite) "Favorite" else "Not favorite"
                         else -> null
@@ -3779,7 +3832,8 @@ private fun DetailActions(
                                     } else {
                                         null
                                     },
-                                    maxWidth = if (widePrimary && showsFromStart) 310.dp else 360.dp
+                                    maxWidth = if (widePrimary && showsFromStart) 310.dp else 360.dp,
+                                    progress = resumeBar?.fraction?.takeIf { it > 0f }
                                 )
                             }
                         }

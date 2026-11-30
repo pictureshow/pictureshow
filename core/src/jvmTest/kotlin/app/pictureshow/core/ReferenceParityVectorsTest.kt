@@ -116,7 +116,9 @@ class ReferenceParityVectorsTest {
                         // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.
                         "detail-actions",
                         // SeekPreviewsVectorsTest executes SET-24 seek previews.
-                        "seek-previews"
+                        "seek-previews",
+                        // DetailFactsVectorsTest executes CAT-05a/05b Detail file facts and Resume progress.
+                        "detail-facts"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"

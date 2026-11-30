@@ -54,7 +54,9 @@ class CorpusVectorsTest {
                     // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.
                     "detail-actions",
                     // SeekPreviewsVectorsTest executes SET-24 seek previews for server admins.
-                    "seek-previews"
+                    "seek-previews",
+                    // DetailFactsVectorsTest executes CAT-05a/05b Detail file facts and Resume progress.
+                    "detail-facts"
                 ),
             "control-vectors" to
                 setOf(

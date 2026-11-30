@@ -39,6 +39,8 @@ data class MediaItem(
     @SerialName("ChildCount") val childCount: Int? = null,
     @SerialName("RecursiveItemCount") val recursiveItemCount: Int? = null,
     @SerialName("Overview") val overview: String? = null,
+    /** Present on the single-item detail read; the first non-blank one is the Detail tagline (CAT-05a). */
+    @SerialName("Taglines") val taglines: List<String> = emptyList(),
     @SerialName("ProductionYear") val productionYear: Int? = null,
     @SerialName("OfficialRating") val officialRating: String? = null,
     @SerialName("CommunityRating") val communityRating: Double? = null,
