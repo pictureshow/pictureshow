@@ -127,6 +127,21 @@ internal fun TvLibraryPage(
         parameters = { parametersOf(account, library, catalog, GridScope(preferenceKey = "${library.id}:collections", boxSets = true)) }
     )
     val genres: GenreGridViewModel = viewModel(key = "grid:${library.id}:genres") { GenreGridViewModel(account, library, catalog) }
+    TabbedLibrary(library, titles, collections, genres, catalogService, onOpen, onOpenGenre)
+}
+
+/** BROWSE-08: the tabbed page itself, apart from where its view models come from. */
+@Composable
+internal fun TabbedLibrary(
+    library: MediaItem,
+    titles: CatalogGridViewModel,
+    collections: CatalogGridViewModel,
+    genres: GenreGridViewModel,
+    catalogService: app.pictureshow.core.CatalogService,
+    onOpen: (MediaItem, CatalogGridState) -> Unit,
+    onOpenGenre: (MediaItem) -> Unit
+) {
+    val titlesState by titles.state.collectAsStateWithLifecycle()
     val collectionsState by collections.state.collectAsStateWithLifecycle()
     val genresState by genres.state.collectAsStateWithLifecycle()
     val tabs = libraryTabs(
@@ -142,33 +157,44 @@ internal fun TvLibraryPage(
     val row: @Composable () -> Unit = {
         LibraryTabRow(tabs, tab, tabFocus) { chosen = it.name }
     }
-    when (tab) {
-        LibraryTab.LIBRARY -> LibraryGrid(titles, titlesState, catalogService, row, tab, tabFocus.getValue(tab)) { onOpen(it, titlesState) }
-        LibraryTab.COLLECTIONS ->
-            LibraryGrid(collections, collectionsState, catalogService, row, tab, tabFocus.getValue(tab)) { onOpen(it, collectionsState) }
-        LibraryTab.GENRES -> CatalogGrid(
-            genresState,
-            onOpenGenre,
-            {},
-            { _, _ -> },
-            genres::retry,
-            showSort = false,
-            headFocus = tabFocus.getValue(tab),
-            tabs = row,
-            contentKey = tab
-        )
+    // One CatalogGrid call for every tab: a tab change swaps its state, so the header and the focused tab stay composed
+    // (separate call sites per tab dropped focus out of the row on the emulator).
+    val active = when (tab) {
+        LibraryTab.LIBRARY -> titles
+        LibraryTab.COLLECTIONS -> collections
+        LibraryTab.GENRES -> null
     }
+    val shown = when (tab) {
+        LibraryTab.LIBRARY -> titlesState
+        LibraryTab.COLLECTIONS -> collectionsState
+        LibraryTab.GENRES -> genresState
+    }
+    var filtering by remember { mutableStateOf(false) }
+    if (filtering && active != null) LibraryFilterEditor(shown, catalogService, active::filter) { filtering = false }
+    CatalogGrid(
+        shown,
+        { opened -> if (active == null) onOpenGenre(opened) else onOpen(opened, shown) },
+        { index -> active?.nearEnd(index) },
+        { sortBy, descending -> active?.sort(sortBy, descending) },
+        { if (active != null) active.retry() else genres.retry() },
+        showSort = active != null,
+        headFocus = tabFocus.getValue(tab),
+        onFilters = active?.let { { filtering = true } },
+        onDisplayList = active?.let { it::displayList },
+        onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
+        onJump = active?.let { it::jump },
+        onJumpDone = { active?.jumpDone() },
+        tabs = row,
+        contentKey = tab
+    )
 }
 
-/** One grid call site for every tab, so switching tabs keeps the header (and the focused tab) composed. */
+/** A library, collection or folder without tabs: its titles as one grid, with the filter editor. */
 @Composable
 private fun LibraryGrid(
     vm: CatalogGridViewModel,
     state: CatalogGridState,
     catalogService: app.pictureshow.core.CatalogService,
-    tabs: (@Composable () -> Unit)? = null,
-    tab: LibraryTab? = null,
-    tabFocus: FocusRequester? = null,
     onOpen: (MediaItem) -> Unit
 ) {
     var filtering by remember { mutableStateOf(false) }
@@ -183,10 +209,7 @@ private fun LibraryGrid(
         onDisplayList = vm::displayList,
         onClearFilters = { vm.filter(LibraryFilters()) },
         onJump = vm::jump,
-        onJumpDone = vm::jumpDone,
-        tabs = tabs,
-        contentKey = tab,
-        headFocus = tabFocus
+        onJumpDone = vm::jumpDone
     )
 }
 
