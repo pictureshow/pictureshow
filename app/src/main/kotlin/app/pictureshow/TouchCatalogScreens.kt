@@ -109,7 +109,6 @@ import app.pictureshow.core.MediaPerson
 import app.pictureshow.core.constraintKeys
 import app.pictureshow.core.detailReadBandText
 import app.pictureshow.core.detailRetryDescription
-import app.pictureshow.core.episodeLabel
 import app.pictureshow.core.homeNotice
 import app.pictureshow.core.homeRowDestination
 import app.pictureshow.core.isMissing
@@ -588,7 +587,11 @@ internal fun TouchCatalogDetail(
                             val information: @Composable () -> Unit = {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     TouchCatalogHeading(item.name)
-                                    if (item.type == "Episode") Text(listOfNotNull(item.seriesName, episodeLabel(item)).joinToString(" · "))
+                                    if (item.type ==
+                                        "Episode"
+                                    ) {
+                                        Text(listOfNotNull(item.seriesName, app.pictureshow.core.episodeCode(item)).joinToString(" · "))
+                                    }
                                     val metadata = listOfNotNull(
                                         item.productionYear?.toString(),
                                         item.officialRating,

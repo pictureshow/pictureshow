@@ -407,9 +407,10 @@ internal fun NextEpisodeControl(
                             color = Color(0xFFD0D5E2),
                             style = MaterialTheme.typography.labelLarge
                         )
-                        if (next.parentIndexNumber != null && next.indexNumber != null) {
+                        val nextCode = app.pictureshow.core.episodeCode(next)
+                        if (next.indexNumber != null && nextCode != null) {
                             Text(
-                                "S${next.parentIndexNumber} · E${next.indexNumber}",
+                                nextCode,
                                 color = Color(0xFFB0B8CC),
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.clearAndSetSemantics {}

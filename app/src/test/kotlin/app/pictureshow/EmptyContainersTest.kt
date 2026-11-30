@@ -98,7 +98,7 @@ class EmptyContainersTest {
         // The decorative badge is in the unmerged tree; only the populated card should expose one.
         assertEquals(
             1,
-            compose.onAllNodes(androidx.compose.ui.test.hasText("✓ Watched"), useUnmergedTree = true).fetchSemanticsNodes().size
+            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("card:watched"), useUnmergedTree = true).fetchSemanticsNodes().size
         )
     }
 

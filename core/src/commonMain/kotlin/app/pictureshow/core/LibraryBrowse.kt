@@ -54,7 +54,8 @@ data class LetterJump(val index: Int, val available: List<String>)
 /** The first title filed under [letter] in the order given (either direction), or -1. */
 fun letterJump(sortNames: List<String>, letter: String): LetterJump {
     val letters = sortNames.map(::jumpLetter)
-    return LetterJump(letters.indexOf(letter), JUMP_LETTERS.filter { it in letters })
+    val present = letters.toHashSet()
+    return LetterJump(letters.indexOf(letter), JUMP_LETTERS.filter { it in present })
 }
 
 /** BROWSE-06: most titles a Play or Shuffle queue holds. */

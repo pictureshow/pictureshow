@@ -47,7 +47,7 @@ fun imageRefUrl(server: Server, ref: ImageRef, maxWidth: Int, quality: Int = 90)
     }.buildString()
 
 /**
- * HOME-21: the facts line under the hero title, in order. An episode leads with its code ("S1 E1"), then year, runtime,
+ * HOME-21: the facts line under the hero title, in order. An episode leads with its code ("S1:E1", CAT-02b), then year, runtime,
  * parental rating and community rating. [endsAtEpochMillis] is when the title would end if started now, from what is
  * left of it (runtime minus resume position); each platform formats it as a local clock time ("Ends at 10:45 PM").
  */
@@ -61,18 +61,8 @@ data class HeroFacts(
 )
 
 fun heroFacts(item: MediaItem, nowEpochMillis: Long): HeroFacts {
-    val episodeCode = if (item.type == "Episode") {
-        val season = item.parentIndexNumber
-        val episode = item.indexNumber
-        when {
-            season == 0 && episode != null -> "Special E$episode"
-            season != null && episode != null -> "S$season E$episode"
-            episode != null -> "E$episode"
-            else -> null
-        }
-    } else {
-        null
-    }
+    // CAT-02b: the same code as every card; a season with no episode number says nothing here.
+    val episodeCode = if (item.type == "Episode" && item.indexNumber != null) episodeCode(item) else null
     val year = item.productionYear ?: item.premiereDate?.take(4)?.toIntOrNull()
     val runtime = runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)
     val playable = item.type in setOf("Movie", "Episode", "Video", "MusicVideo") && !item.isMissing

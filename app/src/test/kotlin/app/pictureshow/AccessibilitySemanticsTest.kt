@@ -7,7 +7,6 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -207,28 +206,5 @@ class AccessibilitySemanticsTest {
     fun subtitleDelayButtonsKeepTheirCurrentValueInTheirState() {
         compose.setContent { PictureshowTheme { SubtitleDelayControls(500, true, {}) } }
         compose.onNodeWithTag("delay:later").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "+0.5 s"))
-    }
-
-    @Test
-    fun focusedWatchedBadgeKeepsLightTextAgainstItsDarkArtworkScrim() {
-        compose.setContent {
-            PictureshowTheme {
-                CatalogCard(MediaItem("movie", "A Film", "Movie", userData = ItemUserData(played = true)), account, false, {
-                }, Modifier.testTag("card"))
-            }
-        }
-        compose.onNodeWithTag("card").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.mainClock.advanceTimeBy(1000)
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        compose.onNode(
-            androidx.compose.ui.test.hasText("✓ Watched"),
-            useUnmergedTree = true
-        ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            it(layouts)
-        }
-        val foreground = layouts.single().layoutInput.style.color
-        val background = androidx.compose.ui.graphics.Color(0xFF3E4350) // darkest badge over a white artwork pixel
-        val ratio = (foreground.luminance() + .05f) / (background.luminance() + .05f)
-        kotlin.test.assertTrue(ratio >= 4.5f, "badge contrast $ratio")
     }
 }

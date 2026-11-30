@@ -254,8 +254,14 @@ class PictureshowApplication : Application() {
                     viewModel { AccountsViewModel(get(), get()) }
                     viewModel { (account: Account) -> HomeViewModel(account, get(), get()) }
                     viewModel { (account: Account, session: CatalogSession) -> CatalogHomeViewModel(account, session) }
-                    viewModel { (account: Account, item: app.pictureshow.core.MediaItem, session: CatalogSession) ->
-                        CatalogGridViewModel(account, item, session)
+                    viewModel { params ->
+                        CatalogGridViewModel(
+                            params.values[0] as Account,
+                            params.values[1] as app.pictureshow.core.MediaItem,
+                            params.values[2] as CatalogSession,
+                            // BROWSE-08: a library tab or genre page; the plain grid passes three.
+                            params.values.getOrNull(3) as? GridScope ?: GridScope()
+                        )
                     }
                     viewModel { (account: Account, item: app.pictureshow.core.MediaItem, session: CatalogSession) ->
                         CatalogDetailViewModel(account, item, session)

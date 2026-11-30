@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow.core
+
+/** CAT-02a: the one corner mark a poster carries. Executed by `browse-cards.json` (`card-badge`). */
+sealed interface CardBadge {
+    /** Every episode or the title itself is played. */
+    data object Watched : CardBadge
+
+    /** A series, season or folder with episodes left; [label] is the count, "999+" past three digits. */
+    data class Unplayed(val label: String) : CardBadge
+}
+
+/**
+ * Watched wins over a count, an empty container wears nothing (its played flag is vacuous), and an unknown or zero count
+ * says nothing rather than "0".
+ */
+fun cardBadge(item: MediaItem): CardBadge? {
+    if (item.isEmptyContainer) return null
+    if (item.isWatched) return CardBadge.Watched
+    val count = item.userData.unplayedItemCount ?: return null
+    return if (count > 0) CardBadge.Unplayed(if (count > 999) "999+" else count.toString()) else null
+}
+
+/**
+ * CAT-02a: the progress line under a poster, as a 0..1 fraction, or null for none. [override] is a caller's own fraction
+ * (a recording's completion), which shows even on a watched title.
+ */
+fun cardProgress(item: MediaItem, override: Float? = null): Float? {
+    if (item.isEmptyContainer) return null
+    val fraction = (override ?: progress(item)).coerceIn(0f, 1f)
+    if (fraction <= 0f) return null
+    if (override == null && item.isWatched) return null
+    return fraction
+}
+
+/**
+ * CAT-02a: the quiet line under a card's title when the caller has none of its own: an episode's series, number and
+ * length; a movie's, show's or video's year; nothing for anything else.
+ */
+fun cardCaption(item: MediaItem): String? = when (item.type) {
+    "Episode" -> listOfNotNull(item.seriesName, episodeCode(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
+        .joinToString(" · ")
+    "Movie", "Series", "Video", "MusicVideo", "Trailer", "BoxSet" -> item.productionYear?.toString()
+    else -> null
+}
+
+/** BROWSE-08: the tabs across the top of a library's page. */
+enum class LibraryTab(val label: String) {
+    LIBRARY("Library"),
+    COLLECTIONS("Collections"),
+    GENRES("Genres")
+}
+
+/**
+ * BROWSE-08: Movies and Shows libraries get tabs; Library always leads, and Collections and Genres follow only once the
+ * server has said it holds some (a count still loading or a failed read shows no tab that might open empty). Any other
+ * library has no tabs.
+ */
+fun libraryTabs(collectionType: String?, collections: Int?, genres: Int?): List<LibraryTab> {
+    if (collectionType !in setOf("movies", "tvshows")) return emptyList()
+    return buildList {
+        add(LibraryTab.LIBRARY)
+        if ((collections ?: 0) > 0) add(LibraryTab.COLLECTIONS)
+        if ((genres ?: 0) > 0) add(LibraryTab.GENRES)
+    }.takeIf { it.size > 1 }.orEmpty()
+}
+
+/**
+ * BROWSE-05: the letter rail shows only under Title sort (either direction) and only when the titles fall under at least
+ * two entries; [available] is `letterJump(names, "").available`.
+ */
+fun letterRailShown(sortBy: String, available: List<String>): Boolean = sortBy == "SortName" && available.size >= 2

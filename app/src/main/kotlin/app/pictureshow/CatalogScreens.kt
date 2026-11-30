@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -143,6 +145,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.UNBOUNDED_TITLE_FONT_SCALE
 import app.pictureshow.core.blurHashFor
 import app.pictureshow.core.cardImage
+import app.pictureshow.core.constraintKeys
 import app.pictureshow.core.episodeLabel
 import app.pictureshow.core.gridHoldRelease
 import app.pictureshow.core.gridPositionLabel
@@ -153,7 +156,6 @@ import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.isWatched
 import app.pictureshow.core.jumpLetter
-import app.pictureshow.core.progress
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.sortDirectionLabel
 import app.pictureshow.core.summaryWithoutLinks
@@ -983,7 +985,11 @@ fun CatalogGrid(
     onClearFilters: (() -> Unit)? = null,
     /** BROWSE-05: a letter on the rail; null leaves the rail out. */
     onJump: ((String) -> Unit)? = null,
-    onJumpDone: () -> Unit = {}
+    onJumpDone: () -> Unit = {},
+    /** BROWSE-08: the library page's tabs, above its title. */
+    tabs: (@Composable () -> Unit)? = null,
+    /** BROWSE-08: what the grid is showing (a tab). A change swaps the cards under a focused tab without moving focus. */
+    contentKey: Any? = null
 ) {
     var selectedId by rememberSaveable { mutableStateOf("") }
     var restored by remember { mutableStateOf(false) }
@@ -997,6 +1003,10 @@ fun CatalogGrid(
     var moving by remember { mutableStateOf<Job?>(null) }
     var movingDown by remember { mutableStateOf(false) }
     var focusedIndex by remember { mutableIntStateOf(-1) }
+    // BROWSE-07: whether a card holds focus now; focusedIndex outlives it so Left from the rail returns to the card.
+    var cardFocused by remember { mutableStateOf(false) }
+    // BROWSE-05: the rail letter that takes focus next; the rail is one tab stop, so only it is focusable from outside.
+    var railEntry by remember { mutableStateOf<String?>(null) }
     var headerFocused by remember { mutableStateOf(false) }
     val sortBottoms = remember { mutableMapOf<Int, Float>() }
     var focusedSort by remember { mutableIntStateOf(-1) }
@@ -1011,17 +1021,32 @@ fun CatalogGrid(
     val loadingMore by rememberUpdatedState(state.loading)
     val pageFailed by rememberUpdatedState(state.error != null && state.items.isNotEmpty())
     val scrolled by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
-    val railLetters = if (onJump != null) state.railLetters else emptyList()
-    val railShown = railLetters.isNotEmpty()
+    // Once per sort and name list, not on every focus move (review of Round 3, finding 9).
+    val railLetters = remember(onJump != null, state.sortBy, state.railIds, state.railNames) {
+        if (onJump != null) state.railLetters else emptyList()
+    }
+    // No cards, no rail: a rail beside a loading or failed page would hold focus with nowhere to return to (finding 5).
+    val railShown = railLetters.isNotEmpty() && state.items.isNotEmpty()
     val letterRequests = remember { JUMP_LETTERS.associateWith { FocusRequester() } }
     val letterById = remember(state.railIds, state.railNames) { state.railIds.zip(state.railNames.map(::jumpLetter)).toMap() }
     val currentLetter = items.getOrNull(focusedIndex)?.id?.let(letterById::get)
+    var shownContent by remember { mutableStateOf(contentKey) }
+    if (shownContent != contentKey) {
+        // Another tab's cards: nothing of this one's position, hold or retry carries over.
+        shownContent = contentKey
+        focusedIndex = -1
+        cardFocused = false
+        heldDownFrom = -1
+        retryingFrom = -1
+        moving?.cancel()
+    }
 
     // Right from the last column goes to the rail, onto the letter of the card it came from.
     fun focusRail(): Boolean {
         val letter = currentLetter?.takeIf { it in railLetters } ?: railLetters.firstOrNull() ?: return false
         moving?.cancel()
         heldDownFrom = -1
+        railEntry = letter
         return letterRequests.getValue(letter).requestFocus()
     }
 
@@ -1207,8 +1232,20 @@ fun CatalogGrid(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         head?.invoke()
-                        CatalogHeading(state.parent.name)
-                        Text(itemCountLabel(state.total), color = CatalogMuted, modifier = Modifier.testTag("grid:count"))
+                        tabs?.invoke()
+                        // Title and count on one line, as a heading and its subtitle (Round 4).
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            itemVerticalAlignment = Alignment.Bottom
+                        ) {
+                            CatalogHeading(state.parent.name, large = tabs == null)
+                            Text(
+                                itemCountLabel(state.total),
+                                color = CatalogMuted,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
+                            )
+                        }
                         if (showSort) {
                             FlowRow(
                                 modifier = Modifier.accessibilityGroup().semantics {
@@ -1253,21 +1290,31 @@ fun CatalogGrid(
                                         "${GridSorts.firstOrNull {
                                             it.first == state.sortBy
                                         }?.second ?: "Name"}",
-                                        if (state.descending) "arrow-down" else "arrow-up"
+                                        if (state.descending) "arrow-down" else "arrow-up",
+                                        leading = "sort"
                                     )
                                 }
                                 if (onFilters != null) {
+                                    // A funnel, and the number of filters on when there are any; the words are its spoken name.
+                                    val filterCount = state.filters.constraintKeys().size
                                     androidx.tv.material3.FilterChip(
                                         selected = state.filters.active,
                                         onClick = onFilters,
-                                        modifier = sortControl(1).testTag("grid:filters")
-                                    ) { Text(filterChipLabel(state.filters)) }
+                                        modifier = sortControl(1).testTag("grid:filters").semantics {
+                                            contentDescription = filterChipLabel(state.filters)
+                                        }
+                                    ) { SortChipContent(filterCount.takeIf { it > 0 }?.toString(), null, leading = "filter") }
                                 }
                                 if (onDisplayList != null) {
-                                    androidx.tv.material3.AssistChip(onClick = {
-                                        onDisplayList(!state.list)
-                                    }, modifier = sortControl(2).testTag("grid:display")) {
-                                        Text(if (state.list) "View: List" else "View: Grid")
+                                    androidx.tv.material3.AssistChip(
+                                        onClick = {
+                                            onDisplayList(!state.list)
+                                        },
+                                        modifier = sortControl(2).testTag("grid:display").semantics {
+                                            contentDescription = if (state.list) "View: List" else "View: Grid"
+                                        }
+                                    ) {
+                                        SortChipContent(null, null, leading = if (state.list) "list" else "grid")
                                     }
                                 }
                             }
@@ -1305,7 +1352,9 @@ fun CatalogGrid(
                         compact = state.list,
                         onClick = { onOpen(item) },
                         modifier = Modifier.focusRequester(requester).testTag("grid:${item.id}").onFocusChanged {
+                            if (!it.isFocused && focusedIndex == index) cardFocused = false
                             if (it.isFocused) {
+                                cardFocused = true
                                 selectedId = item.id
                                 focusedIndex = index
                                 onNearEnd(index)
@@ -1366,11 +1415,18 @@ fun CatalogGrid(
                 }
             }
         }
+        val position = gridPositionLabel(if (cardFocused) focusedIndex else -1, state.total)
         if (stripTitle != null && (pinStrip || scrolled)) {
-            ContextStrip(stripTitle, gridStripDetail(state.sortBy, state.descending).takeIf { showSort }, Modifier.testTag("grid:strip"))
+            ContextStrip(
+                stripTitle,
+                gridStripDetail(state.sortBy, state.descending).takeIf { showSort },
+                Modifier.testTag("grid:strip"),
+                // The strip's words end before the position counter rather than run under it (finding 7).
+                trailingReserve = if (position != null) GridPositionReserve else 0.dp
+            )
         }
         // Where the focused card is in the whole library, "12 / 330" (Round 3, leg 194).
-        gridPositionLabel(focusedIndex, state.total)?.let { position ->
+        position?.let { position ->
             Text(
                 position,
                 color = CatalogMuted,
@@ -1383,6 +1439,8 @@ fun CatalogGrid(
             LetterRail(
                 railLetters,
                 currentLetter,
+                { railEntry },
+                { railEntry = it },
                 letterRequests,
                 onJump = { letter -> onJump?.invoke(letter) },
                 onLeave = { focusCard(focusedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)), FocusDirection.Left) },
@@ -1405,6 +1463,8 @@ fun CatalogGrid(
     LaunchedEffect(state.sortBy, state.descending, state.filters, state.list) {
         dropWaitingMoves()
         retryingFrom = -1
+        // A new list: Down from the header starts at its first card, not the old list's place (finding 7).
+        if (!cardFocused) focusedIndex = -1
     }
     // The error is a key too: an instant answer can take a retry from failed back to not loading within one frame.
     LaunchedEffect(state.loading, state.items.size, state.error) {
@@ -1491,7 +1551,8 @@ private val GridPosterMinWidth = 118.dp
 /** The letter rail's column at the grid's right edge. */
 internal val LetterRailWidth = 32.dp
 
-private val LetterRailEntryHeight = 16.dp
+/** 27 entries fill 459 dp: the screen's 540 under the strip, with letters ~13 sp tall enough to read from a couch. */
+private val LetterRailEntryHeight = 17.dp
 
 /**
  * BROWSE-05 on TV: # and A–Z down the right edge. Letters with titles take focus; the rest are drawn dim and are skipped.
@@ -1501,6 +1562,8 @@ private val LetterRailEntryHeight = 16.dp
 private fun LetterRail(
     letters: List<String>,
     current: String?,
+    entry: () -> String?,
+    onEntry: (String) -> Unit,
     requests: Map<String, FocusRequester>,
     onJump: (String) -> Unit,
     onLeave: () -> Boolean,
@@ -1510,6 +1573,15 @@ private fun LetterRail(
         modifier.width(LetterRailWidth).testTag("grid:rail").semantics { traversalIndex = 2f },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // One tab stop (finding 10): only one letter is focusable at a time, the one last moved to, else the current
+        // card's, else the first. Tab and a header's Right land on it; Up and Down move it.
+        // Read when focus asks, so a move set just before its requestFocus counts.
+        fun stop() = entry()?.takeIf { it in letters } ?: current?.takeIf { it in letters } ?: letters.firstOrNull()
+        fun move(to: String?) {
+            if (to == null) return
+            onEntry(to)
+            requests.getValue(to).requestFocus()
+        }
         JUMP_LETTERS.forEach { letter ->
             val enabled = letter in letters
             var focused by remember { mutableStateOf(false) }
@@ -1519,6 +1591,7 @@ private fun LetterRail(
                     .then(
                         if (enabled) {
                             Modifier.focusRequester(requests.getValue(letter))
+                                .focusProperties { canFocus = letter == stop() }
                                 .onFocusChanged { focused = it.isFocused }
                                 .onPreviewKeyEvent {
                                     val click = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
@@ -1531,19 +1604,17 @@ private fun LetterRail(
                                         it.type != KeyEventType.KeyDown -> false
 
                                         it.key == Key.DirectionUp -> {
-                                            letters.getOrNull(position - 1)?.let { above -> requests.getValue(above).requestFocus() }
+                                            move(letters.getOrNull(position - 1))
                                             true
                                         }
 
                                         it.key == Key.DirectionDown -> {
-                                            letters.getOrNull(position + 1)?.let { below -> requests.getValue(below).requestFocus() }
+                                            move(letters.getOrNull(position + 1))
                                             true
                                         }
 
-                                        it.key == Key.DirectionLeft -> {
-                                            onLeave()
-                                            true
-                                        }
+                                        // Back to the card; if there is none to take focus, the platform's own Left search.
+                                        it.key == Key.DirectionLeft -> onLeave()
 
                                         it.key == Key.DirectionRight -> true
 
@@ -1573,14 +1644,15 @@ private fun LetterRail(
             ) {
                 Text(
                     letter,
-                    fontSize = 11.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = if (letter == current) FontWeight.Bold else FontWeight.Normal,
+                    // Round 4: larger and brighter than rc44's 11 sp grey, which was borderline from the couch.
+                    fontSize = 13.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = if (letter == current || focused) FontWeight.Bold else FontWeight.Medium,
                     color = when {
                         focused -> CatalogBackground
-                        !enabled -> CatalogMuted.copy(alpha = .35f)
+                        !enabled -> CatalogMuted.copy(alpha = .3f)
                         letter == current -> Color(0xFFB8C4FF)
-                        else -> CatalogMuted
+                        else -> CardTitle
                     }
                 )
             }
@@ -1589,11 +1661,11 @@ private fun LetterRail(
 }
 
 @Composable
-internal fun ContextStrip(title: String, detail: String?, modifier: Modifier = Modifier) {
+internal fun ContextStrip(title: String, detail: String?, modifier: Modifier = Modifier, trailingReserve: Dp = 0.dp) {
     Row(
         modifier.fillMaxWidth().height(ContextStripHeight).background(CatalogBackground)
             .semantics(mergeDescendants = true) { hideFromAccessibility() }
-            .padding(start = 48.dp, end = 48.dp, top = ContextStripTopPadding),
+            .padding(start = 48.dp, end = 48.dp + trailingReserve, top = ContextStripTopPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1606,15 +1678,18 @@ internal fun ContextStrip(title: String, detail: String?, modifier: Modifier = M
  * those chips higher than their neighbours at large sizes.
  */
 @Composable
-private fun SortChipContent(title: String, icon: String?) {
+private fun SortChipContent(title: String?, icon: String?, leading: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title)
-        if (icon != null) {
-            val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
-            Icon(touchActionIcon(icon), contentDescription = null, modifier = Modifier.size(size))
-        }
+        val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
+        // The leading mark says what the control is (sort, filter, view) at a glance; it is a touch larger than the text.
+        if (leading != null) Icon(touchActionIcon(leading), contentDescription = null, modifier = Modifier.size(size * 1.25f))
+        if (title != null) Text(title)
+        if (icon != null) Icon(touchActionIcon(icon), contentDescription = null, modifier = Modifier.size(size))
     }
 }
+
+/** Room the strip leaves at its end for the position counter, "9,999 / 9,999" at the largest font. */
+private val GridPositionReserve = 160.dp
 
 /** How far down the viewport a card lands when a move has to scroll to reach it; the TV pivot's 30%. */
 private const val GRID_ARRIVAL_FRACTION = .3f
@@ -4082,7 +4157,9 @@ internal fun CatalogCard(
     /** Reads [subtitle] after the card's own announcement, where the line says what the card is (a trailer's source). */
     announceSubtitle: Boolean = false,
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
-    artworkUrl: String? = null
+    artworkUrl: String? = null,
+    /** False draws the art alone (search while typing); the card still announces its whole name and state. */
+    showText: Boolean = true
 ) {
     var focused by remember { mutableStateOf(false) }
     // A missing episode says so wherever its card appears (CAT-21).
@@ -4106,26 +4183,36 @@ internal fun CatalogCard(
             action = null
         )
     }
-    // The selected outline is the card's own resting border, so it scales with the card and the focused border
-    // replaces it. As a separate modifier it stayed at the unscaled bounds and drew a second rectangle through the
-    // focused card's badge and under its label.
+    // CAT-02a (Round 4): the poster is the card. No caption box: the title and its quiet line sit in plain text under the
+    // art, and focus lifts the whole card a little and rings the art in white, which reads from across a room. The
+    // selected season keeps a resting ring on its art, replaced (never doubled) by the focus ring.
+    val poster = !compact
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
-        border = if (selected == true) {
-            // tv-material's card shape is 8dp rounded corners; the resting outline follows it.
-            CardDefaults.border(border = Border(BorderStroke(2.dp, SelectedSeasonOutline), shape = RoundedCornerShape(8.dp)))
+        colors = if (poster) {
+            CardDefaults.colors(
+                containerColor = Color.Transparent,
+                contentColor = CardTitle,
+                focusedContainerColor = Color.Transparent,
+                focusedContentColor = Color.White,
+                pressedContainerColor = Color.Transparent,
+                pressedContentColor = Color.White
+            )
         } else {
-            CardDefaults.border()
+            CardDefaults.colors()
+        },
+        scale = if (poster) CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE, pressedScale = CARD_FOCUS_SCALE) else CardDefaults.scale(),
+        border = when {
+            poster -> CardDefaults.border(border = Border.None, focusedBorder = Border.None, pressedBorder = Border.None)
+            // tv-material's card shape is 8dp rounded corners; the resting outline follows it.
+            selected == true -> CardDefaults.border(
+                border = Border(BorderStroke(2.dp, SelectedSeasonOutline), shape = RoundedCornerShape(8.dp))
+            )
+            else -> CardDefaults.border()
         },
         modifier = modifier.onFocusChanged { focused = it.isFocused }.then(selection).then(
-            if (width ==
-                null
-            ) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier.width(width)
-            }
+            if (width == null) Modifier.fillMaxWidth() else Modifier.width(width)
         )
     ) {
         if (compact) {
@@ -4144,7 +4231,7 @@ internal fun CatalogCard(
                         "Episode"
                     ) {
                         Text(
-                            listOfNotNull(item.seriesName, episodeLabel(item)).joinToString(" · "),
+                            listOfNotNull(item.seriesName, app.pictureshow.core.episodeCode(item)).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -4164,20 +4251,13 @@ internal fun CatalogCard(
                 }
             }
         } else {
-            // The inset keyline keeps poster pixels away from the outline's inside edge. The card owns
-            // the outline and scale, so there is still one focus border at the original geometry.
-            Column(
-                Modifier.clearAndSetSemantics {}.then(
-                    if (focused ||
-                        selected == true
-                    ) {
-                        Modifier.border(3.dp, CatalogBackground, RoundedCornerShape(8.dp))
-                    } else {
-                        Modifier
-                    }
-                )
-            ) {
-                Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f)) {
+            val ring = when {
+                focused -> Modifier.border(CardRingWidth, Color.White, CardArtShape)
+                selected == true -> Modifier.border(2.dp, SelectedSeasonOutline, CardArtShape)
+                else -> Modifier
+            }
+            Column(Modifier.clearAndSetSemantics {}) {
+                Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).clip(CardArtShape).then(ring)) {
                     CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), placeholderName = !nameInArtwork, artworkUrl = artworkUrl)
                     if (nameInArtwork) {
                         Text(
@@ -4191,57 +4271,83 @@ internal fun CatalogCard(
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
-                    val badge = when {
-                        item.isEmptyContainer -> null
-                        item.isWatched -> "✓ Watched"
-                        item.userData.unplayedItemCount != null -> "${item.userData.unplayedItemCount} unplayed"
-                        else -> null
-                    }
-                    if (badge != null) {
-                        Text(
-                            badge,
-                            modifier = Modifier.align(Alignment.TopEnd).background(Color(0xDD202635)).padding(5.dp),
-                            style = MaterialTheme.typography.labelSmall
+                    when (val badge = app.pictureshow.core.cardBadge(item)) {
+                        app.pictureshow.core.CardBadge.Watched -> Box(
+                            Modifier.align(Alignment.TopEnd).padding(CardBadgeInset).size(CardMarkSize)
+                                .background(AccentMark, CircleShape).testTag("card:watched"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                touchActionIcon("check"),
+                                contentDescription = null,
+                                tint = CatalogBackground,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        is app.pictureshow.core.CardBadge.Unplayed -> Text(
+                            badge.label,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(CardBadgeInset)
+                                .heightIn(min = CardMarkSize).background(BadgeScrim, RoundedCornerShape(50))
+                                .padding(horizontal = 7.dp, vertical = 2.dp).testTag("card:unplayed"),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelMedium
                         )
+                        null -> Unit
                     }
                     if (item.userData.isFavorite) {
-                        Text(
-                            "♥",
-                            modifier = Modifier.align(if (artworkOverlay == null) Alignment.TopStart else Alignment.BottomEnd)
+                        Box(
+                            Modifier.align(if (artworkOverlay == null) Alignment.TopStart else Alignment.BottomEnd)
+                                .padding(CardBadgeInset)
                                 .then(if (artworkOverlay == null) Modifier else Modifier.padding(bottom = 8.dp))
-                                .background(Color(0xDD202635)).padding(5.dp)
-                        )
+                                .size(CardMarkSize).background(BadgeScrim, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(touchActionIcon("heart"), contentDescription = null, tint = FavoriteMark, modifier = Modifier.size(14.dp))
+                        }
                     }
                     artworkOverlay?.invoke(this)
-                    val fraction = (artworkProgress ?: progress(item)).coerceIn(0f, 1f)
-                    if (showProgress && fraction > 0f && (artworkProgress != null || !item.isWatched) && !item.isEmptyContainer) {
-                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color(0xFF505969))) {
-                            Box(Modifier.fillMaxWidth(fraction).height(5.dp).background(Color(0xFFB8C4FF)))
+                    val fraction = if (showProgress) app.pictureshow.core.cardProgress(item, artworkProgress) else null
+                    if (fraction != null) {
+                        Box(
+                            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                                .padding(start = CardBadgeInset, end = CardBadgeInset, bottom = CardBadgeInset)
+                                .height(CardProgressHeight).background(BadgeScrim, RoundedCornerShape(50)).testTag("card:progress")
+                        ) {
+                            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(AccentMark, RoundedCornerShape(50)))
                         }
                     }
                 }
-                if (caption != null) {
+                if (caption != null && showText) {
                     caption()
-                } else if (!nameInArtwork) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                } else if (!nameInArtwork && showText) {
+                    val unbounded = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
+                    Column(
+                        Modifier.padding(start = 2.dp, end = 2.dp, top = CardTitleGap),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             item.name,
-                            maxLines = if (LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE) Int.MAX_VALUE else 2,
+                            maxLines = if (unbounded) {
+                                Int.MAX_VALUE
+                            } else if (wide) {
+                                1
+                            } else {
+                                2
+                            },
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall
                         )
-                        if (line != null || item.type == "Episode") {
+                        // The episode's length rides on the same line, so a series page says how long each one is (T-13).
+                        val quiet = line ?: app.pictureshow.core.cardCaption(item)
+                        if (!quiet.isNullOrBlank()) {
                             Text(
-                                // The episode's length rides on the same line, so a series page says how long each one is (T-13).
-                                line ?: listOfNotNull(
-                                    item.seriesName,
-                                    episodeLabel(item),
-                                    runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)
-                                ).joinToString(" · "),
-                                maxLines = if (LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE) Int.MAX_VALUE else 1,
+                                quiet,
+                                maxLines = if (unbounded) Int.MAX_VALUE else 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = CatalogMuted,
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
                         // The chosen season keeps a visible mark when focus moves on to its episodes (T-13).
@@ -4259,6 +4365,21 @@ internal fun CatalogCard(
         }
     }
 }
+
+/** CAT-02a card look (Round 4). The whole card lifts by this much on focus; the title under the art lifts with it. */
+internal const val CARD_FOCUS_SCALE = 1.06f
+internal val CardArtShape = RoundedCornerShape(8.dp)
+internal val CardRingWidth = 3.dp
+private val CardTitleGap = 10.dp
+private val CardBadgeInset = 6.dp
+private val CardMarkSize = 22.dp
+private val CardProgressHeight = 4.dp
+
+/** A resting card's title: a step under white, so the focused one (white) stands out. */
+internal val CardTitle = Color(0xFFD9DEEA)
+private val AccentMark = Color(0xFFB8C4FF)
+private val BadgeScrim = Color(0xD9101420)
+private val FavoriteMark = Color(0xFFFF8A9B)
 
 @Composable
 internal fun CatalogArtwork(
@@ -4289,7 +4410,18 @@ internal fun CatalogArtwork(
         // own grey for the length of the fade (BlurHash, grey, art on the rc42 projector, leg 190).
         if (showPlaceholder && shown < 1f) ArtPlaceholder(item, ref, Modifier.matchParentSize())
         if (!loaded && showPlaceholder && placeholderName && !blurred) {
-            Text(item.name, modifier = Modifier.padding(14.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
+            // Set like a title card on its tint, so a poster still loading (or one the server has none of) looks meant. A card
+            // narrowed while the viewer types in Search gets a smaller line, so a name doesn't break mid-word.
+            val narrow = maxWidth < 100.dp
+            Text(
+                item.name,
+                modifier = Modifier.padding(if (narrow) 4.dp else 14.dp),
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = Color.White.copy(alpha = .86f),
+                style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall
+            )
         }
         if (url != null) {
             AsyncImage(
