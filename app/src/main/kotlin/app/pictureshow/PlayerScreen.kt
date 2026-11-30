@@ -89,6 +89,7 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.episodeCode
 import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.activeSegment
 import app.pictureshow.core.chapterAt
@@ -1596,12 +1597,11 @@ internal fun PlayerItemScreen(
     })
 }
 
-/** The player's quiet title: a series name over "S1 · E2 · Episode", or a film's name over its year. */
+/** The player's quiet title: a series name over "S1:E2 · Episode" (CAT-02b code), or a film's name over its year. */
 internal fun playerTitleLines(item: MediaItem): Pair<String, String?> {
     val series = item.seriesName?.takeIf { it.isNotBlank() && item.type == "Episode" }
     if (series != null) {
-        val number = listOfNotNull(item.parentIndexNumber?.let { "S$it" }, item.indexNumber?.let { "E$it" }).joinToString(" · ")
-        return series to listOf(number, item.name).filter(String::isNotBlank).joinToString(" · ")
+        return series to listOfNotNull(episodeCode(item), item.name.takeIf(String::isNotBlank)).joinToString(" · ")
     }
     return item.name to item.productionYear?.toString()
 }
