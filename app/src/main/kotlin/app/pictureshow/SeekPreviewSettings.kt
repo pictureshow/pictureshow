@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
@@ -73,15 +74,15 @@ internal class SeekPreviewMemory(context: Context) {
         val snapAt = stored.getLong("$server.snapAt", -1)
         val storedSnapshot = if (snapAt >= 0) PreviewSnapshot(snapAt, stored.getInt("$server.snapDone", 0)) else null
         val kept = SeekPreviewPolicy.keptSnapshot(storedSnapshot, storedMode, mode, now)
-        stored.edit()
-            .putString("$server.mode", mode.name)
-            .putInt("$server.eligible", progress.eligible)
-            .putInt("$server.made", progress.made)
-            .putInt("$server.exact", progress.exact)
-            .putString("$server.snapMode", mode.name)
-            .putLong("$server.snapAt", kept.epochMs)
-            .putInt("$server.snapDone", kept.done)
-            .apply()
+        stored.edit {
+            putString("$server.mode", mode.name)
+            putInt("$server.eligible", progress.eligible)
+            putInt("$server.made", progress.made)
+            putInt("$server.exact", progress.exact)
+            putString("$server.snapMode", mode.name)
+            putLong("$server.snapAt", kept.epochMs)
+            putInt("$server.snapDone", kept.done)
+        }
         return SeekPreviewPolicy.daysLeft(kept.takeIf { it != now }, now, progress.eligible - done)
     }
 }
