@@ -18,11 +18,7 @@ import app.pictureshow.core.playback.trackLabelPolicy
 data class TrackSummary(val label: String, val others: Int, val text: String)
 
 /** CAT-05a: the file facts for the version Play would use: video badges in order, then audio and subtitle summaries. */
-data class DetailMediaFacts(
-    val badges: List<String>,
-    val audio: TrackSummary?,
-    val subtitle: TrackSummary?
-) {
+data class DetailMediaFacts(val badges: List<String>, val audio: TrackSummary?, val subtitle: TrackSummary?) {
     val isEmpty: Boolean get() = badges.isEmpty() && audio == null && subtitle == null
 }
 
