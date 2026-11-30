@@ -1208,7 +1208,8 @@ internal fun Pictureshow(
                         catalog,
                         catalogService,
                         onOpen = { opened, screen ->
-                            nav.navigate(if (opened.type == "Photo") photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
+                            val photo = opened.type == "Photo"
+                            nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
                         },
                         onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) }
                     )

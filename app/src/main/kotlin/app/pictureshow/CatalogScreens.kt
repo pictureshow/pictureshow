@@ -1306,11 +1306,14 @@ fun CatalogGrid(
                                     ) { SortChipContent(filterCount.takeIf { it > 0 }?.toString(), null, leading = "filter") }
                                 }
                                 if (onDisplayList != null) {
-                                    androidx.tv.material3.AssistChip(onClick = {
-                                        onDisplayList(!state.list)
-                                    }, modifier = sortControl(2).testTag("grid:display").semantics {
-                                        contentDescription = if (state.list) "View: List" else "View: Grid"
-                                    }) {
+                                    androidx.tv.material3.AssistChip(
+                                        onClick = {
+                                            onDisplayList(!state.list)
+                                        },
+                                        modifier = sortControl(2).testTag("grid:display").semantics {
+                                            contentDescription = if (state.list) "View: List" else "View: Grid"
+                                        }
+                                    ) {
                                         SortChipContent(null, null, leading = if (state.list) "list" else "grid")
                                     }
                                 }
@@ -4145,11 +4148,13 @@ internal fun CatalogCard(
         } else {
             CardDefaults.colors()
         },
-        scale = if (poster) CardDefaults.scale(focusedScale = CardFocusScale, pressedScale = CardFocusScale) else CardDefaults.scale(),
+        scale = if (poster) CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE, pressedScale = CARD_FOCUS_SCALE) else CardDefaults.scale(),
         border = when {
             poster -> CardDefaults.border(border = Border.None, focusedBorder = Border.None, pressedBorder = Border.None)
             // tv-material's card shape is 8dp rounded corners; the resting outline follows it.
-            selected == true -> CardDefaults.border(border = Border(BorderStroke(2.dp, SelectedSeasonOutline), shape = RoundedCornerShape(8.dp)))
+            selected == true -> CardDefaults.border(
+                border = Border(BorderStroke(2.dp, SelectedSeasonOutline), shape = RoundedCornerShape(8.dp))
+            )
             else -> CardDefaults.border()
         },
         modifier = modifier.onFocusChanged { focused = it.isFocused }.then(selection).then(
@@ -4218,7 +4223,12 @@ internal fun CatalogCard(
                                 .background(AccentMark, CircleShape).testTag("card:watched"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(touchActionIcon("check"), contentDescription = null, tint = CatalogBackground, modifier = Modifier.size(16.dp))
+                            Icon(
+                                touchActionIcon("check"),
+                                contentDescription = null,
+                                tint = CatalogBackground,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                         is app.pictureshow.core.CardBadge.Unplayed -> Text(
                             badge.label,
@@ -4265,7 +4275,13 @@ internal fun CatalogCard(
                     ) {
                         Text(
                             item.name,
-                            maxLines = if (unbounded) Int.MAX_VALUE else if (wide) 1 else 2,
+                            maxLines = if (unbounded) {
+                                Int.MAX_VALUE
+                            } else if (wide) {
+                                1
+                            } else {
+                                2
+                            },
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall
                         )
@@ -4297,13 +4313,14 @@ internal fun CatalogCard(
 }
 
 /** CAT-02a card look (Round 4). The whole card lifts by this much on focus; the title under the art lifts with it. */
-internal const val CardFocusScale = 1.06f
+internal const val CARD_FOCUS_SCALE = 1.06f
 internal val CardArtShape = RoundedCornerShape(8.dp)
 internal val CardRingWidth = 3.dp
 private val CardTitleGap = 10.dp
 private val CardBadgeInset = 6.dp
 private val CardMarkSize = 22.dp
 private val CardProgressHeight = 4.dp
+
 /** A resting card's title: a step under white, so the focused one (white) stands out. */
 internal val CardTitle = Color(0xFFD9DEEA)
 private val AccentMark = Color(0xFFB8C4FF)

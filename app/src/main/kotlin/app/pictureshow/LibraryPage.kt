@@ -131,7 +131,9 @@ internal fun TvLibraryPage(
     val genresState by genres.state.collectAsStateWithLifecycle()
     val tabs = libraryTabs(
         library.collectionType,
-        collectionsState.total.takeIf { collectionsState.items.isNotEmpty() || (!collectionsState.loading && collectionsState.error == null) },
+        collectionsState.total.takeIf {
+            collectionsState.items.isNotEmpty() || (!collectionsState.loading && collectionsState.error == null)
+        },
         genresState.total.takeIf { !genresState.loading && genresState.error == null }
     )
     var chosen by rememberSaveable(library.id) { mutableStateOf(LibraryTab.LIBRARY.name) }
@@ -189,7 +191,12 @@ private fun LibraryGrid(
 }
 
 @Composable
-private fun LibraryTabRow(tabs: List<LibraryTab>, selected: LibraryTab, focus: Map<LibraryTab, FocusRequester>, onSelect: (LibraryTab) -> Unit) {
+private fun LibraryTabRow(
+    tabs: List<LibraryTab>,
+    selected: LibraryTab,
+    focus: Map<LibraryTab, FocusRequester>,
+    onSelect: (LibraryTab) -> Unit
+) {
     TabRow(
         tabs.indexOf(selected),
         // Coming up from the cards lands on the tab being shown, not whichever is nearest.

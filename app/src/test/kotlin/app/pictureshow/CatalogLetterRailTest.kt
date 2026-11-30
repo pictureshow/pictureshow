@@ -35,8 +35,8 @@ import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import app.pictureshow.core.jumpLetter
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +77,7 @@ class CatalogLetterRailTest {
     private inner class Library : CatalogService by CatalogModelsTest.FakeCatalog() {
         val asked = mutableListOf<Pair<Int, Int>>()
         var sortNamesAsked = 0
+
         /** Pages past the first wait on this while it is set. */
         var laterPages: CompletableDeferred<Unit>? = null
         var failItems = false

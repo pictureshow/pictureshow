@@ -527,6 +527,7 @@ class CatalogGridViewModel(
     private var generation = 0
     private var railJob: Job? = null
     private var railGeneration = -1
+
     // The one letter jump in flight: a newer letter, a sort or a filter replaces it (review of Round 3, finding 4).
     private var jumpJob: Job? = null
     private val refresher = CatalogCardRefresher(

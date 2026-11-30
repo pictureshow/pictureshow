@@ -76,10 +76,10 @@ class CardClippingTest {
         val density = compose.activity.resources.displayMetrics.density
         val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { compose.activity.window.decorView.draw(Canvas(bitmap)) }
-        // CAT-02a (Round 4): the whole card scales CardFocusScale about its centre and a 3dp white ring is drawn just inside
+        // CAT-02a (Round 4): the whole card scales CARD_FOCUS_SCALE about its centre and a 3dp white ring is drawn just inside
         // its art. The art spans the card's width from its top; these grid cards are posters (2:3). Sample a band across
         // each scaled art edge, so a container clipping at the unscaled bounds would cut the ring away.
-        val scale = CardFocusScale
+        val scale = CARD_FOCUS_SCALE
         val width = bounds.right.value - bounds.left.value
         val centreX = (bounds.left.value + bounds.right.value) / 2
         val centreY = (bounds.top.value + bounds.bottom.value) / 2
