@@ -136,9 +136,10 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
     val initialCurrent = remember(accessible) { current }
     // Keep one arrival target while TalkBack acknowledges it; playback may cross a boundary.
     val focusIndex = if (initialFocusReady) current else initialCurrent
+    val hasThumbnails = chapters.any { !it.imageTag.isNullOrBlank() }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current)
     Column(
-        Modifier.tvSheetSurface(TV_CHAPTER_SHEET_WIDTH)
+        Modifier.tvSheetSurface(if (hasThumbnails) TV_CHAPTER_SHEET_WIDTH else TV_SHEET_WIDTH)
             .padding(horizontal = 20.dp, vertical = 28.dp).then(with(entry) { Modifier.entry(focusIndex) }),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -164,37 +165,45 @@ internal fun ChapterPanel(account: Account, itemId: String, chapters: List<Chapt
                     colors = tvSheetRowColors(),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     onClick = { onSeek(chapter.startMs) },
-                    modifier = Modifier.fillMaxWidth().height(TV_CHAPTER_ROW_HEIGHT).testTag("chapter:$index").semantics {
-                        selected = index == focusIndex
-                        traversalIndex =
-                            if (index == focusIndex) -1f else 0f
-                    }.then(with(entry) { Modifier.row(index) }).then(
-                        if (!initialFocusReady && index != initialCurrent) {
-                            Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                        } else {
-                            Modifier
-                        }
-                    )
+                    modifier = Modifier.fillMaxWidth()
+                        .height(if (hasThumbnails) TV_CHAPTER_ROW_HEIGHT else TV_SHEET_ROW_HEIGHT)
+                        .testTag("chapter:$index").semantics {
+                            selected = index == focusIndex
+                            traversalIndex =
+                                if (index == focusIndex) -1f else 0f
+                        }.then(with(entry) { Modifier.row(index) }).then(
+                            if (!initialFocusReady && index != initialCurrent) {
+                                Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     val name = chapter.name.ifBlank { "Chapter ${index + 1}" }
                     Row(
-                        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$name · ${playerTime(chapter.startMs)}" },
+                        Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(6.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                        ) {
-                            chapter.imageTag?.let { tag ->
-                                AsyncImage(
-                                    chapterImageUrl(account.server, itemId, index, tag),
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                        if (hasThumbnails) {
+                            Box(
+                                Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .testTag("chapter:thumb:$index")
+                            ) {
+                                chapter.imageTag?.takeIf(String::isNotBlank)?.let { tag ->
+                                    AsyncImage(
+                                        chapterImageUrl(account.server, itemId, index, tag),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
-                        Column(Modifier.weight(1f)) {
+                        Column(
+                            Modifier.weight(1f)
+                                .clearAndSetSemantics { contentDescription = "$name · ${playerTime(chapter.startMs)}" }
+                        ) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 playerTime(chapter.startMs),

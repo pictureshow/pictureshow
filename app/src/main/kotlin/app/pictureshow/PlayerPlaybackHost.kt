@@ -661,11 +661,17 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
     }
 
     AndroidFrameRateMatch(host.player, host.localPreferences.tuning.matchFrameRate)
+    LaunchedEffect(paused, pauseIntent) {
+        if (paused || pauseIntent) host.interruptQualitySamples()
+    }
     with(host) {
         DisposableEffect(player) {
             val active = player
             val listener = object : Player.Listener {
                 override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = applyPendingSeek()
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady) interruptQualitySamples()
+                }
             }
             active?.addListener(listener)
             applyPendingSeek()

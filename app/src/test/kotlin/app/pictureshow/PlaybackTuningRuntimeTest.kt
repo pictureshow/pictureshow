@@ -123,6 +123,16 @@ class PlaybackTuningRuntimeTest {
         assertNull(paused.slow(10_000, 23_000, 20_000))
     }
 
+    @Test fun starvedLinkWithSegmentsArrivingSlowerThanFiveSecondsStillLowersQuality() {
+        // PLAY-26: a 6 s segment on a link at half the bitrate lands about every 12 s. Readings that far apart during a
+        // real shortage must still add up to the 10 s sustained window (a pause is handled by interrupt(), not by gaps).
+        val guard = BandwidthQualityGuard()
+        assertNull(guard.reduction(20_000_000, 4_000_000, 3_000_000, 0, 13_000, 10_000))
+        assertNull(guard.reduction(20_000_000, 4_000_000, 3_000_000, 4_000, 14_000, 13_000))
+        assertNull(guard.reduction(20_000_000, 4_000_000, 3_000_000, 9_000, 16_000, 15_000))
+        assertEquals(4_000_000L, guard.reduction(20_000_000, 4_000_000, 3_000_000, 21_000, 22_000, 21_000))
+    }
+
     @Test fun keepScenesDoesNotOfferEarlyContinuationAtCreditsBeforeATailScene() {
         val outro = MediaSegment("credits", SegmentType.Outro, 80_000L * 10_000, 100_000L * 10_000)
         assertEquals(80_000L, playbackNextTriggerMs(150_000, listOf(outro), true))

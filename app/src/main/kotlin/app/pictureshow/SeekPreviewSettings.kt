@@ -96,23 +96,49 @@ internal class SeekPreviewModel(
 ) {
     private val mutable = MutableStateFlow(SeekPreviewUi())
     val state: StateFlow<SeekPreviewUi> = mutable.asStateFlow()
+    private var loadJob: Job? = null
     private var countJob: Job? = null
+    private var generation = 0L
 
     fun load(count: Boolean = false) {
-        scope.launch {
+        if (mutable.value.saving) return
+        startLoad(count = count, clearError = true)
+    }
+
+    private fun startLoad(count: Boolean, clearError: Boolean) {
+        val gen = ++generation
+        loadJob?.cancel()
+        loadJob = scope.launch {
             when (val result = client.load(account)) {
                 is ClientResult.Success -> {
+                    if (gen != generation) return@launch
                     val server = result.value
                     val remembered = server.mode?.let { memory.progress(account.server.id, it) }
-                    mutable.update { it.copy(server = server, progress = it.progress ?: remembered, error = null) }
-                    if (count && server.admin) count()
+                    mutable.update { current ->
+                        val sameTarget = current.server?.mode == server.mode &&
+                            current.server?.options?.grid == server.options?.grid &&
+                            current.server?.videoLibraries == server.videoLibraries
+                        current.copy(
+                            server = server,
+                            progress = if (sameTarget) current.progress ?: remembered else remembered,
+                            daysLeft = if (sameTarget) current.daysLeft else null,
+                            error = if (clearError) null else current.error
+                        )
+                    }
+                    if (count && server.admin) count(gen)
                 }
-                is ClientResult.Failure -> fail(result)
+                is ClientResult.Failure -> {
+                    if (gen != generation) return@launch
+                    if (clearError) fail(result)
+                }
             }
         }
     }
 
-    fun count() {
+    fun count() = count(generation)
+
+    private fun count(gen: Long) {
+        if (gen != generation) return
         val server = mutable.value.server ?: return
         val options = server.options ?: return
         val mode = server.mode ?: return
@@ -120,7 +146,11 @@ internal class SeekPreviewModel(
         countJob?.cancel()
         countJob = scope.launch {
             mutable.update { it.copy(counting = 0 to 0) }
-            when (val result = client.count(account, libraries) { done, total -> mutable.update { it.copy(counting = done to total) } }) {
+            val result = client.count(account, libraries) { done, total ->
+                if (gen == generation) mutable.update { it.copy(counting = done to total) }
+            }
+            if (gen != generation) return@launch
+            when (result) {
                 is ClientResult.Success -> {
                     val progress = SeekPreviewPolicy.progress(result.value, options, mode)
                     val days = memory.record(account.server.id, mode, progress, System.currentTimeMillis())
@@ -171,12 +201,21 @@ internal class SeekPreviewModel(
         val current = mutable.value
         val server = current.server ?: return
         if (current.saving || !server.admin) return
-        mutable.update { it.copy(saving = true, error = null) }
+        val gen = ++generation
+        loadJob?.cancel()
+        countJob?.cancel()
+        mutable.update { it.copy(saving = true, counting = null, error = null) }
         scope.launch {
             val failure = action(server)
-            mutable.update { it.copy(saving = false, progress = if (failure == null) null else it.progress) }
-            if (failure != null) fail(failure)
-            load(count = true)
+            if (gen != generation) return@launch
+            if (failure == null) {
+                mutable.update { it.copy(saving = false, progress = null, daysLeft = null) }
+                startLoad(count = true, clearError = true)
+            } else {
+                mutable.update { it.copy(saving = false) }
+                fail(failure)
+                if (failure.error.kind == ErrorKind.SERVER) startLoad(count = false, clearError = false)
+            }
         }
     }
 
@@ -283,26 +322,28 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
         title = "Seek previews",
         onClose = onClose,
         firstFocus = first,
-        contentFocusKey = mode,
-        repairLostContentFocus = true
+        contentFocusKey = mode ?: (state.error != null),
+        repairLostContentFocus = true,
+        contentFocusRequestAllowed = { mode != null || state.error != null }
     ) {
-        val status = when (mode) {
-            null -> "Checking…"
-            SeekPreviewMode.Off -> "Off"
-            SeekPreviewMode.Keyframes -> "Keyframes"
-            SeekPreviewMode.Exact -> "Exact frames"
+        val status = when {
+            mode == null && state.error != null -> "Couldn't load seek previews"
+            mode == null -> "Checking…"
+            mode == SeekPreviewMode.Off -> "Off"
+            mode == SeekPreviewMode.Keyframes -> "Keyframes"
+            else -> "Exact frames"
         }
         TvSettingsSectionHeader(
             status,
             Modifier.testTag("previews:status"),
             supportingText = listOfNotNull(
                 seekPreviewProgressLine(state),
-                if (mode == SeekPreviewMode.Off) null else seekPreviewScheduleLine(context, state)
+                if (mode == null || mode == SeekPreviewMode.Off) null else seekPreviewScheduleLine(context, state)
             )
                 .joinToString("\n").ifBlank { null }
         )
         when (mode) {
-            null -> TvSettingsRowPlaceholder(Modifier.focusRequester(first))
+            null -> if (state.error == null) TvSettingsRowPlaceholder(Modifier.focusRequester(first))
             SeekPreviewMode.Off -> TvSettingsActionRow(
                 "Turn on",
                 Modifier.focusRequester(first).testTag("previews:turn-on"),
@@ -339,7 +380,11 @@ internal fun TvSeekPreviewPanel(model: SeekPreviewModel, onClose: () -> Unit) {
         }
         if (state.saving) Text("Saving…", Modifier.padding(16.dp))
         state.error?.let { error ->
-            TvSettingsActionRow("Retry", Modifier.testTag("previews:retry"), supportingText = error) { model.load(count = true) }
+            TvSettingsActionRow(
+                "Retry",
+                Modifier.then(if (mode == null) Modifier.focusRequester(first) else Modifier).testTag("previews:retry"),
+                supportingText = error
+            ) { model.load(count = true) }
         }
     }
 }
