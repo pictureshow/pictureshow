@@ -1,0 +1,1011 @@
+{
+  "schemaVersion": 1,
+  "suite": "seek-previews",
+  "cases": [
+    {
+      "id": "seek-previews.library-kind-movies",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "movies"
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.library-kind-tvshows",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "tvshows"
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.library-kind-homevideos",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "homevideos"
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.library-kind-musicvideos",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "musicvideos"
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.library-kind-none",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": null
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.library-kind-mixed",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "mixed"
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.library-kind-boxsets",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "boxsets"
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.library-kind-music",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "music"
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.library-kind-books",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "books"
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.library-kind-playlists",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "playlists"
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.library-kind-livetv",
+      "operation": "library-kind",
+      "input": {
+        "collectionType": "livetv"
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.mode-off-no-library",
+      "operation": "mode",
+      "input": {
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "libraries": [
+          {
+            "id": "0",
+            "name": "L0",
+            "collectionType": "movies",
+            "enabled": false
+          },
+          {
+            "id": "1",
+            "name": "L1",
+            "collectionType": "tvshows",
+            "enabled": false
+          }
+        ]
+      },
+      "expected": "Off"
+    },
+    {
+      "id": "seek-previews.mode-off-only-music",
+      "operation": "mode",
+      "input": {
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "libraries": [
+          {
+            "id": "0",
+            "name": "L0",
+            "collectionType": "music",
+            "enabled": true
+          },
+          {
+            "id": "1",
+            "name": "L1",
+            "collectionType": "movies",
+            "enabled": false
+          }
+        ]
+      },
+      "expected": "Off"
+    },
+    {
+      "id": "seek-previews.mode-keyframes",
+      "operation": "mode",
+      "input": {
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "libraries": [
+          {
+            "id": "0",
+            "name": "L0",
+            "collectionType": "movies",
+            "enabled": true
+          },
+          {
+            "id": "1",
+            "name": "L1",
+            "collectionType": "tvshows",
+            "enabled": false
+          }
+        ]
+      },
+      "expected": "Keyframes"
+    },
+    {
+      "id": "seek-previews.mode-exact-jellyfin-default",
+      "operation": "mode",
+      "input": {
+        "options": {
+          "keyframeOnly": false,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "libraries": [
+          {
+            "id": "0",
+            "name": "L0",
+            "collectionType": "tvshows",
+            "enabled": true
+          }
+        ]
+      },
+      "expected": "Exact"
+    },
+    {
+      "id": "seek-previews.mode-exact-old-server",
+      "operation": "mode",
+      "input": {
+        "options": {
+          "keyframeOnly": null,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "libraries": [
+          {
+            "id": "0",
+            "name": "L0",
+            "collectionType": null,
+            "enabled": true
+          }
+        ]
+      },
+      "expected": "Exact"
+    },
+    {
+      "id": "seek-previews.options-upgrade-from-jellyfin-grid",
+      "operation": "options-for",
+      "input": {
+        "target": "Exact",
+        "currentMode": "Keyframes",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": false,
+        "grid": {
+          "tileWidth": 8,
+          "tileHeight": 8
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-upgrade-from-upgrade-grid",
+      "operation": "options-for",
+      "input": {
+        "target": "Exact",
+        "currentMode": "Keyframes",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 8,
+            "tileHeight": 8
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": false,
+        "grid": {
+          "tileWidth": 10,
+          "tileHeight": 10
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-upgrade-from-custom-grid",
+      "operation": "options-for",
+      "input": {
+        "target": "Exact",
+        "currentMode": "Keyframes",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 6,
+            "tileHeight": 6
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": false,
+        "grid": {
+          "tileWidth": 10,
+          "tileHeight": 10
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-exact-again-unchanged",
+      "operation": "options-for",
+      "input": {
+        "target": "Exact",
+        "currentMode": "Exact",
+        "options": {
+          "keyframeOnly": false,
+          "grid": {
+            "tileWidth": 8,
+            "tileHeight": 8
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": false,
+        "grid": {
+          "tileWidth": 8,
+          "tileHeight": 8
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-exact-from-off-keeps-grid",
+      "operation": "options-for",
+      "input": {
+        "target": "Exact",
+        "currentMode": "Off",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": false,
+        "grid": {
+          "tileWidth": 10,
+          "tileHeight": 10
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-back-to-keyframes-keeps-grid",
+      "operation": "options-for",
+      "input": {
+        "target": "Keyframes",
+        "currentMode": "Exact",
+        "options": {
+          "keyframeOnly": false,
+          "grid": {
+            "tileWidth": 8,
+            "tileHeight": 8
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": true,
+        "grid": {
+          "tileWidth": 8,
+          "tileHeight": 8
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-keyframes-from-off",
+      "operation": "options-for",
+      "input": {
+        "target": "Keyframes",
+        "currentMode": "Off",
+        "options": {
+          "keyframeOnly": false,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": true,
+        "grid": {
+          "tileWidth": 10,
+          "tileHeight": 10
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-keyframes-old-server-unchanged",
+      "operation": "options-for",
+      "input": {
+        "target": "Keyframes",
+        "currentMode": "Off",
+        "options": {
+          "keyframeOnly": null,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": null,
+        "grid": {
+          "tileWidth": 10,
+          "tileHeight": 10
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.options-off-unchanged",
+      "operation": "options-for",
+      "input": {
+        "target": "Off",
+        "currentMode": "Keyframes",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        }
+      },
+      "expected": {
+        "keyframeOnly": true,
+        "grid": {
+          "tileWidth": 10,
+          "tileHeight": 10
+        },
+        "intervalMs": 10000
+      }
+    },
+    {
+      "id": "seek-previews.eligible-at-interval",
+      "operation": "eligible",
+      "input": {
+        "intervalMs": 10000,
+        "item": {
+          "runTimeTicks": 100000000,
+          "videoType": "VideoFile",
+          "grids": []
+        }
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.eligible-shorter-than-interval",
+      "operation": "eligible",
+      "input": {
+        "intervalMs": 10000,
+        "item": {
+          "runTimeTicks": 99999999,
+          "videoType": "VideoFile",
+          "grids": []
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.eligible-no-runtime",
+      "operation": "eligible",
+      "input": {
+        "intervalMs": 10000,
+        "item": {
+          "runTimeTicks": null,
+          "videoType": "VideoFile",
+          "grids": []
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.eligible-disc-image",
+      "operation": "eligible",
+      "input": {
+        "intervalMs": 10000,
+        "item": {
+          "runTimeTicks": 72000000000,
+          "videoType": "Iso",
+          "grids": []
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.eligible-bluray-folder",
+      "operation": "eligible",
+      "input": {
+        "intervalMs": 10000,
+        "item": {
+          "runTimeTicks": 72000000000,
+          "videoType": "BluRay",
+          "grids": []
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "seek-previews.eligible-short-interval",
+      "operation": "eligible",
+      "input": {
+        "intervalMs": 200,
+        "item": {
+          "runTimeTicks": 5000000,
+          "videoType": "VideoFile",
+          "grids": []
+        }
+      },
+      "expected": true
+    },
+    {
+      "id": "seek-previews.progress-keyframes",
+      "operation": "progress",
+      "input": {
+        "mode": "Keyframes",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "items": [
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 8,
+                "tileHeight": 8
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": []
+          },
+          {
+            "runTimeTicks": 1000,
+            "videoType": "VideoFile",
+            "grids": []
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "Dvd",
+            "grids": [
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 36000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 8,
+                "tileHeight": 8
+              },
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "eligible": 4,
+        "made": 3,
+        "exact": 0
+      }
+    },
+    {
+      "id": "seek-previews.progress-exact-upgrading",
+      "operation": "progress",
+      "input": {
+        "mode": "Exact",
+        "options": {
+          "keyframeOnly": false,
+          "grid": {
+            "tileWidth": 8,
+            "tileHeight": 8
+          },
+          "intervalMs": 10000
+        },
+        "items": [
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 8,
+                "tileHeight": 8
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": []
+          },
+          {
+            "runTimeTicks": 1000,
+            "videoType": "VideoFile",
+            "grids": []
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "Dvd",
+            "grids": [
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 36000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 8,
+                "tileHeight": 8
+              },
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "eligible": 4,
+        "made": 3,
+        "exact": 2
+      }
+    },
+    {
+      "id": "seek-previews.progress-exact-jellyfin-default",
+      "operation": "progress",
+      "input": {
+        "mode": "Exact",
+        "options": {
+          "keyframeOnly": false,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "items": [
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 8,
+                "tileHeight": 8
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "VideoFile",
+            "grids": []
+          },
+          {
+            "runTimeTicks": 1000,
+            "videoType": "VideoFile",
+            "grids": []
+          },
+          {
+            "runTimeTicks": 72000000000,
+            "videoType": "Dvd",
+            "grids": [
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          },
+          {
+            "runTimeTicks": 36000000000,
+            "videoType": "VideoFile",
+            "grids": [
+              {
+                "tileWidth": 8,
+                "tileHeight": 8
+              },
+              {
+                "tileWidth": 10,
+                "tileHeight": 10
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "eligible": 4,
+        "made": 3,
+        "exact": 2
+      }
+    },
+    {
+      "id": "seek-previews.progress-empty",
+      "operation": "progress",
+      "input": {
+        "mode": "Keyframes",
+        "options": {
+          "keyframeOnly": true,
+          "grid": {
+            "tileWidth": 10,
+            "tileHeight": 10
+          },
+          "intervalMs": 10000
+        },
+        "items": []
+      },
+      "expected": {
+        "eligible": 0,
+        "made": 0,
+        "exact": 0
+      }
+    },
+    {
+      "id": "seek-previews.percent-999-of-1000",
+      "operation": "percent",
+      "input": {
+        "done": 999,
+        "total": 1000
+      },
+      "expected": 99
+    },
+    {
+      "id": "seek-previews.percent-1000-of-1000",
+      "operation": "percent",
+      "input": {
+        "done": 1000,
+        "total": 1000
+      },
+      "expected": 100
+    },
+    {
+      "id": "seek-previews.percent-0-of-15013",
+      "operation": "percent",
+      "input": {
+        "done": 0,
+        "total": 15013
+      },
+      "expected": 0
+    },
+    {
+      "id": "seek-previews.percent-31-of-311",
+      "operation": "percent",
+      "input": {
+        "done": 31,
+        "total": 311
+      },
+      "expected": 9
+    },
+    {
+      "id": "seek-previews.percent-0-of-0",
+      "operation": "percent",
+      "input": {
+        "done": 0,
+        "total": 0
+      },
+      "expected": null
+    },
+    {
+      "id": "seek-previews.percent-5-of-3",
+      "operation": "percent",
+      "input": {
+        "done": 5,
+        "total": 3
+      },
+      "expected": 100
+    },
+    {
+      "id": "seek-previews.days-left-one-night",
+      "operation": "days-left",
+      "input": {
+        "earlier": {
+          "epochMs": 0,
+          "done": 100
+        },
+        "now": {
+          "epochMs": 86400000,
+          "done": 140
+        },
+        "remaining": 400
+      },
+      "expected": 10
+    },
+    {
+      "id": "seek-previews.days-left-rounds-up",
+      "operation": "days-left",
+      "input": {
+        "earlier": {
+          "epochMs": 0,
+          "done": 0
+        },
+        "now": {
+          "epochMs": 259200000,
+          "done": 100
+        },
+        "remaining": 101
+      },
+      "expected": 4
+    },
+    {
+      "id": "seek-previews.days-left-too-soon",
+      "operation": "days-left",
+      "input": {
+        "earlier": {
+          "epochMs": 0,
+          "done": 0
+        },
+        "now": {
+          "epochMs": 43200000,
+          "done": 50
+        },
+        "remaining": 100
+      },
+      "expected": null
+    },
+    {
+      "id": "seek-previews.days-left-no-progress",
+      "operation": "days-left",
+      "input": {
+        "earlier": {
+          "epochMs": 0,
+          "done": 7
+        },
+        "now": {
+          "epochMs": 172800000,
+          "done": 7
+        },
+        "remaining": 100
+      },
+      "expected": null
+    },
+    {
+      "id": "seek-previews.days-left-no-earlier",
+      "operation": "days-left",
+      "input": {
+        "earlier": null,
+        "now": {
+          "epochMs": 86400000,
+          "done": 7
+        },
+        "remaining": 100
+      },
+      "expected": null
+    },
+    {
+      "id": "seek-previews.days-left-done",
+      "operation": "days-left",
+      "input": {
+        "earlier": null,
+        "now": {
+          "epochMs": 86400000,
+          "done": 7
+        },
+        "remaining": 0
+      },
+      "expected": 0
+    },
+    {
+      "id": "seek-previews.snapshot-keeps-stored",
+      "operation": "kept-snapshot",
+      "input": {
+        "stored": {
+          "epochMs": 0,
+          "done": 10
+        },
+        "storedMode": "Exact",
+        "mode": "Exact",
+        "now": {
+          "epochMs": 259200000,
+          "done": 50
+        }
+      },
+      "expected": {
+        "epochMs": 0,
+        "done": 10
+      }
+    },
+    {
+      "id": "seek-previews.snapshot-first",
+      "operation": "kept-snapshot",
+      "input": {
+        "stored": null,
+        "storedMode": null,
+        "mode": "Exact",
+        "now": {
+          "epochMs": 259200000,
+          "done": 50
+        }
+      },
+      "expected": {
+        "epochMs": 259200000,
+        "done": 50
+      }
+    },
+    {
+      "id": "seek-previews.snapshot-mode-changed",
+      "operation": "kept-snapshot",
+      "input": {
+        "stored": {
+          "epochMs": 0,
+          "done": 10
+        },
+        "storedMode": "Keyframes",
+        "mode": "Exact",
+        "now": {
+          "epochMs": 86400000,
+          "done": 0
+        }
+      },
+      "expected": {
+        "epochMs": 86400000,
+        "done": 0
+      }
+    },
+    {
+      "id": "seek-previews.snapshot-count-dropped",
+      "operation": "kept-snapshot",
+      "input": {
+        "stored": {
+          "epochMs": 0,
+          "done": 10
+        },
+        "storedMode": "Exact",
+        "mode": "Exact",
+        "now": {
+          "epochMs": 86400000,
+          "done": 5
+        }
+      },
+      "expected": {
+        "epochMs": 86400000,
+        "done": 5
+      }
+    },
+    {
+      "id": "seek-previews.snapshot-too-old",
+      "operation": "kept-snapshot",
+      "input": {
+        "stored": {
+          "epochMs": 0,
+          "done": 10
+        },
+        "storedMode": "Exact",
+        "mode": "Exact",
+        "now": {
+          "epochMs": 1296000000,
+          "done": 90
+        }
+      },
+      "expected": {
+        "epochMs": 1296000000,
+        "done": 90
+      }
+    }
+  ]
+}
