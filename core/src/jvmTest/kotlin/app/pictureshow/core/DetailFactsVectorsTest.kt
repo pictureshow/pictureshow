@@ -45,7 +45,12 @@ class DetailFactsVectorsTest {
                 "detail-media-facts" -> {
                     val media = input.getValue("source").takeUnless { it is JsonNull }
                         ?.let { PlaybackJson.decodeFromJsonElement<MediaSourceInfo>(it) }
-                    val facts = detailMediaFacts(media, input.getValue("preferredLanguage").jsonPrimitive.content)
+                    val facts = detailMediaFacts(
+                        media,
+                        input.getValue("preferredLanguage").jsonPrimitive.content,
+                        // PLAY-10: the system-captions language, absent while the TV's captions are off.
+                        input["captionLanguage"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
+                    )
                     buildJsonObject {
                         put("badges", JsonArray(facts.badges.map(::JsonPrimitive)))
                         put("audio", summary(facts.audio))
@@ -55,6 +60,9 @@ class DetailFactsVectorsTest {
                 }
                 "detail-credits" -> JsonPrimitive(
                     detailCreditsLine(json.decodeFromJsonElement<List<MediaPerson>>(input.getValue("people")))
+                )
+                "detail-credits-choices" -> JsonArray(
+                    detailCreditsChoices(json.decodeFromJsonElement<List<MediaPerson>>(input.getValue("people"))).map(::JsonPrimitive)
                 )
                 "detail-tagline" -> JsonPrimitive(
                     detailTagline(MediaItem(id = "t", taglines = input.getValue("taglines").jsonArray.map { it.jsonPrimitive.content }))

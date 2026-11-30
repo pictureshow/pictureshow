@@ -70,18 +70,51 @@ fun trackLabels(streams: List<MediaStream>): List<String> = trackLabelsPolicy(st
 
 /**
  * CAT-05a on JVM/Android: the facts for an item's first version (the one Play opens), with the audio and subtitle the
- * player would choose ([StreamDefaults.choose]; [preferredLanguage] is the device language the player passes).
+ * player would open ([openingAudioIndex], [openingSubtitleIndex]; [preferredLanguage] is the device language the player
+ * passes, [captionLanguage] the PLAY-10 system-captions language, null when the TV's captions are off).
  */
-fun detailMediaFacts(item: app.pictureshow.core.MediaItem, preferredLanguage: String): app.pictureshow.core.DetailMediaFacts =
-    detailMediaFacts(item.mediaSources.firstOrNull(), preferredLanguage)
+fun detailMediaFacts(
+    item: app.pictureshow.core.MediaItem,
+    preferredLanguage: String,
+    captionLanguage: String? = null
+): app.pictureshow.core.DetailMediaFacts = detailMediaFacts(item.mediaSources.firstOrNull(), preferredLanguage, captionLanguage)
 
-fun detailMediaFacts(source: MediaSourceInfo?, preferredLanguage: String): app.pictureshow.core.DetailMediaFacts {
+fun detailMediaFacts(
+    source: MediaSourceInfo?,
+    preferredLanguage: String,
+    captionLanguage: String? = null
+): app.pictureshow.core.DetailMediaFacts = app.pictureshow.core.detailMediaFactsPolicy(
+    source,
+    openingAudioIndex(source, preferredLanguage),
+    openingSubtitleIndex(source, preferredLanguage, captionLanguage),
+    ::trackLanguage,
+    ::trackMetadataNames
+)
+
+/**
+ * The audio track Play opens. A remembered Audio Off (-1) is pinned before any media opens ([PlaybackClient]) to
+ * [TrackSelection.audioIndex] (the file's default, else the first track); otherwise [StreamDefaults.choose].
+ */
+fun openingAudioIndex(source: MediaSourceInfo?, preferredLanguage: String): Int {
     val streams = source?.mediaStreams.orEmpty()
-    return app.pictureshow.core.detailMediaFactsPolicy(
-        source,
-        StreamDefaults.choose(streams, MediaStreamType.Audio, source?.defaultAudioStreamIndex, preferredLanguage),
-        StreamDefaults.choose(streams, MediaStreamType.Subtitle, source?.defaultSubtitleStreamIndex, preferredLanguage),
-        ::trackLanguage,
-        ::trackMetadataNames
+    val server = source?.defaultAudioStreamIndex
+    return if (server != null && server < 0) {
+        TrackSelection.audioIndex(streams, null, server)
+    } else {
+        StreamDefaults.choose(streams, MediaStreamType.Audio, server, preferredLanguage)
+    }
+}
+
+/**
+ * The subtitle Play opens: with the TV's captions on ([captionLanguage], PLAY-10) the player fills a missing server
+ * choice with [captionSubtitleIndex]; otherwise, and when that finds nothing, the server's choice.
+ */
+fun openingSubtitleIndex(source: MediaSourceInfo?, preferredLanguage: String, captionLanguage: String?): Int {
+    if (source != null && captionLanguage != null) captionSubtitleIndex(source, captionLanguage)?.let { return it }
+    return StreamDefaults.choose(
+        source?.mediaStreams.orEmpty(),
+        MediaStreamType.Subtitle,
+        source?.defaultSubtitleStreamIndex,
+        preferredLanguage
     )
 }

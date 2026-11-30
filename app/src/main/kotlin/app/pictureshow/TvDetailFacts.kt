@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -40,35 +40,65 @@ private val FactChipText = Color(0xFFE8EBF2)
 
 /**
  * CAT-05a on TV: the file's facts as one row of quiet chips under the metadata line. Format badges (1080p, HEVC, SDR,
- * Atmos) keep their width; the audio and subtitle chips share what is left and end in an ellipsis rather than wrap,
- * so the header's height never depends on a track title. One node for a reader, read in the same order.
+ * Atmos) keep their width; the audio and subtitle chips share what is left ([factsTrackWidths]) and end in an ellipsis
+ * rather than wrap, so the header's height never depends on a track title. One node for a reader, read in the same order.
  */
 @Composable
 internal fun DetailFactsRow(facts: DetailMediaFacts, modifier: Modifier = Modifier) {
     if (facts.isEmpty) return
     val spoken = app.pictureshow.core.detailMediaFactsSpoken(facts)
-    Row(
-        modifier = modifier.fillMaxWidth(.72f).testTag("detail:facts").clearAndSetSemantics { contentDescription = spoken },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        facts.badges.forEach { FactChip(it, bold = true) }
-        facts.audio?.let { FactChip(it.text, icon = playerActionIcon("audio"), shrinks = true, tag = "detail:facts-audio") }
-        facts.subtitle?.let { FactChip(it.text, icon = tvIcon("captions"), shrinks = true, tag = "detail:facts-subtitle") }
+    val tracks = listOfNotNull(facts.audio, facts.subtitle).size
+    Layout(
+        content = {
+            facts.badges.forEach { FactChip(it, bold = true) }
+            facts.audio?.let { FactChip(it.text, icon = playerActionIcon("audio"), tag = "detail:facts-audio") }
+            facts.subtitle?.let { FactChip(it.text, icon = tvIcon("captions"), tag = "detail:facts-subtitle") }
+        },
+        modifier = modifier.fillMaxWidth(.72f).testTag("detail:facts").clearAndSetSemantics { contentDescription = spoken }
+    ) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val badgeCount = measurables.size - tracks
+        val badges = measurables.take(badgeCount).map { it.measure(loose) }
+        val room = constraints.maxWidth - badges.sumOf { it.width } - gap * (measurables.size - 1).coerceAtLeast(0)
+        val trackMeasurables = measurables.drop(badgeCount)
+        val wants = trackMeasurables.map { it.maxIntrinsicWidth(loose.maxHeight) }
+        val (first, second) = factsTrackWidths(wants.getOrElse(0) { 0 }, wants.getOrElse(1) { 0 }, room)
+        val trackPlaceables = trackMeasurables.mapIndexed { i, it ->
+            it.measure(loose.copy(maxWidth = (if (i == 0) first else second).coerceAtLeast(0)))
+        }
+        val placeables = badges + trackPlaceables
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        layout(constraints.maxWidth, height) {
+            var x = 0
+            placeables.forEach {
+                it.placeRelative(x, (height - it.height) / 2)
+                x += it.width + gap
+            }
+        }
+    }
+}
+
+/**
+ * CAT-05a: the widths of the audio and subtitle chips in [room]. Both keep their own width when they fit together;
+ * otherwise the shorter keeps its own up to half and the longer takes the rest, so a short "Off (+3)" never caps the audio
+ * chip at half the row (review of Round 4, finding 12). A missing chip wants 0.
+ */
+internal fun factsTrackWidths(first: Int, second: Int, room: Int): Pair<Int, Int> {
+    val space = room.coerceAtLeast(0)
+    if (first + second <= space) return first to second
+    val half = space / 2
+    return when {
+        first <= half -> first to space - first
+        second <= half -> space - second to second
+        else -> half to space - half
     }
 }
 
 @Composable
-private fun RowScope.FactChip(
-    text: String,
-    bold: Boolean = false,
-    icon: ImageVector? = null,
-    shrinks: Boolean = false,
-    tag: String? = null
-) {
+private fun FactChip(text: String, bold: Boolean = false, icon: ImageVector? = null, tag: String? = null) {
     Row(
         modifier = Modifier
-            .then(if (shrinks) Modifier.weight(1f, fill = false) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clip(FactChipShape)
             .background(FactChipFill)

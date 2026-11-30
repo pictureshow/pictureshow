@@ -13,10 +13,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -55,6 +57,15 @@ class BrowseCardsVectorsTest {
                     input["genres"]?.jsonPrimitive?.intOrNull
                 )
                 put("tabs", JsonArray(tabs.map { JsonPrimitive(it.label) }))
+            }
+
+            "library-tab-count" -> buildJsonObject {
+                val count = libraryTabCount(
+                    input.getValue("heldAny").jsonPrimitive.boolean,
+                    input.getValue("total").jsonPrimitive.int,
+                    input.getValue("settled").jsonPrimitive.boolean
+                )
+                put("count", count?.let(::JsonPrimitive) ?: JsonNull)
             }
 
             "letter-rail-shown" -> buildJsonObject {

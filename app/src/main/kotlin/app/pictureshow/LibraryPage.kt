@@ -83,7 +83,7 @@ class GenreGridViewModel(val account: Account, private val library: MediaItem, p
                 }
             } while (genres.size < total && genres.size < GENRE_CAP)
             val shown = genres.distinctBy(MediaItem::id)
-            mutableState.update { it.copy(loading = false, items = shown, total = shown.size) }
+            mutableState.update { it.copy(loading = false, items = shown, total = shown.size, heldAny = it.heldAny || shown.isNotEmpty()) }
         }
     }
 }
@@ -144,12 +144,16 @@ internal fun TabbedLibrary(
     val titlesState by titles.state.collectAsStateWithLifecycle()
     val collectionsState by collections.state.collectAsStateWithLifecycle()
     val genresState by genres.state.collectAsStateWithLifecycle()
+    // A tab, once shown, stays through its own sort, filter or failed reload, so the viewer can clear or retry it there
+    // (review of Round 4, finding 1).
     val tabs = libraryTabs(
         library.collectionType,
-        collectionsState.total.takeIf {
+        app.pictureshow.core.libraryTabCount(
+            collectionsState.heldAny,
+            collectionsState.total,
             collectionsState.items.isNotEmpty() || (!collectionsState.loading && collectionsState.error == null)
-        },
-        genresState.total.takeIf { !genresState.loading && genresState.error == null }
+        ),
+        app.pictureshow.core.libraryTabCount(genresState.heldAny, genresState.total, !genresState.loading && genresState.error == null)
     )
     var chosen by rememberSaveable(library.id) { mutableStateOf(LibraryTab.LIBRARY.name) }
     val tab = LibraryTab.valueOf(chosen).takeIf { it in tabs } ?: LibraryTab.LIBRARY
@@ -178,13 +182,14 @@ internal fun TabbedLibrary(
         { sortBy, descending -> active?.sort(sortBy, descending) },
         { if (active != null) active.retry() else genres.retry() },
         showSort = active != null,
-        headFocus = tabFocus.getValue(tab),
+        // No row while the library has only its titles (BROWSE-08): no empty tab row, nothing for focus to aim at.
+        headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
         onFilters = active?.let { { filtering = true } },
         onDisplayList = active?.let { it::displayList },
         onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
         onJump = active?.let { it::jump },
         onJumpDone = { active?.jumpDone() },
-        tabs = row,
+        tabs = row.takeIf { tabs.isNotEmpty() },
         contentKey = tab
     )
 }

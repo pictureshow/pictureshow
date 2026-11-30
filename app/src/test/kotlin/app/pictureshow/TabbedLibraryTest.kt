@@ -57,10 +57,19 @@ class TabbedLibraryTest {
     private val library = MediaItem("library", "Movies", "CollectionFolder", collectionType = "movies")
     private val stores = mutableListOf<ViewModelStore>()
 
-    private class Catalog : CatalogService by CatalogModelsTest.FakeCatalog() {
+    private class Catalog(
+        private val collections: Int = 1,
+        private val genres: Int = 2,
+        /** While set, a collections read after the first waits here, as a slow reload does. */
+        var reloadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    ) : CatalogService by CatalogModelsTest.FakeCatalog() {
+        private var boxSetReads = 0
+
         override suspend fun items(account: Account, query: BrowseQuery): ClientResult<ItemPage> {
             val all = if (query.includeItemTypes == "BoxSet") {
-                listOf(MediaItem("set", "Halloween Collection", "BoxSet"))
+                if (boxSetReads++ > 0) reloadGate?.await()
+                // A favourites filter matches none of them.
+                if (query.filters.favorite) emptyList() else (1..collections).map { MediaItem("set-$it", "Halloween Collection", "BoxSet") }
             } else {
                 (1..12).map { MediaItem("film-$it", "Film $it", "Movie", productionYear = 2000 + it) }
             }
@@ -68,7 +77,9 @@ class TabbedLibraryTest {
         }
 
         override suspend fun namedItems(account: Account, kind: String, parentId: String, term: String, startIndex: Int) =
-            ClientResult.Success(ItemPage(listOf(MediaItem("drama", "Drama", "Genre"), MediaItem("horror", "Horror", "Genre")), 2))
+            ClientResult.Success(
+                ItemPage(listOf(MediaItem("drama", "Drama", "Genre"), MediaItem("horror", "Horror", "Genre")).take(genres), genres)
+            )
     }
 
     @After fun cleanup() = stores.forEach(ViewModelStore::clear)
@@ -91,13 +102,15 @@ class TabbedLibraryTest {
 
     private fun focusedTag(): String = compose.onAllNodes(isFocused()).fetchSemanticsNodes().single().config[SemanticsProperties.TestTag]
 
-    @Test fun movingAlongTheTabsShowsEachTabAndFocusStaysOnTheTab() {
+    private class Page(val titles: CatalogGridViewModel, val collections: CatalogGridViewModel)
+
+    private fun page(catalog: Catalog = Catalog(), genresOpened: MutableList<String> = mutableListOf()): Page {
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         val accounts = AccountStore(object : TextPersistence {
             override suspend fun read(): String? = null
             override suspend fun write(value: String) = Unit
         })
-        val session = CatalogSession(Catalog(), accounts)
+        val session = CatalogSession(catalog, accounts)
         val titles = CatalogGridViewModel(account, library, session)
         val collections = CatalogGridViewModel(account, library, session, GridScope("library:collections", boxSets = true))
         val genres = GenreGridViewModel(account, library, session)
@@ -106,13 +119,54 @@ class TabbedLibraryTest {
             put("collections", collections)
             put("genres", genres)
         }
-        val genresOpened = mutableListOf<String>()
         compose.setContent {
             PictureshowTheme {
-                TabbedLibrary(library, titles, collections, genres, Catalog(), { _, _ -> }, { genresOpened += it.name })
+                TabbedLibrary(library, titles, collections, genres, catalog, { _, _ -> }, { genresOpened += it.name })
             }
         }
         settle()
+        return Page(titles, collections)
+    }
+
+    private fun tabCount() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("grid:tabs"), useUnmergedTree = true)
+        .fetchSemanticsNodes().size
+
+    /** Review of Round 4, finding 1: a sort or a filter on Collections reloads it under the tab, never without it. */
+    @Test fun theCollectionsTabStaysThroughItsOwnReloadsAndAnEmptyFilter() {
+        val catalog = Catalog()
+        val page = page(catalog)
+        compose.onNodeWithTag("grid:tab:library").performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+        press(Key.DirectionRight)
+        assertEquals("grid:tab:collections", focusedTag())
+
+        catalog.reloadGate = kotlinx.coroutines.CompletableDeferred()
+        compose.runOnIdle { page.collections.sort("DateCreated", false) }
+        settle()
+        // Mid-reload: still on Collections, its tab focused, and not showing the titles.
+        assertEquals("grid:tab:collections", focusedTag())
+        assertTrue(!shows("Film 1"), "the grid fell back to Library while Collections reloaded")
+        catalog.reloadGate?.complete(Unit)
+        settle()
+        assertTrue(shows("Halloween Collection"))
+
+        compose.runOnIdle { page.collections.filter(app.pictureshow.core.LibraryFilters(favorite = true)) }
+        settle()
+        // The tab stays, so its empty state and Clear filters are still there to use.
+        compose.onNodeWithTag("grid:tab:collections").assertExists()
+        compose.onNodeWithTag("grid:clear-filters").assertExists()
+    }
+
+    /** Review of Round 4, finding 2: a Movies library with no collections or genres has no tab row at all. */
+    @Test fun aLibraryWithOnlyItsTitlesHasNoTabRow() {
+        page(Catalog(collections = 0, genres = 0))
+        assertEquals(0, tabCount())
+        assertTrue(shows("Film 1"))
+    }
+
+    @Test fun movingAlongTheTabsShowsEachTabAndFocusStaysOnTheTab() {
+        val genresOpened = mutableListOf<String>()
+        page(genresOpened = genresOpened)
         compose.onNodeWithTag("grid:tab:library").performSemanticsAction(SemanticsActions.RequestFocus)
         settle()
         assertEquals("grid:tab:library", focusedTag())

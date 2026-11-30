@@ -1278,18 +1278,19 @@ fun CatalogGrid(
                                     sortRequests[state.sortBy] = firstSort
                                     onDispose { sortRequests.remove(state.sortBy) }
                                 }
+                                val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
                                 androidx.tv.material3.AssistChip(
                                     onClick = { sorting = true },
                                     modifier = Modifier.focusRequester(
                                         firstSort
                                     ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
+                                        // BROWSE-08: the spoken name says what the control is, not just its value.
+                                        contentDescription = "Sort: $sortName"
                                         stateDescription = sortDirectionLabel(state.descending)
                                     }
                                 ) {
                                     SortChipContent(
-                                        "${GridSorts.firstOrNull {
-                                            it.first == state.sortBy
-                                        }?.second ?: "Name"}",
+                                        sortName,
                                         if (state.descending) "arrow-down" else "arrow-up",
                                         leading = "sort"
                                     )
@@ -1683,7 +1684,8 @@ private fun SortChipContent(title: String?, icon: String?, leading: String? = nu
         val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
         // The leading mark says what the control is (sort, filter, view) at a glance; it is a touch larger than the text.
         if (leading != null) Icon(touchActionIcon(leading), contentDescription = null, modifier = Modifier.size(size * 1.25f))
-        if (title != null) Text(title)
+        // Every chip speaks its whole name ("Sort: Name", "Filters (2)"); the visible word or count is not said again.
+        if (title != null) Text(title, Modifier.clearAndSetSemantics {})
         if (icon != null) Icon(touchActionIcon(icon), contentDescription = null, modifier = Modifier.size(size))
     }
 }
@@ -2874,8 +2876,12 @@ fun CatalogDetail(
                                 // CAT-05a: resolution, codec, range, then the audio and subtitle Play would choose, from the
                                 // published header's own version, so a playback return never adds a row above the actions.
                                 if (!recordingContext) {
-                                    val facts = remember(headerItem) {
-                                        app.pictureshow.core.playback.detailMediaFacts(headerItem, java.util.Locale.getDefault().language)
+                                    val facts = remember(headerItem, state.captionLanguage) {
+                                        app.pictureshow.core.playback.detailMediaFacts(
+                                            headerItem,
+                                            java.util.Locale.getDefault().language,
+                                            state.captionLanguage
+                                        )
                                     }
                                     DetailFactsRow(facts, arrivalMetadataSemantics)
                                     // Large type has no room for it above the actions; it is decoration, the overview is not.
@@ -2911,32 +2917,16 @@ fun CatalogDetail(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                // Genres, then who made it (CAT-05a), on one line; credits give way first when it is short.
-                                val credits = if (recordingContext) null else app.pictureshow.core.detailCreditsLine(headerItem.people)
-                                if (!recordingContext && (headerItem.genres.isNotEmpty() || credits != null)) {
-                                    Row(
-                                        Modifier.fillMaxWidth(.72f),
-                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (headerItem.genres.isNotEmpty()) {
-                                            Text(
-                                                headerItem.genres.joinToString(" · "),
-                                                color = CatalogMuted,
-                                                maxLines = 1,
-                                                modifier = arrivalMetadataSemantics
-                                            )
-                                        }
-                                        credits?.let {
-                                            Text(
-                                                it,
-                                                color = Color(0xFFC9CFDC),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = arrivalMetadataSemantics.weight(1f, fill = false).testTag("detail:credits")
-                                            )
-                                        }
-                                    }
+                                // Genres, then who made it (CAT-05a), on one line in one quiet colour: the longest credits that
+                                // fit whole (all, then the directors alone, then none), so a name is never cut (design review,
+                                // Round 4, D2).
+                                val credits = if (recordingContext) {
+                                    emptyList()
+                                } else {
+                                    app.pictureshow.core.detailCreditsChoices(headerItem.people)
+                                }
+                                if (!recordingContext && (headerItem.genres.isNotEmpty() || credits.isNotEmpty())) {
+                                    DetailGenresAndCredits(headerItem.genres, credits, arrivalMetadataSemantics.fillMaxWidth(.72f))
                                 }
                                 // CAT-05/06: Movie, Episode, Video, Series and Season share the same header order and action bar.
                                 if (hasActions && (!playbackWaiting || pendingEnabled || recoveryActive || recoveryHandoff)) {
@@ -4319,28 +4309,33 @@ internal fun CatalogCard(
                         }
                     }
                 }
+                // A container's tile already wears its name (neutral art, ACCESS-01), so the name isn't printed again under
+                // it (design review, Round 4, D3).
+                val nameOnArt = !nameInArtwork && artworkUrl == null && app.pictureshow.core.artworkWithheld(item)
+                val quiet = line ?: app.pictureshow.core.cardCaption(item)
                 if (caption != null && showText) {
                     caption()
-                } else if (!nameInArtwork && showText) {
+                } else if (!nameInArtwork && showText && !(nameOnArt && quiet.isNullOrBlank() && selected != true)) {
                     val unbounded = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
                     Column(
                         Modifier.padding(start = 2.dp, end = 2.dp, top = CardTitleGap),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            item.name,
-                            maxLines = if (unbounded) {
-                                Int.MAX_VALUE
-                            } else if (wide) {
-                                1
-                            } else {
-                                2
-                            },
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall
-                        )
+                        if (!nameOnArt) {
+                            Text(
+                                item.name,
+                                maxLines = if (unbounded) {
+                                    Int.MAX_VALUE
+                                } else if (wide) {
+                                    1
+                                } else {
+                                    2
+                                },
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
                         // The episode's length rides on the same line, so a series page says how long each one is (T-13).
-                        val quiet = line ?: app.pictureshow.core.cardCaption(item)
                         if (!quiet.isNullOrBlank()) {
                             Text(
                                 quiet,
@@ -4362,6 +4357,34 @@ internal fun CatalogCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * CAT-05a: "Animation · Family · Directed by A · Written by B" on one line. The genres lead; then the first of
+ * [credits] (longest first) that fits whole in what is left, or none. Only the genres can end in an ellipsis.
+ */
+@Composable
+internal fun DetailGenresAndCredits(genres: List<String>, credits: List<String>, modifier: Modifier = Modifier) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = LocalTextStyle.current
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth
+        val lead = genres.joinToString(" · ")
+        fun fits(text: String) = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width <= width
+        val line = remember(lead, credits, width, style) {
+            val joined = credits.map { if (lead.isEmpty()) it else "$lead · $it" }
+            joined.firstOrNull(::fits) ?: lead
+        }
+        if (line.isNotEmpty()) {
+            Text(
+                line,
+                color = CatalogMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("detail:genres-credits")
+            )
         }
     }
 }

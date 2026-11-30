@@ -495,7 +495,9 @@ data class CatalogGridState(
     val railIds: List<String> = emptyList(),
     val railNames: List<String> = emptyList(),
     /** A title a letter jump loaded through and wants focused once. */
-    val jumpTarget: String? = null
+    val jumpTarget: String? = null,
+    /** BROWSE-08: a read of this grid has found something; a later sort, filter or failed reload doesn't forget it. */
+    val heldAny: Boolean = false
 )
 
 /** BROWSE-05: the rail shows under Name sort while the titles fall under at least two entries. */
@@ -725,6 +727,7 @@ class CatalogGridViewModel(
                         current.copy(
                             loading = false,
                             total = page.totalRecordCount,
+                            heldAny = current.heldAny || page.totalRecordCount > 0,
                             items = (current.items + page.items.withUserData(session.changes.value.usersAfter(revision))).distinctBy {
                                 it.id
                             }
@@ -767,11 +770,18 @@ data class CatalogDetailState(
     // Presentation identity survives a fast optimistic/error round trip coalesced by StateFlow.
     val writeAttempt: Long = 0,
     /** PLAY-17: "Finished. You watched {title} to the end." on the page a completed viewing returned to. */
-    val finishedLine: String? = null
+    val finishedLine: String? = null,
+    /** PLAY-10: the language the TV's system captions fill a missing subtitle with; null while they are off (CAT-05a). */
+    val captionLanguage: String? = null
 )
 
-class CatalogDetailViewModel(private val account: Account, private val original: MediaItem, private val session: CatalogSession) :
-    ViewModel() {
+class CatalogDetailViewModel(
+    private val account: Account,
+    private val original: MediaItem,
+    private val session: CatalogSession,
+    /** Whether the TV's system captions are on, read as the player reads it (PLAY-10). */
+    private val captionsEnabled: () -> Boolean = { false }
+) : ViewModel() {
     private val initialChanges = session.changes.value
     private val completionPresentationBases = mutableMapOf<String, Boolean>()
 
@@ -816,6 +826,18 @@ class CatalogDetailViewModel(private val account: Account, private val original:
 
     init {
         reload(retainRows = false)
+        // CAT-05a: with system captions on, Play fills a missing subtitle in the viewer's language; Detail's chip says so.
+        if (captionsEnabled()) {
+            viewModelScope.launch {
+                val configuration = (session.service as? app.pictureshow.core.UserConfigurationService)?.configuration(account)
+                val language = app.pictureshow.core.playback.captionSubtitleLanguage(
+                    true,
+                    (configuration as? ClientResult.Success)?.value,
+                    java.util.Locale.getDefault().toLanguageTag()
+                )
+                mutableState.update { it.copy(captionLanguage = language) }
+            }
+        }
         viewModelScope.launch {
             session.finished.collect { finished ->
                 val line = finished?.takeIf { it.serial > arrivalFinishSerial && original.id in it.relatedIds }
