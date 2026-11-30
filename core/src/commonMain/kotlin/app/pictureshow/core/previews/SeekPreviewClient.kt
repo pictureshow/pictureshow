@@ -31,9 +31,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
@@ -68,17 +65,17 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
 
     suspend fun load(account: Account): ClientResult<SeekPreviewServer> {
         val me = when (val result = get(account, "Users/Me")) {
-            is ClientResult.Success -> result.value.jsonObject
+            is ClientResult.Success -> result.value as? JsonObject ?: return invalid()
             is ClientResult.Failure -> return result
         }
-        val admin = me["Policy"]?.let { it as? JsonObject }?.get("IsAdministrator")?.jsonPrimitive?.booleanOrNull == true
+        val admin = ((me["Policy"] as? JsonObject)?.get("IsAdministrator") as? JsonPrimitive)?.booleanOrNull == true
         if (!admin) return ClientResult.Success(SeekPreviewServer(admin = false))
         val configuration = when (val result = get(account, "System/Configuration")) {
-            is ClientResult.Success -> result.value.jsonObject
+            is ClientResult.Success -> result.value as? JsonObject ?: return invalid()
             is ClientResult.Failure -> return result
         }
         val folders = when (val result = get(account, "Library/VirtualFolders")) {
-            is ClientResult.Success -> result.value.jsonArray
+            is ClientResult.Success -> result.value as? JsonArray ?: return invalid()
             is ClientResult.Failure -> return result
         }
         val tasks = (get(account, "ScheduledTasks?isHidden=false") as? ClientResult.Success)?.value as? JsonArray
@@ -107,13 +104,20 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
                 val path = "Items?parentId=${libraryId.encodeURLParameter()}&recursive=true&mediaTypes=Video&isMissing=false" +
                     "&fields=Trickplay&enableImages=false&enableUserData=false&startIndex=$start&limit=$pageSize"
                 val page = when (val result = get(account, path, ApiTimeouts.REQUEST_MILLIS * 3)) {
-                    is ClientResult.Success -> result.value.jsonObject
+                    is ClientResult.Success -> result.value as? JsonObject ?: return invalid()
                     is ClientResult.Failure -> return result
                 }
-                val pageItems = page["Items"]?.jsonArray.orEmpty()
-                val total = page["TotalRecordCount"]?.jsonPrimitive?.intOrNull ?: (start + pageItems.size)
+                val pageItems = when (val raw = page["Items"]) {
+                    null -> emptyList()
+                    is JsonArray -> raw
+                    else -> return invalid()
+                }
+                val total = (page["TotalRecordCount"] as? JsonPrimitive)?.intOrNull ?: (start + pageItems.size)
                 if (start == 0) grandTotal += total
-                pageItems.forEach { items += item(it.jsonObject) }
+                pageItems.forEach { element ->
+                    val obj = element as? JsonObject ?: return invalid()
+                    items += item(obj)
+                }
                 start += pageItems.size
                 onPage(items.size, grandTotal)
                 if (pageItems.isEmpty() || start >= total) break
@@ -125,7 +129,7 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
     /** Saves [target]'s options (SeekPreviewPolicy.optionsFor) into the server configuration. */
     suspend fun setOptions(account: Account, options: PreviewOptions): ClientResult<Unit> {
         val configuration = when (val result = get(account, "System/Configuration")) {
-            is ClientResult.Success -> result.value.jsonObject
+            is ClientResult.Success -> result.value as? JsonObject ?: return invalid()
             is ClientResult.Failure -> return result
         }
         val trickplay = configuration["TrickplayOptions"] as? JsonObject
@@ -146,18 +150,22 @@ class SeekPreviewClient(private val client: HttpClient, private val identity: Cl
 
     suspend fun setLibrary(account: Account, libraryId: String, enabled: Boolean): ClientResult<Unit> {
         val folders = when (val result = get(account, "Library/VirtualFolders")) {
-            is ClientResult.Success -> result.value.jsonArray
+            is ClientResult.Success -> result.value as? JsonArray ?: return invalid()
             is ClientResult.Failure -> return result
         }
-        val folder = folders.map { it.jsonObject }.firstOrNull { it["ItemId"]?.jsonPrimitive?.content == libraryId }
+        val folder = folders.mapNotNull { it as? JsonObject }.firstOrNull { (it["ItemId"] as? JsonPrimitive)?.content == libraryId }
             ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "That library is no longer on the server."))
-        val options = folder["LibraryOptions"] as? JsonObject ?: JsonObject(emptyMap())
+        val options = folder["LibraryOptions"] as? JsonObject
+            ?: return ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "This server didn't return that library's settings."))
         val body = buildJsonObject {
             put("Id", libraryId)
             put("LibraryOptions", JsonObject(options + ("EnableTrickplayImageExtraction" to JsonPrimitive(enabled))))
         }
         return send(account, "Library/VirtualFolders/LibraryOptions", body)
     }
+
+    private fun invalid(): ClientResult.Failure =
+        ClientResult.Failure(ClientError(ErrorKind.INVALID_RESPONSE, "The server sent an unexpected reply."))
 
     /** Gives the task Jellyfin's own default trigger, daily at 3:00, when it has none. */
     suspend fun scheduleNightly(account: Account, taskId: String): ClientResult<Unit> = send(

@@ -6,6 +6,7 @@ package app.pictureshow.core.previews
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import io.ktor.client.HttpClient
@@ -140,5 +141,56 @@ class SeekPreviewClientTest {
         assertEquals(listOf(listOf(PreviewGrid(10, 10)), emptyList(), listOf(PreviewGrid(8, 8))), items.map { it.grids })
         val progress = SeekPreviewPolicy.progress(items, PreviewOptions(false, PreviewGrid(8, 8), 10_000), SeekPreviewMode.Exact)
         assertEquals(PreviewProgress(eligible = 3, made = 2, exact = 1), progress)
+    }
+
+    @Test fun setLibraryRefusesMissingOptionsAndUnexpectedJsonShapesFailCleanly() = runTest {
+        var posts = 0
+        fun clientFor(reply: (String) -> String) = SeekPreviewClient(
+            HttpClient(MockEngine) {
+                engine {
+                    dispatcher = StandardTestDispatcher(this@runTest.testScheduler)
+                    addHandler { request ->
+                        if (request.method == HttpMethod.Post) {
+                            posts++
+                            return@addHandler respond("", HttpStatusCode.NoContent)
+                        }
+                        respond(reply(request.url.encodedPath.removePrefix("/jf/")))
+                    }
+                }
+            },
+            identity
+        )
+
+        val missingOptions = clientFor { path ->
+            when (path) {
+                "Library/VirtualFolders" -> """[{"Name":"Movies","ItemId":"m","CollectionType":"movies","LibraryOptions":null}]"""
+                else -> """{}"""
+            }
+        }
+        val missingResult = assertIs<ClientResult.Failure>(missingOptions.setLibrary(account, "m", true))
+        assertEquals(ErrorKind.INVALID_RESPONSE, missingResult.error.kind)
+        assertEquals(0, posts, "setLibrary must not POST empty LibraryOptions when the server omitted them")
+
+        val badFolders = clientFor { path ->
+            when (path) {
+                "Users/Me" -> """{"Policy":{"IsAdministrator":true}}"""
+                "System/Configuration" -> configuration
+                "Library/VirtualFolders" -> """{}"""
+                "Items" -> """{"Items":"not-an-array"}"""
+                else -> """[]"""
+            }
+        }
+        assertEquals(ErrorKind.INVALID_RESPONSE, assertIs<ClientResult.Failure>(badFolders.load(account)).error.kind)
+        assertEquals(ErrorKind.INVALID_RESPONSE, assertIs<ClientResult.Failure>(badFolders.setLibrary(account, "m", true)).error.kind)
+        assertEquals(ErrorKind.INVALID_RESPONSE, assertIs<ClientResult.Failure>(badFolders.count(account, listOf("m"))).error.kind)
+
+        val badRoot = clientFor { """[]""" }
+        assertEquals(ErrorKind.INVALID_RESPONSE, assertIs<ClientResult.Failure>(badRoot.load(account)).error.kind)
+        assertEquals(
+            ErrorKind.INVALID_RESPONSE,
+            assertIs<ClientResult.Failure>(badRoot.setOptions(account, PreviewOptions(false, PreviewGrid(8, 8), 10_000))).error.kind
+        )
+        assertEquals(ErrorKind.INVALID_RESPONSE, assertIs<ClientResult.Failure>(badRoot.count(account, listOf("m"))).error.kind)
+        assertEquals(0, posts)
     }
 }

@@ -31,7 +31,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import java.util.Collections
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,19 +60,24 @@ class SeekPreviewSettingsTest {
     private val account = Account(Server("s-k", "Test", "http://localhost/jf", "12"), User("u", "Admin"), "fictional-token")
     private val posts: MutableMap<String, String> = Collections.synchronizedMap(mutableMapOf())
 
-    private fun client(keyframes: Boolean) = SeekPreviewClient(
+    private fun client(keyframes: Boolean, tile: Int = 10, failUsersMe: Boolean = false, failPost: Boolean = false) = SeekPreviewClient(
         HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
                     val path = request.url.encodedPath.removePrefix("/jf/")
                     if (request.method == HttpMethod.Post) {
+                        if (failPost) return@addHandler respond("", HttpStatusCode.InternalServerError)
                         posts[path] = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
                         return@addHandler respond("", HttpStatusCode.NoContent)
                     }
                     when (path) {
-                        "Users/Me" -> respond("""{"Policy":{"IsAdministrator":true}}""")
+                        "Users/Me" -> if (failUsersMe) {
+                            respond("", HttpStatusCode.InternalServerError)
+                        } else {
+                            respond("""{"Policy":{"IsAdministrator":true}}""")
+                        }
                         "System/Configuration" -> respond(
-                            """{"TrickplayOptions":{"EnableKeyFrameOnlyExtraction":$keyframes,"Interval":10000,"TileWidth":10,"TileHeight":10}}"""
+                            """{"TrickplayOptions":{"EnableKeyFrameOnlyExtraction":$keyframes,"Interval":10000,"TileWidth":$tile,"TileHeight":$tile}}"""
                         )
                         "Library/VirtualFolders" -> respond(
                             """[{"Name":"Movies","ItemId":"m","CollectionType":"movies",""" +
@@ -84,7 +92,7 @@ class SeekPreviewSettingsTest {
                             """{"TotalRecordCount":4,"Items":[""" +
                                 """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":10,"TileHeight":10}}}},""" +
                                 """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":10,"TileHeight":10}}}},""" +
-                                """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":10,"TileHeight":10}}}},""" +
+                                """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":8,"TileHeight":8}}}},""" +
                                 """{"RunTimeTicks":72000000000}]}"""
                         )
                         else -> respond("", HttpStatusCode.NotFound)
@@ -95,7 +103,13 @@ class SeekPreviewSettingsTest {
         ClientIdentity("TV", "device")
     )
 
-    private fun model(keyframes: Boolean): SeekPreviewModel {
+    private fun model(
+        keyframes: Boolean,
+        tile: Int = 10,
+        failUsersMe: Boolean = false,
+        failPost: Boolean = false,
+        customClient: SeekPreviewClient? = null
+    ): SeekPreviewModel {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("seek_previews", 0).edit().clear().commit()
         val accounts = AccountStore(
@@ -104,7 +118,13 @@ class SeekPreviewSettingsTest {
                 override suspend fun write(value: String) = Unit
             }
         )
-        return SeekPreviewModel(client(keyframes), account, SeekPreviewMemory(context), accounts, scope)
+        return SeekPreviewModel(
+            customClient ?: client(keyframes, tile, failUsersMe, failPost),
+            account,
+            SeekPreviewMemory(context),
+            accounts,
+            scope
+        )
     }
 
     private fun waitFor(text: String) = compose.waitUntil(10_000) {
@@ -140,12 +160,132 @@ class SeekPreviewSettingsTest {
     }
 
     @Test fun exactServerCountsOnlyPreviewsAtTheNewGrid() {
-        val model = model(keyframes = false)
+        val model = model(keyframes = false, tile = 8)
         compose.setContent { MaterialTheme { TvSeekPreviewPanel(model) {} } }
-        // All four sit at 10x10, the configured grid here, so every made preview counts as exact.
-        waitFor("75% · 3 of 4")
+        // Two 10x10 items and one 8x8 item are made, but only the 8x8 item matches the configured Exact grid.
+        waitFor("25% · 1 of 4")
         assertEquals(SeekPreviewMode.Exact, model.state.value.mode)
-        assertEquals(PreviewProgress(4, 3, 3), model.state.value.progress)
-        assertEquals("Exact frames · 75%", seekPreviewSummary(model.state.value))
+        assertEquals(PreviewProgress(4, 3, 1), model.state.value.progress)
+        assertEquals("Exact frames · 25%", seekPreviewSummary(model.state.value))
+    }
+
+    @Test fun writeFailureKeepsItsErrorVisibleAndRetryUsable() {
+        val model = model(keyframes = true, failPost = true)
+        compose.setContent { MaterialTheme { TvSeekPreviewPanel(model) {} } }
+        waitFor("75% · 3 of 4")
+        compose.onNodeWithTag("previews:exact").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            !model.state.value.saving && model.state.value.error != null
+        }
+        // Let any post-write reload finish and confirm it did not wipe the write failure.
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(model.state.value.error, "A write failure must stay visible instead of being cleared by a follow-up GET")
+        compose.onNodeWithTag("previews:retry").assertExists()
+    }
+
+    @Test fun initialLoadFailureFocusesRetry() {
+        val model = model(keyframes = true, failUsersMe = true)
+        compose.setContent { MaterialTheme { TvSeekPreviewPanel(model) {} } }
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTextCount("Retry") > 0
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("previews:retry").assertIsFocused()
+    }
+
+    @Test fun inFlightCountAndLoadDoNotOverwriteANewerWriteOrRetainStaleModeState() {
+        var keyframes = true
+        var tile = 10
+        val holdStaleCount = CompletableDeferred<Unit>()
+        val staleCountStarted = CompletableDeferred<Unit>()
+        val holdExactCount = CompletableDeferred<Unit>()
+        val exactCountStarted = CompletableDeferred<Unit>()
+        var countCalls = 0
+        val custom = SeekPreviewClient(
+            HttpClient(MockEngine) {
+                engine {
+                    addHandler { request ->
+                        val path = request.url.encodedPath.removePrefix("/jf/")
+                        if (request.method == HttpMethod.Post) {
+                            keyframes = false
+                            tile = 8
+                            return@addHandler respond("", HttpStatusCode.NoContent)
+                        }
+                        when (path) {
+                            "Users/Me" -> respond("""{"Policy":{"IsAdministrator":true}}""")
+                            "System/Configuration" -> respond(
+                                """{"TrickplayOptions":{"EnableKeyFrameOnlyExtraction":$keyframes,"Interval":10000,"TileWidth":$tile,"TileHeight":$tile}}"""
+                            )
+                            "Library/VirtualFolders" -> respond(
+                                """[{"Name":"Movies","ItemId":"m","CollectionType":"movies",""" +
+                                    """"LibraryOptions":{"EnableTrickplayImageExtraction":true}}]"""
+                            )
+                            "ScheduledTasks" -> respond("""[]""")
+                            "Items" -> {
+                                val call = ++countCalls
+                                when (call) {
+                                    2 -> {
+                                        staleCountStarted.complete(Unit)
+                                        holdStaleCount.await()
+                                    }
+                                    3 -> {
+                                        exactCountStarted.complete(Unit)
+                                        holdExactCount.await()
+                                    }
+                                }
+                                respond(
+                                    """{"TotalRecordCount":4,"Items":[""" +
+                                        """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":10,"TileHeight":10}}}},""" +
+                                        """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":10,"TileHeight":10}}}},""" +
+                                        """{"RunTimeTicks":72000000000,"Trickplay":{"a":{"320":{"TileWidth":8,"TileHeight":8}}}},""" +
+                                        """{"RunTimeTicks":72000000000}]}"""
+                                )
+                            }
+                            else -> respond("", HttpStatusCode.NotFound)
+                        }
+                    }
+                }
+            },
+            ClientIdentity("TV", "device")
+        )
+        val model = model(keyframes = true, customClient = custom)
+        // Seed a 24 h old Keyframes snapshot so the initial count computes a real daysLeft estimate.
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("seek_previews", 0)
+        prefs.edit()
+            .putString("${account.server.id}.snapMode", SeekPreviewMode.Keyframes.name)
+            .putLong("${account.server.id}.snapAt", System.currentTimeMillis() - 24L * 3_600_000L)
+            .putInt("${account.server.id}.snapDone", 1)
+            .commit()
+
+        model.load(count = true)
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.progress == PreviewProgress(4, 3, 0) && model.state.value.daysLeft != null
+        }
+
+        // Start a Keyframes count and suspend it mid-flight, then switch to Exact while it is in flight.
+        model.count()
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            staleCountStarted.isCompleted
+        }
+        model.setExact(true)
+        // Unblock the stale Keyframes count while Exact is saving/loading; it must be cancelled and ignored.
+        holdStaleCount.complete(Unit)
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.mode == SeekPreviewMode.Exact && exactCountStarted.isCompleted
+        }
+        assertNull(model.state.value.progress, "Stale Keyframes progress must not survive into Exact mode")
+        assertNull(model.state.value.daysLeft, "Stale Keyframes daysLeft must be cleared on mode change")
+        holdExactCount.complete(Unit)
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.progress == PreviewProgress(4, 3, 1)
+        }
+        assertNull(model.state.value.daysLeft)
     }
 }
