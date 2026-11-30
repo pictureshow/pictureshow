@@ -106,7 +106,9 @@ class PlaybackTuningRuntimeTest {
         val withPlaylists = BandwidthQualityGuard()
         for (step in 0L..9L) {
             assertNull(withPlaylists.slow(step * 1_000, 14_000 + step * 900, 10_000 + step * 1_000))
-            assertNull(withPlaylists.reduction(20_000_000, 9_000_000, 2_048, step * 1_000 + 500, 14_500 + step * 900, 10_500 + step * 1_000))
+            assertNull(
+                withPlaylists.reduction(20_000_000, 9_000_000, 2_048, step * 1_000 + 500, 14_500 + step * 900, 10_500 + step * 1_000)
+            )
         }
         assertEquals(4_000_000L, withPlaylists.slow(10_000, 23_000, 20_000))
         // Review r3 finding 2: a proposal the caller doesn't apply starts no cooldown and keeps the shortage.
