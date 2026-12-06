@@ -660,7 +660,10 @@ fun CatalogHome(
             selectedRow = "search"
             scope.launch { focusAction("header", 0, search) }
         }
-        Box(Modifier.fillMaxSize().background(CatalogBackground)) {
+        // The window behind Home is this same colour (app_background), so at rest Home skips one full-screen fill a frame
+        // (TV GPUs are fill-bound). It paints its own while it isn't resumed: navigation fades it over or under a page.
+        val opaque = if (homeLifecycle == Lifecycle.State.RESUMED) Modifier else Modifier.background(CatalogBackground)
+        Box(Modifier.fillMaxSize().then(opaque)) {
             HomeHeroBackdropLayer(heroState, rows, heroFallback, account)
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
             BrowseClockOverlay()

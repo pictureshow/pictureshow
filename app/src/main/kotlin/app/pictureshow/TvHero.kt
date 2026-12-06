@@ -22,15 +22,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositeShader
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +67,8 @@ import app.pictureshow.core.imageRefUrl
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * HOME-23: a BlurHash drawn small and scaled up; null for a malformed hash, so the caller keeps its tint.
@@ -115,6 +126,11 @@ internal fun placeholderTint(seed: String): Brush {
  * and fades into [background] on its left and bottom so text and shelves in front of it stay readable.
  * Every fade is paint alpha on the images themselves, never a layer alpha: a layer alpha below 1 renders the whole
  * screen-sized box offscreen, and allocating those per focus move crashed the TV emulator's renderer (OBSERVED leg 188).
+ *
+ * The hero is the largest blended area on Home, and TV GPUs are fill-bound there (Part R, projector framestats), so it
+ * draws as few full-size layers as it can: when the incoming picture has loaded in time, it fades in over the outgoing
+ * one held whole, so neither BlurHash is drawn and the scene never dips toward [background] halfway. A picture that
+ * hasn't loaded in time fades through its BlurHash as before.
  */
 @Composable
 internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color, modifier: Modifier = Modifier) {
@@ -124,23 +140,47 @@ internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color,
     var current by remember { mutableStateOf(target) }
     var previous by remember { mutableStateOf<BackdropArt?>(null) }
     val progress = remember { Animatable(1f) }
+    // Pictures that have loaded, so a change can wait briefly for its picture instead of fading through a placeholder.
+    val loaded = remember { mutableStateMapOf<ImageRef, Unit>() }
+    var over by remember { mutableStateOf(false) }
     LaunchedEffect(target?.ref) {
         if (target?.ref != current?.ref) {
             // While focus travels the picture waits for it to rest, so a shelf crossed at key-repeat speed loads no
             // backdrops it would only throw away (each swap of a full-screen image crashed the TV emulator's renderer at
             // three moves a second, OBSERVED leg 188). The first picture comes at once.
             if (current != null) delay(BACKDROP_SETTLE_MILLIS)
-            previous = current
+            // Interrupted halfway, the change keeps whichever picture was the more visible as the outgoing one.
+            if (previous == null || progress.value >= .5f) previous = current
             current = target
+            over = false
             progress.snapTo(0f)
+            if (previous != null && target != null) {
+                over = withTimeoutOrNull(BACKDROP_READY_MILLIS) { snapshotFlow { target.ref in loaded }.first { it } } != null
+            }
             progress.animateTo(1f, tween(450))
             previous = null
+            over = false
+            loaded.keys.filter { it != current?.ref }.forEach { loaded.remove(it) }
         }
     }
     Box(modifier.clearAndSetSemantics {}) {
         // One keyed loop, so the outgoing picture keeps its loaded state when it moves from current to previous.
         listOfNotNull(previous, current).forEach { art ->
-            key(art.ref) { BackdropImage(art, account, if (art === current) progress.value else 1f - progress.value) }
+            key(art.ref) {
+                val incoming = art === current
+                BackdropImage(
+                    art,
+                    account,
+                    alpha = when {
+                        incoming -> progress.value
+                        over -> 1f
+                        else -> 1f - progress.value
+                    },
+                    // Over a whole outgoing picture the incoming one needs no placeholder under it.
+                    placeholder = !(incoming && over),
+                    onLoaded = { loaded[art.ref] = Unit }
+                )
+            }
         }
         HeroScrims(background)
     }
@@ -148,16 +188,19 @@ internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color,
 
 internal const val BACKDROP_SETTLE_MILLIS = 300L
 
+/** How long a change waits for its picture before fading through the BlurHash instead. */
+internal const val BACKDROP_READY_MILLIS = 700L
+
 private data class BackdropArt(val ref: ImageRef, val blurHash: String?)
 
 @Composable
-private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float) {
+private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, placeholder: Boolean, onLoaded: () -> Unit) {
     val blur = rememberBlurHash(art.blurHash)
     var loaded by remember { mutableStateOf(false) }
     val shown by animateFloatAsState(if (loaded) 1f else 0f, tween(300), label = "backdrop-load")
     // Under art that is loaded and fully opaque the placeholder can't be seen, and drawing it anyway is one more
     // screen-sized blend every frame on a TV GPU that is already the bottleneck on Home (Part R, projector framestats).
-    if (blur != null && (shown < 1f || alpha < 1f)) {
+    if (placeholder && blur != null && alpha > 0f && (shown < 1f || alpha < 1f)) {
         Image(blur, contentDescription = null, contentScale = ContentScale.Crop, alpha = .7f * alpha, modifier = Modifier.fillMaxSize())
     }
     AsyncImage(
@@ -166,23 +209,42 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float) {
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,
         alpha = shown * alpha,
-        onSuccess = { loaded = true },
+        onSuccess = {
+            loaded = true
+            onLoaded()
+        },
         modifier = Modifier.fillMaxSize()
     )
 }
 
 @Composable
 private fun BoxScope.HeroScrims(background: Color) {
-    Box(
-        Modifier.matchParentSize().background(
-            Brush.horizontalGradient(0f to background, .38f to background.copy(alpha = .72f), .7f to Color.Transparent)
-        )
+    // The left and bottom fades are one colour, so a single draw of the bottom fade composited over the left one is the
+    // same picture as the two drawn in turn, at half the fill over the whole hero.
+    val brush = remember(background) { HeroScrimBrush(background) }
+    Box(Modifier.matchParentSize().background(brush))
+}
+
+private class HeroScrimBrush(private val background: Color) : ShaderBrush() {
+    override fun createShader(size: Size): Shader = CompositeShader(
+        dst = LinearGradientShader(
+            from = Offset.Zero,
+            to = Offset(size.width, 0f),
+            colors = listOf(background, background.copy(alpha = .72f), Color.Transparent),
+            colorStops = listOf(0f, .38f, .7f)
+        ),
+        src = LinearGradientShader(
+            from = Offset.Zero,
+            to = Offset(0f, size.height),
+            colors = listOf(Color.Transparent, background.copy(alpha = .8f), background),
+            colorStops = listOf(.45f, .82f, 1f)
+        ),
+        blendMode = BlendMode.SrcOver
     )
-    Box(
-        Modifier.matchParentSize().background(
-            Brush.verticalGradient(.45f to Color.Transparent, .82f to background.copy(alpha = .8f), 1f to background)
-        )
-    )
+
+    override fun equals(other: Any?) = other is HeroScrimBrush && other.background == background
+
+    override fun hashCode() = background.hashCode()
 }
 
 /**
