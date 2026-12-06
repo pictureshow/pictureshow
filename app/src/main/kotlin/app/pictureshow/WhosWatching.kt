@@ -571,11 +571,8 @@ private fun ManageActionButton(
             .focusProperties { canFocus = !restoring || initial }
             .testTag(tag)
             .semantics {
-                if (restoring && !initial) {
-                    hideFromAccessibility()
-                } else {
-                    text = AnnotatedString(spokenLabel)
-                }
+                text = AnnotatedString(spokenLabel)
+                if (restoring && !initial) hideFromAccessibility()
             }
     ) {
         Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {

@@ -830,11 +830,12 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             (client.item(account, item.id) as? ClientResult.Success)?.value?.let { metadata = it }
         }
         val trickplaySourceId = state.decision?.mediaSourceId
-        LaunchedEffect(tiles, metadata.trickplay, trickplaySourceId) {
+        val trickplayWidthPx = androidx.compose.ui.platform.LocalResources.current.displayMetrics.widthPixels
+        val preferredTrickplayWidth = (trickplayWidthPx / 6).coerceIn(160, 640)
+        LaunchedEffect(tiles, metadata.trickplay, trickplaySourceId, preferredTrickplayWidth) {
             val cache = tiles ?: return@LaunchedEffect
             val sourceId = trickplaySourceId ?: return@LaunchedEffect
-            val preferredWidth = (context.resources.displayMetrics.widthPixels / 6).coerceIn(160, 640)
-            val info = app.pictureshow.core.chooseTrickplay(metadata, sourceId, preferredWidth) ?: return@LaunchedEffect
+            val info = app.pictureshow.core.chooseTrickplay(metadata, sourceId, preferredTrickplayWidth) ?: return@LaunchedEffect
             app.pictureshow.core.trickplayTile(info, position)?.let { cache.prefetch(sourceId, it) }
         }
         LaunchedEffect(player, metadata) { player?.let { updatePlaybackMetadata(it, metadata) } }

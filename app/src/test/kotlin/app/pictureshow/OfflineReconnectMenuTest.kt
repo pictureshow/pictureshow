@@ -68,8 +68,8 @@ class OfflineReconnectMenuTest {
         val expected = listOf(
             -1 to "Off",
             3 to "English · SRT · External",
-            4 to "Spanish · SRT · needs a connection",
-            5 to "German · SRT · External · needs a connection"
+            5 to "German · SRT · External · needs a connection",
+            4 to "Spanish · SRT · needs a connection"
         )
         assertEquals(expected, subtitles.choices)
         assertEquals(setOf(4, 5), subtitles.needsConnection)

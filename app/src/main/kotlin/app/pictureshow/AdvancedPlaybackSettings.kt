@@ -424,15 +424,17 @@ private fun PlaybackSettingRows(
             if (supportedPassthrough.isEmpty()) {
                 SettingSupportingText("Format choices appear when a receiver is connected.", touch)
             }
+            val passthroughStatus = PlaybackSettingsPresentation.passthroughSummary(
+                local.passthrough,
+                supportedPassthrough,
+                downmix = tuning.downmix
+            )
             ToggleRow(
                 "Audio passthrough",
                 local.passthrough,
                 touch,
-                supporting = PlaybackSettingsPresentation.passthroughSummary(
-                    local.passthrough,
-                    supportedPassthrough,
-                    downmix = tuning.downmix
-                ) + if (supportedPassthrough.isEmpty()) "" else " Turning a format off may convert the audio."
+                supporting = passthroughStatus + if (supportedPassthrough.isEmpty()) "" else " Turning a format off may convert the audio.",
+                tvStatus = passthroughStatus.takeIf { tuning.downmix }
             ) { onLocal { it.copy(passthrough = !it.passthrough) } }
             PassthroughEncoding.entries.filter { it in supportedPassthrough }.forEach { format ->
                 ToggleRow(
@@ -586,13 +588,14 @@ private fun ToggleRow(
     touch: Boolean,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    tvStatus: String? = null,
     enabled: Boolean = true,
     change: () -> Unit
 ) {
     if (touch) {
         TouchSwitchRow(title, supporting, value, "settings:$title", enabled = enabled) { change() }
     } else {
-        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = null, enabled = enabled, onToggle = {
+        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = tvStatus, enabled = enabled, onToggle = {
             change()
         })
     }
@@ -605,6 +608,13 @@ private fun SettingSupportingText(text: String, touch: Boolean) {
             text,
             style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        androidx.tv.material3.Text(
+            text,
+            modifier = Modifier.padding(horizontal = 16.dp),
+            style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
+            color = androidx.tv.material3.MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
