@@ -239,10 +239,11 @@ public enum Catalog {
         var rows: [HomeRow] = []
         if !resume.isEmpty { rows.append(HomeRow(id: "resume", title: "Continue watching", items: resume, wide: true)) }
         if !nextUp.isEmpty { rows.append(HomeRow(id: "nextup", title: "Next up", items: nextUp, wide: true)) }
-        if !views.isEmpty { rows.append(HomeRow(id: "libraries", title: "Libraries", items: views, library: true)) }
         for view in views where ["movies", "tvshows"].contains(view.collectionType ?? "") {
             if let items = latest[view.id], !items.isEmpty { rows.append(HomeRow(id: "latest:\(view.id)", title: "Latest in \(view.name)", items: items)) }
         }
+        // HOME-27: Latest rows come before Libraries.
+        if !views.isEmpty { rows.append(HomeRow(id: "libraries", title: "Libraries", items: views, library: true)) }
         return rows
     }
     public static func resumeLabel(_ ticks: Int64) -> String {

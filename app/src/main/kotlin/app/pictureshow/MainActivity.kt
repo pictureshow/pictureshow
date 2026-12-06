@@ -860,7 +860,9 @@ internal fun Pictureshow(
                                     returnFocus = identity
                                     nav.navigate(serverRoute("login", server)) { launchSingleTop = true }
                                 }
-                                val removeLabel = state.snapshot.serverDisplayName(server)?.let { "Remove server $it" } ?: "Remove this server"
+                                val removeLabel = state.snapshot.serverDisplayName(server)
+                                    ?.let { "Remove server $it" }
+                                    ?: "Remove this server"
                                 Action(
                                     removeLabel,
                                     initial = returnFocus == "remove:$identity",

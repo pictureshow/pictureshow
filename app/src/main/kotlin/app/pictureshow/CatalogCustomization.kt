@@ -496,14 +496,15 @@ internal fun HomeCustomization(
     var draftOrder by remember { mutableStateOf<List<String>?>(null) }
     val preferences = state.preferences
     val savePresentation = homeSavePresentation(tv, state.saving, state.preferenceRetryable, !state.preferenceStatus.isNullOrBlank())
+    // HOME-27: the editor lists rows in Home's own default order, Latest before Libraries.
     val defaults =
         listOf(
             "resume" to "Continue watching",
             "nextup" to "Next up",
-            "watching" to "Continue watching and next up",
-            "libraries" to "Libraries"
+            "watching" to "Continue watching and next up"
         ) +
-            state.libraries.filter { it.collectionType in listOf("movies", "tvshows") }.map { "latest:${it.id}" to "Latest in ${it.name}" }
+            state.libraries.filter { it.collectionType in listOf("movies", "tvshows") }.map { "latest:${it.id}" to "Latest in ${it.name}" } +
+            listOf("libraries" to "Libraries")
     val known = (
         defaults + state.availableRows.filterNot { it.key.startsWith("pin:") }.map { it.key to it.title } +
             preferences.pins.map { it.key to homeEditorPinLabel(it, state.availableRows) }

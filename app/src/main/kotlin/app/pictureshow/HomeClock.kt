@@ -17,8 +17,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import kotlinx.coroutines.delay
 import java.util.Date
+import kotlinx.coroutines.delay
 
 /**
  * HOME-28: the local time, in the device's 12/24-hour setting, ticking on the minute. Screen readers skip it: it is

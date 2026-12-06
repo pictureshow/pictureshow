@@ -571,8 +571,9 @@ async function loadHome(client: Jellyfin) {
         rows: [
             { key: "resume", title: "Continue watching", items: resume.Items },
             { key: "next", title: "Next up", items: next.Items },
-            { key: "libraries", title: "Libraries", items: views.Items },
+            // HOME-27: Latest rows come before Libraries.
             ...latest,
+            { key: "libraries", title: "Libraries", items: views.Items },
         ].filter((row) => row.items.length),
         errors,
     };

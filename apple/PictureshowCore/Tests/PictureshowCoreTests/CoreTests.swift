@@ -85,7 +85,7 @@ final class CoreTests: XCTestCase {
         var music = MediaItem(id: "a", name: "Audio"); music.collectionType = "music"
         var tv = MediaItem(id: "t", name: "TV"); tv.collectionType = "tvshows"
         let rows = Catalog.assembleHome(views: [tv, music, movie], resume: [movie], nextUp: [tv], latest: ["m":[movie], "t":[tv], "a":[music]])
-        XCTAssertEqual(rows.map(\.id), ["resume", "nextup", "libraries", "latest:t", "latest:m"])
+        XCTAssertEqual(rows.map(\.id), ["resume", "nextup", "latest:t", "latest:m", "libraries"])
         XCTAssertTrue(rows[0].wide); XCTAssertTrue(rows[2].library)
     }
     func testTicksSaturateWithoutOverflowAndVersionFloor() {
