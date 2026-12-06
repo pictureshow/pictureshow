@@ -112,7 +112,14 @@ fun trickplayTile(info: TrickplayInfo, positionMs: Long): TrickplayTile? {
 
 /** Match the selected media source; a different version's thumbnail timeline can be wrong. */
 fun chooseTrickplay(item: MediaItem, mediaSourceId: String?, preferredWidth: Int): TrickplayInfo? {
-    val widths = if (mediaSourceId != null) item.trickplay[mediaSourceId] else item.trickplay.values.singleOrNull()
+    val normalizedSource = mediaSourceId?.replace("-", "")
+    val widths = when {
+        mediaSourceId == null -> item.trickplay.values.singleOrNull()
+        item.trickplay[mediaSourceId] != null -> item.trickplay[mediaSourceId]
+        else -> item.trickplay.entries.firstOrNull { (key, _) ->
+            key.replace("-", "").equals(normalizedSource, ignoreCase = true)
+        }?.value
+    }
     val valid = widths.orEmpty().values.filter { trickplayTile(it, 0) != null }.sortedBy { it.width }
     return valid.firstOrNull { it.width >= preferredWidth } ?: valid.lastOrNull()
 }

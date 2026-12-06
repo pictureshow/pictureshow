@@ -122,7 +122,9 @@ class ReferenceParityVectorsTest {
                         // DetailFactsVectorsTest executes CAT-05a/05b Detail file facts and Resume progress.
                         "detail-facts",
                         // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
-                        "detail-family"
+                        "detail-family",
+                        // TrackListsVectorsTest executes PLAY-08 uniform track labels and subtitle ordering.
+                        "track-lists"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"

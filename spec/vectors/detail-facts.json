@@ -185,12 +185,12 @@
           "SDR"
         ],
         "audio": {
-          "label": "English AC3 5.1",
+          "label": "English · AC-3 5.1",
           "others": 1,
-          "text": "English AC3 5.1 (+1)"
+          "text": "English · AC-3 5.1 (+1)"
         },
         "subtitle": null,
-        "spoken": "1080p, H.264, SDR. Audio: English AC3 5.1, 1 more audio track"
+        "spoken": "1080p, H.264, SDR. Audio: English, AC-3 5.1, 1 more audio track"
       }
     },
     {
@@ -655,11 +655,11 @@
         "badges": [],
         "audio": null,
         "subtitle": {
-          "label": "English Classic · ASS",
+          "label": "English · ASS · English Classic",
           "others": 0,
-          "text": "English Classic · ASS"
+          "text": "English · ASS · English Classic"
         },
-        "spoken": "Subtitles: English Classic, ASS"
+        "spoken": "Subtitles: English, ASS, English Classic"
       },
       "description": "Compaction compares whole words, so a codec spelled inside a title word is still shown.",
       "source": "core/src/jvmMain/kotlin/app/pictureshow/core/playback/TrackLabels.kt"

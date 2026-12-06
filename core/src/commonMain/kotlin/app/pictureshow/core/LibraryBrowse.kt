@@ -68,5 +68,7 @@ fun collectionPlayScope(type: String, collectionType: String?): CollectionPlaySc
     type == "BoxSet" -> CollectionPlayScope("Movie,Episode,Video", recursive = true, filtered = false)
     type in setOf("CollectionFolder", "UserView") && collectionType == "movies" ->
         CollectionPlayScope("Movie", recursive = true, filtered = true)
+    type in setOf("CollectionFolder", "UserView") && collectionType == "tvshows" ->
+        CollectionPlayScope("Episode", recursive = true, filtered = true)
     else -> null
 }

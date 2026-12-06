@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "suite": "track-lists",
+  "description": "PLAY-08 uniform audio/subtitle track labels and subtitle ordering (Off first, preferred subtitle and audio languages next, remaining languages alphabetically).",
+  "cases": [
+    {
+      "id": "track-lists.audio-uniform-language-title",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt",
+      "input": {
+        "type": "Audio",
+        "preferredLanguages": ["eng"],
+        "streams": [
+          {
+            "Type": "Audio",
+            "Index": 1,
+            "Language": "eng",
+            "Codec": "ac3",
+            "Channels": 6,
+            "Title": "English AC3 5.1",
+            "IsDefault": true
+          },
+          {
+            "Type": "Audio",
+            "Index": 2,
+            "Language": "eng",
+            "Codec": "dts",
+            "Channels": 6
+          },
+          {
+            "Type": "Audio",
+            "Index": 3,
+            "Language": "eng",
+            "Codec": "ac3",
+            "Channels": 2,
+            "Title": "English DD stereo"
+          }
+        ]
+      },
+      "expected": [
+        { "index": 1, "label": "English · AC-3 5.1 · Default" },
+        { "index": 2, "label": "English · DTS 5.1" },
+        { "index": 3, "label": "English · AC-3 stereo" }
+      ]
+    },
+    {
+      "id": "track-lists.audio-keeps-descriptive-title-in-subtitle",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt",
+      "input": {
+        "type": "Audio",
+        "preferredLanguages": ["eng"],
+        "streams": [
+          {
+            "Type": "Audio",
+            "Index": 1,
+            "Language": "eng",
+            "Codec": "ac3",
+            "Channels": 6,
+            "IsDefault": true
+          },
+          {
+            "Type": "Audio",
+            "Index": 2,
+            "Language": "eng",
+            "Codec": "ac3",
+            "Channels": 2,
+            "Title": "Director's Commentary"
+          }
+        ]
+      },
+      "expected": [
+        { "index": 1, "label": "English · AC-3 5.1 · Default" },
+        { "index": 2, "label": "English · AC-3 stereo · Director's Commentary" }
+      ]
+    },
+    {
+      "id": "track-lists.subtitles-off-then-preferred-then-alphabetical",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt",
+      "input": {
+        "type": "Subtitle",
+        "preferredLanguages": ["eng", "spa"],
+        "streams": [
+          { "Type": "Subtitle", "Index": 2, "Language": "hrv", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 3, "Language": "ces", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 4, "Language": "rom", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 5, "Language": "srp", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 6, "Language": "spa", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 7, "Language": "eng", "Codec": "subrip", "IsDefault": true, "IsForced": true },
+          { "Type": "Subtitle", "Index": 8, "Language": "eng", "Codec": "subrip", "IsHearingImpaired": true }
+        ]
+      },
+      "expected": [
+        { "index": -1, "label": "Off" },
+        { "index": 7, "label": "English · SRT · Default · Forced" },
+        { "index": 8, "label": "English · SRT · SDH" },
+        { "index": 6, "label": "Spanish · SRT" },
+        { "index": 2, "label": "Croatian · SRT" },
+        { "index": 3, "label": "Czech · SRT" },
+        { "index": 4, "label": "Romany · SRT" },
+        { "index": 5, "label": "Serbian · SRT" }
+      ]
+    },
+    {
+      "id": "track-lists.subtitles-preferred-sub-before-preferred-audio-undetermined-last",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt",
+      "input": {
+        "type": "Subtitle",
+        "preferredLanguages": ["jpn", "eng"],
+        "streams": [
+          { "Type": "Subtitle", "Index": 1, "Language": "und", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 2, "Language": "fra", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 3, "Language": "eng", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 4, "Language": "deu", "Codec": "subrip" },
+          { "Type": "Subtitle", "Index": 5, "Language": "jpn", "Codec": "subrip" }
+        ]
+      },
+      "expected": [
+        { "index": -1, "label": "Off" },
+        { "index": 5, "label": "Japanese · SRT" },
+        { "index": 3, "label": "English · SRT" },
+        { "index": 2, "label": "French · SRT" },
+        { "index": 4, "label": "German · SRT" },
+        { "index": 1, "label": "SRT · Track 5" }
+      ]
+    }
+  ]
+}

@@ -8,10 +8,35 @@ import app.pictureshow.core.playback.MediaStreamType
 import java.util.Locale
 import java.util.regex.Pattern
 
+// ISO-639-2/T codes that OpenJDK Locale.forLanguageTag echoes instead of mapping to English names.
+private val iso6392TerminologyToPart1 = mapOf(
+    "bod" to "bo",
+    "ces" to "cs",
+    "cym" to "cy",
+    "deu" to "de",
+    "ell" to "el",
+    "eus" to "eu",
+    "fas" to "fa",
+    "fra" to "fr",
+    "hye" to "hy",
+    "isl" to "is",
+    "kat" to "ka",
+    "mkd" to "mk",
+    "mri" to "mi",
+    "msa" to "ms",
+    "mya" to "my",
+    "nld" to "nl",
+    "ron" to "ro",
+    "slk" to "sk",
+    "sqi" to "sq",
+    "zho" to "zh"
+)
+
 fun trackLanguage(language: String?): String? {
     if (language.isNullOrBlank() || language == "und") return null
     // Try the server's tag first: the JDK maps "fr" to "French" but echoes some ISO-639-2 codes ("fra" -> "fra").
-    val tag = language.replace('_', '-')
+    val rawTag = language.replace('_', '-')
+    val tag = iso6392TerminologyToPart1[rawTag.lowercase()] ?: rawTag
     val display = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH)
     if (display.isNotBlank() && !display.equals(tag, ignoreCase = true)) return display
     val normalized = StreamDefaults.language(language) ?: language
@@ -67,6 +92,18 @@ fun trackLabel(stream: MediaStream, trackNumber: Int? = null, showDefault: Boole
     trackLabelPolicy(stream, trackNumber, showDefault, ::trackLanguage, ::trackMetadataNames)
 
 fun trackLabels(streams: List<MediaStream>): List<String> = trackLabelsPolicy(streams, ::trackLanguage, ::trackMetadataNames)
+
+fun orderTrackStreams(
+    type: MediaStreamType,
+    streams: List<MediaStream>,
+    preferredLanguages: List<String> = emptyList()
+): List<MediaStream> = orderTrackStreamsPolicy(type, streams, preferredLanguages, ::trackLanguage)
+
+fun trackMenuRows(
+    type: MediaStreamType,
+    streams: List<MediaStream>,
+    preferredLanguages: List<String> = emptyList()
+): List<Pair<Int, String>> = trackMenuRowsPolicy(type, streams, preferredLanguages, ::trackLanguage, ::trackMetadataNames)
 
 /**
  * CAT-05a on JVM/Android: the facts for an item's first version (the one Play opens), with the audio and subtitle the

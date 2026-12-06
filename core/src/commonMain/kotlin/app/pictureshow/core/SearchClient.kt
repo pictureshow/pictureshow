@@ -11,7 +11,7 @@ fun normalizeSearch(query: String): String = query.trim().take(SEARCH_QUERY_LIMI
 
 enum class SearchKind(val itemType: String, val title: String) {
     MOVIES("Movie", "Movies"),
-    SHOWS("Series", "Shows"),
+    SHOWS("Series", "TV Shows"),
     EPISODES("Episode", "Episodes"),
     PEOPLE("Person", "People"),
     COLLECTIONS("BoxSet", "Collections"),
