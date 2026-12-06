@@ -284,7 +284,7 @@ internal fun TouchPictureshow(
                 }
                 if (editingHeaders) {
                     TouchServerHeadersDialog(
-                        serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let(app.pictureshow.core::shortServerHost),
+                        serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let { app.pictureshow.core.shortServerHost(it) },
                         savedNames = screen.draftHeaderNames,
                         onAdd = vm::addDraftHeader,
                         onRemove = vm::removeDraftHeader,

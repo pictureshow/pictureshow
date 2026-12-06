@@ -39,7 +39,7 @@ import okhttp3.Interceptor
 import okhttp3.Response
 
 /** Read-only origin-scoped custom header lookup used by OkHttp network interceptors. */
-internal fun interface ServerHeadersLookup {
+fun interface ServerHeadersLookup {
     fun headersFor(url: String): List<CustomHeader>
 }
 
@@ -49,7 +49,7 @@ internal val EmptyServerHeadersLookup = ServerHeadersLookup { emptyList() }
  * AUTH-21: AndroidKeyStore AES-GCM cipher for per-server custom HTTP headers.
  * Each ciphertext is authenticated to the normalized server origin via AAD; key material never leaves AndroidKeyStore.
  */
-internal class ServerHeadersCipher(private val key: () -> SecretKey = ::serverHeadersKey) {
+class ServerHeadersCipher(private val key: () -> SecretKey = ::serverHeadersKey) {
     fun encrypt(origin: String, plaintext: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -114,7 +114,7 @@ internal fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSn
  * UI code observes only [headerNames] (never values). Network transports query [headersFor] lock-free via an
  * in-memory snapshot kept synchronized with encrypted DataStore persistence.
  */
-internal class ServerHeadersStore(
+class ServerHeadersStore(
     private val preferences: DataStore<Preferences>,
     private val cipher: ServerHeadersCipher = ServerHeadersCipher()
 ) : ServerHeadersLookup {
