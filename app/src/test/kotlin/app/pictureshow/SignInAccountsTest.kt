@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -588,6 +590,8 @@ class SignInAccountsTest {
     @Test
     fun pickerShowsProfilesAndNeverTheServerAddress() {
         val machine = account.copy(server = server.copy(name = "3f9a1c0be472"))
+        // The app refreshes a saved server's name from its probe, so the server must answer with the machine name too.
+        probeResult = ClientResult.Success(machine.server)
         runBlocking { accounts.remember(machine) }
         homeReady.complete(Unit)
         launch()
@@ -595,7 +599,9 @@ class SignInAccountsTest {
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("Who’s watching?")
-        compose.onNodeWithContentDescription("Viewer one").assertIsFocused()
+        waitFor("the current profile focused") {
+            compose.onAllNodes(hasContentDescription("Viewer one") and isFocused()).fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithContentDescription("Add user").assertExists()
         compose.onNodeWithText("Switch server").assertExists()
         compose.onNodeWithText("Manage profiles").assertExists()

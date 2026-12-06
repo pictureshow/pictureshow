@@ -74,7 +74,8 @@ internal fun ProfileAvatar(server: Server, userId: String, name: String, size: D
                 name.trim().take(1).uppercase().ifEmpty { "?" },
                 color = Color.White,
                 style = if (size >= 96.dp) MaterialTheme.typography.displayMedium else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clearAndSetSemantics {}
             )
         }
         AsyncImage(
@@ -230,8 +231,11 @@ private fun ProfileCircle(
             ),
             modifier = Modifier.size(ProfileCircleSize).focusRequester(focus).testTag(tag)
                 .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = description }
-        ) { avatar() }
+        ) {
+            // Inside the surface, so the description merges into the focusable node a screen reader lands on; on the
+            // surface's own modifier it became a separate, unfocusable node beside it.
+            Box(Modifier.semantics { contentDescription = description }) { avatar() }
+        }
         Spacer(Modifier.height(16.dp))
         Text(
             label,
@@ -255,7 +259,8 @@ private fun ProfileCircle(
             )
         }
     }
-    LaunchedEffect(Unit) { if (initial && enabled) focus.requestFocus() }
+    // Keyed on enabled too: a picker that opens while busy still takes its first focus once it is ready.
+    LaunchedEffect(initial, enabled) { if (initial && enabled) focus.requestFocus() }
 }
 
 @Composable
@@ -287,5 +292,6 @@ private fun QuietPill(
             Text(label, style = MaterialTheme.typography.labelLarge)
         }
     }
-    LaunchedEffect(Unit) { if (initial && enabled) focus.requestFocus() }
+    // Keyed on enabled too: a picker that opens while busy still takes its first focus once it is ready.
+    LaunchedEffect(initial, enabled) { if (initial && enabled) focus.requestFocus() }
 }
