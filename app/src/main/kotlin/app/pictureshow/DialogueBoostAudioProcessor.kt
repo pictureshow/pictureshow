@@ -30,9 +30,8 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val encoding = inputAudioFormat.encoding
-        if ((encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) || inputAudioFormat.channelCount !in 1..8 ||
-            inputAudioFormat.sampleRate !in 8_000..384_000
-        ) {
+        val pcm = encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT
+        if (!pcm || inputAudioFormat.channelCount !in 1..8 || inputAudioFormat.sampleRate !in 8_000..384_000) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         return inputAudioFormat

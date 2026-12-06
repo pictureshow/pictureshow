@@ -1116,7 +1116,7 @@ internal fun PlayerItemScreen(
                             paused = paused,
                             ended = ended,
                             arrowsSeek =
-                                rootFocused && !restoringSeekFocus && (!host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)),
+                            rootFocused && !restoringSeekFocus && (!host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)),
                             seeking = seekPreview != null,
                             chapters = metadata.chapters,
                             live = host.isLive,
@@ -1447,14 +1447,15 @@ internal fun PlayerItemScreen(
                                     sleepTimer.allowsAutomaticNext(item.id) &&
                                     host.localPreferences.tuning.canAutomaticallyAdvance(ended),
                                 // PLAY-34: End of episode (or a timer that fired on this item) holds the next one.
-                                showCountdown = sleepTimer.allowsAutomaticNext(item.id) && nextEpisodeWillAutoAdvance(
-                                    host.localPreferences.tuning.nextEpisodeCountdownSeconds,
-                                    host.sync?.participating == true,
-                                    accessibleControls,
-                                    foreground,
-                                    pauseIntent,
-                                    deferredNext != null
-                                ),
+                                showCountdown = sleepTimer.allowsAutomaticNext(item.id) &&
+                                    nextEpisodeWillAutoAdvance(
+                                        host.localPreferences.tuning.nextEpisodeCountdownSeconds,
+                                        host.sync?.participating == true,
+                                        accessibleControls,
+                                        foreground,
+                                        pauseIntent,
+                                        deferredNext != null
+                                    ),
                                 countdownWindowMs = trigger?.let { (duration - it).coerceAtLeast(10_000L) },
                                 playbackSpeed = speedState.speed,
                                 viewerPaused = paused
@@ -1548,9 +1549,8 @@ internal fun PlayerItemScreen(
                         val sameSource = request.preparation === currentPreparation &&
                             active?.decision?.mediaSourceId == request.preparation.sourceId &&
                             active?.decision?.mediaSource?.mediaStreams.orEmpty() == request.preparation.mediaStreams
-                        if (chooserRequest === request && sameSource && !exitRequested && !switching && setupError == null &&
-                            active?.error == null
-                        ) {
+                        val current = chooserRequest === request && sameSource && !exitRequested && !switching
+                        if (current && setupError == null && active?.error == null) {
                             if (index in menu.needsConnection && reconnect != null) {
                                 reconnect.pick(t, index)
                                 return
