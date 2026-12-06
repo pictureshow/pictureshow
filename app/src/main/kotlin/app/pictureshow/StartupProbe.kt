@@ -17,6 +17,7 @@ import android.util.Log
 internal object StartupProbe {
     const val TAG = "PsStartup"
     val enabled: Boolean = runCatching { Log.isLoggable(TAG, Log.DEBUG) }.getOrDefault(false)
+
     // Read only when the probe is on, so plain JVM tests (Android stubs that throw) never touch it.
     private val origin: Long by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) Process.getStartUptimeMillis() else SystemClock.uptimeMillis()

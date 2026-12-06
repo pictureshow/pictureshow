@@ -50,7 +50,13 @@ internal fun pinRowSource(pin: HomePin) = HomeRowSource(pin.key) {
     when (val result = session.call(account) { items(account, pin.query()) }) {
         is ClientResult.Failure -> result
         is ClientResult.Success -> ClientResult.Success(
-            listOf(HomeRow(pin.key, container?.name ?: if (pin.kind == HomePinKind.FAVORITES) "Favorites" else pin.value, result.value.items))
+            listOf(
+                HomeRow(
+                    pin.key,
+                    container?.name ?: if (pin.kind == HomePinKind.FAVORITES) "Favorites" else pin.value,
+                    result.value.items
+                )
+            )
         )
     }
 }

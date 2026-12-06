@@ -309,7 +309,12 @@ fun CatalogHome(
     val rows = state.rows.filter { it.items.isNotEmpty() }
     if (rows.isNotEmpty()) {
         StartupProbe.first("home:compose-rows")
-        if (StartupProbe.enabled) LaunchedEffect(Unit) { withFrameNanos { }; StartupProbe.first("home:frame-rows") }
+        if (StartupProbe.enabled) {
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                StartupProbe.first("home:frame-rows")
+            }
+        }
     }
     val list = rememberLazyListState()
     var selectedRow by rememberSaveable { mutableStateOf("") }
@@ -920,7 +925,14 @@ fun CatalogHome(
             focusAction("header", 0, retry)
         }
     }
-    LaunchedEffect(homeLifecycle, state.loading, state.settling, state.busy, state.error, rows.map { it.key to it.items.map(MediaItem::id) }) {
+    LaunchedEffect(
+        homeLifecycle,
+        state.loading,
+        state.settling,
+        state.busy,
+        state.error,
+        rows.map { it.key to it.items.map(MediaItem::id) }
+    ) {
         // Navigation can draw Home while its outgoing detail still owns the resumed destination.
         // Requesting focus then produces an accessibility event that TalkBack cannot use yet.
         if (homeLifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
