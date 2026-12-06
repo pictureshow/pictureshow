@@ -7,6 +7,48 @@
   ],
   "cases": [
     {
+      "id": "live-tv-offered.hidden-when-no-service-has-a-tuner",
+      "operation": "live-tv-offered",
+      "input": {
+        "info": {
+          "Services": [{ "Name": "Emby", "Status": "Ok", "HasUpdateAvailable": false, "IsVisible": false, "Tuners": [] }],
+          "IsEnabled": true,
+          "EnabledUsers": []
+        }
+      },
+      "expected": false,
+      "note": "HOME-24 (judgement r6 item 5): a Jellyfin server with no tuner answers LiveTv/Info like this; the rail drops Live TV."
+    },
+    {
+      "id": "live-tv-offered.shown-with-a-tuner",
+      "operation": "live-tv-offered",
+      "input": {
+        "info": {
+          "Services": [{ "Name": "Emby", "Status": "Ok", "Tuners": ["hdhomerun-1"] }],
+          "IsEnabled": true
+        }
+      },
+      "expected": true
+    },
+    {
+      "id": "live-tv-offered.hidden-when-disabled",
+      "operation": "live-tv-offered",
+      "input": { "info": { "Services": [], "IsEnabled": false } },
+      "expected": false
+    },
+    {
+      "id": "live-tv-offered.kept-while-unknown",
+      "operation": "live-tv-offered",
+      "input": { "info": null },
+      "expected": true
+    },
+    {
+      "id": "live-tv-offered.kept-when-a-service-does-not-list-tuners",
+      "operation": "live-tv-offered",
+      "input": { "info": { "Services": [{ "Name": "Other", "Status": "Ok" }], "IsEnabled": true } },
+      "expected": true
+    },
+    {
       "id": "server-display-name.alone-with-a-real-name-is-its-name",
       "operation": "server-display-name",
       "input": {

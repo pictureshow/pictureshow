@@ -118,9 +118,10 @@ class PersonalDiscoveryVectorsTest {
                 }
 
                 "top-cast" -> {
-                    val (people, captions) = topCastFromHistory(
+                    val (people, captions, heroTitles) = topCastFromHistory(
                         wire.decodeFromJsonElement<List<MediaItem>>(input.getValue("history")),
-                        limit = input["limit"]?.jsonPrimitive?.int ?: 16
+                        limit = input["limit"]?.jsonPrimitive?.int ?: 16,
+                        perTitle = input["perTitle"]?.jsonPrimitive?.int ?: 2
                     )
                     buildJsonArray {
                         people.forEach { person ->
@@ -130,6 +131,7 @@ class PersonalDiscoveryVectorsTest {
                                     put("name", person.name)
                                     put("caption", captions[person.id] ?: "")
                                     put("hasImage", person.imageTags["Primary"]?.isNotBlank() == true)
+                                    put("heroId", heroTitles[person.id]?.id ?: "")
                                 }
                             )
                         }

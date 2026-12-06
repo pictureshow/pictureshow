@@ -34,6 +34,13 @@ class ShellVectorsTest {
                     input.getValue("serverUrl").jsonPrimitive.content,
                     input.getValue("code").jsonPrimitive.content
                 )?.let(::JsonPrimitive) ?: JsonNull
+                "live-tv-offered" -> JsonPrimitive(
+                    app.pictureshow.core.livetv.liveTvOffered(
+                        input["info"]?.takeUnless { it is JsonNull }?.let {
+                            Json { ignoreUnknownKeys = true }.decodeFromJsonElement<app.pictureshow.core.livetv.LiveInfo>(it)
+                        }
+                    )
+                )
                 else -> error("Unhandled operation $operation in $id")
             }
             assertEquals(case.getValue("expected"), actual, id)

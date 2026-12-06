@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * The one pivot every vertical list of shelves uses (Home, the Movies/TV/YouTube Recommended tabs, Music Recommended):
+ * the shelf holding the focused card scrolls so its own top (its heading) sits exactly at the top of the list's
+ * viewport. Nothing of the shelf above stays in view, so its captions never float under the hero, and every shelf
+ * lands at the same place whatever its cards are (posters, wide tiles, round faces). The lead from the shelf's top to
+ * the card is measured from the laid-out shelf each time, never a constant.
+ *
+ * Shelves inside the list must re-provide [platform] for their own horizontal scrolling ([ShelfRowScrolling]).
+ */
+internal class ShelfPivotSpec(private val list: LazyListState, private val platform: BringIntoViewSpec) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        shelfPivotDistance(list.layoutInfo, offset, size, containerSize)
+            ?: platform.calculateScrollDistance(offset, size, containerSize)
+}
+
+/**
+ * The scroll that puts the list item containing the focused rect ([offset], [size], relative to the viewport) at the
+ * top of the viewport, or null when no laid-out item holds it or the item is taller than the viewport (the platform
+ * pivot then decides).
+ */
+internal fun shelfPivotDistance(info: LazyListLayoutInfo, offset: Float, size: Float, containerSize: Float): Float? {
+    val center = offset + size / 2f
+    // Item offsets count from the content start; the viewport begins viewportStartOffset (minus the top padding) before it.
+    val start = info.viewportStartOffset
+    val item = info.visibleItemsInfo.firstOrNull { item ->
+        val top = (item.offset - start).toFloat()
+        center >= top && center < top + item.size
+    } ?: return null
+    if (item.size > containerSize) return null
+    return (item.offset - start).toFloat()
+}
+
+/** Provides the shelf pivot for a vertical list of shelves; see [ShelfPivotSpec]. */
+@Composable
+internal fun ShelfPivot(list: LazyListState, content: @Composable () -> Unit) {
+    val platform = LocalBringIntoViewSpec.current
+    val spec = remember(list, platform) { ShelfPivotSpec(list, platform) }
+    CompositionLocalProvider(LocalShelfRowBringIntoView provides platform, LocalBringIntoViewSpec provides spec, content = content)
+}
+
+private val LocalShelfRowBringIntoView = androidx.compose.runtime.staticCompositionLocalOf<BringIntoViewSpec?> { null }
+
+/** A shelf's own (horizontal) scrolling keeps the platform's behaviour under a [ShelfPivot]. */
+@Composable
+internal fun ShelfRowScrolling(content: @Composable () -> Unit) {
+    val platform = LocalShelfRowBringIntoView.current
+    if (platform == null) content() else CompositionLocalProvider(LocalBringIntoViewSpec provides platform, content = content)
+}
+
+/**
+ * Space under the last shelf so it too can pivot to the top: the viewport less [shortestShelf], never under [minimum].
+ * Pass the returned modifier to the list so it can measure its viewport.
+ */
+@Composable
+internal fun rememberShelfListEnd(shortestShelf: Dp = 160.dp, minimum: Dp = 28.dp): Pair<Modifier, Dp> {
+    var viewport by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val end = with(density) { (viewport.toDp() - shortestShelf).coerceAtLeast(minimum) }
+    return Modifier.onSizeChanged { viewport = it.height } to end
+}

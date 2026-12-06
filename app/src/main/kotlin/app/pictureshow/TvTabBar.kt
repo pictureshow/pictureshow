@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +20,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -59,7 +65,11 @@ internal fun <T> TvTabBar(
     selectOnFocus: Boolean = true,
     rowTag: String? = null,
     inactiveContentColor: Color = CatalogMuted,
-    verticalPadding: Dp = 4.dp
+    verticalPadding: Dp = 4.dp,
+    /** Inset of the first and last tab inside the bar (and its scroll). */
+    horizontalPadding: Dp = 6.dp,
+    /** Fades the edge that has more tabs past it, so a partly shown tab reads as "more", not as a cut. */
+    fadeEdges: Boolean = false
 ) {
     val scroll = rememberScrollState()
     val minHeight = (36 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -68,9 +78,10 @@ internal fun <T> TvTabBar(
             .then(if (rowTag != null) Modifier.testTag(rowTag) else Modifier)
             .focusProperties { onEnter = { focus[selected]?.requestFocus() } }
             .focusGroup()
+            .then(if (fadeEdges) Modifier.scrollEdgeFade(scroll) else Modifier)
             .horizontalScroll(scroll)
             // Padding holds the 1.04x focus scale clear of the scroll viewport's edges (View 27).
-            .padding(horizontal = 6.dp, vertical = verticalPadding),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -124,3 +135,21 @@ internal fun <T> TvTabBar(
         }
     }
 }
+
+private val TabEdgeFade = 32.dp
+
+/** Masks [TabEdgeFade] at whichever end of a horizontal scroll has more content beyond it. */
+private fun Modifier.scrollEdgeFade(scroll: ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val fade = TabEdgeFade.toPx().coerceAtMost(size.width / 2f)
+        if (scroll.canScrollForward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width),
+                blendMode = BlendMode.DstIn
+            )
+        }
+        if (scroll.canScrollBackward) {
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = fade), blendMode = BlendMode.DstIn)
+        }
+    }

@@ -175,19 +175,24 @@ private fun castRolePriority(type: String?): Int = when (type) {
     else -> 4
 }
 
+/** The "Cast you watch" row: people, each one's caption, and the title the hero shows while their face has focus. */
+data class TopCast(val people: List<MediaItem>, val captions: Map<String, String>, val heroTitles: Map<String, MediaItem>)
+
 /**
  * Cast of what the viewer watches most, as navigable `Person` items with headshot tags and a short caption map
  * ("3 titles" when credited in multiple watched titles, or "In <Title>" for one). Ranks by distinct watched titles,
- * then whether a headshot image is present, then Actor/Director priority, then first appearance.
+ * then whether a headshot image is present, then Actor/Director priority, then first appearance. At most [perTitle]
+ * people whose caption names the same one title, so the row spans what the viewer watches instead of one film's cast
+ * list. Each person's hero title is the first watched title they appear in.
  */
-fun topCastFromHistory(history: List<MediaItem>, limit: Int = 16): Pair<List<MediaItem>, Map<String, String>> {
-    if (limit <= 0) return emptyList<MediaItem>() to emptyMap()
+fun topCastFromHistory(history: List<MediaItem>, limit: Int = 16, perTitle: Int = 2): TopCast {
+    if (limit <= 0) return TopCast(emptyList(), emptyMap(), emptyMap())
     data class Acc(
         val id: String,
         val name: String,
         var imageTag: String?,
         var rolePriority: Int,
-        val titles: LinkedHashSet<String>,
+        val titles: LinkedHashMap<String, MediaItem>,
         val firstOrder: Int
     )
     val byId = LinkedHashMap<String, Acc>()
@@ -202,14 +207,15 @@ fun topCastFromHistory(history: List<MediaItem>, limit: Int = 16): Pair<List<Med
             val tag = person.primaryImageTag?.takeIf(String::isNotBlank)
             val existing = byId[pid]
             if (existing == null) {
-                byId[pid] = Acc(pid, pname, tag, prio, linkedSetOf(item.name), order++)
+                byId[pid] = Acc(pid, pname, tag, prio, linkedMapOf(item.name to item), order++)
             } else {
                 if (existing.imageTag == null && tag != null) existing.imageTag = tag
                 if (prio < existing.rolePriority) existing.rolePriority = prio
-                existing.titles.add(item.name)
+                existing.titles.putIfAbsent(item.name, item)
             }
         }
     }
+    val perSingleTitle = mutableMapOf<String, Int>()
     val ranked = byId.values
         .sortedWith(
             compareByDescending<Acc> { it.titles.size }
@@ -217,6 +223,12 @@ fun topCastFromHistory(history: List<MediaItem>, limit: Int = 16): Pair<List<Med
                 .thenBy { it.rolePriority }
                 .thenBy { it.firstOrder }
         )
+        .filter { acc ->
+            if (acc.titles.size > 1) return@filter true
+            val title = acc.titles.keys.first()
+            val count = perSingleTitle[title] ?: 0
+            (count < perTitle.coerceAtLeast(1)).also { if (it) perSingleTitle[title] = count + 1 }
+        }
         .take(limit)
     val items = ranked.map { acc ->
         MediaItem(
@@ -227,9 +239,9 @@ fun topCastFromHistory(history: List<MediaItem>, limit: Int = 16): Pair<List<Med
         )
     }
     val captions = ranked.associate { acc ->
-        acc.id to if (acc.titles.size > 1) "${acc.titles.size} titles" else "In ${acc.titles.first()}"
+        acc.id to if (acc.titles.size > 1) "${acc.titles.size} titles" else "In ${acc.titles.keys.first()}"
     }
-    return items to captions
+    return TopCast(items, captions, ranked.associate { acc -> acc.id to acc.titles.values.first() })
 }
 
 /**

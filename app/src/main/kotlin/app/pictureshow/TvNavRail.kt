@@ -7,8 +7,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,16 +43,24 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -139,19 +154,89 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 pinned.forEach { RailItem(it, labelAlpha) }
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    scrolled.forEach { entry ->
-                        if (entry.groupStart) Spacer(Modifier.height(14.dp))
-                        RailItem(entry, labelAlpha)
+                val scroll = rememberScrollState()
+                val placed = remember { mutableStateMapOf<String, IntRange>() }
+                var viewport by remember { mutableIntStateOf(0) }
+                val gap = with(LocalDensity.current) { RailGap.roundToPx() }
+                val wholeItems = remember(scroll, gap) { RailScrollSpec(scroll, placed, gap) }
+                // Closing the rail brings the current place back into the strip (the top on Home), so the closed rail never
+                // keeps a half-scrolled list with icons cut under the account.
+                val selectedKey = scrolled.firstOrNull { it.selected }?.key
+                LaunchedEffect(expanded, selectedKey, viewport) {
+                    if (!expanded && viewport > 0) {
+                        val target = selectedKey?.let(placed::get)?.let { railScrollTarget(it, 0, viewport, gap, placed.values) } ?: 0
+                        if (target != scroll.value) scroll.animateScrollTo(target)
+                    }
+                }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides wholeItems) {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height }
+                            .railTopFade(scroll).verticalScroll(scroll),
+                        verticalArrangement = Arrangement.spacedBy(RailGap)
+                    ) {
+                        scrolled.forEach { entry ->
+                            if (entry.groupStart) Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier.onPlaced {
+                                    val top = it.positionInParent().y.toInt()
+                                    placed[entry.key] = top until top + it.size.height
+                                }
+                            ) { RailItem(entry, labelAlpha) }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private val RailGap = 4.dp
+private val RailTopFade = 16.dp
+
+/**
+ * The scroll value that shows [item] (content pixels) whole with [gap] around it, starting from [current] in a strip
+ * [viewport] tall, with the strip's top on an item's top edge so no entry is ever cut in half at either end.
+ */
+internal fun railScrollTarget(item: IntRange, current: Int, viewport: Int, gap: Int, items: Collection<IntRange>): Int {
+    val top = item.first
+    val bottom = item.last + 1
+    val tops = items.map { it.first }.sorted()
+    return when {
+        top - gap < current -> tops.lastOrNull { it <= top } ?: 0
+        bottom + gap > current + viewport -> {
+            val least = bottom + gap - viewport
+            // The first item top at or past the least scroll keeps the top edge whole; never past the item itself.
+            (tops.firstOrNull { it >= least } ?: least).coerceAtMost(top).coerceAtLeast(0)
+        }
+        else -> current
+    }
+}
+
+/** Focus moves inside the rail scroll by whole entries ([railScrollTarget]) instead of the TV pivot's third-of-the-way. */
+private class RailScrollSpec(
+    private val scroll: ScrollState,
+    private val placed: Map<String, IntRange>,
+    private val gap: Int
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        // offset is the focused entry's top relative to the strip's visible top; content position = offset + scroll.
+        val top = (offset + scroll.value).toInt()
+        val item = placed.values.minByOrNull { kotlin.math.abs(it.first - top) } ?: (top until top + size.toInt())
+        return (railScrollTarget(item, scroll.value, containerSize.toInt(), gap, placed.values) - scroll.value).toFloat()
+    }
+}
+
+/** A 16 dp fade at the strip's top while entries sit above it, so they slide under the pinned account softly. */
+private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        if (scroll.value > 0) {
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = RailTopFade.toPx()),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }
 
 private val RailPanel = Color(0xFF080A10)
 private val RailScrim = Color(0x8C000000)

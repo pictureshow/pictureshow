@@ -74,6 +74,22 @@ private fun spatialBadge(stream: MediaStream): String? {
 fun detailPlaysAgain(item: MediaItem, finished: Boolean): Boolean = finished && !item.isMissing && item.type !in setOf("Series", "Season")
 
 /**
+ * CAT-06b: the TV Detail primary pill. A Season page's header already names the episode it plays, so its pill says
+ * only the verb and the time left ("Resume · 6m left", "Play"); a Series page names the episode and adds the time left
+ * when it is in progress ("Resume S3 E6 · Fiona · 6m left"). Every other page reads [detailPlayLabel].
+ */
+fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
+    val base = detailPlayLabel(item, playItem, finished)
+    if (item.isMissing || detailPlaysAgain(item, finished) || playItem?.type != "Episode") return base
+    val left = resumeProgress(playItem)?.remaining
+    return when (item.type) {
+        "Season" -> listOfNotNull(if (playItem.userData.playbackPositionTicks > 0) "Resume" else "Play", left).joinToString(" · ")
+        "Series" -> listOfNotNull(base, left).joinToString(" · ")
+        else -> base
+    }
+}
+
+/**
  * The primary detail action's words. A series or season names the episode Play will start ("Play S1 E1 · A Quiet
  * Morning", "Resume S1 E2 · Arrivals"), so nobody has to guess; a movie or episode keeps "Play" or "Resume from 12:34".
  */

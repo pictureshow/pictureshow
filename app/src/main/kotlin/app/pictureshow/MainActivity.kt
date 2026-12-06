@@ -1135,6 +1135,7 @@ internal fun Pictureshow(
                     }
                     val watchDownloads = rememberHomeDownloadsOffer(screen, account.key) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) }
                     val seerrConnected = rememberSeerrConnection(account.key) != null
+                    val liveTvOffered = rememberLiveTvOffered(account)
                     if (editing) HomeCustomization(screen, account, catalogService, vm::customize) { editing = false }
                     CompositionLocalProvider(LocalCardFrames provides cardFrames) {
                         CatalogHome(
@@ -1168,6 +1169,7 @@ internal fun Pictureshow(
                                 }
                             },
                             onLiveTv = { nav.navigate("live-tv") },
+                            liveTv = liveTvOffered,
                             onFavorites = { nav.navigate("favorites") },
                             onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
                             onWatchDownloads = watchDownloads,

@@ -391,6 +391,49 @@
       "expected": null
     },
     {
+      "id": "primary-label-season-resume-says-time-left",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "s", "Type": "Season" },
+        "playItem": {
+          "Id": "e", "Type": "Episode", "Name": "Slumber Party Panic", "ParentIndexNumber": 1, "IndexNumber": 1,
+          "RunTimeTicks": 6600000000, "UserData": { "PlaybackPositionTicks": 3000000000 }
+        }
+      },
+      "expected": "Resume · 6m left",
+      "note": "CAT-06b: the Season header above names the episode, so the pill is the verb and the time left."
+    },
+    {
+      "id": "primary-label-season-unstarted-plays",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "s", "Type": "Season" },
+        "playItem": { "Id": "e", "Type": "Episode", "Name": "Slumber Party Panic", "ParentIndexNumber": 1, "IndexNumber": 1 }
+      },
+      "expected": "Play"
+    },
+    {
+      "id": "primary-label-series-resume-adds-time-left",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "s", "Type": "Series" },
+        "playItem": {
+          "Id": "e", "Type": "Episode", "Name": "Fiona", "ParentIndexNumber": 3, "IndexNumber": 6,
+          "RunTimeTicks": 6600000000, "UserData": { "PlaybackPositionTicks": 3000000000 }
+        }
+      },
+      "expected": "Resume S3 E6 · Fiona · 6m left"
+    },
+    {
+      "id": "primary-label-series-unstarted-names-episode",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "s", "Type": "Series" },
+        "playItem": { "Id": "e", "Type": "Episode", "Name": "Slumber Party Panic", "ParentIndexNumber": 1, "IndexNumber": 1 }
+      },
+      "expected": "Play S1 E1 · Slumber Party Panic"
+    },
+    {
       "id": "play-label-dated-episode-drops-code",
       "operation": "detail-play-label",
       "input": {
@@ -791,6 +834,60 @@
       },
       "expected": "Mario's Paradox, Vsauce, Dec 22, 2010",
       "note": "CAT-02b: a dated episode is announced by its title and air date, never 'Season 2010, Episode 122201'."
+    },
+    {
+      "id": "chapter-row-times-only.when-no-chapter-has-a-picture",
+      "operation": "chapter-row-times-only",
+      "input": {
+        "item": {
+          "Id": "m1", "Type": "Movie", "Name": "Film",
+          "Chapters": [
+            { "StartPositionTicks": 0, "Name": "Chapter 1" },
+            { "StartPositionTicks": 7390000000, "Name": "Chapter 2" }
+          ]
+        }
+      },
+      "expected": true,
+      "note": "CAT-33 (judgement r6 item 6): identical fallback tiles tell the viewer nothing; the row becomes time pills."
+    },
+    {
+      "id": "chapter-row-times-only.not-when-one-chapter-has-a-still",
+      "operation": "chapter-row-times-only",
+      "input": {
+        "item": {
+          "Id": "m1", "Type": "Movie", "Name": "Film",
+          "Chapters": [
+            { "StartPositionTicks": 0, "Name": "Opening", "ImageTag": "ch0" },
+            { "StartPositionTicks": 7390000000, "Name": "Act 2" }
+          ]
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "chapter-row-times-only.not-when-trickplay-covers-them",
+      "operation": "chapter-row-times-only",
+      "input": {
+        "item": {
+          "Id": "m1", "Type": "Movie", "Name": "Film",
+          "Chapters": [
+            { "StartPositionTicks": 0, "Name": "Chapter 1" },
+            { "StartPositionTicks": 3400000000, "Name": "Chapter 2" }
+          ],
+          "Trickplay": {
+            "m1": {
+              "320": { "Width": 320, "Height": 180, "TileWidth": 10, "TileHeight": 10, "ThumbnailCount": 100, "Interval": 10000 }
+            }
+          }
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "chapter-row-times-only.no-chapters",
+      "operation": "chapter-row-times-only",
+      "input": { "item": { "Id": "m1", "Type": "Movie", "Name": "Film" } },
+      "expected": false
     },
     {
       "id": "chapter-art-source.chapter-image-wins",

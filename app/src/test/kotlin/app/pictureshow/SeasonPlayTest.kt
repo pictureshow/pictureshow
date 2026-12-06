@@ -107,7 +107,9 @@ class SeasonPlayTest {
                 )
             }
         }
-        compose.onNodeWithText("Resume S2 E3 · Episode 3").assertExists()
+        // The header names the episode; the pill under it says only what it does (CAT-06b, judgement r6 item 2).
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E3 · Episode 3")
+        compose.onNodeWithText("Resume").assertExists()
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
     }
@@ -134,11 +136,12 @@ class SeasonPlayTest {
                 )
             }
         }
-        compose.onNodeWithText("Resume S2 E3 · Episode 3").assertExists()
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E3 · Episode 3")
+        compose.onNodeWithText("Resume").assertExists()
         // Resting on E4 in the strip, then going back up to Play: the header and Play still mean E4, not the next-up E3.
         compose.onNodeWithTag("detail:episodes:e4").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.onNodeWithText("Play S2 E4 · Episode 4").assertExists()
+        compose.onNodeWithText("Play").assertExists()
         compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E4 · Episode 4")
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("e4" to false), played) }
