@@ -323,7 +323,9 @@ internal class ManageServerEntry(
     val initialSignIn: Boolean,
     val initialRemove: Boolean,
     val onSignIn: () -> Unit,
-    val onRemove: () -> Unit
+    val onRemove: () -> Unit,
+    val headersLabel: String? = null,
+    val onHeaders: (() -> Unit)? = null
 )
 
 /**
@@ -452,6 +454,18 @@ internal fun ManageProfilesPage(
                             tag = "manage:signin:${server.identity}",
                             onClick = server.onSignIn
                         )
+                        if (server.onHeaders != null && server.headersLabel != null) {
+                            ManageActionButton(
+                                visibleLabel = server.headersLabel,
+                                spokenLabel = "${server.headersLabel} for ${server.displayName}",
+                                initial = false,
+                                enabled = enabled,
+                                restoring = restoring,
+                                quiet = true,
+                                tag = "manage:headers:${server.identity}",
+                                onClick = server.onHeaders
+                            )
+                        }
                         ManageActionButton(
                             visibleLabel = "Remove",
                             spokenLabel = server.removeLabel,

@@ -29,6 +29,10 @@ import okhttp3.OkHttpClient
 
 /** Finite HLS media can use a shorter deadline while all sources share the process transport. */
 internal object PlaybackMedia {
+    /** AUTH-21: per-server custom HTTP headers wired by [PictureshowApplication]; defaults to empty in unit tests. */
+    @Volatile
+    internal var headersLookup: ServerHeadersLookup = EmptyServerHeadersLookup
+
     // Reopens can happen faster than OkHttp's idle eviction. A pool/dispatcher per source keeps
     // sockets and workers from many retired players alive. Child clients share these bounded
     // process-owned resources, but keep their own origin-scoped request interceptor.
@@ -36,6 +40,7 @@ internal object PlaybackMedia {
 
     internal fun createPlaybackHttpClient(): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(CancelledResponseInterceptor())
+        .addNetworkInterceptor(ServerHeadersInterceptor { url -> headersLookup.headersFor(url) })
         // Retiring and replacement manifest/media/subtitle loaders can overlap on one origin.
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
         .connectTimeout(15, TimeUnit.SECONDS)

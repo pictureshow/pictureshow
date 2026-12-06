@@ -76,6 +76,8 @@ const pendingPortSuites = new Set([
     "detail-family",
     // PLAY-08 uniform track labels and subtitle ordering (Android leg 199 Part F2): web port owed.
     "track-lists",
+    // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
+    "server-headers",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",

@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 1,
+  "suite": "server-headers",
+  "description": "AUTH-21 (spec/features/accounts.md): custom HTTP headers per server (Cloudflare Zero Trust / reverse proxies): validation, origin normalization, origin-scoped dispatch, and cleanup on server removal.",
+  "sources": [
+    "core/src/commonMain/kotlin/app/pictureshow/core/ServerHeaders.kt"
+  ],
+  "cases": [
+    {
+      "id": "validate.valid-cloudflare-header",
+      "operation": "validate",
+      "input": {
+        "name": "  CF-Access-Client-Id ",
+        "value": "  abc123.access  ",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": true,
+        "name": "CF-Access-Client-Id",
+        "value": "abc123.access"
+      }
+    },
+    {
+      "id": "validate.empty-name-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "   ",
+        "value": "secret",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "EMPTY_NAME"
+      }
+    },
+    {
+      "id": "validate.space-in-name-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "CF Access",
+        "value": "secret",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "INVALID_NAME"
+      }
+    },
+    {
+      "id": "validate.reserved-authorization-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "Authorization",
+        "value": "Bearer xyz",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "RESERVED_NAME"
+      }
+    },
+    {
+      "id": "validate.reserved-emby-token-case-insensitive",
+      "operation": "validate",
+      "input": {
+        "name": "x-emby-token",
+        "value": "xyz",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "RESERVED_NAME"
+      }
+    },
+    {
+      "id": "validate.crlf-in-value-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "X-Proxy-Auth",
+        "value": "ok\r\nX-Injected: bad",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "INVALID_VALUE"
+      }
+    },
+    {
+      "id": "validate.empty-value-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "X-Proxy-Auth",
+        "value": "  ",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "EMPTY_VALUE"
+      }
+    },
+    {
+      "id": "validate.too-many-headers-rejected-unless-replacing",
+      "operation": "validate",
+      "input": {
+        "name": "X-Extra",
+        "value": "val",
+        "existingCount": 16,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "TOO_MANY"
+      }
+    },
+    {
+      "id": "validate.replacing-at-limit-allowed",
+      "operation": "validate",
+      "input": {
+        "name": "X-Extra",
+        "value": "updated",
+        "existingCount": 16,
+        "replacingExisting": true
+      },
+      "expected": {
+        "valid": true,
+        "name": "X-Extra",
+        "value": "updated"
+      }
+    },
+    {
+      "id": "origin.default-https-port-dropped",
+      "operation": "origin",
+      "input": {
+        "url": "https://Media.Example.COM:443/jellyfin/Items"
+      },
+      "expected": "https://media.example.com"
+    },
+    {
+      "id": "origin.custom-port-kept",
+      "operation": "origin",
+      "input": {
+        "url": "http://media.example.com:8096/System/Info/Public"
+      },
+      "expected": "http://media.example.com:8096"
+    },
+    {
+      "id": "origin.wss-normalized-to-https",
+      "operation": "origin",
+      "input": {
+        "url": "wss://media.example.com/socket?deviceId=1"
+      },
+      "expected": "https://media.example.com"
+    },
+    {
+      "id": "origin.ipv6-with-port",
+      "operation": "origin",
+      "input": {
+        "url": "https://[FD00::5]:8443/web"
+      },
+      "expected": "https://[fd00::5]:8443"
+    },
+    {
+      "id": "origin.non-http-scheme-rejected",
+      "operation": "origin",
+      "input": {
+        "url": "file:///etc/passwd"
+      },
+      "expected": null
+    },
+    {
+      "id": "for-request.same-origin-gets-headers",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "https://media.example.com/Items/123/Images/Primary",
+        "headersByOrigin": {
+          "https://media.example.com": [
+            { "name": "CF-Access-Client-Id", "value": "id1" },
+            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+          ]
+        }
+      },
+      "expected": [
+        { "name": "CF-Access-Client-Id", "value": "id1" },
+        { "name": "CF-Access-Client-Secret", "value": "sec1" }
+      ]
+    },
+    {
+      "id": "for-request.different-host-gets-nothing",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "https://image.tmdb.org/t/p/w500/poster.jpg",
+        "headersByOrigin": {
+          "https://media.example.com": [
+            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "for-request.scheme-downgrade-gets-nothing",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "http://media.example.com/Items",
+        "headersByOrigin": {
+          "https://media.example.com": [
+            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "for-request.different-port-gets-nothing",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "https://media.example.com:8443/Items",
+        "headersByOrigin": {
+          "https://media.example.com": [
+            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "retain-origins.drops-removed-server",
+      "operation": "retain-origins",
+      "input": {
+        "savedOrigins": [
+          "https://media.example.com",
+          "http://old.example.com:8096"
+        ],
+        "rememberedServers": [
+          {
+            "id": "s1",
+            "name": "Home",
+            "url": "https://media.example.com/jellyfin",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": [
+        "https://media.example.com"
+      ]
+    }
+  ]
+}

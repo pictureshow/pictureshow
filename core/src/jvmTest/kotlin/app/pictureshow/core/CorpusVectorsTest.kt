@@ -62,7 +62,9 @@ class CorpusVectorsTest {
                     // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
                     "detail-family",
                     // TrackListsVectorsTest executes PLAY-08 uniform track labels and subtitle ordering.
-                    "track-lists"
+                    "track-lists",
+                    // ServerHeadersVectorsTest executes AUTH-21 custom HTTP headers per server.
+                    "server-headers"
                 ),
             "control-vectors" to
                 setOf(

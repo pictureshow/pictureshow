@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -590,6 +591,7 @@ internal fun Pictureshow(
         composable("servers") {
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
+            var editingHeaders by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { vm.scan() }
             DisposableEffect(Unit) { onDispose { vm.leave() } }
             LaunchedEffect(screen.connected) {
@@ -597,6 +599,15 @@ internal fun Pictureshow(
                     vm.consumeConnected()
                     nav.navigate(serverRoute("login", it)) { launchSingleTop = true }
                 }
+            }
+            if (editingHeaders) {
+                TvServerHeadersDialog(
+                    serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let(::shortServerHost),
+                    savedNames = screen.draftHeaderNames,
+                    onAdd = vm::addDraftHeader,
+                    onRemove = vm::removeDraftHeader,
+                    onDismiss = { editingHeaders = false }
+                )
             }
             val remembered = state.snapshot.rememberedServers
             val discoveryFocus =
@@ -642,6 +653,11 @@ internal fun Pictureshow(
                     }
                 )
                 Action("Search again", enabled = !screen.scanning, onClick = vm::scan)
+                Action(
+                    if (screen.draftHeaderNames.isEmpty()) "Custom headers" else "Custom headers (${screen.draftHeaderNames.size})",
+                    enabled = !screen.connecting,
+                    modifier = Modifier.testTag("servers:custom-headers")
+                ) { editingHeaders = true }
                 if (state.snapshot.rememberedServers.isNotEmpty()) {
                     Action("Remembered accounts") {
                         // Reuse the original chooser; discard this entire Add a server flow.
@@ -657,6 +673,22 @@ internal fun Pictureshow(
         }
         composable("accounts") { entry ->
             val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
+            val headersStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() }
+            val headersScope = rememberCoroutineScope()
+            val savedHeadersByOrigin by remember(headersStore) {
+                headersStore?.headerNames ?: kotlinx.coroutines.flow.flowOf(emptyMap())
+            }.collectAsStateWithLifecycle(emptyMap())
+            var headersForServer by remember { mutableStateOf<Server?>(null) }
+            headersForServer?.takeIf { headersStore != null }?.let { target ->
+                val origin = app.pictureshow.core.serverHeaderOrigin(target.url)
+                TvServerHeadersDialog(
+                    serverTitle = state.snapshot.serverDisplayName(target) ?: shortServerHost(target.url),
+                    savedNames = origin?.let { savedHeadersByOrigin[it] }.orEmpty(),
+                    onAdd = { header -> headersScope.launch { headersStore!!.addHeader(target.url, header) } },
+                    onRemove = { name -> headersScope.launch { headersStore!!.removeHeader(target.url, name) } },
+                    onDismiss = { headersForServer = null }
+                )
+            }
             var pinFor by remember { mutableStateOf<app.pictureshow.core.Account?>(null) }
             val accountsVm: AccountsViewModel = koinViewModel()
             pinFor?.takeIf { pinStore != null }?.let { target ->
@@ -903,6 +935,8 @@ internal fun Pictureshow(
                             val removeLabel = state.snapshot.serverDisplayName(server)
                                 ?.let { "Remove server $it" }
                                 ?: "Remove this server"
+                            val origin = app.pictureshow.core.serverHeaderOrigin(server.url)
+                            val headerCount = origin?.let { savedHeadersByOrigin[it]?.size } ?: 0
                             ManageServerEntry(
                                 identity = identity,
                                 displayName = state.snapshot.serverDisplayName(server) ?: "Jellyfin server",
@@ -920,7 +954,9 @@ internal fun Pictureshow(
                                     removalOpenerLabel = removeLabel
                                     removeServerId = server.id
                                     removeServerUrl = server.url
-                                }
+                                },
+                                headersLabel = if (headerCount > 0) "Custom headers ($headerCount)" else "Custom headers",
+                                onHeaders = headersStore?.let { { headersForServer = server } }
                             )
                         }
                         ManageProfilesPage(

@@ -56,7 +56,8 @@ internal fun TouchServers(
     onRemembered: (Server) -> Unit,
     onScan: () -> Unit,
     onAccounts: () -> Unit,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    onCustomHeaders: (() -> Unit)? = null
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     fun connect() {
@@ -98,6 +99,14 @@ internal fun TouchServers(
             Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         )
         TouchSecondaryAction("Search again", enabled = !state.scanning, onClick = onScan)
+        if (onCustomHeaders != null) {
+            val label = if (state.draftHeaderNames.isEmpty()) {
+                "Custom HTTP headers"
+            } else {
+                "Custom HTTP headers (${state.draftHeaderNames.size})"
+            }
+            TouchSecondaryAction(label, enabled = !state.connecting, onClick = onCustomHeaders)
+        }
         if (snapshot.accounts.isNotEmpty() ||
             snapshot.rememberedServers.isNotEmpty()
         ) {
