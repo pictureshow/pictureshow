@@ -253,7 +253,7 @@ class CatalogClientTest {
         assertEquals("2m 3s", runtimeLabel(1230000000))
         assertEquals("", runtimeLabel(null))
         val item = MediaItem("e", type = "Episode", indexNumber = 2, parentIndexNumber = 1)
-        assertEquals("S1:E2", episodeLabel(item))
+        assertEquals("S1 E2", episodeLabel(item))
         assertEquals("Special E2", episodeLabel(item.copy(parentIndexNumber = 0)))
         assertEquals("Special", episodeLabel(item.copy(parentIndexNumber = 0, indexNumber = null)))
         assertEquals("E2", episodeLabel(item.copy(parentIndexNumber = null)))

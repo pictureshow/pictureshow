@@ -1,0 +1,272 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import app.pictureshow.core.Account
+import app.pictureshow.core.ChapterCard
+import app.pictureshow.core.MediaItem
+import coil3.compose.AsyncImage
+
+/** Credits over the backdrop: near-white with a soft shadow, so they hold over bright art (rc44 judgement, view 09). */
+internal val DetailCreditText = Color(0xFFE4E8F2)
+internal val DetailTextShadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 6f)
+
+/** A chapter's card id on the Chapters row (CAT-33). */
+internal fun ChapterCard.chapterItemId() = "chapter:$index"
+
+/** A chapter as a wide card; its still comes from [chapterArtworkUrl]. */
+internal fun ChapterCard.chapterItem(title: MediaItem): MediaItem =
+    MediaItem(id = chapterItemId(), name = name, type = "Chapter", parentId = title.id)
+
+/** The still for a chapter card, or "" (its named tint) when the server has none. */
+internal fun chapterArtworkUrl(account: Account, title: MediaItem, chapter: ChapterCard): String {
+    val tag = title.chapters.getOrNull(chapter.index)?.imageTag?.takeIf(String::isNotBlank) ?: return ""
+    return "${account.server.url.trimEnd('/')}/Items/${title.id}/Images/Chapter/${chapter.index}?tag=$tag&maxWidth=480&quality=85"
+}
+
+/**
+ * CAT-06b: the Season page's tabs, one per season of the series, the shown one filled. OK switches the page to that
+ * season in place; Back still leaves the page.
+ */
+@Composable
+internal fun DetailSeasonTabs(
+    seasons: List<MediaItem>,
+    selectedId: String?,
+    onSelect: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    onFocused: (Boolean) -> Unit = {}
+) {
+    val entry = seasons.firstOrNull { it.id == selectedId } ?: seasons.firstOrNull()
+    LazyRow(
+        modifier = modifier.onFocusChanged { onFocused(it.hasFocus) }.testTag("detail:season-tabs"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 4.dp)
+    ) {
+        items(seasons, key = MediaItem::id) { season ->
+            val chosen = season.id == selectedId
+            Surface(
+                onClick = { onSelect(season) },
+                shape = ClickableSurfaceDefaults.shape(CircleShape),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+                colors = ClickableSurfaceDefaults.colors(
+                    // A dark pill under every tab, so the names hold over a bright backdrop.
+                    containerColor = if (chosen) Color(0xCC3A4152) else Color(0x99101420),
+                    contentColor = if (chosen) Color.White else DetailCreditText,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = CatalogBackground
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    border = Border(BorderStroke(1.dp, if (chosen) Color(0x99FFFFFF) else Color(0x33FFFFFF)), shape = CircleShape)
+                ),
+                modifier = Modifier.then(
+                    if (focusRequester != null && season.id == entry?.id) Modifier.focusRequester(focusRequester) else Modifier
+                ).testTag("detail:season-tab:${season.id}").semantics {
+                    role = Role.Tab
+                    selected = chosen
+                    // The chosen tab names the page, so a reader finds the season by heading as on any Detail page.
+                    if (chosen) heading()
+                }
+            ) {
+                Text(
+                    season.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * CAT-06b: a Season page's top line when the series has other seasons: the series' logo (its name until the logo loads, or
+ * when it has none), then the season tabs. One line instead of a hero over a tab row, so the strip fits on the first screen.
+ */
+@Composable
+internal fun DetailSeasonHero(
+    season: MediaItem,
+    logoUrl: String?,
+    seasons: List<MediaItem>,
+    selectedId: String?,
+    onSelect: (MediaItem) -> Unit,
+    focusRequester: FocusRequester,
+    onFocused: (Boolean) -> Unit
+) {
+    var logoShown by remember(logoUrl) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().height(SeasonHeroHeight).testTag("detail:hero"),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.widthIn(max = 220.dp), contentAlignment = Alignment.CenterStart) {
+            if (logoUrl != null) {
+                AsyncImage(
+                    model = heroImageRequest(logoUrl),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.CenterStart,
+                    onSuccess = { logoShown = true },
+                    onError = { logoShown = false },
+                    modifier = Modifier.height(SeasonHeroHeight - 4.dp).clearAndSetSemantics {}
+                )
+            }
+            if (!logoShown) {
+                Text(
+                    season.seriesName.orEmpty(),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        DetailSeasonTabs(seasons, selectedId, onSelect, Modifier.weight(1f), focusRequester, onFocused)
+    }
+}
+
+/** CAT-05c: a person on Detail: a round headshot (initials while it loads or when there is none), name, then role. */
+@Composable
+internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = CardTitle,
+            focusedContainerColor = Color.Transparent,
+            focusedContentColor = Color.White
+        ),
+        scale = CardDefaults.scale(focusedScale = CARD_FOCUS_SCALE),
+        border = CardDefaults.border(border = Border.None, focusedBorder = Border.None),
+        modifier = modifier.onFocusChanged { focused = it.isFocused }.width(PersonCardWidth).semantics {
+            this.role = Role.Button
+            contentDescription = listOfNotNull(person.name, role).joinToString(", ")
+        }
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clearAndSetSemantics {},
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
+                    .background(Color(0xFF242A3A))
+                    .then(if (focused) Modifier.border(CardRingWidth, Color.White, CircleShape) else Modifier),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    initials(person.name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White.copy(alpha = .8f)
+                )
+                CatalogArtwork(
+                    person,
+                    account,
+                    wide = false,
+                    modifier = Modifier.matchParentSize(),
+                    alignment = Alignment.TopCenter,
+                    showPlaceholder = false,
+                    placeholderName = false
+                )
+            }
+            Text(
+                person.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            if (!role.isNullOrBlank()) {
+                Text(
+                    role,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = DetailCreditText.copy(alpha = .78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** A play mark on a trailer card, so a trailer with no picture of its own still reads as something to play. */
+@Composable
+internal fun BoxScope.TrailerPlayMark() {
+    Box(
+        Modifier.align(Alignment.Center).size(44.dp).background(Color(0xB3101420), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(tvIcon("play"), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** A credit's kind as words, for a person with no role: "GuestStar" reads "Guest star". */
+internal fun personKindLabel(type: String): String =
+    type.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar(Char::uppercaseChar)
+
+internal fun initials(name: String): String {
+    val words = name.split(' ').filter(String::isNotBlank).take(2)
+    return words.joinToString("") { it.take(1).uppercase() }
+}
+
+private val PersonCardWidth = 120.dp
+private val SeasonHeroHeight = 44.dp
+
+/** The Season page's episode cards: narrower than a shelf's, so the whole strip sits under the header (CAT-06b). */
+internal val SeasonStripCardWidth = 192.dp

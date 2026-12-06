@@ -174,7 +174,7 @@ class CatalogFocusTest {
     }
 
     @Test
-    fun seriesInitiallyFocusesHeaderBeforeNextUpAndSelectedSeason() {
+    fun seriesInitiallyFocusesHeaderBeforeItsSeasonsAndNextUp() {
         val seasons = listOf(MediaItem("season-1", "Season 1", "Season"))
         val next = MediaItem("next-episode", "An Invented Episode", "Episode")
         compose.setContent {
@@ -199,7 +199,7 @@ class CatalogFocusTest {
         }
         compose.onNodeWithTag("detail:play").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:next:next-episode").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithTag("detail:seasons:season-1").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("detail:refresh").assertDoesNotExist()
     }
 

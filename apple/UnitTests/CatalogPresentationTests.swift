@@ -31,7 +31,7 @@ final class CatalogPresentationTests: XCTestCase {
         unfinished.parentIndexNumber = 2; unfinished.indexNumber = 3
         let target = try XCTUnwrap(Catalog.detailPlayItem(item: season, nextUp: [], episodes: [missing, watched, unfinished]))
         XCTAssertEqual(target.id, "e3")
-        XCTAssertEqual(CatalogPresentation.playLabel(container: season, target: target), "Resume S2:E3 · Episode 3")
+        XCTAssertEqual(CatalogPresentation.playLabel(container: season, target: target), "Resume S2 E3 · Episode 3")
         XCTAssertNil(Catalog.detailPlayItem(item: season, nextUp: [], episodes: [missing]))
     }
 
@@ -67,7 +67,7 @@ final class CatalogPresentationTests: XCTestCase {
         let series = MediaItem(id: "series", type: "Series")
         var first = MediaItem(id: "e1", name: "Pilot", type: "Episode")
         first.parentIndexNumber = 1; first.indexNumber = 1
-        XCTAssertEqual(CatalogPresentation.playLabel(container: series, target: first, finished: true), "Play S1:E1 · Pilot")
+        XCTAssertEqual(CatalogPresentation.playLabel(container: series, target: first, finished: true), "Play S1 E1 · Pilot")
     }
 
     func testHomeCacheSurvivesReloadAndKeepsViewersSeparate() throws {

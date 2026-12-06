@@ -237,7 +237,7 @@
         "nowEpochMillis": 1700000000000
       },
       "expected": {
-        "episodeCode": "S1:E1",
+        "episodeCode": "S1 E1",
         "year": 2012,
         "runtime": "24m",
         "officialRating": "TV-Y7",
@@ -304,7 +304,7 @@
         "nowEpochMillis": 1700000000000
       },
       "expected": {
-        "episodeCode": "S2:E3",
+        "episodeCode": "S2 E3",
         "year": null,
         "runtime": "24m",
         "officialRating": null,

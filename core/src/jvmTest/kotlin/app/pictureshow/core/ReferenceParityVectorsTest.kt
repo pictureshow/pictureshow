@@ -120,7 +120,9 @@ class ReferenceParityVectorsTest {
                         // SeekPreviewsVectorsTest executes SET-24 seek previews.
                         "seek-previews",
                         // DetailFactsVectorsTest executes CAT-05a/05b Detail file facts and Resume progress.
-                        "detail-facts"
+                        "detail-facts",
+                        // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
+                        "detail-family"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"

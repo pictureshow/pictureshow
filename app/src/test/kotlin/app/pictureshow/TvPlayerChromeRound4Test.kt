@@ -39,7 +39,7 @@ class TvPlayerChromeRound4Test {
             parentIndexNumber = 2,
             indexNumber = 5
         )
-        assertEquals("A Show" to "S2:E5 · The Long Night", playerTitleLines(episode))
+        assertEquals("A Show" to "S2 E5 · The Long Night", playerTitleLines(episode))
         assertEquals("2046" to "2004", playerTitleLines(MediaItem("m", "2046", "Movie", productionYear = 2004)))
         assertEquals("Clip" to null, playerTitleLines(MediaItem("c", "Clip", "Video")))
     }

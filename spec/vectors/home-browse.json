@@ -2891,7 +2891,7 @@
     {
       "id": "home-merge-default-captions-next",
       "operation": "home-rows-captioned",
-      "note": "HOME-12: one Continue watching row by default; resumed first, then next episodes captioned Next \u00b7 S1:E2. Settings turns mergeWatching off for a separate Next up row.",
+      "note": "HOME-12: one Continue watching row by default; resumed first, then next episodes captioned Next \u00b7 S1 E2. Settings turns mergeWatching off for a separate Next up row.",
       "input": {
         "rows": [
           {
@@ -2956,7 +2956,7 @@
             "b2"
           ],
           "captions": {
-            "b2": "Next \u00b7 S1:E2"
+            "b2": "Next \u00b7 S1 E2"
           }
         }
       ]
@@ -3034,7 +3034,7 @@
             "c2"
           ],
           "captions": {
-            "c2": "Next \u00b7 S1:E2"
+            "c2": "Next \u00b7 S1 E2"
           }
         }
       ]
@@ -3247,10 +3247,10 @@
           "ParentIndexNumber": 1,
           "IndexNumber": 2
         },
-        "caption": "Next \u00b7 S1:E2",
+        "caption": "Next \u00b7 S1 E2",
         "library": "Open Series"
       },
-      "expected": "Open Frames Anthology \u00b7 Open Series \u00b7 Next \u00b7 S1:E2"
+      "expected": "Open Frames Anthology \u00b7 Open Series \u00b7 Next \u00b7 S1 E2"
     },
     {
       "id": "home-card-subtitle-episode-plain",
@@ -3268,7 +3268,7 @@
         "caption": null,
         "library": null
       },
-      "expected": "Open Frames Anthology \u00b7 S1:E2"
+      "expected": "Open Frames Anthology \u00b7 S1 E2"
     },
     {
       "id": "home-card-subtitle-movie-library",

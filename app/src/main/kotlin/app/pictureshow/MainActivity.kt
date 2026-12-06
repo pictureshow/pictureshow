@@ -1286,7 +1286,7 @@ internal fun Pictureshow(
                 if (item.type == "Person") {
                     val vm: PersonViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                     val screen by vm.state.collectAsStateWithLifecycle()
-                    PersonScreen(screen, { nav.navigate(itemRoute(it)) }, vm::nearEnd, vm::retry, { nav.popBackStack() })
+                    PersonScreen(screen, { nav.navigate(itemRoute(it)) }, vm::nearEnd, vm::retry)
                 } else if ((
                         item.isFolder &&
                             item.type !in listOf("Series", "Season")
@@ -1345,7 +1345,9 @@ internal fun Pictureshow(
                         },
                         discovery = discoveryRows(screen.item ?: item, discovery),
                         onDiscovery = { chosen -> openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) } },
-                        onSubtitleDownload = { subtitleTarget = it }
+                        onSubtitleDownload = { subtitleTarget = it },
+                        onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
+                        onEpisodeShown = vm::episodeShown
                     )
                     subtitleTarget?.let { target ->
                         TvSubtitleDownloadDialog(account, target) { subtitleTarget = null }

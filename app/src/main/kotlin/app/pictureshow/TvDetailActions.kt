@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -52,6 +54,9 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 
 internal val DETAIL_PILL_HEIGHT = 52.dp
+
+/** How much the leading (primary) pill grows on focus, from its left edge; tv-material's own default is 1.1. */
+internal const val LEADING_PILL_FOCUS_SCALE = 1.1f
 internal val DETAIL_ICON_CIRCLE_SIZE = 48.dp
 internal val DETAIL_ICON_SLOT_WIDTH = 76.dp
 internal val DETAIL_ICON_TOP_OFFSET = 2.dp
@@ -60,7 +65,7 @@ internal val DETAIL_PRIMARY_WIDE_STABLE_WIDTH = 300.dp
 internal val DETAIL_FROM_START_STABLE_WIDTH = 180.dp
 
 /**
- * CAT-05/06: prominent filled primary pill (Play / Resume / Play S1:E1) or secondary translucent glass pill
+ * CAT-05/06: prominent filled primary pill (Play / Resume / Play S1 E1) or secondary translucent glass pill
  * (Play from start) that sits beside it when there is progress.
  */
 @Composable
@@ -92,10 +97,17 @@ internal fun DetailPillButton(
             disabledBorder = Border(BorderStroke(1.dp, Color(0x26FFFFFF)), shape = CircleShape)
         )
     }
+    // The primary pill leads the row under the title's text column. tv-material grows a focused button from its centre,
+    // which pushed its left edge past the column it starts (rc44, view 09). It still grows (inside the button, so focus
+    // search keeps its resting bounds), and moves right by the half it grew, so its left edge stays on the column.
+    var focused by remember { mutableStateOf(false) }
+    val shift by animateFloatAsState(if (focused && primary) (LEADING_PILL_FOCUS_SCALE - 1f) / 2f else 0f, label = "pill-shift")
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.then(sizeModifier),
+        modifier = modifier.onFocusChanged { focused = it.isFocused }.graphicsLayer { translationX = size.width * shift }
+            .then(sizeModifier),
+        scale = ButtonDefaults.scale(focusedScale = LEADING_PILL_FOCUS_SCALE),
         shape = ButtonDefaults.shape(shape = CircleShape),
         colors = detailPillColors(primary),
         border = border,

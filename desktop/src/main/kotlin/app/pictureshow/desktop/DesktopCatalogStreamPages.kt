@@ -57,7 +57,7 @@ internal fun HomeRowHeading(row: HomeRow, state: DesktopState, c: DesktopControl
     }
 }
 
-/** HOME-12/13: the merged row's "Next · S1:E2" and a duplicate title's library name. */
+/** HOME-12/13: the merged row's "Next · S1 E2" and a duplicate title's library name. */
 internal fun homeSubtitle(row: HomeRow, item: MediaItem): String? =
     if (row.library) null else homeCardSubtitle(item, row.captions[item.id], row.libraryNames[item.id])
 

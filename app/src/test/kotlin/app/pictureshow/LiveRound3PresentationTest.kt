@@ -79,7 +79,7 @@ class LiveRound3PresentationTest {
     @Test fun liveEpisodeUsesCatalogSpecialsAndIncompleteNumberRules() {
         fun label(season: Int?, episode: Int?) =
             liveProgramEpisodeLabel(LiveProgram("p", "Show", "c", seasonNumber = season, episodeNumber = episode))
-        assertEquals("S1:E14", label(1, 14))
+        assertEquals("S1 E14", label(1, 14))
         assertEquals("Special E2", label(0, 2))
         assertEquals("S3", label(3, null))
         assertEquals("E4", label(null, 4))

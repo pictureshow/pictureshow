@@ -1630,7 +1630,7 @@ internal fun PlayerItemScreen(
     })
 }
 
-/** The player's quiet title: a series name over "S1:E2 · Episode" (CAT-02b code), or a film's name over its year. */
+/** The player's quiet title: a series name over "S1 E2 · Episode" (CAT-02b code), or a film's name over its year. */
 internal fun playerTitleLines(item: MediaItem): Pair<String, String?> {
     val series = item.seriesName?.takeIf { it.isNotBlank() && item.type == "Episode" }
     if (series != null) {

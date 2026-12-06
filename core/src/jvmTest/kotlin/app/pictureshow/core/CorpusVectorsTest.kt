@@ -58,7 +58,9 @@ class CorpusVectorsTest {
                     // SeekPreviewsVectorsTest executes SET-24 seek previews for server admins.
                     "seek-previews",
                     // DetailFactsVectorsTest executes CAT-05a/05b Detail file facts and Resume progress.
-                    "detail-facts"
+                    "detail-facts",
+                    // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
+                    "detail-family"
                 ),
             "control-vectors" to
                 setOf(

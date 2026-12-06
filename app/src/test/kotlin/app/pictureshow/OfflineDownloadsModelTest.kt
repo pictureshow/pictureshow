@@ -201,7 +201,7 @@ class OfflineDownloadsModelTest {
             )
         )
         val preset = offlinePresetLabel(OfflinePreset.video720)
-        assertEquals("Show · S1:E2 · $preset", line(1, 2))
+        assertEquals("Show · S1 E2 · $preset", line(1, 2))
         assertEquals("Show · Special E3 · $preset", line(0, 3))
         assertEquals("Show · S4 · $preset", line(4, null))
         assertEquals("Show · E7 · $preset", line(null, 7))

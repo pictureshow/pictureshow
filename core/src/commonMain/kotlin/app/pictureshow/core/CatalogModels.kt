@@ -93,7 +93,11 @@ data class MediaItem(
     /** Set on special features and local trailers: what kind of extra this is (CAT-31). */
     @SerialName("ExtraType") val extraType: String? = null,
     /** Present on the single-item detail read (CAT-30). */
-    @SerialName("RemoteTrailers") val remoteTrailers: List<RemoteTrailer> = emptyList()
+    @SerialName("RemoteTrailers") val remoteTrailers: List<RemoteTrailer> = emptyList(),
+    /** A series' network or a film's studios, on the single-item detail read (CAT-06a). */
+    @SerialName("Studios") val studios: List<NamedItem> = emptyList(),
+    /** A person's birthplace, on the single-item detail read (CAT-17a). */
+    @SerialName("ProductionLocations") val productionLocations: List<String> = emptyList()
 )
 
 /** Counts are nullable: older/partial responses without cardinality do not establish emptiness. */
@@ -132,7 +136,7 @@ data class HomeRow(
     val items: List<MediaItem>,
     val library: Boolean = false,
     val wide: Boolean = false,
-    /** Item id to the words that replace its "S1:E2" line, e.g. "Next · S1:E2" in the merged row (HOME-12). */
+    /** Item id to the words that replace its "S1 E2" line, e.g. "Next · S1 E2" in the merged row (HOME-12). */
     val captions: Map<String, String> = emptyMap(),
     /** Item id to the library it is in, set only for titles also on Home from another library (HOME-13). */
     val libraryNames: Map<String, String> = emptyMap()
@@ -191,7 +195,7 @@ fun runtimeLabel(ticks: Long?): String {
 }
 
 /**
- * CAT-02b: an episode's one code, "S1:E2", on every card, row, hero and player line. A special is "Special E3". Numbers
+ * CAT-02b: an episode's one code, "S1 E2", on every card, row, hero and player line. A special is "Special E3". Numbers
  * that are a date in disguise (a season that is a year, or an episode of five digits or more, as date-numbered video
  * libraries get) mean nothing to a viewer, so they give no code. Executed by `browse-cards.json` (`episode-code`).
  */
@@ -203,7 +207,7 @@ fun episodeCode(season: Int?, episode: Int?): String? {
     return when {
         season == 0 && episode != null -> "Special E$episode"
         season == 0 -> "Special"
-        season != null && episode != null -> "S$season:E$episode"
+        season != null && episode != null -> "S$season E$episode"
         season != null -> "S$season"
         episode != null -> "E$episode"
         else -> null

@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 internal fun localToday(): String = java.time.LocalDate.now().toString()
 
 /**
- * The line under a Home card's title: a missing episode says so (CAT-21); otherwise the merged row's "Next · S1:E2"
+ * The line under a Home card's title: a missing episode says so (CAT-21); otherwise the merged row's "Next · S1 E2"
  * and, for a title also on Home from another library, that library's name (HOME-12, HOME-13). Null keeps the card's own.
  */
 internal fun homeRowSubtitle(row: HomeRow, item: MediaItem): String? = missingItemLabel(item, localToday())

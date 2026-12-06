@@ -114,7 +114,7 @@ class SearchFocusTest {
                     composable("person") {
                         PersonScreen(PersonState(CatalogGridState(account, person, movies, 13), person), {
                             nav.navigate("item")
-                        }, {}, {}, { nav.popBackStack() })
+                        }, {}, {})
                     }
                     composable("player") {
                         CatalogDetail(CatalogDetailState(account, movies.first(), loading = false), {
@@ -179,12 +179,12 @@ class SearchFocusTest {
         compose.onNodeWithTag("search:PEOPLE:person").assertIsFocused()
         key(Key.DirectionCenter)
         compose.onNodeWithTag("person:name").assertIsDisplayed()
-        compose.onNodeWithTag("grid:movie-0").assertIsFocused()
+        compose.onNodeWithTag("person:movie-0").assertIsFocused()
         key(Key.DirectionRight)
         key(Key.DirectionCenter)
         compose.onNodeWithTag("detail:play").assertIsFocused()
         key(Key.Back)
-        compose.onNodeWithTag("grid:movie-1").assertIsFocused()
+        compose.onNodeWithTag("person:movie-1").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("search:PEOPLE:person").assertIsFocused().assertIsDisplayed()
     }
@@ -274,13 +274,13 @@ class SearchFocusTest {
         var state by mutableStateOf(PersonState(CatalogGridState(account, person, error = "offline"), person))
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                PersonScreen(state, {}, {}, { state = state.copy(grid = state.grid.copy(loading = true, error = null)) }, {})
+                PersonScreen(state, {}, {}, { state = state.copy(grid = state.grid.copy(loading = true, error = null)) })
             }
         }
         compose.onNodeWithText("Retry").assertIsFocused()
         key(Key.DirectionCenter)
         compose.runOnIdle { state = state.copy(grid = state.grid.copy(loading = false, items = movies, total = 13)) }
-        compose.onNodeWithTag("grid:movie-0").assertIsFocused()
+        compose.onNodeWithTag("person:movie-0").assertIsFocused()
     }
 
     @Test
@@ -297,13 +297,38 @@ class SearchFocusTest {
     }
 
     @Test
-    fun emptyPersonHasAReachableBackAction() {
+    fun emptyPersonSaysSoWithNoBackButtonOnScreen() {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                PersonScreen(PersonState(CatalogGridState(account, person), person), {}, {}, {}, {})
+                PersonScreen(PersonState(CatalogGridState(account, person, loading = false), person), {}, {}, {})
             }
         }
-        compose.onNodeWithTag("person:back").assertIsFocused()
+        compose.onNodeWithText("Nothing in your library features Aster Quill.").assertIsDisplayed()
+        compose.onNodeWithTag("person:back").assertDoesNotExist()
+    }
+
+    @Test
+    fun personPageSplitsTheFilmographyIntoRowsByKindWithTheLifeLine() {
+        val shows = listOf(MediaItem("show-1", "A Lantern Show", "Series", productionYear = 2012))
+        val films = listOf(
+            MediaItem("film-old", "Older Film", "Movie", productionYear = 2001),
+            MediaItem("film-new", "Newer Film", "Movie", productionYear = 2020)
+        )
+        val bio = person.copy(premiereDate = "1950-05-02T00:00:00Z", recordingEndDate = "2010-01-01T00:00:00Z", overview = "A life.")
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                PersonScreen(PersonState(CatalogGridState(account, person, shows + films, 3, loading = false), bio), {}, {}, {})
+            }
+        }
+        compose.onNodeWithTag("person:film-new").assertIsFocused()
+        compose.onNodeWithTag("person:row:Movies").assertIsDisplayed()
+        compose.onNodeWithText("May 2, 1950 – January 1, 2010 (aged 59)").assertIsDisplayed()
+        compose.onNodeWithText("A life.").assertIsDisplayed()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("person:film-old").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("person:show-1").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithTag("person:row:Shows").assertIsDisplayed()
     }
 
     @Test

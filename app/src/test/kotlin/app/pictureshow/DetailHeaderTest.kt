@@ -211,18 +211,19 @@ class DetailHeaderTest {
             assertEquals(episode.id, playedItem?.id)
             assertTrue(resume)
         }
+        // CAT-06a: Seasons sit right under the actions, then the season's episodes, then Next up.
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:next:next").assertIsFocused()
+        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
         key(Key.DirectionUp)
         assertHeader(series.name)
         key(Key.DirectionDown)
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:seasons:season").assertIsFocused()
+        compose.onNodeWithTag("detail:episodes:next").assertIsFocused()
         key(Key.DirectionUp)
         key(Key.DirectionUp)
         assertHeader(series.name)
         repeat(3) { key(Key.DirectionDown) }
-        compose.onNodeWithTag("detail:episodes:next").assertIsFocused()
+        compose.onNodeWithTag("detail:next:next").assertIsFocused()
         repeat(3) { key(Key.DirectionUp) }
         assertHeader(series.name)
     }
@@ -254,8 +255,9 @@ class DetailHeaderTest {
             assertEquals(1, marks)
             assertEquals(1, favorites)
         }
+        // Down enters the strip at the episode Play starts (CAT-06b).
         key(Key.DirectionDown)
-        compose.onNodeWithTag("detail:episodes:watched").assertIsFocused()
+        compose.onNodeWithTag("detail:episodes:${episode.id}").assertIsFocused()
         key(Key.DirectionUp)
         assertHeader(season.name)
     }
@@ -296,7 +298,8 @@ class DetailHeaderTest {
                 }
             }
         }
-        repeat(3) { key(Key.DirectionDown) }
+        // Seasons, then the season's episodes (CAT-06a).
+        repeat(2) { key(Key.DirectionDown) }
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:episode-2").assertIsFocused()
         key(Key.DirectionCenter)
@@ -326,7 +329,8 @@ class DetailHeaderTest {
         )
         shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
         compose.setContent { PictureshowTheme { CatalogDetail(state, {}, {}, {}, {}, {}) } }
-        repeat(3) { key(Key.DirectionDown) }
+        // Seasons, then the season's episodes (CAT-06a).
+        repeat(2) { key(Key.DirectionDown) }
         key(Key.DirectionRight)
         compose.onNodeWithTag("detail:episodes:episode-2").assertIsFocused()
         compose.runOnIdle { state = state.copy(loading = true, episodes = emptyList()) }

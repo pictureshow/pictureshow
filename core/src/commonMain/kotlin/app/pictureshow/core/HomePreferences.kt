@@ -187,7 +187,7 @@ fun configuredHome(
  */
 val MediaItem.isResumable: Boolean get() = userData.playbackPositionTicks > 0
 
-/** A next episode in the merged row says so, "Next · S1:E2", so it isn't mistaken for one already started (HOME-12). */
+/** A next episode in the merged row says so, "Next · S1 E2", so it isn't mistaken for one already started (HOME-12). */
 fun nextCaption(item: MediaItem): String = if (item.type == "Episode") "Next · ${episodeLabel(item)}" else "Next"
 
 private fun homeTitleKey(text: String?) = (text ?: "").trim().replace(Regex("\\s+"), " ").lowercase()
@@ -209,8 +209,8 @@ fun homeDuplicateIds(rows: List<HomeRow>): Set<String> {
 }
 
 /**
- * The line under a Home card's title. An episode reads "Series · Library · S1:E2", its library only when
- * [homeDuplicateIds] flagged it and the caption standing in for "S1:E2" in the merged row ("Next · S1:E2").
+ * The line under a Home card's title. An episode reads "Series · Library · S1 E2", its library only when
+ * [homeDuplicateIds] flagged it and the caption standing in for "S1 E2" in the merged row ("Next · S1 E2").
  * Anything else names only its library, or nothing.
  */
 fun homeCardSubtitle(item: MediaItem, caption: String?, library: String?): String? = if (item.type == "Episode") {

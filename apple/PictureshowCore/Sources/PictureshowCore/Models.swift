@@ -200,7 +200,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         let season = parentIndexNumber.map { $0 == 0 ? "Special" : "S\($0)" }
         let episode = indexNumber.map { "E\($0)" }
         if parentIndexNumber == 0 { return [season, episode].compactMap { $0 }.joined(separator: " ") }
-        return [season, episode].compactMap { $0 }.joined(separator: ":").nilIfEmpty ?? "Episode"
+        return [season, episode].compactMap { $0 }.joined(separator: " ").nilIfEmpty ?? "Episode"
     }
 }
 

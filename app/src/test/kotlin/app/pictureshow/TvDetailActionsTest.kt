@@ -279,8 +279,9 @@ class TvDetailActionsTest {
     }
 
     @Test
-    fun seasonAdoptsOverviewAboveCompactActionsAndKeepsSeasonNameVisible() {
-        val ep = MediaItem("ep1", "First Episode", "Episode", parentIndexNumber = 3, indexNumber = 1)
+    fun seasonShowsItsPlayTargetsOverviewAboveCompactActionsAndKeepsSeasonNameVisible() {
+        // CAT-06b: a Season page describes the episode Play starts, so the overview above the actions is that episode's.
+        val ep = MediaItem("ep1", "First Episode", "Episode", parentIndexNumber = 3, indexNumber = 1, overview = "The crew sets out.")
         val season = MediaItem(
             "s3",
             "Season 3",
@@ -306,7 +307,8 @@ class TvDetailActionsTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("detail:title").assertIsDisplayed()
-        val overview = compose.onNodeWithText("Six new stories in the third season.").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("S3 E1 · First Episode").assertIsDisplayed()
+        val overview = compose.onNodeWithText("The crew sets out.").getUnclippedBoundsInRoot()
         val play = bounds("detail:play")
         assertTrue(overview.bottom <= play.top, "Season overview must sit above actions like Movie detail: $overview / $play")
         compose.onNodeWithTag("detail:from-start", useUnmergedTree = true).assertDoesNotExist()

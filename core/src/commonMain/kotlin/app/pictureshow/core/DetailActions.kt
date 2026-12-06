@@ -5,7 +5,7 @@ package app.pictureshow.core
 
 /** How a TV detail action appears in the action bar (CAT-05/06). */
 enum class DetailActionPresentation(val wireName: String) {
-    /** Prominent filled pill (Play / Resume / Play again / Play S1:E1). */
+    /** Prominent filled pill (Play / Resume / Play again / Play S1 E1). */
     PRIMARY("primary"),
 
     /** Secondary translucent pill right beside the primary (Play from start). */

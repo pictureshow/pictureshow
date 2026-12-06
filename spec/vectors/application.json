@@ -8924,7 +8924,7 @@
           "IndexNumber": 1
         }
       },
-      "expected": "Play S1:E1 · A Quiet Morning"
+      "expected": "Play S1 E1 · A Quiet Morning"
     },
     {
       "id": "detail-play-label-series-resume",
@@ -8945,7 +8945,7 @@
           }
         }
       },
-      "expected": "Resume S1:E2 · Arrivals"
+      "expected": "Resume S1 E2 · Arrivals"
     },
     {
       "id": "detail-play-label-season-untitled",
@@ -8962,7 +8962,7 @@
           "IndexNumber": 3
         }
       },
-      "expected": "Play S2:E3"
+      "expected": "Play S2 E3"
     },
     {
       "id": "detail-play-label-movie",
@@ -9068,7 +9068,7 @@
         },
         "finished": true
       },
-      "expected": "Play S1:E1 · A Quiet Morning"
+      "expected": "Play S1 E1 · A Quiet Morning"
     },
     {
       "id": "track-menu-empty-no-subtitles",

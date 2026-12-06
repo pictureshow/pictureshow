@@ -536,7 +536,7 @@
       },
       "expected": {
         "title": "Painted windows",
-        "metadata": "S1:E7 · Ends 6:30 PM · 2m",
+        "metadata": "S1 E7 · Ends 6:30 PM · 2m",
         "progress": 0.0
       }
     },
@@ -560,7 +560,7 @@
         "now": "2026-11-10T23:10:00Z"
       },
       "expected": {
-        "title": "S1:E5",
+        "title": "S1 E5",
         "metadata": "2m",
         "progress": null
       }
@@ -4422,7 +4422,7 @@
         "season": 1,
         "episode": 14
       },
-      "expected": "S1:E14"
+      "expected": "S1 E14"
     },
     {
       "id": "round3-episode-0-2",

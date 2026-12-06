@@ -330,7 +330,7 @@ export function episodeLabel(i: Item) {
     return s === 0
         ? "Special" + (e != null ? " E" + e : "")
         : s != null
-          ? "S" + s + (e != null ? ":E" + e : "")
+          ? "S" + s + (e != null ? " E" + e : "")
           : e != null
             ? "E" + e
             : "Episode";
