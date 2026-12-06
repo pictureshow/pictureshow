@@ -96,7 +96,7 @@ class PlaybackExtrasClientTest {
                     assertEquals("Episode", query["includeItemTypes"])
                     assertEquals("DatePlayed", query["sortBy"])
                     assertEquals("Descending", query["sortOrder"])
-                    assertEquals("2", query["limit"])
+                    assertEquals("10", query["limit"])
                     assertEquals("MediaSources", query["fields"])
                     respond(
                         """{"Items":[{"Id":"e1","Type":"Episode","UserData":{"LastPlayedDate":"2026-12-06T10:00:00.0000000Z"},""" +

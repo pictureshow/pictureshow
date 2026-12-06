@@ -66,6 +66,30 @@ class SeriesTrackCarryTest {
     }
 
     @Test
+    fun aNewerEpisodeWithoutAChoiceLetsTheEarlierOneSpeak() = runTest {
+        // e3 had Spanish audio only and no subtitle default: against an English default it chose nothing.
+        val e3 = MediaItem(
+            "e3",
+            type = "Episode",
+            userData = ItemUserData(lastPlayedDate = "2026-12-06T11:00:00.0000000Z"),
+            mediaSources = listOf(
+                MediaSourceInfo(
+                    id = "e3-source",
+                    mediaStreams = listOf(MediaStream(type = MediaStreamType.Audio, index = 1, language = "spa")),
+                    defaultAudioStreamIndex = 1
+                )
+            )
+        )
+        val log = mutableListOf<String>()
+        val recent = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Success(listOf(e3, e1)))
+        assertEquals(
+            TrackCarry.Choice(audioIndex = 2, subtitleIndex = -1),
+            seriesTrackCarry("e2", recent, remember(audio = true, subtitles = true), target, 1, 3, log = { log += it })
+        )
+        assertTrue(log.single().contains("source=e3:1/null,e1:2/-1"), log.single())
+    }
+
+    @Test
     fun slowFailedOrSelfSourcedReadsCarryNothing() = runTest {
         val log = mutableListOf<String>()
         val settings = remember(audio = true, subtitles = true)

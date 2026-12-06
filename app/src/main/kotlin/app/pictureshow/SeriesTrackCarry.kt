@@ -14,9 +14,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * PLAY-31: the carry for [target] from the series' latest played episode. The reads started beside PlaybackInfo; a
- * read that is slow or failed carries nothing and the episode opens with the server's own defaults. Without the
- * user's configuration, Jellyfin's defaults apply (both Remember settings on).
+ * PLAY-31: the carry for [target] from the series' played episodes newer than it, newest first. The reads started
+ * beside PlaybackInfo; a read that is slow or failed carries nothing and the episode opens with the server's own
+ * defaults. Without the user's configuration, Jellyfin's defaults apply (both Remember settings on).
  */
 internal suspend fun seriesTrackCarry(
     itemId: String,
@@ -47,8 +47,8 @@ internal suspend fun seriesTrackCarry(
         }
         is ClientResult.Success -> found.value
     }
-    val source = TrackCarry.source(items, itemId)
-    if (source == null) {
+    val sources = TrackCarry.sources(items, itemId)
+    if (sources.isEmpty()) {
         log("track-carry item=$itemId source=none")
         return null
     }
@@ -59,16 +59,19 @@ internal suspend fun seriesTrackCarry(
         null
     }
     val choice = TrackCarry.choose(
-        source.mediaSources.first(),
+        sources.map { it.mediaSources.first() },
         target,
         audio,
         subtitle,
         settings?.rememberAudioSelections ?: true,
         settings?.rememberSubtitleSelections ?: true
     )
+    // Each source as id:audio/subtitle defaults, newest first, so a log shows which one spoke.
+    val read = sources.joinToString(",") {
+        "${it.id}:${it.mediaSources.first().defaultAudioStreamIndex}/${it.mediaSources.first().defaultSubtitleStreamIndex}"
+    }
     log(
-        "track-carry item=$itemId source=${source.id} sourceDefaults=${source.mediaSources.first().defaultAudioStreamIndex}/" +
-            "${source.mediaSources.first().defaultSubtitleStreamIndex} target=$audio/$subtitle " +
+        "track-carry item=$itemId source=$read target=$audio/$subtitle " +
             "remember=${settings?.rememberAudioSelections ?: "default"}/${settings?.rememberSubtitleSelections ?: "default"} " +
             "audio=${choice.audioIndex ?: "keep"} subtitle=${choice.subtitleIndex ?: "keep"}"
     )
