@@ -2029,7 +2029,9 @@ fun CatalogDetail(
      * CAT-33: the title's trickplay frame at a position in milliseconds, for a chapter the server has no still of; null
      * (or a null frame) leaves the chapter's quiet tile.
      */
-    chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null
+    chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null,
+    /** CAT-05: Shuffle on a Series page plays a random episode; null hides it. */
+    onShuffle: (() -> Unit)? = null
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     DisposableEffect(Unit) {
@@ -3003,6 +3005,8 @@ fun CatalogDetail(
                         Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!playbackWaiting && state.loading && item == null) Text("Loading item…")
                             if (item != null && headerItem != null) {
+                                // Whether the series logo drew; the episode line below then leaves the show's name out.
+                                var logoShown by remember(headerItem.id) { mutableStateOf(false) }
                                 if (seasonTabs.isNotEmpty()) {
                                     // CAT-06b: a Season page with siblings gives its top line to the series' logo (or name) and
                                     // the season tabs, the chosen tab naming the page, so the whole strip fits on the first screen.
@@ -3021,7 +3025,6 @@ fun CatalogDetail(
                                     // The hero is the open top of the page over the backdrop, holding the title's logo; the
                                     // name stands in until the logo loads and stays the spoken heading (CAT-05).
                                     // Actions that wrap get the room back from the hero, so the second line stays on screen (T-8).
-                                    var logoShown by remember(headerItem.id) { mutableStateOf(false) }
                                     // An episode or season wears its series' logo above its own name; a film or series is its logo.
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
                                     val logo = app.pictureshow.core.heroLogo(headerItem)
@@ -3087,12 +3090,20 @@ fun CatalogDetail(
                                         modifier = arrivalMetadataSemantics.fillMaxWidth(.72f).testTag("detail:episode-title")
                                     )
                                 } else if (headerItem.type == "Episode") {
-                                    Text(
-                                        // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
-                                        listOfNotNull(headerItem.seriesName, app.pictureshow.core.episodeCode(headerItem))
-                                            .joinToString(" · "),
-                                        modifier = arrivalMetadataSemantics
-                                    )
+                                    // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
+                                    val spoken = listOfNotNull(headerItem.seriesName, app.pictureshow.core.episodeCode(headerItem))
+                                        .joinToString(" · ")
+                                    // The series logo above already names the show; the line keeps it only when no logo drew.
+                                    val shown = listOfNotNull(
+                                        headerItem.seriesName.takeUnless { logoShown },
+                                        app.pictureshow.core.episodeCode(headerItem)
+                                    ).joinToString(" · ")
+                                    if (shown.isNotEmpty()) {
+                                        Text(
+                                            shown,
+                                            modifier = arrivalMetadataSemantics.semantics { contentDescription = spoken }
+                                        )
+                                    }
                                 }
                                 // CAT-21: an episode the library doesn't have says so, with its air date, and offers no Play.
                                 app.pictureshow.core.missingItemLabel(headerItem, localToday())?.let { missing ->
@@ -3253,7 +3264,8 @@ fun CatalogDetail(
                                         onSubtitles = onSubtitleDownload
                                             ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
-                                        onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } }
+                                        onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
+                                        onShuffle = onShuffle?.takeIf { item.type == "Series" && !item.isMissing }
                                     ) {
                                         if (trackSelection) selectedSection = "header"
                                     }
@@ -3895,6 +3907,8 @@ private fun DetailActions(
     onSubtitles: (() -> Unit)? = null,
     /** CAT-30: open or play the title's primary trailer directly from the action bar. */
     onTrailer: (() -> Unit)? = null,
+    /** CAT-05: a random episode of this series. */
+    onShuffle: (() -> Unit)? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
     onFocus: () -> Unit
@@ -4193,7 +4207,8 @@ private fun DetailActions(
                 canDownload = onDownload != null,
                 canFindSubtitles = onSubtitles != null,
                 hasTrailer = onTrailer != null,
-                pending = pending != null
+                pending = pending != null,
+                canShuffle = onShuffle != null
             )
             val showsFromStart = slots.any { it.target == "from-start" }
             val recordHeight = Modifier.onSizeChanged { if (it.height > singleRowHeight) singleRowHeight = it.height }
@@ -4312,6 +4327,18 @@ private fun DetailActions(
                                     onClick = { if (!blocked) onTrailer?.invoke() },
                                     modifier = Modifier.testTag("detail:trailer").detailFocusDiagnostic("trailer"),
                                     labelModifier = Modifier.testTag("detail:trailer-label")
+                                )
+                            }
+                        }
+                        "shuffle" -> {
+                            Box(recordHeight.align(Alignment.Top)) {
+                                DetailIconActionButton(
+                                    label = "Shuffle",
+                                    icon = "shuffle",
+                                    enabled = !blocked,
+                                    onClick = { if (!blocked) onShuffle?.invoke() },
+                                    modifier = Modifier.testTag("detail:shuffle").detailFocusDiagnostic("shuffle"),
+                                    labelModifier = Modifier.testTag("detail:shuffle-label")
                                 )
                             }
                         }

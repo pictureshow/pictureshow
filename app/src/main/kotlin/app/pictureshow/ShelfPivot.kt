@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -52,6 +53,7 @@ internal fun shelfPivotDistance(info: LazyListLayoutInfo, offset: Float, size: F
 }
 
 /** Provides the shelf pivot for a vertical list of shelves; see [ShelfPivotSpec]. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShelfPivot(list: LazyListState, content: @Composable () -> Unit) {
     val platform = LocalBringIntoViewSpec.current
@@ -62,6 +64,7 @@ internal fun ShelfPivot(list: LazyListState, content: @Composable () -> Unit) {
 private val LocalShelfRowBringIntoView = androidx.compose.runtime.staticCompositionLocalOf<BringIntoViewSpec?> { null }
 
 /** A shelf's own (horizontal) scrolling keeps the platform's behaviour under a [ShelfPivot]. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShelfRowScrolling(content: @Composable () -> Unit) {
     val platform = LocalShelfRowBringIntoView.current

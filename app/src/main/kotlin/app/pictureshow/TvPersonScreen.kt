@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,8 +192,16 @@ private fun PersonHead(state: PersonState) {
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.semantics { heading() }.testTag("person:name")
             )
-            personFacts(person, localToday())?.let {
-                Text(it, color = DetailCreditText, modifier = Modifier.testTag("person:facts"))
+            personFacts(person, localToday())?.let { facts ->
+                // The birthplace wraps as one piece ("Mexico City, Mexico" on the next line), never split after a comma.
+                val unbroken = facts.substringBeforeLast(" · ", "").let { life ->
+                    if (life.isEmpty()) facts else life + " · " + facts.substringAfterLast(" · ").replace(' ', '\u00A0')
+                }
+                Text(
+                    unbroken,
+                    color = DetailCreditText,
+                    modifier = Modifier.testTag("person:facts").semantics { contentDescription = facts }
+                )
             }
             person.overview?.let(::summaryWithoutLinks)?.let {
                 Text(

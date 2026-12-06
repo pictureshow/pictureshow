@@ -1473,6 +1473,7 @@ internal fun Pictureshow(
                             onSubtitleDownload = { subtitleTarget = it },
                             onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
                             onEpisodeShown = vm::episodeShown,
+                            onShuffle = { vm.shufflePlay { nav.navigate(playerRoute(it, false)) } },
                             chapterFrame = chapterFrames::frame
                         )
                     }

@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -105,6 +106,7 @@ private val RailExpandedWidth = 248.dp
  * (leg 190 `rail-open2.jpg`). The account stays pinned at the top, outside the part that scrolls, so it is one press up
  * from Search however many libraries the rail lists.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
@@ -213,11 +215,8 @@ internal fun railScrollTarget(item: IntRange, current: Int, viewport: Int, gap: 
 }
 
 /** Focus moves inside the rail scroll by whole entries ([railScrollTarget]) instead of the TV pivot's third-of-the-way. */
-private class RailScrollSpec(
-    private val scroll: ScrollState,
-    private val placed: Map<String, IntRange>,
-    private val gap: Int
-) : BringIntoViewSpec {
+private class RailScrollSpec(private val scroll: ScrollState, private val placed: Map<String, IntRange>, private val gap: Int) :
+    BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         // offset is the focused entry's top relative to the strip's visible top; content position = offset + scroll.
         val top = (offset + scroll.value).toInt()

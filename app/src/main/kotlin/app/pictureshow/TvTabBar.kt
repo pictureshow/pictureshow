@@ -150,6 +150,9 @@ private fun Modifier.scrollEdgeFade(scroll: ScrollState): Modifier =
             )
         }
         if (scroll.canScrollBackward) {
-            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = fade), blendMode = BlendMode.DstIn)
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = fade),
+                blendMode = BlendMode.DstIn
+            )
         }
     }

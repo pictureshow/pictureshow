@@ -609,6 +609,33 @@
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
     {
+      "id": "letter-rail-shown.short-grid-hides",
+      "operation": "letter-rail-shown",
+      "input": {
+        "sortBy": "SortName",
+        "available": ["A", "B", "M", "S"],
+        "total": 12
+      },
+      "expected": {
+        "shown": false
+      },
+      "note": "Judgement r6 item 9: a dozen playlists don't need 27 letters beside them.",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "letter-rail-shown.thirty-titles-shows",
+      "operation": "letter-rail-shown",
+      "input": {
+        "sortBy": "SortName",
+        "available": ["A", "B"],
+        "total": 30
+      },
+      "expected": {
+        "shown": true
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
       "id": "letter-rail-shown.title-sort-one-letter",
       "operation": "letter-rail-shown",
       "input": {
