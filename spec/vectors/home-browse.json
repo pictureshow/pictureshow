@@ -2845,7 +2845,11 @@
         "type": "CollectionFolder",
         "collectionType": "tvshows"
       },
-      "expected": null
+      "expected": {
+        "includeItemTypes": "Episode",
+        "recursive": true,
+        "filtered": true
+      }
     },
     {
       "id": "play-scope-folder-not-offered",

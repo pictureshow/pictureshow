@@ -210,7 +210,7 @@
       "expected": {
         "alsoInCopyCount": 0,
         "segmentCaption": "Changes apply the next time you open the player.",
-        "segmentCaptionCount": 1,
+        "segmentCaptionCount": 0,
         "thisTvGroup": "Audio & video output"
       }
     }

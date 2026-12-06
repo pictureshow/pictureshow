@@ -36,7 +36,7 @@ class PlaybackTrackLabelsTest {
             assertEquals("$title · SRT · Forced", trackLabel(subtitle.copy(title = title)))
         }
         listOf("English - Forced", "English-Forced").forEach { title ->
-            assertEquals("$title · SRT", trackLabel(subtitle.copy(language = "eng", title = title)))
+            assertEquals("English · SRT · Forced", trackLabel(subtitle.copy(language = "eng", title = title)))
         }
     }
 

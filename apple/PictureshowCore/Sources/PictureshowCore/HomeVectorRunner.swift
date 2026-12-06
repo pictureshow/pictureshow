@@ -101,7 +101,9 @@ public enum HomeVectorRunner {
             return ["index": letters.firstIndex(of: text("letter")) ?? -1, "available": all.filter(letters.contains)]
         case "collection-play-scope":
             if text("type") == "BoxSet" { return ["includeItemTypes": "Movie,Episode,Video", "recursive": true, "filtered": false] as [String: Any] }
-            if ["CollectionFolder", "UserView"].contains(text("type")), text("collectionType") == "movies" { return ["includeItemTypes": "Movie", "recursive": true, "filtered": true] as [String: Any] }; return NSNull()
+            if ["CollectionFolder", "UserView"].contains(text("type")), text("collectionType") == "movies" { return ["includeItemTypes": "Movie", "recursive": true, "filtered": true] as [String: Any] }
+            if ["CollectionFolder", "UserView"].contains(text("type")), text("collectionType") == "tvshows" { return ["includeItemTypes": "Episode", "recursive": true, "filtered": true] as [String: Any] }
+            return NSNull()
         case "queue-limit": return 300
         case "home-notice":
             var kind = "None", message: String?, downloads = false, retry = false

@@ -49,10 +49,35 @@ private fun isMuxerHandlerName(title: String): Boolean {
     return lower in muxerHandlerNames || lavfIdentifier.matches(lower)
 }
 
+private val redundantTitleNoise = Regex(
+    "(?i)\\b(?:" +
+        "dolby\\s+digital\\s+plus|dolby\\s+digital|dolby\\s+atmos|dolby\\s+truehd|dts-hd\\s*ma|dts-hd|" +
+        "e-?ac-?3|ac-?3|ddp|dd\\+|dd|dts|truehd|aac|flac|opus|mp3|mp2|pcm|lpcm|vorbis|alac|" +
+        "subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|" +
+        "mono|stereo|surround|7\\.1|5\\.1|2\\.1|2\\.0|1\\.0|[1-8]ch|" +
+        "default|forced|sdh|external|audio|subtitle|subtitles|track" +
+        ")\\b"
+)
+
+private val titleSeparators = Regex("[\\s\\-·•()\\[\\]{}/,:|+]+")
+
+private fun isRedundantTrackTitle(title: String, language: String, rawLanguage: String?, format: String): Boolean {
+    var rest = title
+    listOfNotNull(language, rawLanguage?.takeIf(String::isNotBlank), format).forEach { token ->
+        rest = rest.replace(Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(token)}(?![\\p{L}\\p{N}])"), " ")
+    }
+    rest = redundantTitleNoise.replace(rest, " ")
+    return titleSeparators.replace(rest, "").isEmpty()
+}
+
 /**
  * A track's language names it; without one the server's title or the codec/channel description carries the label,
  * and [trackNumber] keeps same-looking tracks apart. "Default" appears only when [showDefault] says it
  * distinguishes this track in its list.
+ *
+ * When a language is present, it always stays the leading segment ("English · AC-3 5.1 · Default") so every row in a
+ * chooser shares one title/subtitle shape; server titles that only repeat language, codec, channels or flags are dropped,
+ * while genuinely descriptive titles (commentary, audio description) stay in the subtitle.
  */
 fun trackLabelPolicy(
     stream: MediaStream,
@@ -88,19 +113,28 @@ fun trackLabelPolicy(
     val format = codec + channels
     val language = languageName(stream.language)
     val title = stream.title?.takeIf { it.isNotBlank() && !isMuxerHandlerName(it) }
-    val name = if (language != null && title?.let { names(it, language) } == true) title else language ?: title
-    if (name != null) {
-        add(name)
-        val titleCarriesFormat = title != null && !title.equals(name, true) && !title.equals(format, true) && names(title, format)
-        if (!names(name, format) && !titleCarriesFormat) add(format)
+    val descriptiveTitle = title?.takeIf { candidate ->
+        if (language == null) {
+            true
+        } else {
+            !candidate.equals(language, true) &&
+                !candidate.equals(format, true) &&
+                !isRedundantTrackTitle(candidate, language, stream.language, format)
+        }
+    }
+    if (language != null) {
+        add(language)
+        add(format)
+        descriptiveTitle?.let(::add)
+    } else if (title != null) {
+        add(title)
+        if (!names(title, format)) add(format)
     } else {
         add(format)
     }
-    // Keep descriptive titles (for example audio description or commentary) even when a language is present.
-    title?.takeIf { language != null && !it.equals(name, true) && !it.equals(format, true) }?.let(::add)
     if (language == null && trackNumber != null) add("Track $trackNumber")
     fun badge(word: String, enabled: Boolean) {
-        val alreadyNamed = title?.let { names(it, word) } == true
+        val alreadyNamed = descriptiveTitle?.let { names(it, word) } == true
         if (enabled && !alreadyNamed) add(word)
     }
     badge("Default", showDefault && stream.isDefault)
@@ -126,4 +160,59 @@ fun trackLabelsPolicy(streams: List<MediaStream>, languageName: (String?) -> Str
         distinct = distinct.mapIndexed { position, label -> if (label in duplicates) "$label · Track ${position + 1}" else label }
     }
     return distinct
+}
+
+/**
+ * PLAY-08: orders tracks for a chooser. Audio keeps server/file order; subtitles put the viewer's preferred languages
+ * first (in priority order: preferred subtitle language, then preferred audio language / fallback), then the remaining
+ * named languages alphabetically, then tracks with no known language last. Original order breaks ties within a language.
+ */
+fun orderTrackStreamsPolicy(
+    type: MediaStreamType,
+    streams: List<MediaStream>,
+    preferredLanguages: List<String>,
+    languageName: (String?) -> String?
+): List<MediaStream> {
+    if (type != MediaStreamType.Subtitle || streams.size <= 1) return streams
+    val preferred = buildList {
+        preferredLanguages.forEach { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isNotEmpty()) {
+                val key = (languageName(trimmed) ?: trimmed).lowercase()
+                if (key.isNotEmpty() && key != "und" && key !in this) add(key)
+            }
+        }
+    }
+    return streams.withIndex().sortedWith(
+        compareBy<IndexedValue<MediaStream>>(
+            { indexed ->
+                val name = languageName(indexed.value.language)?.lowercase()
+                val prefIndex = if (name != null) preferred.indexOf(name) else -1
+                when {
+                    prefIndex >= 0 -> prefIndex
+                    name != null -> preferred.size
+                    else -> preferred.size + 1
+                }
+            },
+            { indexed -> languageName(indexed.value.language)?.lowercase() ?: "\uFFFF" },
+            { indexed -> indexed.index }
+        )
+    ).map { it.value }
+}
+
+/**
+ * PLAY-08: one core entry point for track chooser rows (order + labels + Off row for subtitles).
+ * Executed by `spec/vectors/track-lists.json`.
+ */
+fun trackMenuRowsPolicy(
+    type: MediaStreamType,
+    streams: List<MediaStream>,
+    preferredLanguages: List<String>,
+    languageName: (String?) -> String?,
+    names: (String, String) -> Boolean
+): List<Pair<Int, String>> {
+    val ordered = orderTrackStreamsPolicy(type, streams, preferredLanguages, languageName)
+    val labels = trackLabelsPolicy(ordered, languageName, names)
+    val rows = ordered.mapIndexed { i, stream -> stream.index to labels[i] }
+    return if (type == MediaStreamType.Subtitle && rows.isNotEmpty()) listOf(-1 to "Off") + rows else rows
 }

@@ -289,6 +289,8 @@ internal class PlaybackHostState(
     var remoteNextResolving by mutableStateOf(false)
     var extras by mutableStateOf<PlaybackExtrasClient?>(null)
     var tiles by mutableStateOf<TrickplayCache?>(null)
+    var preferredSubtitleLanguage by mutableStateOf<String?>(null)
+    var preferredAudioLanguage by mutableStateOf<String?>(null)
     var nextCancelled by mutableStateOf(false)
     var ended by mutableStateOf(false)
     var switching by mutableStateOf(false)
@@ -703,6 +705,20 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 } else {
                     null
                 }
+                if (configuration != null) {
+                    preferredSubtitleLanguage = configuration.subtitleLanguage.takeIf(String::isNotBlank)
+                    preferredAudioLanguage = configuration.audioLanguage.takeIf(String::isNotBlank)
+                } else if (offline == null) {
+                    reportScope.launch {
+                        val loaded = (UserConfigurationClient(http, clientIdentity).configuration(account) as? ClientResult.Success)?.value
+                        if (loaded != null) {
+                            withContext(Dispatchers.Main.immediate) {
+                                preferredSubtitleLanguage = loaded.subtitleLanguage.takeIf(String::isNotBlank)
+                                preferredAudioLanguage = loaded.audioLanguage.takeIf(String::isNotBlank)
+                            }
+                        }
+                    }
+                }
                 val captionLanguage = captionSubtitleLanguage(captionsEnabled, configuration, Locale.getDefault().toLanguageTag())
                 val report = Any()
                 val capabilityChanges = PlaybackCapabilityChanges { controller?.routeChanged() }
@@ -812,6 +828,15 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
         LaunchedEffect(extras) {
             val client = extras ?: return@LaunchedEffect
             (client.item(account, item.id) as? ClientResult.Success)?.value?.let { metadata = it }
+        }
+        val trickplaySourceId = state.decision?.mediaSourceId
+        val trickplayWidthPx = androidx.compose.ui.platform.LocalResources.current.displayMetrics.widthPixels
+        val preferredTrickplayWidth = (trickplayWidthPx / 6).coerceIn(160, 640)
+        LaunchedEffect(tiles, metadata.trickplay, trickplaySourceId, preferredTrickplayWidth) {
+            val cache = tiles ?: return@LaunchedEffect
+            val sourceId = trickplaySourceId ?: return@LaunchedEffect
+            val info = app.pictureshow.core.chooseTrickplay(metadata, sourceId, preferredTrickplayWidth) ?: return@LaunchedEffect
+            app.pictureshow.core.trickplayTile(info, position)?.let { cache.prefetch(sourceId, it) }
         }
         LaunchedEffect(player, metadata) { player?.let { updatePlaybackMetadata(it, metadata) } }
         LaunchedEffect(extras, item.id) {

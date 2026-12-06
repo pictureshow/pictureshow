@@ -347,7 +347,7 @@ class ConversionNoticeTest {
         assertTrue(PlaybackPreferences.decode().conversionNotice, "a missing stored value is on")
         assertEquals(false, PlaybackPreferences.decode(conversionNotice = false).conversionNotice)
         compose.onNodeWithText("Conversion notice").assertExists()
-        compose.onNodeWithText("Shows why a video or song needs conversion for this TV.").assertExists()
+        compose.onNodeWithText("Shows why a video or song needs conversion for this TV.").assertDoesNotExist()
         val toggle = compose.onNodeWithTag("settings:conversion-notice").fetchSemanticsNode()
         assertEquals("On", toggle.config.getOrNull(SemanticsProperties.StateDescription))
         assertEquals(Role.Switch, toggle.config.getOrNull(SemanticsProperties.Role))

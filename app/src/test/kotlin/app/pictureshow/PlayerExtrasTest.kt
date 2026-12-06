@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -295,7 +296,8 @@ class PlayerExtrasTest {
             }
         }
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("10s")
         compose.mainClock.advanceTimeBy(20_000)
         compose.runOnIdle {
             assertEquals(0, plays)
@@ -303,7 +305,7 @@ class PlayerExtrasTest {
         }
         compose.waitForIdle() // delivers the state change; the next frame recomposes
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Next episode · 3 s left").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("3s")
         compose.runOnIdle { ended = true }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(500)

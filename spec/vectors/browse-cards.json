@@ -282,6 +282,39 @@
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
     {
+      "id": "card-caption.ended-series-shows-year-range",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "s-ended",
+          "Type": "Series",
+          "ProductionYear": 2010,
+          "Status": "Ended",
+          "EndDate": "2018-09-03T04:00:00Z"
+        }
+      },
+      "expected": {
+        "caption": "2010 – 2018"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "card-caption.continuing-series-shows-present",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "s-cont",
+          "Type": "Series",
+          "ProductionYear": 2021,
+          "Status": "Continuing"
+        }
+      },
+      "expected": {
+        "caption": "2021 – present"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
       "id": "card-caption.episode-shows-series-number-and-length",
       "operation": "card-caption",
       "input": {

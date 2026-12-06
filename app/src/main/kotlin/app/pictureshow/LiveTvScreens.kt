@@ -356,6 +356,7 @@ internal fun LiveTvScreen(
                     // A reload must not remove the focused header control from traversal.
                     LiveIcon("refresh", "Refresh", true) { refreshGuide(vm.state.value.windowStart) }
                 }
+                if (!detail) HomeClock(Modifier.padding(start = 8.dp))
             }
         } else if (!tv) {
             androidx.compose.material3.TopAppBar(

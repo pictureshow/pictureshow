@@ -288,5 +288,10 @@ export function collectionPlayScope(
         collectionType === "movies"
     )
         return { includeItemTypes: "Movie", recursive: true, filtered: true };
+    if (
+        ["CollectionFolder", "UserView"].includes(type) &&
+        collectionType === "tvshows"
+    )
+        return { includeItemTypes: "Episode", recursive: true, filtered: true };
     return null;
 }

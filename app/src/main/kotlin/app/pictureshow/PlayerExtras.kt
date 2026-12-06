@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -55,10 +58,13 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.OutlinedButtonDefaults
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.Chapter
@@ -393,7 +399,9 @@ internal fun NextEpisodeControl(
                             if (showCountdown) {
                                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (viewerPaused) 0.52f else 0.36f)))
                                 Box(
-                                    Modifier.size(52.dp).testTag("next:countdown-ring"),
+                                    Modifier.size(52.dp).testTag("next:countdown-ring").semantics {
+                                        contentDescription = if (viewerPaused) "Paused" else "${seconds}s"
+                                    },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
@@ -427,11 +435,7 @@ internal fun NextEpisodeControl(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            when {
-                                showCountdown && viewerPaused -> "Next episode · Paused · $seconds s left"
-                                showCountdown -> "Next episode · $seconds s left"
-                                else -> "Next episode"
-                            },
+                            if (showCountdown && viewerPaused) "Next episode · Paused" else "Next episode",
                             modifier = if (showCountdown) {
                                 Modifier.semantics { heading() }
                             } else {
@@ -456,7 +460,7 @@ internal fun NextEpisodeControl(
                             Text(
                                 synopsis,
                                 color = Color(0xFFC4CBDA),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 maxLines = if (compact) 2 else 3,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("next:synopsis")
@@ -474,21 +478,48 @@ internal fun NextEpisodeControl(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val playNowFocus = remember(next.id) { FocusRequester() }
+                LaunchedEffect(next.id, compact) {
+                    if (!compact) runCatching { playNowFocus.requestFocus() }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
-                        scale = playerButtonScale(),
+                        scale = ButtonDefaults.scale(focusedScale = 1.06f),
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color.White,
+                            contentColor = CatalogBackground,
+                            focusedContainerColor = Color.White,
+                            focusedContentColor = CatalogBackground,
+                            pressedContainerColor = Color(0xFFE8EBF3),
+                            pressedContentColor = CatalogBackground
+                        ),
+                        border = ButtonDefaults.border(
+                            focusedBorder = Border(BorderStroke(3.dp, SelectedSeasonOutline), inset = (-3).dp)
+                        ),
                         onClick = {
                             if (!played) {
                                 played = true
                                 play()
                             }
                         },
-                        modifier = Modifier.testTag("next:play").semantics {
+                        modifier = Modifier.focusRequester(playNowFocus).testTag("next:play").semantics {
                             contentDescription = "Play next episode, ${catalogAnnouncement(next)}"
                         }
-                    ) { Text("Play now", modifier = Modifier.clearAndSetSemantics {}) }
-                    Button(
-                        scale = playerButtonScale(),
+                    ) { Text("Play now", fontWeight = FontWeight.SemiBold, modifier = Modifier.clearAndSetSemantics {}) }
+                    OutlinedButton(
+                        scale = OutlinedButtonDefaults.scale(focusedScale = 1.06f),
+                        colors = OutlinedButtonDefaults.colors(
+                            containerColor = Color.Transparent,
+                            contentColor = Color(0xFFD0D5E2),
+                            focusedContainerColor = Color.White,
+                            focusedContentColor = CatalogBackground,
+                            pressedContainerColor = Color(0xFFE8EBF3),
+                            pressedContentColor = CatalogBackground
+                        ),
+                        border = OutlinedButtonDefaults.border(
+                            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))),
+                            focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                        ),
                         onClick = {
                             val hadFocus = focused
                             cancelled = true

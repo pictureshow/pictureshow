@@ -217,7 +217,7 @@ internal fun DetailPersonCard(person: MediaItem, account: Account, role: String?
             Text(
                 person.name,
                 style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp)

@@ -424,15 +424,17 @@ private fun PlaybackSettingRows(
             if (supportedPassthrough.isEmpty()) {
                 SettingSupportingText("Format choices appear when a receiver is connected.", touch)
             }
+            val passthroughStatus = PlaybackSettingsPresentation.passthroughSummary(
+                local.passthrough,
+                supportedPassthrough,
+                downmix = tuning.downmix
+            )
             ToggleRow(
                 "Audio passthrough",
                 local.passthrough,
                 touch,
-                supporting = PlaybackSettingsPresentation.passthroughSummary(
-                    local.passthrough,
-                    supportedPassthrough,
-                    downmix = tuning.downmix
-                ) + if (supportedPassthrough.isEmpty()) "" else " Turning a format off may convert the audio."
+                supporting = passthroughStatus + if (supportedPassthrough.isEmpty()) "" else " Turning a format off may convert the audio.",
+                tvStatus = passthroughStatus.takeIf { tuning.downmix }
             ) { onLocal { it.copy(passthrough = !it.passthrough) } }
             PassthroughEncoding.entries.filter { it in supportedPassthrough }.forEach { format ->
                 ToggleRow(
@@ -565,14 +567,15 @@ private fun <T> ChoiceRow(
     if (touch) {
         TouchChoice(title, value, values, label, supporting = supporting, optionSupporting = optionSupporting, onSelect = change)
     } else {
+        // TV follows the operator's no-captions rule (view 24): value only, uniform row heights.
         TvSettingsChoiceRow(
             title,
             value,
             values,
             label,
             modifier,
-            supportingText = supporting,
-            optionSupportingText = optionSupporting,
+            supportingText = null,
+            optionSupportingText = null,
             onSelect = change
         )
     }
@@ -585,13 +588,14 @@ private fun ToggleRow(
     touch: Boolean,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    tvStatus: String? = null,
     enabled: Boolean = true,
     change: () -> Unit
 ) {
     if (touch) {
         TouchSwitchRow(title, supporting, value, "settings:$title", enabled = enabled) { change() }
     } else {
-        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = supporting, enabled = enabled, onToggle = {
+        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = tvStatus, enabled = enabled, onToggle = {
             change()
         })
     }

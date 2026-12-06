@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -322,7 +323,7 @@ internal fun <T> TvSettingsChoiceRow(
         onClick = { picker = true },
         trailing = {
             Row(
-                Modifier.widthIn(max = 160.dp),
+                Modifier.widthIn(max = 200.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -331,6 +332,7 @@ internal fun <T> TvSettingsChoiceRow(
                     Modifier.weight(1f, fill = false),
                     textAlign = TextAlign.End,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -365,11 +367,19 @@ internal fun TvSettingsValueRow(
 ) {
     TvSettingsRow(title, supportingText, modifier, enabled = enabled, valueLabel = value, onClick = onClick, trailing = {
         Row(
-            Modifier.widthIn(max = 160.dp),
+            Modifier.widthIn(max = 200.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(value, Modifier.weight(1f, fill = false), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                value,
+                Modifier.weight(1f, fill = false),
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium
+            )
             TvSettingsChevron()
         }
     })
@@ -379,12 +389,11 @@ internal fun TvSettingsValueRow(
 @Composable
 internal fun TvSettingsRadioIndicator(checked: Boolean) {
     val color = LocalContentColor.current
-    RadioButton(
-        checked,
-        onClick = null,
-        modifier = Modifier.clearAndSetSemantics {},
-        colors = androidx.tv.material3.RadioButtonDefaults.colors(selectedColor = color, unselectedColor = color)
-    )
+    Canvas(Modifier.size(20.dp).clearAndSetSemantics {}) {
+        val stroke = 2.dp.toPx()
+        drawCircle(color, radius = size.minDimension / 2f - stroke / 2f, style = Stroke(width = stroke))
+        if (checked) drawCircle(color, radius = size.minDimension / 2f - 5.dp.toPx())
+    }
 }
 
 @Composable
@@ -713,7 +722,7 @@ internal fun TvSettingsPanel(
                             }
                             if (lazyState?.canScrollForward == true) {
                                 Box(
-                                    Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomCenter)
+                                    Modifier.fillMaxWidth().height(20.dp).align(Alignment.BottomCenter)
                                         .testTag("tv-settings:fade-bottom")
                                         .background(Brush.verticalGradient(listOf(Color.Transparent, surface)))
                                 )
@@ -721,7 +730,11 @@ internal fun TvSettingsPanel(
                         }
                     }
                     footer?.let {
-                        Box(Modifier.fillMaxWidth().testTag("tv-settings:footer")) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .testTag("tv-settings:footer")
+                        ) {
                             Box(
                                 Modifier.fillMaxWidth().padding(
                                     start = footerHorizontalPadding,

@@ -182,14 +182,14 @@ internal fun PlayerTimeline(
                                 playerTime(spokenTimelinePosition)
                             }
                     }
-            ) { Text(playerClock(timelinePosition, durationMs, paused), modifier = Modifier.clearAndSetSemantics {}) }
-            // Keep the clock and row geometry stable while arrows navigate a focused control.
-            Text(
-                "  ·  ← / → seek · hold for faster",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFB8C0D2),
-                modifier = Modifier.alpha(if (arrowsSeek) 1f else 0f).clearAndSetSemantics {}
-            )
+            ) {
+                Text(
+                    playerTime(timelinePosition),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFD0D5E2),
+                    modifier = Modifier.clearAndSetSemantics {}
+                )
+            }
             Spacer(Modifier.weight(1f))
             if (total != null && !ended) {
                 val remaining = (total - timelinePosition).coerceAtLeast(0L)

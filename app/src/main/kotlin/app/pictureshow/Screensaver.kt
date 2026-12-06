@@ -90,8 +90,7 @@ internal fun TvScreensaverSettingsRows() {
         settings.minutes,
         ScreensaverSettings.MINUTES,
         { if (it == 0) "Off" else "After $it minutes" },
-        Modifier.testTag("settings:screensaver"),
-        supportingText = "Shows backdrops from your libraries and the time when nothing has been pressed for a while."
+        Modifier.testTag("settings:screensaver")
     ) { settings.minutes(it) }
     TvSettingsChoiceRow(
         "Screensaver ratings",
@@ -99,8 +98,7 @@ internal fun TvScreensaverSettingsRows() {
         listOf<Int?>(null) + ScreensaverSettings.AGES,
         { if (it == null) "Any rating" else "Ages $it and under" },
         Modifier.testTag("settings:screensaver-ratings"),
-        enabled = settings.minutes != 0,
-        supportingText = "With a limit, only titles rated for those ages appear."
+        enabled = settings.minutes != 0
     ) { settings.maxAge(it) }
 }
 

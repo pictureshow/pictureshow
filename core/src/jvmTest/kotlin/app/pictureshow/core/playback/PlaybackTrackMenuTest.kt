@@ -16,8 +16,11 @@ class PlaybackTrackMenuTest {
             title = "English Forced SDH External Default", isForced = true, isDefault = true,
             isHearingImpaired = true, isExternal = true
         )
-        assertEquals("English Forced SDH External Default · ASS", trackLabel(stream))
-        assertEquals("English · ASS Forced SDH External Default", trackLabel(stream.copy(title = "ASS Forced SDH External Default")))
+        assertEquals("English · ASS · Default · Forced · SDH · External", trackLabel(stream))
+        assertEquals(
+            "English · ASS · Default · Forced · SDH · External",
+            trackLabel(stream.copy(title = "ASS Forced SDH External Default"))
+        )
         assertEquals(
             "English · ASS · Forced narrative · SDH · External",
             trackLabel(

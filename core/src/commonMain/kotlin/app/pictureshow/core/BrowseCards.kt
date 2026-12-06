@@ -42,8 +42,9 @@ fun cardProgress(item: MediaItem, override: Float? = null): Float? {
 fun cardCaption(item: MediaItem): String? = when (item.type) {
     "Episode" -> listOfNotNull(item.seriesName, episodeMarker(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
         .joinToString(" · ")
+    "Series" -> seriesYears(item)
     // A collection's year is its oldest film's, which says nothing about the collection (design review, Round 4).
-    "Movie", "Series", "Video", "MusicVideo", "Trailer" -> item.productionYear?.toString()
+    "Movie", "Video", "MusicVideo", "Trailer" -> item.productionYear?.toString()
     else -> null
 }
 

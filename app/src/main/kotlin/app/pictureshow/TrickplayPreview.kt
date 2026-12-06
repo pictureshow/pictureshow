@@ -48,6 +48,7 @@ import app.pictureshow.core.AuthorizationHeader
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.TrickplayTile
 import app.pictureshow.core.trickplaySheetUrl
+import coil3.compose.AsyncImage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -81,6 +82,38 @@ internal class TrickplayCache(
         override fun sizeOf(key: String, value: Sheet): Int = value.bitmap.allocationByteCount
     }
 
+    private fun crop(sheet: Sheet, tile: TrickplayTile): Bitmap? {
+        val info = tile.info
+        val width = (info.width / sheet.sample).coerceAtLeast(1)
+        val height = (info.height / sheet.sample).coerceAtLeast(1)
+        val x = tile.column * info.width / sheet.sample
+        val y = tile.row * info.height / sheet.sample
+        if (x < 0 || y < 0 || x + width > sheet.bitmap.width || y + height > sheet.bitmap.height) return null
+        return Bitmap.createBitmap(sheet.bitmap, x, y, width, height)
+    }
+
+    /** Synchronous lookup for an already-cached sheet so scrubbing across tiles never flashes blank. */
+    fun cachedThumbnail(sourceId: String, tile: TrickplayTile): Bitmap? {
+        val url = trickplaySheetUrl(account.server, itemId, sourceId, tile.info.width, tile.sheet)
+        return sheets.get(url)?.let { crop(it, tile) }
+    }
+
+    /** Warm a sheet in the background so the first seek press already has a decoded frame ready. */
+    fun prefetch(sourceId: String, tile: TrickplayTile) {
+        val url = trickplaySheetUrl(account.server, itemId, sourceId, tile.info.width, tile.sheet)
+        if (sheets.get(url) != null) return
+        synchronized(pending) {
+            if (url !in pending) {
+                val deferred = scope.async(start = CoroutineStart.LAZY) {
+                    downloads.withPermit { download(url) }
+                }
+                pending[url] = deferred
+                deferred.invokeOnCompletion { synchronized(pending) { pending.remove(url, deferred) } }
+                deferred.start()
+            }
+        }
+    }
+
     suspend fun thumbnail(sourceId: String, tile: TrickplayTile): Bitmap? = withContext(Dispatchers.IO) {
         val info = tile.info
         val url = trickplaySheetUrl(account.server, itemId, sourceId, info.width, tile.sheet)
@@ -94,16 +127,11 @@ internal class TrickplayCache(
                 deferred.start()
             }
         }.await() ?: return@withContext null
-        val width = (info.width / sheet.sample).coerceAtLeast(1)
-        val height = (info.height / sheet.sample).coerceAtLeast(1)
-        val x = tile.column * info.width / sheet.sample
-        val y = tile.row * info.height / sheet.sample
-        if (x < 0 || y < 0 || x + width > sheet.bitmap.width || y + height > sheet.bitmap.height) return@withContext null
-        Bitmap.createBitmap(sheet.bitmap, x, y, width, height)
+        crop(sheet, tile)
     }
 
     private suspend fun download(url: String): Sheet? = try {
-        withTimeout(4_000) {
+        withTimeout(8_000) {
             val response = http.get(url) {
                 headers.append(HttpHeaders.Authorization, AuthorizationHeader.build(identity.forAccount(account), account.accessToken))
             }
@@ -145,9 +173,14 @@ internal fun TrickplayPreview(
     thumbnailHeight: Dp = 135.dp,
     chapterName: String? = null
 ) {
-    val bitmap by produceState<Bitmap?>(null, cache, sourceId, tile) {
-        value = null
-        value = cache.thumbnail(sourceId, tile)
+    val cached = remember(cache, sourceId, tile) { cache.cachedThumbnail(sourceId, tile) }
+    val bitmap by produceState<Bitmap?>(cached, cache, sourceId, tile) {
+        if (cached != null) {
+            value = cached
+        } else {
+            val loaded = cache.thumbnail(sourceId, tile)
+            if (loaded != null) value = loaded
+        }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         bitmap?.let {
@@ -192,7 +225,8 @@ internal fun TvSeekPreviewBubble(
     sourceId: String?,
     tile: TrickplayTile?,
     modifier: Modifier = Modifier,
-    thumbnailHeight: Dp = 126.dp
+    thumbnailHeight: Dp = 126.dp,
+    chapterImageUrl: String? = null
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -204,25 +238,38 @@ internal fun TvSeekPreviewBubble(
         val maxOffset = (maxWidthPx - bubbleWidthPx).coerceAtLeast(0)
         val offsetX = (anchorPx - bubbleWidthPx / 2).coerceIn(0, maxOffset)
         val hasTrickplay = tile != null && cache != null && sourceId != null
+        val hasChapterThumb = !hasTrickplay && !chapterImageUrl.isNullOrBlank()
+        val hasVisual = hasTrickplay || hasChapterThumb
         Column(
             modifier = Modifier
                 .offset { IntOffset(offsetX, 0) }
                 .onSizeChanged { bubbleWidthPx = it.width }
-                .widthIn(min = 84.dp, max = if (hasTrickplay) thumbnailHeight * 16 / 9 + 16.dp else 280.dp)
+                .widthIn(min = 84.dp, max = if (hasVisual) thumbnailHeight * 16 / 9 + 16.dp else 280.dp)
                 .background(Color(0xF2121622), RoundedCornerShape(10.dp))
                 .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
-                .padding(horizontal = if (hasTrickplay) 8.dp else 14.dp, vertical = 8.dp)
+                .padding(horizontal = if (hasVisual) 8.dp else 14.dp, vertical = 8.dp)
                 .testTag("player:seek-preview"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (hasTrickplay) {
                 TrickplayPreview(cache, sourceId, tile, positionMs, thumbnailHeight, chapterName)
             } else {
+                if (hasChapterThumb) {
+                    AsyncImage(
+                        model = chapterImageUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(thumbnailHeight * 16 / 9, thumbnailHeight)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                }
                 Text(
                     playerTime(positionMs),
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = if (hasChapterThumb) 6.dp else 0.dp)
                 )
                 chapterName?.takeIf(String::isNotBlank)?.let { chapter ->
                     Text(

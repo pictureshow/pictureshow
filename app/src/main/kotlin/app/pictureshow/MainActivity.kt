@@ -841,61 +841,89 @@ internal fun Pictureshow(
                         removalOpenerLabel.takeIf { returningFromRemoval },
                         onRestored = { returningFromRemoval = false }
                     ) {
-                        Page("Manage profiles") {
-                            val offerSignedOutServer = state.snapshot.currentAccount == null && state.snapshot.lastServer != null
-                            state.snapshot.accounts.forEachIndexed { index, account ->
-                                val label = "Remove ${account.user.name}${onServer(state.snapshot, account.server)}"
-                                Action(
-                                    label,
-                                    initial = returnFocus == "remove:${account.key}" ||
-                                        (returnFocus == null && !offerSignedOutServer && index == 0),
-                                    enabled = !screen.busy
-                                ) {
+                        val offerSignedOutServer = state.snapshot.currentAccount == null && state.snapshot.lastServer != null
+                        val servers = state.snapshot.rememberedServers
+                        val severalServers = servers.distinctBy { it.id }.size > 1
+                        val profileEntries = state.snapshot.accounts.mapIndexed { index, account ->
+                            val label = "Remove ${account.user.name}${onServer(state.snapshot, account.server)}"
+                            val serverName = state.snapshot.serverDisplayName(account.server)
+                            val sub = listOfNotNull(
+                                serverName.takeIf { severalServers },
+                                accountCardStatus(account)
+                            ).joinToString(" · ").takeIf(String::isNotBlank)
+                            ManageProfileEntry(
+                                key = account.key,
+                                account = account,
+                                name = account.user.name,
+                                subtitle = sub,
+                                removeLabel = label,
+                                initialProfile = returnFocus == "profile:${account.key}" ||
+                                    (returnFocus == null && !offerSignedOutServer && index == 0),
+                                initialRemove = returnFocus == "remove:${account.key}",
+                                onSelect = {
+                                    returnFocus = "profile:${account.key}"
+                                    if (account.expired || account.signedOut) {
+                                        nav.navigate(serverRoute("login", account.server) + "&username=${Uri.encode(account.user.name)}") {
+                                            launchSingleTop = true
+                                        }
+                                    } else if (profilePinOnSwitch(pinStore, account.key, state.snapshot.currentKey)) {
+                                        manage = false
+                                        pinFor = account
+                                    } else {
+                                        manage = false
+                                        vm.select(account.key)
+                                    }
+                                },
+                                onRemove = {
                                     returnFocus = "remove:${account.key}"
                                     removalOpenerLabel = label
                                     removeKey = account.key
                                 }
-                            }
-                            Message(screen.error)
-                            state.snapshot.rememberedServers.forEachIndexed { index, server ->
-                                val identity = "server:${server.id}:${server.url}"
-                                Action(
-                                    "Sign in another user${onServer(state.snapshot, server)}",
-                                    initial = returnFocus == identity ||
-                                        (returnFocus == null && (offerSignedOutServer || state.snapshot.accounts.isEmpty()) && index == 0),
-                                    enabled = !screen.busy
-                                ) {
+                            )
+                        }
+                        val serverEntries = servers.mapIndexed { index, server ->
+                            val identity = "server:${server.id}:${server.url}"
+                            val signInLabel = "Sign in another user${onServer(state.snapshot, server)}"
+                            val removeLabel = state.snapshot.serverDisplayName(server)
+                                ?.let { "Remove server $it" }
+                                ?: "Remove this server"
+                            ManageServerEntry(
+                                identity = identity,
+                                displayName = state.snapshot.serverDisplayName(server) ?: "Jellyfin server",
+                                signInLabel = signInLabel,
+                                removeLabel = removeLabel,
+                                initialSignIn = returnFocus == identity ||
+                                    (returnFocus == null && (offerSignedOutServer || state.snapshot.accounts.isEmpty()) && index == 0),
+                                initialRemove = returnFocus == "remove:$identity",
+                                onSignIn = {
                                     returnFocus = identity
                                     nav.navigate(serverRoute("login", server)) { launchSingleTop = true }
-                                }
-                                val removeLabel = state.snapshot.serverDisplayName(server)
-                                    ?.let { "Remove server $it" }
-                                    ?: "Remove this server"
-                                Action(
-                                    removeLabel,
-                                    initial = returnFocus == "remove:$identity",
-                                    enabled = !screen.busy
-                                ) {
+                                },
+                                onRemove = {
                                     returnFocus = "remove:$identity"
                                     removalOpenerLabel = removeLabel
                                     removeServerId = server.id
                                     removeServerUrl = server.url
                                 }
-                            }
-                            Action(
-                                "Add a server",
-                                initial = returnFocus == "add" ||
-                                    (returnFocus == null && state.snapshot.rememberedServers.isEmpty()),
-                                enabled = !screen.busy
-                            ) {
+                            )
+                        }
+                        ManageProfilesPage(
+                            profiles = profileEntries,
+                            servers = serverEntries,
+                            enabled = !screen.busy,
+                            error = screen.error,
+                            initialAddServer = returnFocus == "add" ||
+                                (returnFocus == null && state.snapshot.accounts.isEmpty() && servers.isEmpty()),
+                            initialDone = false,
+                            onAddServer = {
                                 returnFocus = "add"
                                 nav.navigate("servers") { launchSingleTop = true }
-                            }
-                            Action("Done", enabled = !screen.busy) {
+                            },
+                            onDone = {
                                 returnFocus = "manage"
                                 manage = false
                             }
-                        }
+                        )
                     }
                 }
             }
