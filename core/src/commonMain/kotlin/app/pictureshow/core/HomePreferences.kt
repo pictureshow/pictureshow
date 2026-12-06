@@ -100,6 +100,30 @@ fun customizedHome(rows: List<HomeRow>, preferences: HomePreferences): List<Home
 }
 
 /**
+ * HOME-14: the rows Home shows while some of its reads are still out. Every row is read on its own; [rows] lists them
+ * all in source order, with a stand-in (any items) for each key in [pending]. A row shows once it and every row
+ * placed above it have answered, so the first screen paints as soon as its top rows arrive and nothing already on
+ * screen is pushed down by a slower row landing above it. A hidden row never holds the rows below it back.
+ * With nothing pending this is [customizedHome].
+ */
+fun homeRowsSoFar(rows: List<HomeRow>, pending: Set<String>, preferences: HomePreferences): List<HomeRow> {
+    val shown = customizedHome(rows.filter { it.key !in pending }, preferences)
+    if (pending.isEmpty()) return shown
+    fun shownAs(key: String) = if (preferences.mergeWatching && key in listOf("resume", "nextup")) "watching" else key
+    // customizedHome puts the combined row first and otherwise keeps source order among rows with the same slot.
+    val sourceOrder = rows.map { shownAs(it.key) }.distinct().let { keys ->
+        if ("watching" in keys && preferences.mergeWatching) listOf("watching") + keys.filter { it != "watching" } else keys
+    }
+    val placement = compareBy<String>(
+        { homeRowSlot(it, preferences.order).first },
+        { homeRowSlot(it, preferences.order).second },
+        { sourceOrder.indexOf(it) }
+    )
+    val first = pending.map(::shownAs).filter { it !in preferences.hidden }.minWithOrNull(placement) ?: return shown
+    return shown.filter { placement.compare(it.key, first) < 0 }
+}
+
+/**
  * Where a row sits in the saved order. A layout saved in one watching mode lacks the other mode's rows, so turning
  * Combine off puts Continue watching then Next up where the combined row was, and turning it on puts the combined
  * row where the first of them was, instead of below every Latest row. Unknown rows keep their order at the end.

@@ -3738,6 +3738,650 @@
           ]
         }
       ]
+    },
+    {
+      "id": "home-so-far-top-row-paints-before-later-rows",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "latest:t",
+          "libraries",
+          "pin:FAVORITES:"
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "ids": [
+            "r1",
+            "n1"
+          ]
+        },
+        {
+          "key": "latest:m",
+          "ids": [
+            "m1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home-so-far-row-waits-for-a-slower-row-above",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "resume",
+          "nextup"
+        ],
+        "preferences": {}
+      },
+      "expected": []
+    },
+    {
+      "id": "home-so-far-hidden-row-holds-nothing-back",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "resume",
+          "nextup"
+        ],
+        "preferences": {
+          "hidden": [
+            "watching"
+          ]
+        }
+      },
+      "expected": [
+        {
+          "key": "latest:m",
+          "ids": [
+            "m1"
+          ]
+        },
+        {
+          "key": "latest:t",
+          "ids": [
+            "t1"
+          ]
+        },
+        {
+          "key": "libraries",
+          "ids": [
+            "m",
+            "t"
+          ]
+        },
+        {
+          "key": "pin:FAVORITES:",
+          "ids": [
+            "f1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home-so-far-saved-order-pin-above-waits",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "pin:FAVORITES:"
+        ],
+        "preferences": {
+          "order": [
+            "watching",
+            "pin:FAVORITES:"
+          ]
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "ids": [
+            "r1",
+            "n1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home-so-far-saved-order-pin-first-holds-all",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "pin:FAVORITES:"
+        ],
+        "preferences": {
+          "order": [
+            "pin:FAVORITES:",
+            "watching"
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "home-so-far-separate-rows-next-up-pending",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "nextup"
+        ],
+        "preferences": {
+          "mergeWatching": false
+        }
+      },
+      "expected": [
+        {
+          "key": "resume",
+          "ids": [
+            "r1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home-so-far-empty-answer-does-not-hold-back",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": []
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": []
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          "libraries"
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "latest:m",
+          "ids": [
+            "m1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home-so-far-nothing-pending-is-the-full-home",
+      "operation": "home-rows-so-far",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "resume",
+            "items": [
+              {
+                "id": "r1"
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "nextup",
+            "items": [
+              {
+                "id": "n1"
+              }
+            ]
+          },
+          {
+            "key": "latest:m",
+            "title": "latest:m",
+            "items": [
+              {
+                "id": "m1"
+              }
+            ]
+          },
+          {
+            "key": "latest:t",
+            "title": "latest:t",
+            "items": [
+              {
+                "id": "t1"
+              }
+            ]
+          },
+          {
+            "key": "libraries",
+            "title": "libraries",
+            "items": [
+              {
+                "id": "m"
+              },
+              {
+                "id": "t"
+              }
+            ]
+          },
+          {
+            "key": "pin:FAVORITES:",
+            "title": "pin:FAVORITES:",
+            "items": [
+              {
+                "id": "f1"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "ids": [
+            "r1",
+            "n1"
+          ]
+        },
+        {
+          "key": "latest:m",
+          "ids": [
+            "m1"
+          ]
+        },
+        {
+          "key": "latest:t",
+          "ids": [
+            "t1"
+          ]
+        },
+        {
+          "key": "libraries",
+          "ids": [
+            "m",
+            "t"
+          ]
+        },
+        {
+          "key": "pin:FAVORITES:",
+          "ids": [
+            "f1"
+          ]
+        }
+      ]
     }
   ]
 }

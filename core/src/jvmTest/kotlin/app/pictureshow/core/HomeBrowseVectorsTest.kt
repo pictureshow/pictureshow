@@ -154,6 +154,21 @@ class HomeBrowseVectorsTest {
                         }
                     )
                 }
+                "home-rows-so-far" -> {
+                    val rows = Json.decodeFromJsonElement<List<Row>>(input.getValue("rows")).map {
+                        HomeRow(it.key, it.title, it.items.map { item -> MediaItem(item.id, seriesId = item.seriesId) })
+                    }
+                    val pending = input.getValue("pending").jsonArray.map { it.jsonPrimitive.content }.toSet()
+                    val preferences = Json.decodeFromJsonElement<HomePreferences>(input.getValue("preferences"))
+                    Json.encodeToJsonElement(
+                        homeRowsSoFar(rows, pending, preferences).map { row ->
+                            buildJsonObject {
+                                put("key", row.key)
+                                put("ids", Json.encodeToJsonElement(row.items.map { it.id }))
+                            }
+                        }
+                    )
+                }
                 "home-rows-captioned" -> {
                     val rows = wireRows(input)
                     val preferences = Json.decodeFromJsonElement<HomePreferences>(input.getValue("preferences"))

@@ -307,6 +307,10 @@ fun CatalogHome(
     // Navigation supplies this destination's lifecycle, so Back refreshes without restarting the Activity.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
     val rows = state.rows.filter { it.items.isNotEmpty() }
+    if (rows.isNotEmpty()) {
+        StartupProbe.first("home:compose-rows")
+        if (StartupProbe.enabled) LaunchedEffect(Unit) { withFrameNanos { }; StartupProbe.first("home:frame-rows") }
+    }
     val list = rememberLazyListState()
     var selectedRow by rememberSaveable { mutableStateOf("") }
     var selectedItem by rememberSaveable { mutableStateOf("") }
@@ -764,6 +768,7 @@ fun CatalogHome(
                                                             .then(endModifier)
                                                             .onFocusChanged {
                                                                 if (it.isFocused) heroState.candidate = item
+                                                                if (it.isFocused) StartupProbe.first("home:first-focus")
                                                                 if (it.isFocused &&
                                                                     (restored || initialNavigation)
                                                                 ) {
@@ -901,10 +906,14 @@ fun CatalogHome(
             focusAction("header", 0, retry)
         }
     }
-    LaunchedEffect(homeLifecycle, state.loading, state.busy, state.error, rows.map { it.key to it.items.map(MediaItem::id) }) {
+    LaunchedEffect(homeLifecycle, state.loading, state.settling, state.busy, state.error, rows.map { it.key to it.items.map(MediaItem::id) }) {
         // Navigation can draw Home while its outgoing detail still owns the resumed destination.
         // Requesting focus then produces an accessibility event that TalkBack cannot use yet.
         if (homeLifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
+        // HOME-14: a restored row that is still being read is waited for, not traded for the first row to arrive.
+        if (!restored && restoreAction == null && state.settling && savedRow.isNotEmpty() && rows.none { it.key == savedRow }) {
+            return@LaunchedEffect
+        }
         if (BuildConfig.DEBUG && returning) {
             android.util.Log.d(
                 "CatalogFocus",

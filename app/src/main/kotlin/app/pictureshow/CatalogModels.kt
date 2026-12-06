@@ -16,6 +16,7 @@ import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -312,7 +313,9 @@ data class CatalogHomeState(
     /** The load failed because the server couldn't be reached, as opposed to the server saying no. */
     val unreachable: Boolean = false,
     /** A read the viewer asked for by pulling the page down is in flight (touch pull-to-refresh). */
-    val refreshing: Boolean = false
+    val refreshing: Boolean = false,
+    /** HOME-14: the first rows are on the page while later rows are still being read. */
+    val settling: Boolean = false
 )
 
 internal fun catalogUnreachable(results: List<ClientResult<*>>): Boolean =
@@ -392,6 +395,14 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     /** Pull-to-refresh: the same read, with the page's refresh indicator held until it settles. */
     fun refresh() = reload(pulled = true)
 
+    /**
+     * HOME-14: every Home read starts at once, and each row is its own read (a pin or an added row is a [HomeRowSource]).
+     * While the page has no rows yet, as on a cold start, each answer shows the rows it completes once every row placed
+     * above them has answered ([app.pictureshow.core.homeRowsSoFar]): the first screen waits for its top row, not the
+     * slowest read, and nothing on it moves down when a later row lands. A page already showing rows is replaced once,
+     * when every read has answered, where HOME-09 decides what an unreachable server keeps. HOME-13's library names
+     * follow in one more pass.
+     */
     private fun reload(pulled: Boolean) {
         job?.cancel()
         job = viewModelScope.launch {
@@ -399,61 +410,84 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
             mutableState.update {
                 it.copy(loading = it.rows.isEmpty(), error = null, unreachable = false, refreshing = pulled || it.refreshing)
             }
+            val progressive = state.value.rows.isEmpty()
+            StartupProbe.mark("home:reload")
             coroutineScope {
-                // Every independent read starts at once: on a TV reaching the server over HTTPS each round trip is a
-                // visible part of cold start, so only the latest-per-library reads wait (for the library list).
                 val configuration = async {
                     (session.service as? app.pictureshow.core.UserConfigurationService)?.configuration(account)
+                        .also { StartupProbe.mark("home:configuration") }
                 }
-                val resume = async { session.call(account) { resume(account) } }
-                val next = async { session.call(account) { nextUp(account) } }
+                val resume = async { session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
+                val next = async { session.call(account) { nextUp(account) }.also { StartupProbe.mark("home:nextUp") } }
                 val viewsRead = async { session.call(account) { views(account) } }
+                val libraryRead = async { (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty() }
                 val preferences = session.homePreferences.read(account)
+                StartupProbe.mark("home:preferences")
+                val context = HomeRowContext(account, session, preferences.preferences, libraryRead)
+                val sources = (preferences.preferences.pins.distinctBy { it.key }.map(::pinRowSource) + homeRowSources())
+                    .distinctBy { it.key }
+                val sourceReads = sources.associate { source ->
+                    source.key to async { source.read(context).also { StartupProbe.mark("home:source ${source.key.substringBefore(':')}") } }
+                }
                 val views = viewsRead.await()
-                val libraries = (views as? ClientResult.Success)?.value?.items.orEmpty()
+                val libraries = libraryRead.await()
+                StartupProbe.mark("home:views")
                 val latest = libraries.filter { it.collectionType in listOf("movies", "tvshows") }.associate { library ->
-                    library.id to async { session.call(account) { latest(account, library.id) } }
-                }.mapValues { it.value.await() }
-                val config = (configuration.await() as? ClientResult.Success)?.value?.fields
-                val resumed = resume.await()
-                val upcoming = next.await()
-                val pinFailures = mutableListOf<ClientResult.Failure>()
-                val pins = preferences.preferences.pins.distinctBy { it.key }.mapNotNull { pin ->
-                    val container = if (pin.kind in
-                        listOf(app.pictureshow.core.HomePinKind.COLLECTION, app.pictureshow.core.HomePinKind.PLAYLIST)
-                    ) {
-                        when (val result = session.call(account) { item(account, pin.value) }) {
-                            is ClientResult.Success -> result.value
-                            is ClientResult.Failure -> {
-                                pinFailures += result
-                                return@mapNotNull null
-                            }
-                        }
-                    } else {
-                        null
+                    library.id to async { session.call(account) { latest(account, library.id) }.also { StartupProbe.mark("home:latest") } }
+                }
+                val reads: List<Deferred<*>> = listOf(configuration, resume, next) + latest.values + sourceReads.values
+
+                suspend fun <T> Deferred<ClientResult<T>>.answer(): T? =
+                    if (isCompleted) (await() as? ClientResult.Success)?.value else null
+
+                /** Every row in source order: what has answered, and a stand-in for each row still out (the set). */
+                suspend fun answered(): Pair<List<HomeRow>, Set<String>> {
+                    // A Latest or Libraries row also waits for the viewer's display configuration (HOME-08).
+                    val configured = configuration.isCompleted
+                    val pending = buildSet {
+                        if (!resume.isCompleted) add("resume")
+                        if (!next.isCompleted) add("nextup")
+                        latest.forEach { (id, read) -> if (!configured || !read.isCompleted) add("latest:$id") }
+                        if (!configured) add("libraries")
+                        sourceReads.forEach { (key, read) -> if (!read.isCompleted) add(key) }
                     }
-                    when (val result = session.call(account) { items(account, pin.query()) }) {
-                        is ClientResult.Failure -> {
-                            pinFailures += result
-                            null
+                    val built = app.pictureshow.core.configuredHome(
+                        libraries,
+                        resume.answer()?.items.orEmpty(),
+                        next.answer()?.items.orEmpty(),
+                        latest.mapValues { (_, read) -> read.answer().orEmpty() },
+                        if (configured) (configuration.await() as? ClientResult.Success)?.value?.fields else null
+                    ).associateBy { it.key }
+                    fun standIn(key: String) = HomeRow(key, "", emptyList())
+                    val rows = (listOf("resume", "nextup") + latest.keys.map { "latest:$it" } + "libraries").mapNotNull { key ->
+                        if (key in pending) standIn(key) else built[key]
+                    } + sources.flatMap { source ->
+                        if (source.key in pending) listOf(standIn(source.key)) else sourceReads.getValue(source.key).answer().orEmpty()
+                    }
+                    return rows to pending
+                }
+
+                if (progressive) {
+                    var out = reads.filterNot { it.isCompleted }
+                    while (out.isNotEmpty()) {
+                        val (rows, pending) = answered()
+                        val shown = app.pictureshow.core.homeRowsSoFar(rows, pending, preferences.preferences)
+                        if (shown.isNotEmpty() && shown != state.value.rows) {
+                            mutableState.update { it.copy(rows = shown, loading = false, settling = true) }
+                            StartupProbe.mark("home:rows-so-far n=${shown.size} pending=${pending.size}")
                         }
-                        is ClientResult.Success -> HomeRow(
-                            pin.key,
-                            container?.name ?: if (pin.kind == app.pictureshow.core.HomePinKind.FAVORITES) "Favorites" else pin.value,
-                            result.value.items
-                        )
+                        select<Unit> { out.forEach { read -> read.onAwait { } } }
+                        out = out.filterNot { it.isCompleted }
                     }
                 }
-                val failures = listOf(views, resumed, upcoming) + latest.values + pinFailures
-                val rows = app.pictureshow.core.configuredHome(
-                    libraries,
-                    (resumed as? ClientResult.Success)?.value?.items.orEmpty(),
-                    (upcoming as? ClientResult.Success)?.value?.items.orEmpty(),
-                    latest.mapValues { (_, result) -> (result as? ClientResult.Success)?.value.orEmpty() },
-                    config
-                ) + pins
+                reads.forEach { it.await() }
+                StartupProbe.mark("home:answered")
+                val rows = answered().first
                 val customized = namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences), libraries)
+                StartupProbe.mark("home:named")
                 currentCoroutineContext().ensureActive()
+                val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
+                    sourceReads.values.map { it.await() }
                 val unreachable = catalogUnreachable(failures)
                 mutableState.update {
                     // HOME-09: a server out of reach keeps what the page showed rather than blanking it, so the
@@ -462,6 +496,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     val keepLibraries = unreachable && views is ClientResult.Failure
                     it.copy(
                         loading = false,
+                        settling = false,
                         refreshing = false,
                         rows = if (keepRows) it.rows else customized,
                         availableRows = if (keepRows) it.availableRows else rows,
