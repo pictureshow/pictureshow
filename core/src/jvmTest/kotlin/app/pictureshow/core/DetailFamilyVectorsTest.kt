@@ -71,6 +71,7 @@ class DetailFamilyVectorsTest {
                 }
                 "episode-marker" -> text(episodeMarker(item()))
                 "episode-title" -> text(episodeTitle(item()))
+                "catalog-announcement" -> text(catalogAnnouncement(item()))
                 "card-caption" -> text(cardCaption(item()))
                 "next-caption" -> text(nextCaption(item()))
                 "home-card-subtitle" -> text(homeCardSubtitle(item(), null, null))

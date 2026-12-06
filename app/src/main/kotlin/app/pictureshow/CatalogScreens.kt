@@ -275,7 +275,8 @@ private fun HomeHeroHeaderBlock(
 }
 
 /** The hero's second line: an episode's own name under its series' logo or name. */
-internal fun heroSubtitle(item: MediaItem): String? = if (item.type == "Episode" && item.seriesName != null) item.name else null
+internal fun heroSubtitle(item: MediaItem): String? =
+    if (item.type == "Episode" && item.seriesName != null) app.pictureshow.core.episodeTitle(item) else null
 
 /** Each navigation entry owns its saveable focus identity and lazy-list scroll positions. */
 @OptIn(ExperimentalFoundationApi::class)

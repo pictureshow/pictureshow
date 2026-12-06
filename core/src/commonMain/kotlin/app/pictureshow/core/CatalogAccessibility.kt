@@ -5,13 +5,21 @@ package app.pictureshow.core
 
 /** A single stable announcement, independent of artwork load, truncation and decorative badges. */
 fun catalogAnnouncement(item: MediaItem): String = buildList {
-    add(item.name)
-    if (item.type == "Episode") {
+    val episode = item.type == "Episode"
+    // CAT-02b: a dated episode (a channel's upload, a daily show) speaks its title without the repeated date prefix and
+    // its air date instead of "Season 2010, Episode 122201".
+    val dated = episode && episodeCode(item) == null
+    add(if (episode) episodeTitle(item) else item.name)
+    if (episode) {
         item.seriesName?.takeIf(String::isNotBlank)?.let(::add)
-        item.parentIndexNumber?.let { add("Season $it") }
-        item.indexNumber?.let { add("Episode $it") }
+        if (dated) {
+            airDateLabel(item)?.let(::add)
+        } else {
+            item.parentIndexNumber?.let { add("Season $it") }
+            item.indexNumber?.let { add("Episode $it") }
+        }
     }
-    item.productionYear?.let { add(it.toString()) }
+    if (!(dated && airDateLabel(item) != null)) item.productionYear?.let { add(it.toString()) }
     if (item.isWatched) {
         add("Watched")
     } else if (!item.isEmptyContainer && item.userData.playbackPositionTicks > 0) {

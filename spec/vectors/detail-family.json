@@ -773,6 +773,24 @@
         }
       ],
       "note": "Martin Olson on the household server is credited only on episodes; his page was empty. Each series is one card, newest credit first."
+    },
+    {
+      "id": "catalog-announcement-dated-episode",
+      "operation": "catalog-announcement",
+      "input": {
+        "item": {
+          "Id": "v",
+          "Type": "Episode",
+          "Name": "2010-12-22 - Mario's Paradox",
+          "SeriesName": "Vsauce",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "ProductionYear": 2010,
+          "PremiereDate": "2010-12-22T00:00:00Z"
+        }
+      },
+      "expected": "Mario's Paradox, Vsauce, Dec 22, 2010",
+      "note": "CAT-02b: a dated episode is announced by its title and air date, never 'Season 2010, Episode 122201'."
     }
   ]
 }

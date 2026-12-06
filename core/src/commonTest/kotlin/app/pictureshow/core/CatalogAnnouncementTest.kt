@@ -47,4 +47,22 @@ class CatalogAnnouncementTest {
             )
         )
     }
+
+    @Test fun datedEpisodeSpeaksItsTitleAndAirDateNotItsDateNumbers() {
+        assertEquals(
+            "Mario's Paradox, Vsauce, Dec 22, 2010",
+            catalogAnnouncement(
+                MediaItem(
+                    "v",
+                    "2010-12-22 - Mario's Paradox",
+                    "Episode",
+                    seriesName = "Vsauce",
+                    parentIndexNumber = 2010,
+                    indexNumber = 122201,
+                    productionYear = 2010,
+                    premiereDate = "2010-12-22T00:00:00Z"
+                )
+            )
+        )
+    }
 }
