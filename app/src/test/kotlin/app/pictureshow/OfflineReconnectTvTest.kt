@@ -148,7 +148,8 @@ class OfflineReconnectTvTest {
 
     private fun pickJapanese() {
         openAudio()
-        press(Key.DirectionDown)
+        // PLAY-32 orders audio by language: the local English stream has no language code, so Japanese lists first.
+        press(Key.DirectionUp)
         idle { runCatching { compose.onNodeWithTag("track:6").assertIsFocused() }.isSuccess }
         compose.onNodeWithTag("track:6").performKeyInput { pressKey(Key.DirectionCenter) }
     }

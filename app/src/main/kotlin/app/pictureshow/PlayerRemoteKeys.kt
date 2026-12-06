@@ -42,9 +42,7 @@ internal fun Modifier.playerRemoteKeys(
     skip: (() -> Unit)? = null,
     menu: (() -> Unit)? = null,
     durationMs: Long = 0L,
-    heldSeek: HeldSeekTracker = HeldSeekTracker(),
-    /** PLAY-32: Up on the surface while the controls are already up (null: Up only shows the controls). */
-    up: (() -> Unit)? = null
+    heldSeek: HeldSeekTracker = HeldSeekTracker()
 ): Modifier = onPreviewKeyEvent { event ->
     val key = event.key
     if (key == Key.Back) {
@@ -77,10 +75,6 @@ internal fun Modifier.playerRemoteKeys(
             if (skip != null) skip() else showControls()
             interact()
         }
-        true
-    } else if (rootFocused && key == Key.DirectionUp && up != null) {
-        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) up()
-        interact()
         true
     } else if (rootFocused && event.type == KeyEventType.KeyDown && (key == Key.DirectionUp || key == Key.DirectionDown)) {
         showControls()

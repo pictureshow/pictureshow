@@ -79,7 +79,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Audio & subtitles"]
       },
       "expected": {
         "minimumTargetDp": 48,
@@ -101,7 +101,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Audio & subtitles"]
       },
       "expected": {
         "minimumTargetDp": 48,
@@ -123,7 +123,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Audio & subtitles"]
       },
       "expected": {
         "minimumTargetDp": 48,
@@ -148,7 +148,7 @@
         "usable": true,
         "title": "A film with a deliberately long source title",
         "speed": 1.25,
-        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Subtitles", "Audio"]
+        "actionLabels": ["Playback settings", "Back 10 seconds", "Pause", "Forward 10 seconds", "Chapters", "Audio & subtitles"]
       },
       "expected": {
         "minimumTargetDp": 48,

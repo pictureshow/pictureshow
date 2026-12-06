@@ -735,12 +735,6 @@ internal fun PlayerItemScreen(
                     menu = { if (controls) hideControls() else showRemoteControls() },
                     durationMs = if (host.isLive) 0L else duration,
                     heldSeek = heldSeek,
-                    // PLAY-32: with the controls already up, Up opens Audio & subtitles from the surface too.
-                    up = if (controls && !host.isLive && !accessibleControls && !restoringSeekFocus) {
-                        { openTracks(audioFocus) }
-                    } else {
-                        null
-                    },
                     skip = activeSegment(segments, position, localPreferences.segmentModes)
                         ?.takeIf { (localPreferences.segmentModes[it.type] ?: SegmentMode.Ask) == SegmentMode.Ask }
                         ?.let { segment ->
@@ -964,14 +958,15 @@ internal fun PlayerItemScreen(
                     .widthIn(max = 640.dp),
                 tv = true
             )
-            if (controlsVisible) {
+            // Composed with the control column (also under a panel, hidden) so its nodes keep their ids for the reader.
+            if (controlsVisible || (controls && extraPanel != null && error == null && !switching)) {
                 TvPlayerTopChrome(
                     item,
                     account,
                     showTitle = !host.isLive,
                     sleepCaption = sleepTimer.caption(sleepNow, item.type != "Episode"),
-                    hiddenFromReader = restoringSeekFocus || openerReturnTag != null,
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    hiddenFromReader = restoringSeekFocus || openerReturnTag != null || extraPanel != null,
+                    modifier = Modifier.align(Alignment.TopCenter).then(if (extraPanel != null) Modifier.alpha(0f) else Modifier)
                 )
             }
             // Keep opener nodes composed while the sibling modal hides this player tree.
