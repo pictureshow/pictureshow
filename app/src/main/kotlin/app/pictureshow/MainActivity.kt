@@ -986,6 +986,7 @@ internal fun Pictureshow(
                             }
                         },
                         onLiveTv = { nav.navigate("live-tv") },
+                        onFavorites = { nav.navigate("favorites") },
                         onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
                         onWatchDownloads = watchDownloads,
                         onRequests = if (seerrConnected) {
@@ -995,6 +996,14 @@ internal fun Pictureshow(
                         }
                     )
                 }
+            }
+        }
+        composable("favorites") {
+            state.snapshot.currentAccount?.takeUnless { it.expired }?.let { account ->
+                val vm: FavoritesViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "favorites:${account.key}") {
+                    FavoritesViewModel(account, catalog)
+                }
+                TvFavoritesScreen(vm) { nav.navigate(itemRoute(it)) }
             }
         }
         composable("live-tv") {
@@ -1211,7 +1220,8 @@ internal fun Pictureshow(
                             val photo = opened.type == "Photo"
                             nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
                         },
-                        onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) }
+                        onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
+                        onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) }
                     )
                 } else {
                     val vm: CatalogDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })

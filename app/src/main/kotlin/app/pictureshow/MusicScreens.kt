@@ -5,6 +5,7 @@ package app.pictureshow
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -336,26 +339,45 @@ private fun TvRetry(message: String?, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun TvMusicCard(item: MediaItem, account: Account, onClick: () -> Unit) {
+private fun TvMusicCard(
+    item: MediaItem,
+    account: Account,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val ring = if (focused) Modifier.border(CardRingWidth, Color.White, CardArtShape) else Modifier
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().testTag("music:card:${item.id}").semantics {
-            contentDescription =
-                catalogAnnouncement(item)
-        }
+        shape = ClickableSurfaceDefaults.shape(CardArtShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = CARD_FOCUS_SCALE),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = CardTitle,
+            focusedContainerColor = Color.Transparent,
+            focusedContentColor = Color.White,
+            pressedContainerColor = Color.Transparent,
+            pressedContentColor = Color.White
+        ),
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .testTag("music:card:${item.id}")
+            .semantics { contentDescription = catalogAnnouncement(item) }
     ) {
         Column {
-            CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f))
-            Column(Modifier.padding(8.dp)) {
-                Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CardArtShape).then(ring)) {
+                CatalogArtwork(item, account, false, Modifier.fillMaxSize())
+            }
+            Column(Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 val line = albumArtistLine(item).ifBlank { item.productionYear?.toString().orEmpty() }
                 if (line.isNotBlank()) {
                     Text(
                         line,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = musicMutedOnRow,
-                        style = MaterialTheme.typography.bodySmall
+                        color = MusicMuted,
+                        style = MaterialTheme.typography.labelMedium
                     )
                 }
             }
@@ -529,6 +551,8 @@ private fun TvPlaylistPicker(account: Account, items: List<String>, onClose: () 
     }
 }
 
+private const val MUSIC_TAB_RECOMMENDED = "RECOMMENDED"
+
 @Composable
 internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpen: (MediaItem, ArtistRole?) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -536,84 +560,197 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpen: 
     val account = state.account
     val grid = rememberLazyGridState()
     val nearEnd by rememberUpdatedState(vm::nearEnd)
-    val firstTab = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { firstTab.requestFocus() } }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(168.dp),
-        state = grid,
-        modifier = Modifier.fillMaxSize().background(MusicBackground).testTag("music:library"),
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 27.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Shuffle all is an action, not a section, so it sits with the heading rather than among the tabs.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TvHeading(state.library.name, Modifier.weight(1f), large = true)
-                    Button(
-                        onClick = {
-                            vm.shuffleAll { tracks ->
-                                account.musicPlay(
-                                    tracks,
-                                    null,
-                                    "shuffle:${state.library.id}",
-                                    "Shuffle all",
-                                    shuffle = true
-                                )?.let(host::request)
-                            }
-                        },
-                        enabled = !state.shuffling,
-                        modifier = Modifier.testTag("music:shuffle-all")
-                    ) { Text("Shuffle all") }
-                }
-                TvNote(state.message, vm::dismissMessage)
-                LazyRow(Modifier.testTag("music:tabs"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(MusicSection.entries) { index, entry ->
-                        val selected = entry == state.section
-                        Button(
-                            onClick = { vm.select(entry) },
-                            // The selected tab keeps a ring at rest, so it reads as selected once focus has moved on.
-                            border = if (selected) musicSelectedBorder else ButtonDefaults.border(),
-                            modifier = (if (index == 0) Modifier.focusRequester(firstTab) else Modifier)
-                                .testTag("music:tab:${entry.name}")
-                                .semantics { stateDescription = if (selected) "Selected" else "" }
-                        ) { Text(entry.title) }
-                    }
-                }
-                when (musicListState(section.loading, section.items.size, section.error)) {
-                    MusicListState.LOADING -> Text("Loading ${state.section.title.lowercase()}…")
-                    MusicListState.EMPTY -> Text("No ${state.section.title.lowercase()} here yet.")
-                    MusicListState.INACCESSIBLE -> Text("This account can't open this music.")
-                    MusicListState.EXPIRED -> Text("Your session has expired. Sign in again.")
-                    MusicListState.FAILED -> TvRetry(section.error?.message ?: "Couldn't load this.", vm::retry)
-                    MusicListState.READY -> TvRetry(section.error?.message, vm::retry)
-                }
-            }
-        }
-        itemsIndexed(section.items, key = { _, item -> item.id }, span = { _, item ->
-            if (item.type == "Audio") GridItemSpan(maxLineSpan) else GridItemSpan(1)
-        }) { _, item ->
-            if (item.type == "Audio") {
-                TvMusicTrackRow(item, null, account, host, number = "", onPlay = {
-                    val tracks = section.items.filter { it.type == "Audio" }
-                    account.musicPlay(tracks, item, "${state.section.name}:${state.library.id}", state.section.title)?.let(host::request)
-                }, onOpen = onOpen, onFavorite = null)
-            } else {
-                TvMusicCard(item, account) {
-                    val role = when {
-                        state.section == MusicSection.ARTISTS -> ArtistRole.ARTIST
-                        item.type == "MusicArtist" -> ArtistRole.ALBUM_ARTIST
-                        else -> null
-                    }
-                    onOpen(item, role)
-                }
-            }
-        }
+    val tabKeys = remember { listOf(MUSIC_TAB_RECOMMENDED) + MusicSection.entries.map(MusicSection::name) }
+    val tabItems = remember {
+        listOf(TvTabItem(MUSIC_TAB_RECOMMENDED, "Recommended", "music:tab:RECOMMENDED")) +
+            MusicSection.entries.map { TvTabItem(it.name, it.title, "music:tab:${it.name}") }
     }
-    LaunchedEffect(grid, section.items.size) {
-        snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index }.collect { index ->
-            if (index != null && section.items.isNotEmpty()) nearEnd(index)
+    val tabFocus = remember { tabKeys.associateWith { FocusRequester() } }
+    val selectedTabKey = if (state.onLanding) MUSIC_TAB_RECOMMENDED else state.section.name
+    var focusedLandingItem by remember { mutableStateOf<MediaItem?>(null) }
+    LaunchedEffect(state.onLanding) {
+        if (state.onLanding) vm.ensureLandingLoaded()
+    }
+    LaunchedEffect(Unit) {
+        runCatching { tabFocus[selectedTabKey]?.requestFocus() }
+    }
+    Column(Modifier.fillMaxSize().background(MusicBackground).testTag("music:library")) {
+        // Heading + Shuffle all + unified TvTabBar stay permanently composed above both the Recommended landing
+        // and every section grid, so moving across tabs (including Favorites) never clips or loses focus (View 27).
+        Column(
+            Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TvHeading(state.library.name, Modifier.weight(1f), large = true)
+                Button(
+                    onClick = {
+                        vm.shuffleAll { tracks ->
+                            account.musicPlay(
+                                tracks,
+                                null,
+                                "shuffle:${state.library.id}",
+                                "Shuffle all",
+                                shuffle = true
+                            )?.let(host::request)
+                        }
+                    },
+                    enabled = !state.shuffling,
+                    modifier = Modifier.testTag("music:shuffle-all")
+                ) { Text("Shuffle all") }
+            }
+            TvNote(state.message, vm::dismissMessage)
+            TvTabBar(
+                tabs = tabItems,
+                selected = selectedTabKey,
+                onSelect = { key ->
+                    if (key == MUSIC_TAB_RECOMMENDED) {
+                        vm.selectLanding()
+                    } else {
+                        vm.select(MusicSection.valueOf(key))
+                    }
+                },
+                focus = tabFocus,
+                selectOnFocus = true,
+                rowTag = "music:tabs"
+            )
+        }
+        if (state.onLanding) {
+            val landing = state.landing
+            val shelves = remember(landing) {
+                buildList {
+                    if (landing.recentlyPlayed.isNotEmpty()) add("played" to ("Recently played" to landing.recentlyPlayed))
+                    if (landing.recentlyAdded.isNotEmpty()) add("added" to ("Recently added" to landing.recentlyAdded))
+                    if (landing.recentlyReleased.isNotEmpty()) add("released" to ("Recently released" to landing.recentlyReleased))
+                }
+            }
+            val heroItem = focusedLandingItem ?: shelves.firstOrNull()?.second?.second?.firstOrNull()
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("music:recommended"),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                if (heroItem != null) {
+                    item(key = "music:hero") {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                heroItem.name,
+                                style = MaterialTheme.typography.headlineMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("music:hero:title")
+                            )
+                            val facts = listOfNotNull(
+                                albumArtistLine(heroItem).takeIf(String::isNotBlank),
+                                heroItem.productionYear?.toString(),
+                                app.pictureshow.core.runtimeLabel(heroItem.runTimeTicks).takeIf(String::isNotBlank)
+                            ).joinToString(" · ")
+                            if (facts.isNotBlank()) {
+                                Text(facts, color = MusicMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                when {
+                    landing.loading && shelves.isEmpty() -> item(key = "loading") {
+                        Text("Loading music…", color = MusicMuted, modifier = Modifier.padding(horizontal = 48.dp))
+                    }
+                    landing.error != null && shelves.isEmpty() -> item(key = "error") {
+                        Box(Modifier.padding(horizontal = 48.dp)) {
+                            TvRetry(landing.error.message) { vm.ensureLandingLoaded(force = true) }
+                        }
+                    }
+                    shelves.isEmpty() -> item(key = "empty") {
+                        Text("No music here yet.", color = MusicMuted, modifier = Modifier.padding(horizontal = 48.dp))
+                    }
+                    else -> shelves.forEachIndexed { rowIndex, (key, pair) ->
+                        val (title, items) = pair
+                        item(key = "shelf:$key") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TvHeading(title, Modifier.padding(horizontal = 48.dp))
+                                LazyRow(
+                                    state = rememberLazyListState(),
+                                    // Horizontal and vertical padding keep the 1.06x focus scale from clipping (View 27).
+                                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    itemsIndexed(items, key = { _, item -> item.id }) { _, item ->
+                                        TvMusicCard(
+                                            item = item,
+                                            account = account,
+                                            modifier = Modifier
+                                                .width(160.dp)
+                                                .onFocusChanged { if (it.isFocused) focusedLandingItem = item }
+                                                .onPreviewKeyEvent {
+                                                    if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
+                                                        tabFocus[selectedTabKey]?.requestFocus()
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                        ) {
+                                            if (item.type == "Audio") {
+                                                val tracks = items.filter { it.type == "Audio" }
+                                                account.musicPlay(tracks, item, "recommended:${state.library.id}", title)?.let(host::request)
+                                            } else {
+                                                onOpen(item, null)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(156.dp),
+                state = grid,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "status") {
+                    when (musicListState(section.loading, section.items.size, section.error)) {
+                        MusicListState.LOADING -> Text("Loading ${state.section.title.lowercase()}…", color = MusicMuted)
+                        MusicListState.EMPTY -> Text("No ${state.section.title.lowercase()} here yet.", color = MusicMuted)
+                        MusicListState.INACCESSIBLE -> Text("This account can't open this music.", color = MusicMuted)
+                        MusicListState.EXPIRED -> Text("Your session has expired. Sign in again.", color = MusicMuted)
+                        MusicListState.FAILED -> TvRetry(section.error?.message ?: "Couldn't load this.", vm::retry)
+                        MusicListState.READY -> TvRetry(section.error?.message, vm::retry)
+                    }
+                }
+                itemsIndexed(section.items, key = { _, item -> item.id }, span = { _, item ->
+                    if (item.type == "Audio") GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                }) { _, item ->
+                    if (item.type == "Audio") {
+                        TvMusicTrackRow(item, null, account, host, number = "", onPlay = {
+                            val tracks = section.items.filter { it.type == "Audio" }
+                            account.musicPlay(tracks, item, "${state.section.name}:${state.library.id}", state.section.title)?.let(host::request)
+                        }, onOpen = onOpen, onFavorite = null)
+                    } else {
+                        TvMusicCard(item, account, modifier = Modifier.fillMaxWidth()) {
+                            val role = when {
+                                state.section == MusicSection.ARTISTS -> ArtistRole.ARTIST
+                                item.type == "MusicArtist" -> ArtistRole.ALBUM_ARTIST
+                                else -> null
+                            }
+                            onOpen(item, role)
+                        }
+                    }
+                }
+            }
+            LaunchedEffect(grid, section.items.size) {
+                snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index }.collect { index ->
+                    if (index != null && section.items.isNotEmpty()) nearEnd(index)
+                }
+            }
         }
     }
 }
@@ -708,7 +845,7 @@ internal fun TvMusicDetail(
             item(span = { GridItemSpan(maxLineSpan) }, key = "albums") { TvHeading("Albums") }
             itemsIndexed(state.albums, key = { _, it ->
                 "album:${it.id}"
-            }) { _, album -> TvMusicCard(album, account) { onOpen(album, null) } }
+            }) { _, album -> TvMusicCard(album, account, modifier = Modifier.fillMaxWidth()) { onOpen(album, null) } }
         }
         val byId = state.tracks.associateBy(MediaItem::id)
         val discs = state.discs.takeIf { state.isAlbum && it.size > 1 }

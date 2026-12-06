@@ -25,7 +25,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-/** Design review, Round 4, D3: a genre or collection tile shows its name once, on the tint, with nothing under the art. */
+/**
+ * Round 5 (View 06 / View 07): pure label tiles (Genre) show their name once on the tint with nothing under the art;
+ * collections (BoxSet) and films show their art or an icon placeholder with their title once under the art.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,7 +41,7 @@ class CatalogCardNameOnArtTest {
     private val account = Account(Server("s", "Screen room", "https://media.example.test", "12.0.0"), User("u", "Jamie"), "fake")
 
     @Test
-    fun containerTilesCarryTheirNameOnTheArtAlone() {
+    fun genreCarriesNameOnArtAloneWhileCollectionAndFilmCarryTitleUnderArt() {
         val cards = listOf(
             MediaItem("drama", "Drama", "Genre"),
             MediaItem("set", "Halloween Collection", "BoxSet", productionYear = 1949),
@@ -53,9 +56,10 @@ class CatalogCardNameOnArtTest {
         }
         compose.waitForIdle()
         fun height(id: String) = compose.onNodeWithTag("card:$id").getUnclippedBoundsInRoot().let { it.bottom - it.top }.value
-        // A 144 dp poster's art is 216 dp tall; a genre or collection card is the art and nothing under it.
+        // A 144 dp poster's art is 216 dp tall; a genre card is the art and nothing under it.
         assertEquals(216f, height("drama"), 1f)
-        assertEquals(216f, height("set"), 1f)
+        // A BoxSet without art shows an icon placeholder and its name once under the art (no year line).
+        assertTrue(height("set") > 230f, "A collection keeps its title under the art: ${height("set")}")
         assertTrue(height("film") > 240f, "A film keeps its title and year under the art: ${height("film")}")
     }
 }

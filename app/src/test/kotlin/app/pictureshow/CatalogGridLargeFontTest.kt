@@ -1167,8 +1167,12 @@ class CatalogGridLargeFontTest {
         // A reader's click: it reaches the chip with no key and no focus move.
         compose.onNodeWithTag("grid:sort:${gridState.sortBy}").performSemanticsAction(SemanticsActions.OnClick)
         runFrames(100)
-        compose.onNodeWithText(if (chip == "grid:sort-order") "Name · Descending" else "Date added · Ascending")
-            .performSemanticsAction(SemanticsActions.OnClick)
+        val sortOption = if (chip == "grid:sort-order") {
+            compose.onNodeWithTag("sort:direction")
+        } else {
+            compose.onNodeWithText("Date added")
+        }
+        sortOption.performSemanticsAction(SemanticsActions.OnClick)
         runFrames(200)
         gridState = gridState.copy(items = films.take(20), total = 20, loading = false)
         settle()

@@ -155,6 +155,47 @@ internal fun tvIcon(kind: String): ImageVector {
                     lineTo(20f, 19.5f)
                     lineTo(20f, 14f)
                 }
+                "videos" -> {
+                    // Play-square for YouTube and home-video libraries (distinct from the TV Shows monitor).
+                    roundRect(3f, 5f, 21f, 19f, 3f)
+                    moveTo(10f, 9f)
+                    lineTo(16f, 12f)
+                    lineTo(10f, 15f)
+                    close()
+                }
+                "shuffle" -> {
+                    moveTo(3f, 7f)
+                    lineTo(7.5f, 7f)
+                    lineTo(15.5f, 17f)
+                    lineTo(20.5f, 17f)
+                    moveTo(3f, 17f)
+                    lineTo(7.5f, 17f)
+                    lineTo(15.5f, 7f)
+                    lineTo(20.5f, 7f)
+                    moveTo(18f, 4.5f)
+                    lineTo(20.5f, 7f)
+                    lineTo(18f, 9.5f)
+                    moveTo(18f, 14.5f)
+                    lineTo(20.5f, 17f)
+                    lineTo(18f, 19.5f)
+                }
+                "history" -> {
+                    circle(12f, 12f, 8.5f)
+                    moveTo(12f, 7.5f)
+                    lineTo(12f, 12f)
+                    lineTo(15.5f, 14f)
+                }
+                "clear" -> {
+                    moveTo(6f, 6f)
+                    lineTo(18f, 18f)
+                    moveTo(18f, 6f)
+                    lineTo(6f, 18f)
+                }
+                "person" -> {
+                    circle(12f, 8.5f, 3.5f)
+                    moveTo(5.5f, 20f)
+                    arcTo(6.5f, 6.5f, 0f, false, true, 18.5f, 20f)
+                }
                 else -> {
                     // folder (any other library)
                     moveTo(3.5f, 6f)
@@ -170,18 +211,9 @@ internal fun tvIcon(kind: String): ImageVector {
     }.build()
 }
 
-/** The rail mark for a library, from its collection type. */
-internal fun libraryIconKind(collectionType: String?): String = when (collectionType?.lowercase()) {
-    "movies" -> "movies"
-    "tvshows" -> "shows"
-    "music", "musicvideos" -> "music"
-    "boxsets" -> "collection"
-    "playlists" -> "playlist"
-    "homevideos", "photos" -> "photos"
-    "books" -> "books"
-    "livetv" -> "live-tv"
-    else -> "folder"
-}
+/** The rail mark for a library, from its collection type and name (YouTube/home videos ≠ TV Shows). */
+internal fun libraryIconKind(collectionType: String?, name: String? = null): String =
+    app.pictureshow.core.libraryRailIconKind(collectionType, name)
 
 private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
     moveTo(cx - r, cy)

@@ -4,12 +4,23 @@
 package app.pictureshow
 
 import android.net.Uri
-import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,27 +29,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabDefaults
-import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
+import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.HomeRow
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.collectionPlayScope
 import app.pictureshow.core.libraryTabs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -90,11 +114,118 @@ class GenreGridViewModel(val account: Account, private val library: MediaItem, p
 
 private const val GENRE_CAP = 600
 
+/** State for the Movies / TV Shows Recommended tab (View 04 / BROWSE-08). */
+data class RecommendedLibraryState(
+    val rows: List<HomeRow> = emptyList(),
+    val loading: Boolean = true,
+    val error: String? = null
+)
+
+/** Loads library-scoped Continue watching, Next up (for TV), Recently added, Recently released and Top rated shelves. */
+class RecommendedLibraryViewModel(
+    val account: Account,
+    private val library: MediaItem,
+    private val session: CatalogSession
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(RecommendedLibraryState())
+    val state = mutableState.asStateFlow()
+    private var job: Job? = null
+    private val readLifecycle = app.pictureshow.core.DetailReadLifecycle()
+
+    init {
+        load()
+        viewModelScope.launch {
+            var revision = session.changes.value.revision
+            session.changes.collect { changes ->
+                if (changes.revision != revision) {
+                    val users = changes.usersAfter(revision)
+                    revision = changes.revision
+                    mutableState.update { current ->
+                        current.copy(rows = current.rows.map { row -> row.copy(items = row.items.withUserData(users)) })
+                    }
+                    load(silent = true)
+                }
+            }
+        }
+    }
+
+    fun resumed() {
+        if (readLifecycle.resumed()) load(silent = true)
+    }
+
+    fun retry() = load(silent = false)
+
+    private fun load(silent: Boolean = false) {
+        job?.cancel()
+        if (!silent || state.value.rows.isEmpty()) {
+            mutableState.update { it.copy(loading = it.rows.isEmpty(), error = null) }
+        }
+        val isTv = library.collectionType == "tvshows"
+        val itemType = if (isTv) "Series" else "Movie"
+        job = viewModelScope.launch {
+            coroutineScope {
+                val resumeDeferred = async { session.call(account) { libraryResume(account, library.id) } }
+                val nextUpDeferred = if (isTv) async { session.call(account) { libraryNextUp(account, library.id) } } else null
+                val addedDeferred = async {
+                    session.call(account) {
+                        items(
+                            account,
+                            BrowseQuery(library.id, includeItemTypes = itemType, recursive = true, sortBy = "DateCreated", descending = true, limit = 20)
+                        )
+                    }
+                }
+                val releasedDeferred = async {
+                    session.call(account) {
+                        items(
+                            account,
+                            BrowseQuery(library.id, includeItemTypes = itemType, recursive = true, sortBy = "PremiereDate", descending = true, limit = 20)
+                        )
+                    }
+                }
+                val ratedDeferred = async {
+                    session.call(account) {
+                        items(
+                            account,
+                            BrowseQuery(library.id, includeItemTypes = itemType, recursive = true, sortBy = "CommunityRating", descending = true, limit = 20)
+                        )
+                    }
+                }
+                val results = listOfNotNull(
+                    resumeDeferred.await(),
+                    nextUpDeferred?.await(),
+                    addedDeferred.await(),
+                    releasedDeferred.await(),
+                    ratedDeferred.await()
+                )
+                val resumeItems = (resumeDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val nextUpItems = (nextUpDeferred?.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val addedItems = (addedDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val releasedItems = (releasedDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val ratedItems = (ratedDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val built = buildList {
+                    if (resumeItems.isNotEmpty()) add(HomeRow("rec:resume", "Continue watching", resumeItems, wide = true))
+                    if (nextUpItems.isNotEmpty()) add(HomeRow("rec:nextup", "Next up", nextUpItems, wide = true))
+                    if (addedItems.isNotEmpty()) add(HomeRow("rec:added", "Recently added", addedItems))
+                    if (releasedItems.isNotEmpty()) add(HomeRow("rec:released", "Recently released", releasedItems))
+                    if (ratedItems.isNotEmpty()) add(HomeRow("rec:rated", "Top rated", ratedItems))
+                }
+                val failure = results.filterIsInstance<ClientResult.Failure>().firstOrNull()?.error?.message
+                mutableState.update { current ->
+                    current.copy(
+                        rows = if (built.isNotEmpty() || failure == null) built else current.rows,
+                        loading = false,
+                        error = if (built.isEmpty()) failure else null
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
- * BROWSE-08 on TV: a Movies or Shows library opens on its titles with tabs above them, Library, then Collections and
- * Genres once the server says it has some. Moving onto a tab shows it (TV tabs follow focus); the cards change under the
- * focused tab and focus stays there. Every tab is one [CatalogGrid], so sort, filters, the counter and the rail behave
- * the same on each. A genre card opens [genreRoute]. Other libraries, collections and folders are a plain grid.
+ * BROWSE-08 on TV: a Movies or Shows library opens with the shared [TvTabBar] across the top: Recommended, Library,
+ * then Collections and Genres once the server says it holds some. Moving along the tabs keeps focus in the bar while
+ * switching content below. Other libraries, collections and folders open as a plain grid.
  */
 @Composable
 internal fun TvLibraryPage(
@@ -104,7 +235,8 @@ internal fun TvLibraryPage(
     catalog: CatalogSession,
     catalogService: app.pictureshow.core.CatalogService,
     onOpen: (MediaItem, CatalogGridState) -> Unit,
-    onOpenGenre: (MediaItem) -> Unit
+    onOpenGenre: (MediaItem) -> Unit,
+    onShufflePlay: ((MediaItem) -> Unit)? = null
 ) {
     val tabbed = genre == null && library.type == "CollectionFolder" && library.collectionType in setOf("movies", "tvshows")
     val titles: CatalogGridViewModel = koinViewModel(
@@ -119,15 +251,23 @@ internal fun TvLibraryPage(
     )
     val titlesState by titles.state.collectAsStateWithLifecycle()
     if (!tabbed) {
-        LibraryGrid(titles, titlesState, catalogService, onOpen = { onOpen(it, titlesState) })
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { titles.resumed() }
+        LibraryGrid(titles, titlesState, catalogService, onOpen = { onOpen(it, titlesState) }, onShufflePlay = onShufflePlay)
         return
     }
+    val recommended: RecommendedLibraryViewModel =
+        viewModel(key = "grid:${library.id}:recommended") { RecommendedLibraryViewModel(account, library, catalog) }
     val collections: CatalogGridViewModel = koinViewModel(
         key = "grid:${library.id}:collections",
         parameters = { parametersOf(account, library, catalog, GridScope(preferenceKey = "${library.id}:collections", boxSets = true)) }
     )
     val genres: GenreGridViewModel = viewModel(key = "grid:${library.id}:genres") { GenreGridViewModel(account, library, catalog) }
-    TabbedLibrary(library, titles, collections, genres, catalogService, onOpen, onOpenGenre)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        recommended.resumed()
+        titles.resumed()
+        collections.resumed()
+    }
+    TabbedLibrary(library, titles, collections, genres, catalogService, onOpen, onOpenGenre, recommended = recommended, onShufflePlay = onShufflePlay)
 }
 
 /** BROWSE-08: the tabbed page itself, apart from where its view models come from. */
@@ -139,7 +279,9 @@ internal fun TabbedLibrary(
     genres: GenreGridViewModel,
     catalogService: app.pictureshow.core.CatalogService,
     onOpen: (MediaItem, CatalogGridState) -> Unit,
-    onOpenGenre: (MediaItem) -> Unit
+    onOpenGenre: (MediaItem) -> Unit,
+    recommended: RecommendedLibraryViewModel? = null,
+    onShufflePlay: ((MediaItem) -> Unit)? = null
 ) {
     val titlesState by titles.state.collectAsStateWithLifecycle()
     val collectionsState by collections.state.collectAsStateWithLifecycle()
@@ -154,44 +296,220 @@ internal fun TabbedLibrary(
             collectionsState.items.isNotEmpty() || (!collectionsState.loading && collectionsState.error == null)
         ),
         app.pictureshow.core.libraryTabCount(genresState.heldAny, genresState.total, !genresState.loading && genresState.error == null)
-    )
-    var chosen by rememberSaveable(library.id) { mutableStateOf(LibraryTab.LIBRARY.name) }
-    val tab = LibraryTab.valueOf(chosen).takeIf { it in tabs } ?: LibraryTab.LIBRARY
+    ).let { all -> if (recommended == null) all.filterNot { it == LibraryTab.RECOMMENDED }.takeIf { it.size > 1 }.orEmpty() else all }
+    val initialTab = if (LibraryTab.RECOMMENDED in tabs) LibraryTab.RECOMMENDED else LibraryTab.LIBRARY
+    var chosen by rememberSaveable(library.id) { mutableStateOf(initialTab.name) }
+    val tab = LibraryTab.valueOf(chosen).takeIf { it in tabs } ?: initialTab
     val tabFocus = remember { LibraryTab.entries.associateWith { FocusRequester() } }
-    val row: @Composable () -> Unit = {
-        LibraryTabRow(tabs, tab, tabFocus) { chosen = it.name }
+    val tabItems = remember(tabs) { tabs.map { TvTabItem(it, it.label, "grid:tab:${it.name.lowercase()}") } }
+    var tabBarHasFocus by remember { mutableStateOf(false) }
+
+    fun selectTab(next: LibraryTab) {
+        chosen = next.name
+        when (next) {
+            LibraryTab.LIBRARY -> titles.refreshUserData()
+            LibraryTab.COLLECTIONS -> collections.refreshUserData()
+            else -> Unit
+        }
     }
-    // One CatalogGrid call for every tab: a tab change swaps its state, so the header and the focused tab stay composed
-    // (separate call sites per tab dropped focus out of the row on the emulator).
+
     val active = when (tab) {
         LibraryTab.LIBRARY -> titles
         LibraryTab.COLLECTIONS -> collections
-        LibraryTab.GENRES -> null
+        LibraryTab.RECOMMENDED, LibraryTab.GENRES -> null
     }
     val shown = when (tab) {
         LibraryTab.LIBRARY -> titlesState
         LibraryTab.COLLECTIONS -> collectionsState
         LibraryTab.GENRES -> genresState
+        LibraryTab.RECOMMENDED -> titlesState
     }
     var filtering by remember { mutableStateOf(false) }
     if (filtering && active != null) LibraryFilterEditor(shown, catalogService, active::filter) { filtering = false }
-    CatalogGrid(
-        shown,
-        { opened -> if (active == null) onOpenGenre(opened) else onOpen(opened, shown) },
-        { index -> active?.nearEnd(index) },
-        { sortBy, descending -> active?.sort(sortBy, descending) },
-        { if (active != null) active.retry() else genres.retry() },
-        showSort = active != null,
-        // No row while the library has only its titles (BROWSE-08): no empty tab row, nothing for focus to aim at.
-        headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
-        onFilters = active?.let { { filtering = true } },
-        onDisplayList = active?.let { it::displayList },
-        onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
-        onJump = active?.let { it::jump },
-        onJumpDone = { active?.jumpDone() },
-        tabs = row.takeIf { tabs.isNotEmpty() },
-        contentKey = tab
-    )
+
+    Box(Modifier.fillMaxSize().background(CatalogBackground)) {
+        if (tab == LibraryTab.RECOMMENDED && recommended != null) {
+            val recState by recommended.state.collectAsStateWithLifecycle()
+            RecommendedLibraryContent(
+                account = titlesState.account,
+                library = library,
+                state = recState,
+                tabBarHasFocus = tabBarHasFocus,
+                onUpToTabs = { tabFocus[tab]?.requestFocus() },
+                onOpen = { item -> onOpen(item, titlesState) },
+                onRetry = recommended::retry
+            )
+        } else {
+            val canShuffle = tab == LibraryTab.LIBRARY && onShufflePlay != null &&
+                collectionPlayScope(library.type, library.collectionType) != null
+            Box(Modifier.fillMaxSize().padding(top = if (tabs.isNotEmpty()) LibraryTabBarReserve else 0.dp)) {
+                CatalogGrid(
+                    shown,
+                    { opened -> if (tab == LibraryTab.GENRES) onOpenGenre(opened) else onOpen(opened, shown) },
+                    { index -> active?.nearEnd(index) },
+                    { sortBy, descending -> active?.sort(sortBy, descending) },
+                    { if (active != null) active.retry() else genres.retry() },
+                    showSort = active != null,
+                    headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
+                    onFilters = active?.let { { filtering = true } },
+                    onDisplayList = active?.let { it::displayList },
+                    onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
+                    onJump = active?.let { it::jump },
+                    onJumpDone = { active?.jumpDone() },
+                    contentKey = tab,
+                    wideCards = tab == LibraryTab.GENRES,
+                    onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay!!) }) else null
+                )
+            }
+        }
+        // Keep the shared tab bar permanently composed at the top so moving between Recommended and grid tabs never
+        // drops focus out of the bar.
+        if (tabs.isNotEmpty()) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .padding(start = 42.dp, end = 48.dp, top = 16.dp)
+                    .onFocusChanged { tabBarHasFocus = it.hasFocus }
+            ) {
+                TvTabBar(
+                    tabs = tabItems,
+                    selected = tab,
+                    onSelect = ::selectTab,
+                    focus = tabFocus,
+                    selectOnFocus = true,
+                    rowTag = "grid:tabs"
+                )
+            }
+        }
+    }
+}
+
+private val LibraryTabBarReserve = 64.dp
+
+/** Hero + horizontal shelves for the Movies / TV Shows Recommended tab (View 04). */
+@Composable
+private fun RecommendedLibraryContent(
+    account: Account,
+    library: MediaItem,
+    state: RecommendedLibraryState,
+    tabBarHasFocus: Boolean,
+    onUpToTabs: () -> Unit,
+    onOpen: (MediaItem) -> Unit,
+    onRetry: () -> Unit
+) {
+    var heroCandidate by remember { mutableStateOf<MediaItem?>(null) }
+    var heroItem by remember { mutableStateOf<MediaItem?>(null) }
+    LaunchedEffect(heroCandidate) {
+        val candidate = heroCandidate ?: return@LaunchedEffect
+        if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
+        heroItem = candidate
+    }
+    val heroShown = heroItem?.let { shown -> state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+        ?: state.rows.firstOrNull()?.items?.firstOrNull()
+    val firstCard = remember { FocusRequester() }
+    var initialFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(state.rows.isNotEmpty(), tabBarHasFocus) {
+        if (!initialFocused && !tabBarHasFocus && state.rows.isNotEmpty()) {
+            initialFocused = runCatching { firstCard.requestFocus() }.isSuccess
+        }
+    }
+    val compactHero = LocalDensity.current.fontScale > 1.15f
+    Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("library:recommended")) {
+        if (heroShown != null) {
+            HeroBackdrop(
+                heroShown,
+                account,
+                CatalogBackground,
+                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f)
+            )
+        }
+        Column(Modifier.fillMaxSize().padding(top = LibraryTabBarReserve)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(if (compactHero) 104.dp else 188.dp)
+                    .padding(start = 48.dp, end = 48.dp, top = 8.dp),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                if (heroShown != null) {
+                    HeroTitleBlock(
+                        item = heroShown,
+                        account = account,
+                        summaryLines = if (compactHero) 0 else 2,
+                        logoHeight = if (compactHero) 48.dp else 64.dp,
+                        subtitle = heroSubtitle(heroShown),
+                        compact = compactHero,
+                        modifier = Modifier.widthIn(max = 560.dp)
+                    )
+                } else {
+                    Text(
+                        library.name,
+                        style = MaterialTheme.typography.headlineLarge,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+            }
+            when {
+                state.loading && state.rows.isEmpty() -> Box(Modifier.padding(horizontal = 48.dp, vertical = 20.dp)) {
+                    Text("Loading…", color = CatalogMuted)
+                }
+                state.error != null && state.rows.isEmpty() -> Column(
+                    Modifier.padding(horizontal = 48.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(state.error, color = androidx.compose.ui.graphics.Color(0xFFFFCCB8))
+                    Button(onClick = onRetry) { Text("Retry") }
+                }
+                state.rows.isEmpty() -> Box(Modifier.padding(horizontal = 48.dp, vertical = 20.dp)) {
+                    Text("Nothing recommended in ${library.name} yet.", color = CatalogMuted)
+                }
+                else -> LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                row.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(horizontal = 48.dp).semantics { heading() }
+                            )
+                            val rowState = rememberLazyListState()
+                            LazyRow(
+                                state = rowState,
+                                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
+                                    val isFirst = rowIndex == 0 && itemIndex == 0
+                                    CatalogCard(
+                                        item = item,
+                                        account = account,
+                                        wide = row.wide,
+                                        width = if (row.wide) 240.dp else 144.dp,
+                                        onClick = { onOpen(item) },
+                                        modifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
+                                            .testTag("recommended:${row.key}:${item.id}")
+                                            .onFocusChanged { if (it.isFocused) heroCandidate = item }
+                                            .onPreviewKeyEvent {
+                                                if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
+                                                    onUpToTabs()
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** A library, collection or folder without tabs: its titles as one grid, with the filter editor. */
@@ -200,10 +518,12 @@ private fun LibraryGrid(
     vm: CatalogGridViewModel,
     state: CatalogGridState,
     catalogService: app.pictureshow.core.CatalogService,
-    onOpen: (MediaItem) -> Unit
+    onOpen: (MediaItem) -> Unit,
+    onShufflePlay: ((MediaItem) -> Unit)? = null
 ) {
     var filtering by remember { mutableStateOf(false) }
     if (filtering) LibraryFilterEditor(state, catalogService, vm::filter) { filtering = false }
+    val canShuffle = onShufflePlay != null && collectionPlayScope(state.parent.type, state.parent.collectionType) != null
     CatalogGrid(
         state,
         onOpen,
@@ -214,35 +534,7 @@ private fun LibraryGrid(
         onDisplayList = vm::displayList,
         onClearFilters = { vm.filter(LibraryFilters()) },
         onJump = vm::jump,
-        onJumpDone = vm::jumpDone
+        onJumpDone = vm::jumpDone,
+        onShuffle = if (canShuffle) ({ vm.shufflePlay(onShufflePlay!!) }) else null
     )
-}
-
-@Composable
-private fun LibraryTabRow(
-    tabs: List<LibraryTab>,
-    selected: LibraryTab,
-    focus: Map<LibraryTab, FocusRequester>,
-    onSelect: (LibraryTab) -> Unit
-) {
-    TabRow(
-        tabs.indexOf(selected),
-        // Coming up from the cards lands on the tab being shown, not whichever is nearest.
-        modifier = Modifier.focusProperties { onEnter = { focus[selected]?.requestFocus() } }.focusGroup().testTag("grid:tabs")
-    ) {
-        tabs.forEach { tab ->
-            Tab(
-                selected = tab == selected,
-                onFocus = { if (tab != selected) onSelect(tab) },
-                onClick = { onSelect(tab) },
-                modifier = Modifier.height((36 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp)
-                    .focusRequester(focus.getValue(tab)).testTag("grid:tab:${tab.name.lowercase()}"),
-                colors = TabDefaults.pillIndicatorTabColors(inactiveContentColor = CatalogMuted)
-            ) {
-                Box(Modifier.fillMaxHeight().padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(tab.label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
 }

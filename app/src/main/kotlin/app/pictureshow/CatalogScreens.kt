@@ -211,7 +211,9 @@ fun CatalogHome(
     serverLabel: String = account.server.name,
     onLiveTv: () -> Unit = {},
     /** Seerr's Discover and Requests; null (not connected to Seerr) hides the button. */
-    onRequests: (() -> Unit)? = null
+    onRequests: (() -> Unit)? = null,
+    /** View 26: Favorites destination in the navigation rail. */
+    onFavorites: (() -> Unit)? = null
 ) {
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -247,12 +249,13 @@ fun CatalogHome(
     }
     val restoreAction = when {
         state.busy && selectedRow in listOf("account", "settings", "profile") -> "search"
-        selectedRow in listOf("account", "search", "settings", "live-tv", "requests", "customize", "profile") -> selectedRow
+        selectedRow in listOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", "profile") -> selectedRow
         rows.isEmpty() && !state.loading -> if (state.error != null) "retry" else "profile"
         else -> null
     }
     val restoreTarget = when (restoreAction) {
         "search" -> "Search"
+        "favorites" -> "Favorites"
         "settings" -> "Settings"
         "live-tv" -> "Live TV"
         "requests" -> requestsLabel
@@ -308,6 +311,7 @@ fun CatalogHome(
     var confirmSignOut by rememberSaveable { mutableStateOf<String?>(null) }
     val signOutFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
+    val favoritesFocus = remember { FocusRequester() }
     val liveFocus = remember { FocusRequester() }
     val requestsFocus = remember { FocusRequester() }
     val customizeFocus = remember { FocusRequester() }
@@ -397,7 +401,7 @@ fun CatalogHome(
     val belowTop =
         rows.isNotEmpty() &&
             selectedRow.isNotEmpty() &&
-            selectedRow !in listOf("account", "search", "settings", "live-tv", "requests", "customize", rows.first().key)
+            selectedRow !in listOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", rows.first().key)
     val pendingReturn = returning && !restored
     var entryBackSwallowed by remember { mutableStateOf(false) }
     BackHandler(enabled = if (pendingReturn) !entryBackSwallowed else belowTop && homeLifecycle == Lifecycle.State.RESUMED) {
@@ -460,12 +464,28 @@ fun CatalogHome(
                 modifier = Modifier.focusRequester(railHome)
             )
         )
+        if (onFavorites != null) {
+            add(
+                RailEntry(
+                    "favorites",
+                    "Favorites",
+                    tvIcon("heart"),
+                    "home:favorites",
+                    onClick = {
+                        selectedRow = "favorites"
+                        onFavorites()
+                    },
+                    modifier = target(Modifier, restoreAction == "favorites").focusRequester(favoritesFocus)
+                        .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "favorites" }
+                )
+            )
+        }
         rows.getOrNull(libraryRowIndex)?.items?.forEachIndexed { index, library ->
             add(
                 RailEntry(
                     "library:${library.id}",
                     library.name,
-                    tvIcon(libraryIconKind(library.collectionType)),
+                    tvIcon(libraryIconKind(library.collectionType, library.name)),
                     "home:library:${library.id}",
                     onClick = {
                         select(libraryRowIndex, index)
@@ -832,12 +852,13 @@ fun CatalogHome(
             // card intent pending until a real row arrives, unless the user deliberately chose profile.
             withFrameNanos { }
             val focused = when {
-                restoreAction in listOf("account", "search", "settings", "customize", "live-tv", "requests") -> {
+                restoreAction in listOf("account", "search", "favorites", "settings", "customize", "live-tv", "requests") -> {
                     focusAction(
                         "header",
                         0,
                         when (restoreAction) {
                             "account" -> accountFocus
+                            "favorites" -> favoritesFocus
                             "settings" -> settingsFocus
                             "live-tv" -> liveFocus
                             "requests" -> requestsFocus
@@ -989,7 +1010,11 @@ fun CatalogGrid(
     /** BROWSE-08: the library page's tabs, above its title. */
     tabs: (@Composable () -> Unit)? = null,
     /** BROWSE-08: what the grid is showing (a tab). A change swaps the cards under a focused tab without moving focus. */
-    contentKey: Any? = null
+    contentKey: Any? = null,
+    /** View 07: landscape 16:9 tiles (e.g. Genres tab), four across on 1080p TV. */
+    wideCards: Boolean = false,
+    /** BROWSE-06 / FEEDBACK #103: Shuffle action for Movies libraries and Collections. */
+    onShuffle: (() -> Unit)? = null
 ) {
     var selectedId by rememberSaveable { mutableStateOf("") }
     var restored by remember { mutableStateOf(false) }
@@ -1202,8 +1227,12 @@ fun CatalogGrid(
     Box(modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("grid").accessibilityGroup()) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides gridBringIntoView) {
             LazyVerticalGrid(
-                // Six posters across a 1080p TV (Round 3, leg 194); the rail takes its own column.
-                columns = if (state.list) GridCells.Fixed(1) else GridCells.Adaptive(GridPosterMinWidth),
+                // Six posters across a 1080p TV (Round 3, leg 194), or four wide tiles for Genres; the rail takes its own column.
+                columns = when {
+                    state.list -> GridCells.Fixed(1)
+                    wideCards -> GridCells.Adaptive(GridWideMinWidth)
+                    else -> GridCells.Adaptive(GridPosterMinWidth)
+                },
                 state = grid,
                 modifier = reveal.fillMaxSize().focusRestorer().testTag("grid:items").semantics { traversalIndex = 0f },
                 // The grid reaches the screen's edges, so only the screen clips a focused card's 1.1x scale.
@@ -1279,6 +1308,7 @@ fun CatalogGrid(
                                     onDispose { sortRequests.remove(state.sortBy) }
                                 }
                                 val sortName = GridSorts.firstOrNull { it.first == state.sortBy }?.second ?: "Name"
+                                val hasDirection = app.pictureshow.core.sortHasDirection(state.sortBy)
                                 androidx.tv.material3.AssistChip(
                                     onClick = { sorting = true },
                                     modifier = Modifier.focusRequester(
@@ -1286,12 +1316,12 @@ fun CatalogGrid(
                                     ).then(sortControl(0)).testTag("grid:sort:${state.sortBy}").semantics {
                                         // BROWSE-08: the spoken name says what the control is, not just its value.
                                         contentDescription = "Sort: $sortName"
-                                        stateDescription = sortDirectionLabel(state.descending)
+                                        if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
                                     }
                                 ) {
                                     SortChipContent(
                                         sortName,
-                                        if (state.descending) "arrow-down" else "arrow-up",
+                                        if (!hasDirection) null else if (state.descending) "arrow-down" else "arrow-up",
                                         leading = "sort"
                                     )
                                 }
@@ -1316,6 +1346,20 @@ fun CatalogGrid(
                                         }
                                     ) {
                                         SortChipContent(null, null, leading = if (state.list) "list" else "grid")
+                                    }
+                                }
+                                if (onShuffle != null && state.items.isNotEmpty()) {
+                                    androidx.tv.material3.AssistChip(
+                                        onClick = onShuffle,
+                                        modifier = sortControl(3).testTag("grid:shuffle").semantics {
+                                            contentDescription = "Shuffle"
+                                        }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
+                                            Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
+                                            Text("Shuffle", Modifier.clearAndSetSemantics {})
+                                        }
                                     }
                                 }
                             }
@@ -1348,7 +1392,7 @@ fun CatalogGrid(
                     CatalogCard(
                         item = item,
                         account = state.account,
-                        wide = state.list || item.type == "Episode",
+                        wide = state.list || wideCards || item.type == "Episode",
                         width = null,
                         compact = state.list,
                         onClick = { onOpen(item) },
@@ -1548,6 +1592,9 @@ internal fun lastInRow(index: Int, span: Int, count: Int): Boolean = index % spa
 
 /** A grid poster's least width: six across a 960 dp (1080p) TV with the letter rail beside them. */
 private val GridPosterMinWidth = 118.dp
+
+/** A landscape genre tile's least width: four across a 960 dp (1080p) TV. */
+private val GridWideMinWidth = 190.dp
 
 /** The letter rail's column at the grid's right edge. */
 internal val LetterRailWidth = 32.dp
@@ -4309,9 +4356,10 @@ internal fun CatalogCard(
                         }
                     }
                 }
-                // A container's tile already wears its name (neutral art, ACCESS-01), so the name isn't printed again under
-                // it (design review, Round 4, D3).
-                val nameOnArt = !nameInArtwork && artworkUrl == null && app.pictureshow.core.artworkWithheld(item)
+                // Pure label tiles (Genre, MusicGenre, Studio) show their name centered on the tint with nothing
+                // repeated under the art; collections, titles, folders and playlists show art or an icon placeholder
+                // with the name once under the art (View 06 / CAT-02a).
+                val nameOnArt = !nameInArtwork && artworkUrl == null && item.type in PURE_LABEL_TILE_TYPES
                 val quiet = line ?: app.pictureshow.core.cardCaption(item)
                 if (caption != null && showText) {
                     caption()
@@ -4433,18 +4481,28 @@ internal fun CatalogArtwork(
         // own grey for the length of the fade (BlurHash, grey, art on the rc42 projector, leg 190).
         if (showPlaceholder && shown < 1f) ArtPlaceholder(item, ref, Modifier.matchParentSize())
         if (!loaded && showPlaceholder && placeholderName && !blurred) {
-            // Set like a title card on its tint, so a poster still loading (or one the server has none of) looks meant. A card
-            // narrowed while the viewer types in Search gets a smaller line, so a name doesn't break mid-word.
-            val narrow = maxWidth < 100.dp
-            Text(
-                item.name,
-                modifier = Modifier.padding(if (narrow) 4.dp else 14.dp),
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                color = Color.White.copy(alpha = .86f),
-                style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall
-            )
+            if (item.type in PURE_LABEL_TILE_TYPES) {
+                // Genre / Studio label tiles show their name centred on the tint (View 07).
+                val narrow = maxWidth < 100.dp
+                Text(
+                    item.name,
+                    modifier = Modifier.padding(if (narrow) 4.dp else 14.dp),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = Color.White.copy(alpha = .86f),
+                    style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall
+                )
+            } else {
+                // View 06 / CAT-02a: missing or loading art shows a plain icon placeholder, never the name repeated.
+                val iconSize = (maxWidth * 0.34f).coerceIn(24.dp, 52.dp)
+                Icon(
+                    placeholderIcon(item),
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.58f),
+                    modifier = Modifier.size(iconSize).testTag("card:placeholder-icon")
+                )
+            }
         }
         if (url != null) {
             AsyncImage(
@@ -4459,6 +4517,22 @@ internal fun CatalogArtwork(
                 onError = { loaded = false }
             )
         }
+    }
+}
+
+private val PURE_LABEL_TILE_TYPES = setOf("Genre", "MusicGenre", "Studio")
+
+private fun placeholderIcon(item: MediaItem): androidx.compose.ui.graphics.vector.ImageVector {
+    app.pictureshow.core.catalogPlaceholderKind(item)?.let { kind ->
+        return app.pictureshow.ui.catalogTypeGlyph(kind)
+    }
+    return when (item.type) {
+        "Movie", "Video", "MusicVideo", "Trailer" -> app.pictureshow.ui.CatalogGlyphs.Movies
+        "Series", "Season", "Episode" -> app.pictureshow.ui.CatalogGlyphs.Shows
+        "MusicAlbum", "MusicArtist", "Audio" -> app.pictureshow.ui.CatalogGlyphs.Music
+        "Person" -> tvIcon("person")
+        "Photo" -> app.pictureshow.ui.CatalogGlyphs.Photos
+        else -> app.pictureshow.ui.CatalogGlyphs.Folder
     }
 }
 
