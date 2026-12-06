@@ -97,8 +97,8 @@ fun heroSummary(item: MediaItem): String? = item.overview?.let(::summaryWithoutL
 fun homeHeroShowsFacts(item: MediaItem, nowEpochMillis: Long): Boolean = heroFacts(item, nowEpochMillis).let {
     // HOME-28: a facts line that would be only a parental rating ("TV-14" under a channel's name) says nothing a
     // viewer chose this for; with no summary either, the hero shows the name alone.
-    val bareRating = it.officialRating != null && it.episodeCode == null && it.year == null && it.runtime == null &&
-        it.communityRating == null && it.endsAtEpochMillis == null
+    val bareRating = it.officialRating != null &&
+        listOf(it.episodeCode, it.year, it.runtime, it.communityRating, it.endsAtEpochMillis).all { value -> value == null }
     !bareRating || homeHeroSummary(item) != null
 }
 
