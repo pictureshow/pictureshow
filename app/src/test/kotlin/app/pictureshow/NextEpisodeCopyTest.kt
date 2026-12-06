@@ -44,7 +44,11 @@ class NextEpisodeCopyTest {
     @Test fun secondsRemainUnambiguousWhileRunningAndWhileHeld() {
         var paused by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
-        compose.setContent { MaterialTheme { NextEpisodeControl(account, next, true, false, paused, {}, {}, countdownSeconds = 10) } }
+        compose.setContent {
+            MaterialTheme {
+                NextEpisodeControl(account, next, true, false, paused, {}, {}, countdownSeconds = 10, viewerPaused = paused)
+            }
+        }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
         compose.mainClock.advanceTimeBy(1_100)
@@ -64,7 +68,7 @@ class NextEpisodeCopyTest {
         compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
     }
 
-    @Test fun pausedPlaybackShowsPausedCountdownAndNeverAutoAdvancesEvenAtEnd() {
+    @Test fun pausedPlaybackShowsPausedCountdownAndNeverAutoAdvancesWhilePaused() {
         var plays = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -73,11 +77,12 @@ class NextEpisodeCopyTest {
                     account = account,
                     next = next,
                     eligible = true,
-                    ended = true,
+                    ended = false,
                     paused = true,
                     onFocusRemoved = {},
                     onPlay = { plays++ },
-                    remainingMs = 1_000
+                    remainingMs = 1_000,
+                    viewerPaused = true
                 )
             }
         }

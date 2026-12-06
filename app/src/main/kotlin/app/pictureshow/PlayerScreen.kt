@@ -1334,7 +1334,8 @@ internal fun PlayerItemScreen(
                                     deferredNext != null
                                 ),
                                 countdownWindowMs = trigger?.let { (duration - it).coerceAtLeast(10_000L) },
-                                playbackSpeed = speedState.speed
+                                playbackSpeed = speedState.speed,
+                                viewerPaused = paused
                             )
                         }
                     }

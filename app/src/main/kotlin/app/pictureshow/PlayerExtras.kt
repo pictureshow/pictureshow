@@ -253,7 +253,8 @@ internal fun NextEpisodeControl(
     /** PLAY-30: when the countdown would start the next episode by itself, ask first if the viewer has been away. */
     stillWatching: app.pictureshow.core.playback.StillWatching = app.pictureshow.core.playback.StillWatching.Off,
     stillWatchingPrompt: (@Composable (() -> Unit, () -> Unit) -> Unit)? = null,
-    playbackSpeed: Float = 1f
+    playbackSpeed: Float = 1f,
+    viewerPaused: Boolean = false
 ) {
     var cancelled by remember(next.id) { mutableStateOf(false) }
     var asking by remember(next.id) { mutableStateOf(false) }
@@ -266,7 +267,7 @@ internal fun NextEpisodeControl(
     LaunchedEffect(eligible) { if (!eligible) remaining = countdownSeconds }
     LaunchedEffect(eligible, ended, paused, cancelled, untilEnd, autoPlay, asking) {
         if (!autoPlay || (!eligible && !ended) || cancelled || played || asking) return@LaunchedEffect
-        if (paused || (!ended && untilEnd)) return@LaunchedEffect
+        if (!ended && (paused || untilEnd)) return@LaunchedEffect
         while (!ended && remaining > 0) {
             delay(1_000)
             remaining--
@@ -390,7 +391,7 @@ internal fun NextEpisodeControl(
                                 )
                             }
                             if (showCountdown) {
-                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (paused) 0.52f else 0.36f)))
+                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (viewerPaused) 0.52f else 0.36f)))
                                 Box(
                                     Modifier.size(52.dp).testTag("next:countdown-ring"),
                                     contentAlignment = Alignment.Center
@@ -406,7 +407,7 @@ internal fun NextEpisodeControl(
                                             style = Stroke(width = stroke)
                                         )
                                         drawArc(
-                                            color = if (paused) Color(0xFF9AA3B8) else Color(0xFFB8C4FF),
+                                            color = if (viewerPaused) Color(0xFF9AA3B8) else Color(0xFFB8C4FF),
                                             startAngle = -90f,
                                             sweepAngle = 360f * ringProgress,
                                             useCenter = false,
@@ -414,7 +415,7 @@ internal fun NextEpisodeControl(
                                         )
                                     }
                                     Text(
-                                        if (paused) "❚❚" else "${seconds}s",
+                                        if (viewerPaused) "❚❚" else "${seconds}s",
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
@@ -427,7 +428,7 @@ internal fun NextEpisodeControl(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             when {
-                                showCountdown && paused -> "Next episode · Paused · $seconds s left"
+                                showCountdown && viewerPaused -> "Next episode · Paused · $seconds s left"
                                 showCountdown -> "Next episode · $seconds s left"
                                 else -> "Next episode"
                             },
@@ -440,7 +441,7 @@ internal fun NextEpisodeControl(
                                     contentDescription = "Next episode, ${catalogAnnouncement(next)}"
                                 }
                             },
-                            color = if (showCountdown && paused) Color(0xFFB0B8CC) else Color(0xFFD0D5E2),
+                            color = if (showCountdown && viewerPaused) Color(0xFFB0B8CC) else Color(0xFFD0D5E2),
                             style = MaterialTheme.typography.labelLarge
                         )
                         Text(
