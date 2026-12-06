@@ -74,6 +74,40 @@ fun musicFavoriteArtistsRequest(library: String, start: Int = 0, limit: Int = MU
         mapOf("parentId" to library, "isFavorite" to "true", "fields" to MUSIC_CARD_FIELDS)
 )
 
+/** Music Recommended landing: recently added albums in this library. */
+fun musicRecentlyAddedRequest(library: String, limit: Int = 20) = MusicRequest(
+    "Items",
+    paged(0, limit) + sorted("DateCreated", true) + mapOf(
+        "parentId" to library,
+        "recursive" to "true",
+        "includeItemTypes" to "MusicAlbum",
+        "fields" to MUSIC_CARD_FIELDS
+    )
+)
+
+/** Music Recommended landing: recently played albums/tracks in this library. */
+fun musicRecentlyPlayedRequest(library: String, limit: Int = 20) = MusicRequest(
+    "Items",
+    paged(0, limit) + sorted("DatePlayed", true) + mapOf(
+        "parentId" to library,
+        "recursive" to "true",
+        "includeItemTypes" to "MusicAlbum,Audio",
+        "filters" to "IsPlayed",
+        "fields" to MUSIC_TRACK_REQUEST_FIELDS
+    )
+)
+
+/** Music Recommended landing: recently released albums in this library. */
+fun musicRecentlyReleasedRequest(library: String, limit: Int = 20) = MusicRequest(
+    "Items",
+    paged(0, limit) + sorted("PremiereDate", true) + mapOf(
+        "parentId" to library,
+        "recursive" to "true",
+        "includeItemTypes" to "MusicAlbum",
+        "fields" to MUSIC_CARD_FIELDS
+    )
+)
+
 fun musicAlbumTracksRequest(album: String, start: Int = 0, limit: Int = 200) = MusicRequest(
     "Items",
     paged(start, limit) + sorted(TRACK_ORDER, false) +

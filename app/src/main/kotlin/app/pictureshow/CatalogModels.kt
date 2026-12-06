@@ -529,9 +529,11 @@ class CatalogGridViewModel(
     private var generation = 0
     private var railJob: Job? = null
     private var railGeneration = -1
+    private val readLifecycle = app.pictureshow.core.DetailReadLifecycle()
 
     // The one letter jump in flight: a newer letter, a sort or a filter replaces it (review of Round 3, finding 4).
     private var jumpJob: Job? = null
+    private var shuffleJob: Job? = null
     private val refresher = CatalogCardRefresher(
         viewModelScope,
         account,
@@ -589,13 +591,50 @@ class CatalogGridViewModel(
         }
     }
 
+    /** Returning to an open grid refreshes loaded cards' watched/unwatched and progress state without leaving it. */
+    fun resumed() {
+        if (readLifecycle.resumed()) refresher.refresh()
+    }
+
+    /** Refreshes loaded cards' user data in place (e.g. when returning to a previously loaded library tab). */
+    fun refreshUserData() {
+        if (state.value.items.isNotEmpty()) refresher.refresh()
+    }
+
+    /** BROWSE-06 / FEEDBACK #103: pick a random playable title in this library or collection under active filters. */
+    fun shufflePlay(onReady: (MediaItem) -> Unit, onEmpty: () -> Unit = {}) {
+        val playScope = app.pictureshow.core.collectionPlayScope(state.value.parent.type, state.value.parent.collectionType) ?: return
+        shuffleJob?.cancel()
+        val current = state.value
+        shuffleJob = viewModelScope.launch {
+            val result = session.call(account) {
+                items(
+                    account,
+                    BrowseQuery(
+                        parentId = current.parent.id,
+                        includeItemTypes = playScope.includeItemTypes,
+                        recursive = playScope.recursive,
+                        sortBy = "Random",
+                        descending = false,
+                        startIndex = 0,
+                        limit = 24,
+                        filters = if (playScope.filtered) current.filters else app.pictureshow.core.LibraryFilters()
+                    )
+                )
+            }
+            val playable = (result as? ClientResult.Success)?.value?.items
+                ?.firstOrNull { !it.isFolder && it.locationType != "Virtual" }
+            if (playable != null) onReady(playable) else onEmpty()
+        }
+    }
+
     fun filter(filters: app.pictureshow.core.LibraryFilters) {
         if (filters == state.value.filters) return
         restart(state.value.sortBy, state.value.descending, filters)
     }
 
     fun sort(sortBy: String, descending: Boolean) {
-        if (sortBy == state.value.sortBy && descending == state.value.descending) return
+        if (sortBy != "Random" && sortBy == state.value.sortBy && descending == state.value.descending) return
         restart(sortBy, descending, state.value.filters)
         saveDisplay()
     }

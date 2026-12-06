@@ -52,6 +52,12 @@ class GridNavigationVectorsTest {
             "grid-strip-detail" ->
                 JsonPrimitive(gridStripDetail(input.getValue("sortBy").jsonPrimitive.content, bool("descending")))
 
+            "sort-has-direction" ->
+                JsonPrimitive(sortHasDirection(input.getValue("sortBy").jsonPrimitive.content))
+
+            "grid-sort-fields" ->
+                kotlinx.serialization.json.JsonArray(GridSorts.map { JsonPrimitive(it.first) })
+
             "fixed-head-collapses" ->
                 JsonPrimitive(
                     fixedHeadCollapses(

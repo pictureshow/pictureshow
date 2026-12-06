@@ -475,7 +475,7 @@
         "width": 400,
         "wide": true
       },
-      "expected": null
+      "expected": "https://media.example.test/jellyfin/Items/permitted-container/Images/Thumb?tag=collage-thumb&maxWidth=400&quality=85"
     },
     {
       "id": "image-no-aggregate-collage-playlist",
@@ -684,7 +684,7 @@
         },
         "width": 320
       },
-      "expected": null
+      "expected": "https://media.example.test/jellyfin/Items/permitted-container/Images/Primary?tag=collage&maxWidth=320&quality=85"
     },
     {
       "id": "image-no-aggregate-portrait-playlist",

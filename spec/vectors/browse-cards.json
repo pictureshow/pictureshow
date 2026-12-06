@@ -357,6 +357,7 @@
       },
       "expected": {
         "tabs": [
+          "Recommended",
           "Library",
           "Collections",
           "Genres"
@@ -374,6 +375,7 @@
       },
       "expected": {
         "tabs": [
+          "Recommended",
           "Library",
           "Genres"
         ]
@@ -389,7 +391,10 @@
         "genres": null
       },
       "expected": {
-        "tabs": []
+        "tabs": [
+          "Recommended",
+          "Library"
+        ]
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
@@ -402,7 +407,46 @@
         "genres": 0
       },
       "expected": {
-        "tabs": []
+        "tabs": [
+          "Recommended",
+          "Library"
+        ]
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-rail-icon.youtube-is-distinct-from-tvshows",
+      "operation": "library-rail-icon",
+      "input": {
+        "collectionType": "tvshows",
+        "name": "YouTube"
+      },
+      "expected": {
+        "icon": "videos"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-rail-icon.homevideos-is-videos",
+      "operation": "library-rail-icon",
+      "input": {
+        "collectionType": "homevideos",
+        "name": "Home Videos"
+      },
+      "expected": {
+        "icon": "videos"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-rail-icon.tvshows-is-shows",
+      "operation": "library-rail-icon",
+      "input": {
+        "collectionType": "tvshows",
+        "name": "TV Shows"
+      },
+      "expected": {
+        "icon": "shows"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
@@ -702,6 +746,51 @@
         "caption": "Science Channel · 2m 25s"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "music-landing.recently-added-albums",
+      "operation": "music-landing-request",
+      "input": {
+        "shelf": "recently-added",
+        "library": "lib"
+      },
+      "expected": {
+        "path": "Items",
+        "sortBy": "DateCreated",
+        "sortOrder": "Descending",
+        "includeItemTypes": "MusicAlbum"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
+    },
+    {
+      "id": "music-landing.recently-played-music",
+      "operation": "music-landing-request",
+      "input": {
+        "shelf": "recently-played",
+        "library": "lib"
+      },
+      "expected": {
+        "path": "Items",
+        "sortBy": "DatePlayed",
+        "sortOrder": "Descending",
+        "includeItemTypes": "MusicAlbum,Audio"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
+    },
+    {
+      "id": "music-landing.recently-released-albums",
+      "operation": "music-landing-request",
+      "input": {
+        "shelf": "recently-released",
+        "library": "lib"
+      },
+      "expected": {
+        "path": "Items",
+        "sortBy": "PremiereDate",
+        "sortOrder": "Descending",
+        "includeItemTypes": "MusicAlbum"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
     }
   ]
 }

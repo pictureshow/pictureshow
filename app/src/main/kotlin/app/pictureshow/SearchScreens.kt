@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -79,7 +81,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.tv.material3.Button
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
@@ -296,17 +301,10 @@ fun SearchScreen(
                 Modifier.collapsedOffScreen(headCollapsed).onFocusChanged { headFocused = it.hasFocus },
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // One line for the heading and the field, so the first shelf sits above a TV keyboard (Round 3, leg 194).
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Text(
-                        "Search",
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.catalogFocusTarget(!handoff).semantics {
-                            heading()
-                            traversalIndex =
-                                -2f
-                        }
-                    )
+                // View 15: a clean TV pill search bar with leading search icon and trailing clear action.
+                val pillShape = RoundedCornerShape(50)
+                val clearFocus = remember { FocusRequester() }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InterceptPlatformTextInput(interceptor = { request, next -> next.startInputMethod(searchInputRequest(request)) }) {
                         BasicTextField(
                             value = fieldValue,
@@ -341,18 +339,29 @@ fun SearchScreen(
                                 }
                             ),
                             decorationBox = { inner ->
-                                Box {
-                                    if (fieldValue.text.isEmpty()) {
-                                        // A hint for the eye only: the field's text stays what was typed, and its label speaks for it.
-                                        Text(
-                                            "Movies, shows, episodes and people",
-                                            Modifier.clearAndSetSemantics {},
-                                            color = CatalogMuted,
-                                            fontSize = 18.sp,
-                                            maxLines = 1
-                                        )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        tvIcon("search"),
+                                        contentDescription = null,
+                                        tint = if (fieldFocused) Color.White else CatalogMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Box(Modifier.weight(1f)) {
+                                        if (fieldValue.text.isEmpty()) {
+                                            // A hint for the eye only: the field's text stays what was typed, and its label speaks for it.
+                                            Text(
+                                                "Search movies, shows, episodes and people",
+                                                Modifier.clearAndSetSemantics {},
+                                                color = CatalogMuted,
+                                                fontSize = 18.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        inner()
                                     }
-                                    inner()
                                 }
                             },
                             modifier = arrivalTarget(Modifier.weight(1f), returningToField)
@@ -383,25 +392,75 @@ fun SearchScreen(
                                             true
                                         }
 
+                                        it.key == Key.DirectionRight &&
+                                            fieldValue.text.isNotEmpty() &&
+                                            (!editing || fieldValue.selection.end >= fieldValue.text.length) -> {
+                                            if (it.type == KeyEventType.KeyDown) {
+                                                editing = false
+                                                keyboard?.hide()
+                                                clearFocus.requestFocus()
+                                            }
+                                            true
+                                        }
+
                                         navigation.handle(it) { down() } -> true
 
                                         else -> false
                                     }
                                 }
-                                .border(if (fieldFocused) 3.dp else 1.dp, Color(0xFFB8C4FF)).padding(horizontal = 16.dp, vertical = 4.dp)
+                                .background(if (fieldFocused) Color(0xFF232A3C) else Color(0xFF1A2030), pillShape)
+                                .border(
+                                    if (fieldFocused) 2.dp else 1.dp,
+                                    if (fieldFocused) Color.White else Color(0x33FFFFFF),
+                                    pillShape
+                                )
+                                .padding(horizontal = 20.dp, vertical = 10.dp)
                         )
+                    }
+                    if (fieldValue.text.isNotEmpty()) {
+                        Surface(
+                            onClick = {
+                                fieldValue = TextFieldValue("")
+                                focusResults = false
+                                selected = ""
+                                selections = emptyMap()
+                                onQuery("")
+                                focusField()
+                            },
+                            shape = ClickableSurfaceDefaults.shape(pillShape),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = Color(0xFF1A2030),
+                                contentColor = CatalogMuted,
+                                focusedContainerColor = Color(0xFFF1F3F8),
+                                focusedContentColor = Color(0xFF10131C)
+                            ),
+                            modifier = Modifier.focusRequester(clearFocus).size(44.dp).testTag("search:clear-query").semantics {
+                                contentDescription = "Clear search"
+                            }
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(tvIcon("clear"), contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
                 state.storageError?.let { Text(it, modifier = Modifier.catalogFocusTarget(!handoff)) }
                 if (normalizeSearch(state.query).isEmpty()) {
                     if (state.recent.isNotEmpty()) {
-                        Text("Recent searches", modifier = Modifier.catalogFocusTarget(!handoff))
+                        Text(
+                            "Recent searches",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CatalogMuted,
+                            modifier = Modifier.catalogFocusTarget(!handoff).semantics { heading() }
+                        )
                         LazyRow(
                             modifier = Modifier.catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted },
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             itemsIndexed(state.recent, key = { _, term -> term }) { index, term ->
-                                Button(
+                                Surface(
                                     onClick = {
                                         focusResults = true
                                         selected = ""
@@ -409,6 +468,14 @@ fun SearchScreen(
                                         onRecent(term)
                                         focusField()
                                     },
+                                    shape = ClickableSurfaceDefaults.shape(pillShape),
+                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+                                    colors = ClickableSurfaceDefaults.colors(
+                                        containerColor = Color(0xFF1D2333),
+                                        contentColor = CardTitle,
+                                        focusedContainerColor = Color(0xFFF1F3F8),
+                                        focusedContentColor = Color(0xFF10131C)
+                                    ),
                                     modifier = (if (index == 0) Modifier.focusRequester(recentFirst) else Modifier)
                                         .catalogFocusTarget(!handoff) {
                                             !returning || (restored && !handoff) || interacted
@@ -423,28 +490,48 @@ fun SearchScreen(
                                                 false
                                             }
                                         }
-                                ) { Text(term) }
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(tvIcon("history"), contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(term, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
                             }
                             item {
-                                Button(
+                                Surface(
                                     onClick = {
                                         focusField()
                                         selected = ""
                                         selections = emptyMap()
                                         onClear()
                                     },
+                                    shape = ClickableSurfaceDefaults.shape(pillShape),
+                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+                                    colors = ClickableSurfaceDefaults.colors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = CatalogMuted,
+                                        focusedContainerColor = Color(0xFFF1F3F8),
+                                        focusedContentColor = Color(0xFF10131C)
+                                    ),
                                     modifier = Modifier.catalogFocusTarget(
                                         !handoff,
                                         { !returning || (restored && !handoff) || interacted }
                                     ).testTag("search:clear").onFocusChanged { if (it.isFocused) headControl = recentFirst }
                                 ) {
-                                    Text("Clear")
+                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                        Text("Clear", style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
                             }
                         }
                     } else {
                         Text(
                             "Type or use your keyboard’s microphone to search movies, shows and people.",
+                            color = CatalogMuted,
                             modifier = Modifier.catalogFocusTarget(!handoff)
                         )
                     }

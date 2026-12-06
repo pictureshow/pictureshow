@@ -33,12 +33,17 @@ import app.pictureshow.core.music.musicGenreAlbumsRequest
 import app.pictureshow.core.music.musicGenreTracksRequest
 import app.pictureshow.core.music.musicPlaylistItemsRequest
 import app.pictureshow.core.music.musicRandomSongsRequest
+import app.pictureshow.core.music.musicRecentlyAddedRequest
+import app.pictureshow.core.music.musicRecentlyPlayedRequest
+import app.pictureshow.core.music.musicRecentlyReleasedRequest
 import app.pictureshow.core.music.musicSectionRequest
 import app.pictureshow.core.music.orderTracks
 import app.pictureshow.core.music.playableTracks
 import app.pictureshow.core.music.reducePlaylistEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,11 +88,23 @@ internal data class MusicSectionState(
     val artistsRead: Boolean = false
 )
 
+internal data class MusicLandingState(
+    val recentlyPlayed: List<MediaItem> = emptyList(),
+    val recentlyAdded: List<MediaItem> = emptyList(),
+    val recentlyReleased: List<MediaItem> = emptyList(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: ClientError? = null
+)
+
 internal data class MusicLibraryState(
     val account: Account,
     val library: MediaItem,
     val section: MusicSection = MusicSection.ALBUMS,
     val sections: Map<MusicSection, MusicSectionState> = emptyMap(),
+    /** View 27: TV Music opens on the Recommended landing (recently played/added/released) instead of a bare grid. */
+    val onLanding: Boolean = true,
+    val landing: MusicLandingState = MusicLandingState(),
     val shuffling: Boolean = false,
     val message: String? = null
 ) {
@@ -104,13 +121,52 @@ internal class MusicLibraryViewModel(
     private val mutable = MutableStateFlow(MusicLibraryState(account, library))
     val state: StateFlow<MusicLibraryState> = mutable.asStateFlow()
     private val jobs = mutableMapOf<MusicSection, Job>()
+    private var landingJob: Job? = null
 
     init {
         load(MusicSection.ALBUMS)
     }
 
+    fun selectLanding() {
+        mutable.update { it.copy(onLanding = true) }
+        ensureLandingLoaded()
+    }
+
+    fun ensureLandingLoaded(force: Boolean = false) {
+        val current = state.value.landing
+        if (landingJob?.isActive == true || (current.loaded && !force)) return
+        mutable.update { it.copy(landing = it.landing.copy(loading = true, error = null)) }
+        landingJob = viewModelScope.launch {
+            val library = state.value.library.id
+            coroutineScope {
+                val played = async { music.read(account, accounts, musicRecentlyPlayedRequest(library)) }
+                val added = async { music.read(account, accounts, musicRecentlyAddedRequest(library)) }
+                val released = async { music.read(account, accounts, musicRecentlyReleasedRequest(library)) }
+                val p = played.await()
+                val a = added.await()
+                val r = released.await()
+                val playedItems = (p as? ClientResult.Success)?.value?.items.orEmpty()
+                val addedItems = (a as? ClientResult.Success)?.value?.items.orEmpty()
+                val releasedItems = (r as? ClientResult.Success)?.value?.items.orEmpty()
+                val failure = listOf(p, a, r).filterIsInstance<ClientResult.Failure>().firstOrNull()?.error
+                mutable.update { s ->
+                    s.copy(
+                        landing = MusicLandingState(
+                            recentlyPlayed = playedItems,
+                            recentlyAdded = addedItems,
+                            recentlyReleased = releasedItems,
+                            loading = false,
+                            loaded = failure == null || playedItems.isNotEmpty() || addedItems.isNotEmpty() || releasedItems.isNotEmpty(),
+                            error = if (playedItems.isEmpty() && addedItems.isEmpty() && releasedItems.isEmpty()) failure else null
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun select(section: MusicSection) {
-        mutable.update { it.copy(section = section) }
+        mutable.update { it.copy(onLanding = false, section = section) }
         if (state.value.current.items.isEmpty()) load(section)
     }
 

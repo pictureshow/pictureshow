@@ -49,23 +49,46 @@ fun cardCaption(item: MediaItem): String? = when (item.type) {
 
 /** BROWSE-08: the tabs across the top of a library's page. */
 enum class LibraryTab(val label: String) {
+    RECOMMENDED("Recommended"),
     LIBRARY("Library"),
     COLLECTIONS("Collections"),
     GENRES("Genres")
 }
 
 /**
- * BROWSE-08: Movies and Shows libraries get tabs; Library always leads, and Collections and Genres follow only once the
- * server has said it holds some (a count still loading or a failed read shows no tab that might open empty). Any other
- * library has no tabs.
+ * BROWSE-08: Movies and Shows libraries get tabs: Recommended and Library always lead, and Collections and Genres
+ * follow once the server has said it holds some (a count still loading or a failed read shows no tab that might open
+ * empty). Any other library has no tabs.
  */
 fun libraryTabs(collectionType: String?, collections: Int?, genres: Int?): List<LibraryTab> {
     if (collectionType !in setOf("movies", "tvshows")) return emptyList()
     return buildList {
+        add(LibraryTab.RECOMMENDED)
         add(LibraryTab.LIBRARY)
         if ((collections ?: 0) > 0) add(LibraryTab.COLLECTIONS)
         if ((genres ?: 0) > 0) add(LibraryTab.GENRES)
-    }.takeIf { it.size > 1 }.orEmpty()
+    }
+}
+
+/**
+ * Distinct rail icon kind per library type (View 03). Online-video / YouTube libraries configured as `tvshows` on a
+ * server still get the play-square `"videos"` icon so YouTube and TV Shows never share one monitor mark.
+ */
+fun libraryRailIconKind(collectionType: String?, name: String? = null): String {
+    val loweredName = name?.trim()?.lowercase().orEmpty()
+    if (loweredName.contains("youtube")) return "videos"
+    return when (collectionType?.lowercase()) {
+        "movies" -> "movies"
+        "tvshows" -> "shows"
+        "music" -> "music"
+        "homevideos", "musicvideos" -> "videos"
+        "boxsets" -> "collection"
+        "playlists" -> "playlist"
+        "photos" -> "photos"
+        "books" -> "books"
+        "livetv" -> "live-tv"
+        else -> "folder"
+    }
 }
 
 /**

@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -459,14 +460,69 @@ private fun <T> CatalogChoicePicker(
 
 @Composable
 internal fun CatalogSortPicker(state: CatalogGridState, sort: (String, Boolean) -> Unit, close: () -> Unit) {
-    val options = GridSorts.flatMap { (key, label) ->
-        listOf(
-            Triple(key, false, "$label · Ascending"),
-            Triple(key, true, "$label · Descending")
-        )
+    var descending by remember(state.descending) { mutableStateOf(state.descending) }
+    var orderTouched by remember { mutableStateOf(false) }
+    val selectedIndex = GridSorts.indexOfFirst { it.first == state.sortBy }.coerceAtLeast(0)
+    val first = remember { FocusRequester() }
+    TvSettingsPanel("Sort", close, first) {
+        if (app.pictureshow.core.sortHasDirection(state.sortBy)) {
+            val orderLabel = if (descending) "Descending" else "Ascending"
+            TvSettingsRow(
+                title = "Order",
+                supportingText = null,
+                valueLabel = orderLabel,
+                modifier = Modifier.testTag("sort:direction"),
+                onClick = {
+                    descending = !descending
+                    orderTouched = true
+                    sort(state.sortBy, descending)
+                },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        androidx.tv.material3.Text(
+                            orderLabel,
+                            style = androidx.tv.material3.MaterialTheme.typography.bodyMedium
+                        )
+                        androidx.tv.material3.Icon(
+                            touchActionIcon(if (descending) "arrow-down" else "arrow-up"),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            )
+        }
+        GridSorts.forEachIndexed { index, (key, label) ->
+            val selected = key == state.sortBy
+            TvSettingsRow(
+                title = label,
+                supportingText = null,
+                selected = selected,
+                modifier = (if (index == selectedIndex) Modifier.focusRequester(first) else Modifier)
+                    .testTag("tv-settings:option:$index").semantics { role = Role.RadioButton },
+                onClick = {
+                    val nextDescending = when {
+                        !app.pictureshow.core.sortHasDirection(key) -> false
+                        selected || orderTouched -> descending
+                        else -> app.pictureshow.core.defaultSortDescending(key)
+                    }
+                    sort(key, nextDescending)
+                    close()
+                },
+                trailing = {
+                    androidx.tv.material3.RadioButton(
+                        selected,
+                        onClick = null,
+                        modifier = Modifier.testTag("tv-settings:radio:$index").clearAndSetSemantics {},
+                        colors = androidx.tv.material3.RadioButtonDefaults.colors(
+                            selectedColor = androidx.tv.material3.LocalContentColor.current,
+                            unselectedColor = androidx.tv.material3.LocalContentColor.current
+                        )
+                    )
+                }
+            )
+        }
     }
-    val current = options.firstOrNull { it.first == state.sortBy && it.second == state.descending } ?: options.first()
-    CatalogChoicePicker("Sort", current, options, { it.third }, { sort(it.first, it.second) }, close)
 }
 
 @Composable
