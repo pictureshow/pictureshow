@@ -1457,7 +1457,9 @@ internal fun Pictureshow(
                                 offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
                             },
                             discovery = discoveryRows(screen.item ?: item, discovery),
-                            onDiscovery = { chosen -> openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) } },
+                            onDiscovery = { chosen ->
+                                openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }
+                            },
                             onSubtitleDownload = { subtitleTarget = it },
                             onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
                             onEpisodeShown = vm::episodeShown,

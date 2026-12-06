@@ -300,7 +300,13 @@ internal fun BoxScope.ChapterFrame(title: MediaItem, chapter: ChapterCard, frame
  */
 @Composable
 internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem, chapter: ChapterCard) {
-    val backdropUrl = remember(account.server.url, title.id, title.backdropImageTags, title.parentBackdropItemId, title.parentBackdropImageTags) {
+    val backdropUrl = remember(
+        account.server.url,
+        title.id,
+        title.backdropImageTags,
+        title.parentBackdropItemId,
+        title.parentBackdropImageTags
+    ) {
         chapterFallbackBackdrop(title)?.let { ref -> imageRefUrl(account.server, ref, 480, quality = 80) }
     }
     Box(

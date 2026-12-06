@@ -34,11 +34,8 @@ internal interface CardFrameSource {
     suspend fun resumeFrame(item: MediaItem): ImageBitmap?
 }
 
-internal class CardFrames(
-    private val http: HttpClient,
-    private val account: Account,
-    private val identify: suspend () -> ClientIdentity
-) : CardFrameSource {
+internal class CardFrames(private val http: HttpClient, private val account: Account, private val identify: suspend () -> ClientIdentity) :
+    CardFrameSource {
     private val caches = LinkedHashMap<String, TrickplayCache>(MAX_CACHED_ITEMS, 0.75f, true)
     private var identity: ClientIdentity? = null
 

@@ -44,7 +44,9 @@ internal fun deviceDisplayName(context: android.content.Context): String =
     runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
         .getOrNull()?.takeIf(String::isNotBlank) ?: Build.MODEL
 
-class PictureshowApplication : Application(), SingletonImageLoader.Factory {
+class PictureshowApplication :
+    Application(),
+    SingletonImageLoader.Factory {
     private var serverHeadersStore: ServerHeadersStore? = null
 
     /** AUTH-21: Coil image fetches share the origin-scoped custom HTTP headers interceptor. */
@@ -59,6 +61,7 @@ class PictureshowApplication : Application(), SingletonImageLoader.Factory {
             }
             .build()
     }
+
     /** AUTH-18's away clock, which the touch player also tells about picture-in-picture. */
     internal var relockObserver: ProfileRelockObserver? = null
         private set

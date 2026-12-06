@@ -81,16 +81,16 @@ private data class VersionSpec(
 
 // ISO/IEC 18004 Table 9, Error Correction Level M (15% recovery), Versions 1..10.
 private val VERSION_SPECS = listOf(
-    VersionSpec(version = 1, totalDataBytes = 16, ecBytesPerBlock = 10, group1Blocks = 1, group1DataBytes = 16, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 2, totalDataBytes = 28, ecBytesPerBlock = 16, group1Blocks = 1, group1DataBytes = 28, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 3, totalDataBytes = 44, ecBytesPerBlock = 26, group1Blocks = 1, group1DataBytes = 44, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 4, totalDataBytes = 64, ecBytesPerBlock = 18, group1Blocks = 2, group1DataBytes = 32, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 5, totalDataBytes = 86, ecBytesPerBlock = 24, group1Blocks = 2, group1DataBytes = 43, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 6, totalDataBytes = 108, ecBytesPerBlock = 16, group1Blocks = 4, group1DataBytes = 27, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 7, totalDataBytes = 124, ecBytesPerBlock = 18, group1Blocks = 4, group1DataBytes = 31, group2Blocks = 0, group2DataBytes = 0),
-    VersionSpec(version = 8, totalDataBytes = 154, ecBytesPerBlock = 22, group1Blocks = 2, group1DataBytes = 38, group2Blocks = 2, group2DataBytes = 39),
-    VersionSpec(version = 9, totalDataBytes = 182, ecBytesPerBlock = 22, group1Blocks = 3, group1DataBytes = 36, group2Blocks = 2, group2DataBytes = 37),
-    VersionSpec(version = 10, totalDataBytes = 216, ecBytesPerBlock = 26, group1Blocks = 4, group1DataBytes = 43, group2Blocks = 1, group2DataBytes = 44)
+    VersionSpec(1, 16, 10, 1, 16, 0, 0),
+    VersionSpec(2, 28, 16, 1, 28, 0, 0),
+    VersionSpec(3, 44, 26, 1, 44, 0, 0),
+    VersionSpec(4, 64, 18, 2, 32, 0, 0),
+    VersionSpec(5, 86, 24, 2, 43, 0, 0),
+    VersionSpec(6, 108, 16, 4, 27, 0, 0),
+    VersionSpec(7, 124, 18, 4, 31, 0, 0),
+    VersionSpec(8, 154, 22, 2, 38, 2, 39),
+    VersionSpec(9, 182, 22, 3, 36, 2, 37),
+    VersionSpec(10, 216, 26, 4, 43, 1, 44)
 )
 
 private val ALIGNMENT_CENTERS = arrayOf(

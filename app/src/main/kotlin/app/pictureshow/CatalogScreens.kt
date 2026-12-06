@@ -747,7 +747,7 @@ fun CatalogHome(
                                                         // A library's name sits inside its tile's top edge, so a row peeking at the
                                                         // bottom of the first screen still says what it is (T-15).
                                                         nameInArtwork = row.library,
-                                                        showResumeFrame = row.key == "resume",
+                                                        showResumeFrame = row.key in setOf("resume", "watching"),
                                                         onClick = {
                                                             select(rowIndex, itemIndex)
                                                             onOpen(item)

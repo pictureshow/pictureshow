@@ -90,10 +90,10 @@ internal data class SavedServerHeaders(val names: List<String>, val encryptedVal
 internal val SERVER_HEADERS_PREF = stringPreferencesKey("server_headers_v1")
 internal val serverHeadersJson = Json { ignoreUnknownKeys = true }
 
-internal fun decodeSavedServerHeaders(values: Preferences): Map<String, SavedServerHeaders> =
-    values[SERVER_HEADERS_PREF]?.let { raw ->
-        runCatching { serverHeadersJson.decodeFromString<Map<String, SavedServerHeaders>>(raw) }.getOrNull()
-    }.orEmpty()
+internal fun decodeSavedServerHeaders(values: Preferences): Map<String, SavedServerHeaders> {
+    val raw = values[SERVER_HEADERS_PREF] ?: return emptyMap()
+    return runCatching { serverHeadersJson.decodeFromString<Map<String, SavedServerHeaders>>(raw) }.getOrDefault(emptyMap())
+}
 
 /** Called in the same DataStore transaction as [AccountPersistence.write] when servers are removed. */
 internal fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSnapshot) {
@@ -114,10 +114,8 @@ internal fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSn
  * UI code observes only [headerNames] (never values). Network transports query [headersFor] lock-free via an
  * in-memory snapshot kept synchronized with encrypted DataStore persistence.
  */
-class ServerHeadersStore(
-    private val preferences: DataStore<Preferences>,
-    private val cipher: ServerHeadersCipher = ServerHeadersCipher()
-) : ServerHeadersLookup {
+class ServerHeadersStore(private val preferences: DataStore<Preferences>, private val cipher: ServerHeadersCipher = ServerHeadersCipher()) :
+    ServerHeadersLookup {
     private val writeMutex = Mutex()
     private val loaded = AtomicBoolean(false)
     private val persisted = AtomicReference<Map<String, List<CustomHeader>>>(emptyMap())
