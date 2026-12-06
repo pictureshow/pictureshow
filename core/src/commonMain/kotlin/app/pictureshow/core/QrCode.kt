@@ -17,10 +17,11 @@ fun quickConnectApprovalUrl(serverUrl: String, code: String): String? {
 }
 
 /** CAT-14: normalize the first non-blank transcript returned by Android TV speech recognition, or null if none. */
-fun voiceSearchQuery(results: List<String>?): String? {
-    val first = results.orEmpty().firstNotNullOfOrNull { normalizeSearch(it).takeIf(String::isNotEmpty) }
-    return first
+fun voiceSearchQuery(results: List<String>?): String? = results.orEmpty().firstNotNullOfOrNull { raw ->
+    normalizeSearch(raw.replace(VOICE_WHITESPACE, " ")).takeIf(String::isNotEmpty)
 }
+
+private val VOICE_WHITESPACE = Regex("\\s+")
 
 /** Square binary QR matrix (true = dark module, false = light module), without quiet zone. */
 class QrMatrix(val size: Int, private val modules: BooleanArray) {
@@ -452,22 +453,22 @@ private fun evaluatePenalty(modules: BooleanArray, size: Int): Int {
     return penalty
 }
 
+private const val FINDER_PATTERN_1 = 0b10111010000
+private const val FINDER_PATTERN_2 = 0b00001011101
+
 private fun matchesFinderLikeRow(modules: BooleanArray, size: Int, x: Int, y: Int): Boolean {
-    val row = y * size + x
-    val pat1 = modules[row] && !modules[row + 1] && modules[row + 2] && modules[row + 3] &&
-        modules[row + 4] && !modules[row + 5] && modules[row + 6] &&
-        !modules[row + 7] && !modules[row + 8] && !modules[row + 9] && !modules[row + 10]
-    val pat2 = !modules[row] && !modules[row + 1] && !modules[row + 2] && !modules[row + 3] &&
-        modules[row + 4] && !modules[row + 5] && modules[row + 6] && modules[row + 7] &&
-        modules[row + 8] && !modules[row + 9] && modules[row + 10]
-    return pat1 || pat2
+    var bits = 0
+    val base = y * size + x
+    for (i in 0 until 11) {
+        bits = (bits shl 1) or if (modules[base + i]) 1 else 0
+    }
+    return bits == FINDER_PATTERN_1 || bits == FINDER_PATTERN_2
 }
 
 private fun matchesFinderLikeCol(modules: BooleanArray, size: Int, x: Int, y: Int): Boolean {
-    fun at(offset: Int) = modules[(y + offset) * size + x]
-    val pat1 = at(0) && !at(1) && at(2) && at(3) && at(4) && !at(5) && at(6) &&
-        !at(7) && !at(8) && !at(9) && !at(10)
-    val pat2 = !at(0) && !at(1) && !at(2) && !at(3) && at(4) && !at(5) && at(6) &&
-        at(7) && at(8) && !at(9) && at(10)
-    return pat1 || pat2
+    var bits = 0
+    for (i in 0 until 11) {
+        bits = (bits shl 1) or if (modules[(y + i) * size + x]) 1 else 0
+    }
+    return bits == FINDER_PATTERN_1 || bits == FINDER_PATTERN_2
 }
