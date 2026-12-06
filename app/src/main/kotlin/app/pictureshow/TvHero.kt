@@ -155,7 +155,9 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float) {
     val blur = rememberBlurHash(art.blurHash)
     var loaded by remember { mutableStateOf(false) }
     val shown by animateFloatAsState(if (loaded) 1f else 0f, tween(300), label = "backdrop-load")
-    if (blur != null) {
+    // Under art that is loaded and fully opaque the placeholder can't be seen, and drawing it anyway is one more
+    // screen-sized blend every frame on a TV GPU that is already the bottleneck on Home (Part R, projector framestats).
+    if (blur != null && (shown < 1f || alpha < 1f)) {
         Image(blur, contentDescription = null, contentScale = ContentScale.Crop, alpha = .7f * alpha, modifier = Modifier.fillMaxSize())
     }
     AsyncImage(
