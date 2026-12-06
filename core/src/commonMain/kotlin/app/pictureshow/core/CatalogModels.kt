@@ -11,6 +11,7 @@ data class ItemUserData(
     @SerialName("PlaybackPositionTicks") val playbackPositionTicks: Long = 0,
     @SerialName("Played") val played: Boolean = false,
     @SerialName("IsFavorite") val isFavorite: Boolean = false,
+    @SerialName("PlayCount") val playCount: Int = 0,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
     @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
     /** When this user last played the item; PLAY-31 reads it to find a series' latest choice. */

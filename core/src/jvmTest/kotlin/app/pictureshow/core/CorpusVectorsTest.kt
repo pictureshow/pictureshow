@@ -64,7 +64,9 @@ class CorpusVectorsTest {
                     // TrackListsVectorsTest executes PLAY-08/PLAY-32 uniform track labels and ordering.
                     "track-lists",
                     // PlayerFinishVectorsTest executes PLAY-34 sleep timer and PLAY-35 dialogue boost rules.
-                    "player-finish"
+                    "player-finish",
+                    // PersonalDiscoveryVectorsTest executes HOME-15 personal discovery, search suggestions and music rows.
+                    "personal-discovery"
                 ),
             "control-vectors" to
                 setOf(

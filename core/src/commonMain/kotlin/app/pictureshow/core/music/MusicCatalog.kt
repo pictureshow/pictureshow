@@ -108,6 +108,28 @@ fun musicRecentlyReleasedRequest(library: String, limit: Int = 20) = MusicReques
     )
 )
 
+/** Music Recommended landing: played songs ordered by PlayCount then DatePlayed, to derive top albums and artists. */
+fun musicPlayedSongsRequest(library: String, limit: Int = 100) = MusicRequest(
+    "Items",
+    paged(0, limit) + sorted("PlayCount,DatePlayed", true) + mapOf(
+        "parentId" to library,
+        "recursive" to "true",
+        "includeItemTypes" to "Audio",
+        "filters" to "IsPlayed",
+        "fields" to MUSIC_TRACK_REQUEST_FIELDS
+    )
+)
+
+/** Hydrates album or artist cards by IDs (viewer-scoped via userId), preserving image tags and metadata. */
+fun musicItemsByIdsRequest(ids: List<String>) = MusicRequest(
+    "Items",
+    mapOf(
+        "ids" to ids.filter(String::isNotBlank).distinct().take(MUSIC_ID_BATCH).joinToString(","),
+        "limit" to ids.size.coerceIn(1, MUSIC_ID_BATCH).toString(),
+        "fields" to MUSIC_CARD_FIELDS
+    )
+)
+
 fun musicAlbumTracksRequest(album: String, start: Int = 0, limit: Int = 200) = MusicRequest(
     "Items",
     paged(start, limit) + sorted(TRACK_ORDER, false) +

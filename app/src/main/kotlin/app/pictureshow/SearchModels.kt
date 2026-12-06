@@ -8,13 +8,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
+import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.ItemPage
+import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.SearchKind
 import app.pictureshow.core.SearchService
+import app.pictureshow.core.isMissing
 import app.pictureshow.core.normalizeSearch
+import app.pictureshow.core.searchSuggestionItems
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,6 +38,8 @@ fun assembleSearch(results: Map<SearchKind, ClientResult<ItemPage>>, query: Stri
 data class SearchState(
     val query: String = "",
     val rows: List<HomeRow> = emptyList(),
+    /** Viewer-scoped suggestions shown on empty Search before the viewer types (Part Q). */
+    val suggestions: List<HomeRow> = emptyList(),
     val loading: Boolean = false,
     val completed: Boolean = false,
     val allFailed: Boolean = false,
@@ -47,6 +53,7 @@ class SearchViewModel(private val account: Account, private val session: Catalog
     private val mutableState = MutableStateFlow(SearchState())
     val state = mutableState.asStateFlow()
     private var job: Job? = null
+    private var suggestionsJob: Job? = null
     private var generation = 0
     private var savedQuery: SavedStateHandle? = null
     private var querySomeFailed = false
@@ -70,18 +77,63 @@ class SearchViewModel(private val account: Account, private val session: Catalog
         viewModelScope.launch {
             var revision = session.changes.value.revision
             session.changes.collect { changes ->
+                val updated = changes.usersAfter(revision)
                 mutableState.update {
-                    it.copy(rows = it.rows.map { row -> row.copy(items = row.items.withUserData(changes.usersAfter(revision))) })
+                    it.copy(
+                        rows = it.rows.map { row -> row.copy(items = row.items.withUserData(updated)) },
+                        suggestions = it.suggestions.map { row -> row.copy(items = row.items.withUserData(updated)) }
+                    )
                 }
                 if (changes.revision != revision) {
                     revision = changes.revision
                     refresher.refresh()
+                    loadSuggestions()
                 }
             }
         }
         viewModelScope.launch {
             accounts.snapshots.collect { snapshot ->
                 mutableState.update { it.copy(recent = snapshot.recentSearches[account.key].orEmpty()) }
+            }
+        }
+        loadSuggestions()
+    }
+
+    /** Loads viewer-scoped empty-search suggestions (Up next + popular unwatched picks) without blocking typing. */
+    private fun loadSuggestions() {
+        suggestionsJob?.cancel()
+        suggestionsJob = viewModelScope.launch {
+            coroutineScope {
+                val suggestedDef = async { session.call(account) { suggestions(account, itemTypes = "Movie,Series", limit = 16) } }
+                val popularDef = async {
+                    session.call(account) {
+                        items(
+                            account,
+                            BrowseQuery(
+                                parentId = "",
+                                includeItemTypes = "Movie,Series",
+                                recursive = true,
+                                sortBy = "CommunityRating,DateCreated",
+                                descending = true,
+                                limit = 16,
+                                filters = LibraryFilters(unwatched = true)
+                            )
+                        )
+                    }
+                }
+                val nextUpDef = async { session.call(account) { nextUp(account) } }
+                val suggested = (suggestedDef.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val popular = (popularDef.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val nextUp = (nextUpDef.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                    .filterNot { it.isMissing }
+                    .distinctBy(MediaItem::id)
+                    .take(12)
+                val picks = searchSuggestionItems(suggested, popular, nextUp = emptyList(), limit = 16)
+                val built = buildList {
+                    if (nextUp.isNotEmpty()) add(HomeRow("suggest:nextup", "Up next", nextUp, wide = true))
+                    if (picks.isNotEmpty()) add(HomeRow("suggest:picks", "Suggested for you", picks))
+                }
+                mutableState.update { it.copy(suggestions = built) }
             }
         }
     }

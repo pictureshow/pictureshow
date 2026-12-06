@@ -128,7 +128,8 @@ fun SearchScreen(
     /** A card's art from outside the server (Seerr's TMDB posters); null uses the server's image. */
     artwork: (MediaItem) -> String? = { null }
 ) {
-    val rows = state.rows + extraRows
+    val showingSuggestions = normalizeSearch(state.query).isEmpty() && state.rows.isEmpty()
+    val rows = if (showingSuggestions) state.suggestions else state.rows + extraRows
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val field = remember { FocusRequester() }
     val retry = remember { FocusRequester() }
@@ -229,6 +230,7 @@ fun SearchScreen(
         keyboard?.hide()
         when {
             state.allFailed || state.someFailed -> retry.requestFocus()
+            showingSuggestions && state.recent.isNotEmpty() -> recentFirst.requestFocus()
             rows.isNotEmpty() -> scope.launch { focusRow(0) }
             normalizeSearch(state.query).isEmpty() && state.recent.isNotEmpty() -> recentFirst.requestFocus()
         }
@@ -483,11 +485,24 @@ fun SearchScreen(
                                         .onFocusChanged { if (it.isFocused) headControl = recentFirst }
                                         .staysInRow(index == 0, last = false)
                                         .onPreviewKeyEvent {
-                                            if (it.key == Key.DirectionUp && it.type == KeyEventType.KeyDown) {
-                                                focusField()
-                                                true
-                                            } else {
+                                            if (it.type != KeyEventType.KeyDown) {
                                                 false
+                                            } else {
+                                                when (it.key) {
+                                                    Key.DirectionUp -> {
+                                                        focusField()
+                                                        true
+                                                    }
+
+                                                    Key.DirectionDown -> if (showingSuggestions && rows.isNotEmpty()) {
+                                                        scope.launch { focusRow(0) }
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+
+                                                    else -> false
+                                                }
                                             }
                                         }
                                 ) {
@@ -521,6 +536,27 @@ fun SearchScreen(
                                         !handoff,
                                         { !returning || (restored && !handoff) || interacted }
                                     ).testTag("search:clear").onFocusChanged { if (it.isFocused) headControl = recentFirst }
+                                        .onPreviewKeyEvent {
+                                            if (it.type != KeyEventType.KeyDown) {
+                                                false
+                                            } else {
+                                                when (it.key) {
+                                                    Key.DirectionUp -> {
+                                                        focusField()
+                                                        true
+                                                    }
+
+                                                    Key.DirectionDown -> if (showingSuggestions && rows.isNotEmpty()) {
+                                                        scope.launch { focusRow(0) }
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+
+                                                    else -> false
+                                                }
+                                            }
+                                        }
                                 ) {
                                     Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                         Text("Clear", style = MaterialTheme.typography.labelLarge)
@@ -697,10 +733,12 @@ fun SearchScreen(
                                                                         if (rowIndex ==
                                                                             0
                                                                         ) {
-                                                                            if (state.someFailed || state.allFailed) {
-                                                                                focusInHead(retry)
-                                                                            } else {
-                                                                                focusField()
+                                                                            when {
+                                                                                showingSuggestions && state.recent.isNotEmpty() ->
+                                                                                    focusInHead(recentFirst)
+                                                                                state.someFailed || state.allFailed ->
+                                                                                    focusInHead(retry)
+                                                                                else -> focusField()
                                                                             }
                                                                         } else {
                                                                             scope.launch { focusRow(rowIndex - 1) }
@@ -751,7 +789,7 @@ fun SearchScreen(
     }
     LaunchedEffect(lifecycleState, state.completed, state.allFailed, rows, focusResults) {
         if (lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect
-        if (rows.isNotEmpty() && (!restored || focusResults)) {
+        if (rows.isNotEmpty() && (!showingSuggestions || selected.isNotEmpty()) && (!restored || focusResults)) {
             val focused = if (selected.isNotEmpty() || focusResults) focusRow(returnRowIndex, returnTarget) else true
             focusResults = false
             restored = focused

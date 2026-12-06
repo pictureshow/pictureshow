@@ -3,23 +3,103 @@
  */
 package app.pictureshow
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.pictureshow.core.Account
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.SearchService
+import app.pictureshow.core.Server
+import app.pictureshow.core.User
+import app.pictureshow.core.UserConfigurationService
+import app.pictureshow.core.music.MusicService
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
 import java.lang.reflect.Modifier
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 
 class PersistentIdentityServiceTest {
     /**
-     * CatalogService gives optional reads (trailers, extras, More like this, photos, screensaver art) an empty default.
-     * The app's service must forward each one to the real client; a missed override would quietly show nothing.
+     * Service interfaces give optional reads empty defaults. The app's facade must explicitly override and forward
+     * every method of CatalogService, SearchService, MusicService and UserConfigurationService; a missed override
+     * quietly returns empty in the real app (as Kotlin generates a delegating bridge to `$DefaultImpls` or inherits
+     * a JVM default method).
      */
     @Test
-    fun forwardsEveryCatalogRead() {
+    fun forwardsEveryServiceInterfaceMethodWithoutDefaultFallback() {
+        val interfaces = listOf(
+            CatalogService::class.java,
+            SearchService::class.java,
+            MusicService::class.java,
+            UserConfigurationService::class.java
+        )
         val declared = PersistentIdentityService::class.java.declaredMethods.map { it.name to it.parameterCount }.toSet()
-        val missing = CatalogService::class.java.methods
-            .filter { it.declaringClass == CatalogService::class.java && !it.isSynthetic && !Modifier.isStatic(it.modifiers) }
-            .map { it.name to it.parameterCount }
-            .filterNot { it in declared }
-        assertEquals(emptyList(), missing)
+        val missing = interfaces.flatMap { iface ->
+            iface.methods
+                .filter { it.declaringClass == iface && !it.isSynthetic && !Modifier.isStatic(it.modifiers) }
+                .map { iface.simpleName to (it.name to it.parameterCount) }
+                .filterNot { (_, sig) -> sig in declared }
+        }
+        assertEquals(emptyList(), missing, "PersistentIdentityService must declare every service interface method")
+
+        // When compiled without -Xjvm-default=all, Kotlin generates a bridge in PersistentIdentityService.class that
+        // delegates un-overridden methods to <Interface>$DefaultImpls. Reject any DefaultImpls reference in bytecode.
+        val bytecode = requireNotNull(
+            PersistentIdentityService::class.java.getResourceAsStream("PersistentIdentityService.class")
+        ).readBytes().toString(Charsets.ISO_8859_1)
+        interfaces.forEach { iface ->
+            val marker = "${iface.simpleName}\$DefaultImpls"
+            assertFalse(
+                bytecode.contains(marker),
+                "PersistentIdentityService delegates at least one ${iface.simpleName} method to $marker instead of forwarding it"
+            )
+        }
+    }
+
+    @Test
+    fun forwardsLibraryResumeNextUpAndFavoritePeopleToHttpClient() = runTest {
+        val dir = Files.createTempDirectory("identity-forward").toFile()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val preferences = PreferenceDataStoreFactory.create(scope = scope) { dir.resolve("id.preferences_pb") }
+        val paths = mutableListOf<String>()
+        val http = HttpClient(
+            MockEngine(
+                MockEngineConfig().apply {
+                    dispatcher = StandardTestDispatcher(testScheduler)
+                    addHandler { request ->
+                        paths += request.url.encodedPath
+                        respond("""{"Items":[],"TotalRecordCount":0}""")
+                    }
+                }
+            )
+        )
+        try {
+            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), "Test TV")
+            val account = Account(
+                Server("s", "Test", "https://media.example.test", "12"),
+                User("u", "Viewer"),
+                "token",
+                deviceId = "dev-1"
+            )
+            service.libraryResume(account, "lib-movies")
+            service.libraryNextUp(account, "lib-tv")
+            service.favoritePeople(account, limit = 10)
+
+            assertTrue(paths.any { it.endsWith("/UserItems/Resume") }, "libraryResume must hit /UserItems/Resume: $paths")
+            assertTrue(paths.any { it.endsWith("/Shows/NextUp") }, "libraryNextUp must hit /Shows/NextUp: $paths")
+            assertTrue(paths.any { it.endsWith("/Persons") }, "favoritePeople must hit /Persons: $paths")
+        } finally {
+            scope.cancel()
+            dir.deleteRecursively()
+        }
     }
 }

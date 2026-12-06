@@ -43,7 +43,9 @@ data class HomePreferences(
     val mergeWatching: Boolean = true,
     val hiddenSeries: Set<String> = emptySet(),
     val landing: String = "home",
-    val libraries: Map<String, LibraryDisplay> = emptyMap()
+    val libraries: Map<String, LibraryDisplay> = emptyMap(),
+    /** HOME-15: optional personal Home rows the viewer enabled in the Home editor (off by default). */
+    val optionalRows: Set<String> = emptySet()
 )
 
 /** Null waits or preserves an already consumed landing; "home" consumes a safe fallback. */
@@ -95,7 +97,7 @@ fun customizedHome(rows: List<HomeRow>, preferences: HomePreferences): List<Home
     } else {
         rows.map { if (it.key == "nextup") it.copy(items = next) else it }
     }
-    return prepared.filter { it.key !in preferences.hidden && it.items.isNotEmpty() }
+    return prepared.filter { isHomeRowVisible(it.key, preferences) && it.items.isNotEmpty() }
         .sortedWith(compareBy({ homeRowSlot(it.key, preferences.order).first }, { homeRowSlot(it.key, preferences.order).second }))
 }
 
@@ -119,7 +121,7 @@ fun homeRowsSoFar(rows: List<HomeRow>, pending: Set<String>, preferences: HomePr
         { homeRowSlot(it, preferences.order).second },
         { sourceOrder.indexOf(it) }
     )
-    val first = pending.map(::shownAs).filter { it !in preferences.hidden }.minWithOrNull(placement) ?: return shown
+    val first = pending.map(::shownAs).filter { isHomeRowVisible(it, preferences) }.minWithOrNull(placement) ?: return shown
     return shown.filter { placement.compare(it.key, first) < 0 }
 }
 

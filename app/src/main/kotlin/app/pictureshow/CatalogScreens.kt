@@ -751,53 +751,67 @@ fun CatalogHome(
                                         ) {
                                             itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                                 endCard(itemIndex) { endModifier ->
-                                                    CatalogCard(
-                                                        item = item,
-                                                        account = account,
-                                                        wide = row.wide || row.library || item.type == "Episode",
-                                                        subtitle = homeRowSubtitle(row, item),
-                                                        // A library's name sits inside its tile's top edge, so a row peeking at the
-                                                        // bottom of the first screen still says what it is (T-15).
-                                                        nameInArtwork = row.library,
-                                                        onClick = {
-                                                            select(rowIndex, itemIndex)
-                                                            onOpen(item)
-                                                        },
-                                                        modifier = target(
-                                                            Modifier,
-                                                            restoreAction == null &&
-                                                                row.key == restoreRow?.key &&
-                                                                item.id == restoreItem?.id
-                                                        ).focusRequester(requesters.getValue("${row.key}:${item.id}"))
-                                                            .testTag("home:${row.key}:${item.id}")
-                                                            // HOME-24: Left at a shelf's start opens the rail on Home.
-                                                            .then(if (itemIndex == 0) Modifier.leadsToRail(railHome) else Modifier)
-                                                            .staysInRow(itemIndex == 0, itemIndex == row.items.lastIndex)
-                                                            .then(endModifier)
-                                                            .onFocusChanged {
-                                                                if (it.isFocused) heroState.candidate = item
-                                                                if (it.isFocused) StartupProbe.first("home:first-focus")
-                                                                if (it.isFocused &&
-                                                                    (restored || initialNavigation)
-                                                                ) {
-                                                                    select(rowIndex, itemIndex)
-                                                                }
-                                                            }.onPreviewKeyEvent {
-                                                                if (it.type != KeyEventType.KeyDown) {
-                                                                    false
-                                                                } else if (it.key == Key.DirectionDown) {
-                                                                    moveRow(rowIndex + 1)
-                                                                    true
-                                                                } else if (it.key == Key.DirectionUp) {
-                                                                    // The hero takes no focus: Up from the first shelf
-                                                                    // opens the rail on Search.
-                                                                    moveRow(rowIndex - 1)
-                                                                    true
-                                                                } else {
-                                                                    false
-                                                                }
+                                                    val cardModifier = target(
+                                                        Modifier,
+                                                        restoreAction == null &&
+                                                            row.key == restoreRow?.key &&
+                                                            item.id == restoreItem?.id
+                                                    ).focusRequester(requesters.getValue("${row.key}:${item.id}"))
+                                                        .testTag("home:${row.key}:${item.id}")
+                                                        // HOME-24: Left at a shelf's start opens the rail on Home.
+                                                        .then(if (itemIndex == 0) Modifier.leadsToRail(railHome) else Modifier)
+                                                        .staysInRow(itemIndex == 0, itemIndex == row.items.lastIndex)
+                                                        .then(endModifier)
+                                                        .onFocusChanged {
+                                                            if (it.isFocused) heroState.candidate = item
+                                                            if (it.isFocused) StartupProbe.first("home:first-focus")
+                                                            if (it.isFocused &&
+                                                                (restored || initialNavigation)
+                                                            ) {
+                                                                select(rowIndex, itemIndex)
                                                             }
-                                                    )
+                                                        }.onPreviewKeyEvent {
+                                                            if (it.type != KeyEventType.KeyDown) {
+                                                                false
+                                                            } else if (it.key == Key.DirectionDown) {
+                                                                moveRow(rowIndex + 1)
+                                                                true
+                                                            } else if (it.key == Key.DirectionUp) {
+                                                                // The hero takes no focus: Up from the first shelf
+                                                                // opens the rail on Search.
+                                                                moveRow(rowIndex - 1)
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
+                                                        }
+                                                    if (item.type == "Person") {
+                                                        DetailPersonCard(
+                                                            person = item,
+                                                            account = account,
+                                                            role = row.captions[item.id],
+                                                            onClick = {
+                                                                select(rowIndex, itemIndex)
+                                                                onOpen(item)
+                                                            },
+                                                            modifier = cardModifier
+                                                        )
+                                                    } else {
+                                                        CatalogCard(
+                                                            item = item,
+                                                            account = account,
+                                                            wide = row.wide || row.library || item.type == "Episode",
+                                                            subtitle = homeRowSubtitle(row, item),
+                                                            // A library's name sits inside its tile's top edge, so a row peeking at the
+                                                            // bottom of the first screen still says what it is (T-15).
+                                                            nameInArtwork = row.library,
+                                                            onClick = {
+                                                                select(rowIndex, itemIndex)
+                                                                onOpen(item)
+                                                            },
+                                                            modifier = cardModifier
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

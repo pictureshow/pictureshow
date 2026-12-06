@@ -87,6 +87,35 @@ interface CatalogService {
     /** PHOTO-01: the photos in one folder, in the folder's browse order. */
     suspend fun photos(account: Account, parentId: String, sortBy: String, descending: Boolean): ClientResult<ItemPage> =
         ClientResult.Success(ItemPage())
+
+    /** HOME-15: viewer-scoped movie recommendation rows (`/Movies/Recommendations`). */
+    suspend fun movieRecommendations(
+        account: Account,
+        parentId: String = "",
+        categoryLimit: Int = 4,
+        itemLimit: Int = 12
+    ): ClientResult<List<MovieRecommendation>> = ClientResult.Success(emptyList())
+
+    /** Viewer-scoped library suggestions (`/Items/Suggestions`, e.g. empty Search before typing). */
+    suspend fun suggestions(account: Account, itemTypes: String = "Movie,Series", limit: Int = 16): ClientResult<ItemPage> =
+        ClientResult.Success(ItemPage())
+
+    /** Viewer-scoped watch/favorite history items including People and Genres for personal discovery. */
+    suspend fun historyItems(
+        account: Account,
+        parentId: String = "",
+        includeItemTypes: String,
+        filters: String = "IsPlayed",
+        sortBy: String = "DatePlayed",
+        limit: Int = 24
+    ): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
+
+    /** Viewer-scoped batch item lookup including Genres and People (e.g. hydrating started series). */
+    suspend fun itemsWithPeople(account: Account, ids: List<String>): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
+
+    /** Viewer-scoped Next Up without the default recency cutoff, to find shows started and left. */
+    suspend fun nextUpAll(account: Account, parentId: String = "", limit: Int = 30): ClientResult<ItemPage> =
+        ClientResult.Success(ItemPage())
 }
 
 @kotlinx.serialization.Serializable
@@ -332,6 +361,80 @@ internal class CatalogClient(private val client: HttpClient, private val identit
             "sortBy" to sortBy,
             "sortOrder" to if (descending) "Descending" else "Ascending",
             "limit" to "1000"
+        )
+    )
+
+    override suspend fun movieRecommendations(
+        account: Account,
+        parentId: String,
+        categoryLimit: Int,
+        itemLimit: Int
+    ): ClientResult<List<MovieRecommendation>> = request(
+        account,
+        "Movies/Recommendations",
+        mapOf(
+            "parentId" to parentId.takeIf { it.isNotBlank() },
+            "categoryLimit" to categoryLimit.coerceIn(1, 10).toString(),
+            "itemLimit" to itemLimit.coerceIn(1, 30).toString(),
+            "fields" to CARD_FIELDS
+        )
+    )
+
+    override suspend fun suggestions(account: Account, itemTypes: String, limit: Int): ClientResult<ItemPage> = request(
+        account,
+        "Items/Suggestions",
+        mapOf(
+            "type" to itemTypes,
+            "limit" to limit.coerceIn(1, 50).toString(),
+            "fields" to CARD_FIELDS
+        )
+    )
+
+    override suspend fun historyItems(
+        account: Account,
+        parentId: String,
+        includeItemTypes: String,
+        filters: String,
+        sortBy: String,
+        limit: Int
+    ): ClientResult<ItemPage> = request(
+        account,
+        "Items",
+        mapOf(
+            "parentId" to parentId.takeIf { it.isNotBlank() },
+            "recursive" to "true",
+            "includeItemTypes" to includeItemTypes,
+            "filters" to filters.takeIf { it.isNotBlank() },
+            "sortBy" to sortBy,
+            "sortOrder" to "Descending",
+            "limit" to limit.coerceIn(1, 100).toString(),
+            "fields" to "$CARD_FIELDS,People"
+        )
+    )
+
+    override suspend fun itemsWithPeople(account: Account, ids: List<String>): ClientResult<ItemPage> {
+        val clean = ids.filter(String::isNotBlank).distinct().take(50)
+        if (clean.isEmpty()) return ClientResult.Success(ItemPage())
+        return request(
+            account,
+            "Items",
+            mapOf(
+                "ids" to clean.joinToString(","),
+                "limit" to clean.size.toString(),
+                "fields" to "$CARD_FIELDS,People"
+            )
+        )
+    }
+
+    override suspend fun nextUpAll(account: Account, parentId: String, limit: Int): ClientResult<ItemPage> = request(
+        account,
+        "Shows/NextUp",
+        mapOf(
+            "parentId" to parentId.takeIf { it.isNotBlank() },
+            "nextUpDateCutoff" to "1970-01-01T00:00:00Z",
+            "enableResumable" to "false",
+            "limit" to limit.coerceIn(1, 50).toString(),
+            "fields" to CARD_FIELDS
         )
     )
 

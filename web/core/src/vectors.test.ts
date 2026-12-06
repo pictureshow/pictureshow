@@ -78,6 +78,8 @@ const pendingPortSuites = new Set([
     "track-lists",
     // PLAY-34 sleep timer and PLAY-35 dialogue boost (Android leg 203 Part P): web port owed.
     "player-finish",
+    // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
+    "personal-discovery",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",
