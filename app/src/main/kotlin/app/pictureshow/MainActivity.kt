@@ -103,7 +103,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
-import app.pictureshow.core.serverHost
+import app.pictureshow.core.shortServerHost
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -588,7 +588,7 @@ internal fun Pictureshow(
             ServerDiscoveryPage(modifier = discoveryFocus.container) {
                 Text("Choose a server on your network, or enter an address.")
                 remembered.forEachIndexed { index, server ->
-                    val named = state.snapshot.serverDisplayName(server) ?: serverHost(server.url)
+                    val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
                     val label = if (server == state.snapshot.lastServer) "Sign in to $named" else "$named · remembered"
                     Action(label, initial = index == 0 && state.snapshot.lastServer != null) {
                         nav.navigate(serverRoute("login", server)) {
