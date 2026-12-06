@@ -13,7 +13,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,7 +81,6 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlin.coroutines.resume
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -244,28 +241,12 @@ internal fun PlayerPanelContent(
     content: @Composable () -> Unit
 ) {
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val information = title == "Playback info"
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.widthIn(max = 680.dp).fillMaxWidth(.85f).fillMaxHeight().testTag("player:panel")
                 .then(
                     if (scrollable) {
-                        Modifier.background(
-                            if (information) Color(0xFF10131C) else Color(0xF510131C)
-                        ).onPreviewKeyEvent { event ->
-                            val key = event.nativeKeyEvent
-                            if (information && key.keyCode in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)) {
-                                if (key.action == KeyEvent.ACTION_DOWN) {
-                                    scope.launch {
-                                        scroll.scrollBy(if (key.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 180f else -180f)
-                                    }
-                                }
-                                true
-                            } else {
-                                false
-                            }
-                        }.verticalScroll(scroll).padding(32.dp)
+                        Modifier.background(Color(0xF510131C)).verticalScroll(scroll).padding(32.dp)
                     } else {
                         Modifier
                     }

@@ -118,11 +118,10 @@ class PlaybackFeaturePanelsTest {
             "session",
             listOf("VideoBitrateNotSupported")
         )
-        var closed = false
         compose.setContent {
             PictureshowTheme {
-                PlayerPanelContent("Playback info", true, Modifier.width(600.dp).height(320.dp)) {
-                    PlaybackInformationContent(decision, 1, 2, 4, null) { closed = true }
+                PlayerPanelContent("Playback info", false, Modifier.width(600.dp).height(320.dp)) {
+                    PlaybackInformationContent(decision, 1, 2, 4, null)
                 }
             }
         }
@@ -132,12 +131,35 @@ class PlaybackFeaturePanelsTest {
         compose.onNodeWithText("Audio bitrate: 128 kbps").assertExists()
         compose.onNodeWithText("Quality is capped at 4 Mbps", substring = true).assertExists()
         compose.onNodeWithText("secret", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Close").assertIsFocused()
+        // Side-sheet style drops the redundant Close pill (Back closes) and key hint.
+        compose.onNodeWithText("Close").assertDoesNotExist()
         compose.onNodeWithTag("playback:metadata-note").assertIsNotDisplayed()
         repeat(16) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
         compose.onNodeWithTag("playback:metadata-note").assertIsDisplayed()
         repeat(16) { compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) } }
-        compose.onNodeWithText("Close").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(true, closed) }
+        compose.onNodeWithText("Transcode").assertIsDisplayed()
+    }
+
+    @Test fun infoSheetRendersEngineSwitchAsSheetRowAndTriggersCallback() {
+        val source = MediaSourceInfo(container = "mkv", bitrate = 2_000_000)
+        val decision = PlayDecision("film", source, PlayMethod.DirectPlay, "https://example.test/video.mkv", emptyMap(), "session")
+        var switched: app.pictureshow.core.playback.PlaybackEngineChoice? = null
+        compose.setContent {
+            PictureshowTheme {
+                PlayerPanelContent("Playback info", false, Modifier.width(600.dp).height(420.dp)) {
+                    PlaybackInformationContent(
+                        decision,
+                        -1,
+                        -1,
+                        null,
+                        null,
+                        engineChoice = app.pictureshow.core.playback.PlaybackEngineChoice.Automatic,
+                        onEngine = { switched = it }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("playback:engine-switch").assertIsDisplayed().assertIsFocused().performClick()
+        compose.runOnIdle { assertEquals(app.pictureshow.core.playback.PlaybackEngineChoice.Mpv, switched) }
     }
 }

@@ -93,6 +93,27 @@ class PlayerSubtitleLayoutTest {
         compose.runOnIdle { assertEquals(fullHeight, view.height) }
     }
 
+    @Test
+    fun hidingSubtitlesDuringSeekPreviewPreservesNativeViewAndRestoresVisibility() {
+        val hidden = mutableStateOf(false)
+        compose.setContent { PlayerSubtitles(null, SubtitleAppearance(), overlayTop = null, hidden = hidden.value) }
+        compose.waitForIdle()
+        val view = subtitleView(compose.activity.findViewById(android.R.id.content))!!
+        compose.runOnIdle { assertEquals(View.VISIBLE, view.visibility) }
+        compose.runOnIdle { hidden.value = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertSame(view, subtitleView(compose.activity.findViewById(android.R.id.content)))
+            assertEquals(View.INVISIBLE, view.visibility)
+        }
+        compose.runOnIdle { hidden.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertSame(view, subtitleView(compose.activity.findViewById(android.R.id.content)))
+            assertEquals(View.VISIBLE, view.visibility)
+        }
+    }
+
     private fun subtitleView(view: View): SubtitleView? {
         if (view is SubtitleView) return view
         if (view is ViewGroup) for (index in 0 until view.childCount) subtitleView(view.getChildAt(index))?.let { return it }

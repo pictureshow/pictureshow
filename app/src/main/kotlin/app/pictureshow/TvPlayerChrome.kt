@@ -66,6 +66,9 @@ internal val TV_SHEET_WIDTH = 420.dp
 /** Chapters carry a thumbnail, so their sheet is wider; the rows look the same. */
 internal val TV_CHAPTER_SHEET_WIDTH = 560.dp
 
+/** Playback info carries two-column technical facts on the same side-sheet surface. */
+internal val TV_INFO_SHEET_WIDTH = 480.dp
+
 /** One height for every sheet row, with or without a second line, so a list never looks ragged. */
 internal val TV_SHEET_ROW_HEIGHT = 56.dp
 internal val TV_CHAPTER_ROW_HEIGHT = 72.dp

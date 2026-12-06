@@ -54,14 +54,59 @@ class NextEpisodeCopyTest {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithText("Next episode · 9 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode · Paused · 9 s left").assertIsDisplayed()
     }
 
     @Test fun timeUntilTheEndAlsoNamesItsUnit() {
         compose.setContent {
-            MaterialTheme { NextEpisodeControl(account, next, true, false, true, {}, {}, remainingMs = 9_200) }
+            MaterialTheme { NextEpisodeControl(account, next, true, false, false, {}, {}, remainingMs = 9_200) }
         }
         compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
+    }
+
+    @Test fun pausedPlaybackShowsPausedCountdownAndNeverAutoAdvancesEvenAtEnd() {
+        var plays = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MaterialTheme {
+                NextEpisodeControl(
+                    account = account,
+                    next = next,
+                    eligible = true,
+                    ended = true,
+                    paused = true,
+                    onFocusRemoved = {},
+                    onPlay = { plays++ },
+                    remainingMs = 1_000
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(15_000)
+        compose.onNodeWithText("Next episode · Paused · 1 s left").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, plays) }
+    }
+
+    @Test fun nextUpCardShowsSynopsisRuntimeEndsAtLargeThumbnailAndShortCancelLabel() {
+        val rich = MediaItem(
+            id = "ep2",
+            name = "The Deep",
+            type = "Episode",
+            overview = "A descent into the midnight zone reveals bioluminescent life.",
+            parentIndexNumber = 1,
+            indexNumber = 2,
+            runTimeTicks = 30L * 60L * 10_000_000L
+        )
+        compose.setContent {
+            MaterialTheme {
+                NextEpisodeControl(account, rich, true, false, false, {}, {}, countdownSeconds = 15)
+            }
+        }
+        compose.onNodeWithTag("next:thumb").assertIsDisplayed()
+        compose.onNodeWithTag("next:synopsis").assertIsDisplayed()
+        compose.onNodeWithTag("next:meta").assertIsDisplayed()
+        compose.onNodeWithText("30m · Ends at ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Cancel next episode", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun talkBackHeadingHasTheEpisodeAndNoCountdownWhileAutoplayStaysOff() {

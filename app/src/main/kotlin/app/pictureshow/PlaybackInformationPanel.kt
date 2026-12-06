@@ -5,32 +5,57 @@
 
 package app.pictureshow
 
+import android.view.KeyEvent
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.playback.PlaybackEngine
+import app.pictureshow.core.playback.PlaybackEngineChoice
 import app.pictureshow.core.playback.PlaybackInformation
 import app.pictureshow.core.playback.PlaybackSpeeds
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SpeedChoices(state: PlaybackSpeedState, transcode: Boolean, onSelect: (Float) -> Unit) {
@@ -67,75 +92,174 @@ internal fun PlaybackInformationContent(
     adaptiveNotice: String? = null,
     receiverAudio: Boolean = false,
     /** PLAY-60: this title's engine and the switch, or null where mpv can't play this viewing. */
-    engineChoice: app.pictureshow.core.playback.PlaybackEngineChoice? = null,
-    onEngine: (app.pictureshow.core.playback.PlaybackEngineChoice) -> Unit = {},
-    onClose: () -> Unit
+    engineChoice: PlaybackEngineChoice? = null,
+    onEngine: (PlaybackEngineChoice) -> Unit = {},
+    @Suppress("UNUSED_PARAMETER")
+    onClose: () -> Unit = {}
 ) {
-    val closeFocus = remember { FocusRequester() }
-    Text("Playback info", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-    // Up and Down scroll this panel, so the engine switch sits beside Close where Right reaches it.
-    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Button(onClick = onClose, scale = playerButtonScale(), modifier = Modifier.focusRequester(closeFocus).playerTouchClick(onClose)) {
-            Text("Close")
-        }
-        if (decision != null) {
-            engineChoice?.let { choice ->
-                val next = if (choice == app.pictureshow.core.playback.PlaybackEngineChoice.Mpv) {
-                    app.pictureshow.core.playback.PlaybackEngineChoice.Automatic
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val initialFocus = remember { FocusRequester() }
+    val sheetColor = tvSheetColor()
+    val hasEngineSwitch = decision != null && engineChoice != null
+
+    Column(
+        Modifier
+            .tvSheetSurface(TV_INFO_SHEET_WIDTH)
+            .padding(horizontal = 20.dp, vertical = 28.dp)
+            .focusGroup()
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (key.keyCode in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)) {
+                    if (key.action == KeyEvent.ACTION_DOWN) {
+                        scope.launch {
+                            scroll.scrollBy(if (key.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 180f else -180f)
+                        }
+                    }
+                    true
                 } else {
-                    app.pictureshow.core.playback.PlaybackEngineChoice.Mpv
+                    false
                 }
-                val switch = { onEngine(next) }
-                Button(
-                    onClick = switch,
-                    scale = playerButtonScale(),
-                    modifier = Modifier.testTag("playback:engine-switch").playerTouchClick(switch)
-                ) {
-                    Text(
-                        androidx.compose.ui.res.stringResource(
-                            if (next ==
-                                app.pictureshow.core.playback.PlaybackEngineChoice.Mpv
-                            ) {
-                                R.string.engine_switch_mpv
-                            } else {
-                                R.string.engine_switch_automatic
-                            }
+            }
+            .then(if (!hasEngineSwitch) Modifier.focusRequester(initialFocus).focusable() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "Playback info",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            // The window/pane already names Playback info; keep the visual title consistent with other sheets.
+            modifier = Modifier.padding(start = 12.dp, bottom = 4.dp).clearAndSetSemantics { hideFromAccessibility() }
+        )
+        if (decision != null && engineChoice != null) {
+            val next = if (engineChoice == PlaybackEngineChoice.Mpv) {
+                PlaybackEngineChoice.Automatic
+            } else {
+                PlaybackEngineChoice.Mpv
+            }
+            val switch = { onEngine(next) }
+            TvSheetLinkRow(
+                label = stringResource(
+                    if (next == PlaybackEngineChoice.Mpv) {
+                        R.string.engine_switch_mpv
+                    } else {
+                        R.string.engine_switch_automatic
+                    }
+                ),
+                onClick = switch,
+                modifier = Modifier
+                    .focusRequester(initialFocus)
+                    .testTag("playback:engine-switch")
+                    .playerTouchClick(switch),
+                chevron = false
+            )
+        }
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    val fade = 24.dp.toPx().coerceAtMost(size.height / 2)
+                    if (scroll.canScrollBackward) {
+                        drawRect(
+                            Brush.verticalGradient(listOf(sheetColor, Color.Transparent), endY = fade),
+                            size = Size(size.width, fade)
                         )
+                    }
+                    if (scroll.canScrollForward) {
+                        drawRect(
+                            Brush.verticalGradient(listOf(Color.Transparent, sheetColor), startY = size.height - fade, endY = size.height),
+                            topLeft = Offset(0f, size.height - fade),
+                            size = Size(size.width, fade)
+                        )
+                    }
+                }
+                .verticalScroll(scroll)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (decision == null) {
+                Text(
+                    "Waiting for playback information…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val mpv = decision.engine == PlaybackEngine.Mpv
+                Text(
+                    PlaybackInformation.method(decision),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
+                InformationLine(
+                    stringResource(R.string.engine_title) + ": " +
+                        stringResource(if (mpv) R.string.engine_info_mpv else R.string.engine_info_media3),
+                    modifier = Modifier.testTag("playback:engine")
+                )
+                if (mpv) {
+                    Text(
+                        stringResource(R.string.engine_mpv_missing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                val tracks = rememberReceivedTracks(player)
+                val sections = playbackInformationSections(
+                    decision, audioIndex, subtitleIndex, qualityMbps, tracks, tuning, activeBitrate, adaptiveNotice, receiverAudio
+                )
+                sections.forEach { section ->
+                    InformationSection(section.title) {
+                        section.lines.forEach { line ->
+                            if (section.reasons) {
+                                Text(
+                                    line,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            } else {
+                                InformationLine(line)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    PLAYBACK_INFORMATION_NOTE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp).testTag("playback:metadata-note")
+                )
             }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) { closeFocus.requestFocus() }
-    if (decision == null) {
-        Text("Waiting for playback information…")
-        return
+    LaunchedEffect(hasEngineSwitch) {
+        withFrameNanos { }
+        initialFocus.requestFocus()
     }
-    Text(PlaybackInformation.method(decision), style = MaterialTheme.typography.titleMedium)
-    val mpv = decision.engine == app.pictureshow.core.playback.PlaybackEngine.Mpv
-    Text(
-        androidx.compose.ui.res.stringResource(R.string.engine_title) + ": " +
-            androidx.compose.ui.res.stringResource(if (mpv) R.string.engine_info_mpv else R.string.engine_info_media3),
-        modifier = Modifier.testTag("playback:engine")
-    )
-    if (mpv) Text(androidx.compose.ui.res.stringResource(R.string.engine_mpv_missing), style = MaterialTheme.typography.bodySmall)
-    Text("↑ / ↓ scroll · Back closes", style = MaterialTheme.typography.labelMedium)
-    val tracks = rememberReceivedTracks(player)
-    val sections = playbackInformationSections(
-        decision, audioIndex, subtitleIndex, qualityMbps, tracks, tuning, activeBitrate, adaptiveNotice, receiverAudio
-    )
-    sections.forEach { section ->
-        InformationSection(section.title) {
-            section.lines.forEach { line ->
-                if (section.reasons) Text(line, style = MaterialTheme.typography.bodyMedium) else Text(line)
-            }
-        }
+}
+
+@Composable
+private fun InformationLine(line: String, modifier: Modifier = Modifier) {
+    val cut = line.indexOf(": ")
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val valueColor = MaterialTheme.colorScheme.onSurface
+    if (cut > 0) {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = labelColor)) {
+                    append(line.substring(0, cut + 2))
+                }
+                withStyle(SpanStyle(color = valueColor, fontWeight = FontWeight.Medium)) {
+                    append(line.substring(cut + 2))
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = modifier
+        )
+    } else {
+        Text(line, style = MaterialTheme.typography.bodyMedium, color = valueColor, modifier = modifier)
     }
-    Text(
-        PLAYBACK_INFORMATION_NOTE,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag("playback:metadata-note")
-    )
 }
 
 internal const val PLAYBACK_INFORMATION_NOTE =
@@ -251,12 +375,12 @@ internal fun rememberReceivedTracks(player: Player?): Tracks {
 
 @Composable
 private fun InformationSection(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp).semantics { heading() }
+            modifier = Modifier.padding(bottom = 2.dp).semantics { heading() }
         )
         content()
     }

@@ -68,8 +68,11 @@ import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.SegmentType
 import app.pictureshow.core.activeSegment
 import app.pictureshow.core.chapterImageUrl
+import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.imageUrl
 import app.pictureshow.core.nextEpisodeCountdownProgress
+import app.pictureshow.core.playback.SeekSteps
+import app.pictureshow.core.runtimeLabel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -249,7 +252,8 @@ internal fun NextEpisodeControl(
     card: (@Composable (Long, () -> Unit, () -> Unit) -> Unit)? = null,
     /** PLAY-30: when the countdown would start the next episode by itself, ask first if the viewer has been away. */
     stillWatching: app.pictureshow.core.playback.StillWatching = app.pictureshow.core.playback.StillWatching.Off,
-    stillWatchingPrompt: (@Composable (() -> Unit, () -> Unit) -> Unit)? = null
+    stillWatchingPrompt: (@Composable (() -> Unit, () -> Unit) -> Unit)? = null,
+    playbackSpeed: Float = 1f
 ) {
     var cancelled by remember(next.id) { mutableStateOf(false) }
     var asking by remember(next.id) { mutableStateOf(false) }
@@ -262,7 +266,7 @@ internal fun NextEpisodeControl(
     LaunchedEffect(eligible) { if (!eligible) remaining = countdownSeconds }
     LaunchedEffect(eligible, ended, paused, cancelled, untilEnd, autoPlay, asking) {
         if (!autoPlay || (!eligible && !ended) || cancelled || played || asking) return@LaunchedEffect
-        if (!ended && (paused || untilEnd)) return@LaunchedEffect
+        if (paused || (!ended && untilEnd)) return@LaunchedEffect
         while (!ended && remaining > 0) {
             delay(1_000)
             remaining--
@@ -331,31 +335,50 @@ internal fun NextEpisodeControl(
             }
             val currentRemainingMs = remainingMs ?: (remaining * 1_000L)
             val ringProgress = nextEpisodeCountdownProgress(currentRemainingMs, totalWindowMs)
+            val nextRuntimeMs = displayRuntimeMillis(next.runTimeTicks?.div(10_000) ?: 0L)
+            val runtimeText = runtimeLabel(next.runTimeTicks).takeIf(String::isNotBlank)
+            val clock = liveTime()
+            val endsAtText = nextRuntimeMs?.let { runtime ->
+                SeekSteps.endsAtEpochMs(System.currentTimeMillis(), 0L, runtime, playbackSpeed.toDouble())?.let { epoch ->
+                    "Ends at ${clock.clock(epoch)}"
+                }
+            }
+            val metaLine = listOfNotNull(runtimeText, endsAtText).joinToString(" · ")
+            val synopsis = next.overview?.trim()?.takeIf(String::isNotEmpty)
+            val nextCode = app.pictureshow.core.episodeCode(next)
+            val episodeHeading = if (next.indexNumber != null && nextCode != null) {
+                "$nextCode · ${next.name}"
+            } else {
+                next.name
+            }
+            val cardWidth = if (compact) 520.dp else 568.dp
+            val thumbWidth = if (compact) 184.dp else 224.dp
+            val thumbHeight = if (compact) 104.dp else 126.dp
+            val thumbUrl = imageUrl(account.server, next, 480, wide = true)
             Column(
                 Modifier
-                    .width(420.dp)
-                    .background(Color(0xF0121622), shape)
+                    .width(cardWidth)
+                    .background(Color(0xF0141824), shape)
                     .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
                     .padding(16.dp)
+                    .testTag("next:card")
                     .onFocusChanged { focused = it.hasFocus }
                     .focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    val thumbWidth = if (compact) 112.dp else 148.dp
-                    val thumbHeight = if (compact) 63.dp else 83.dp
-                    val thumbUrl = imageUrl(account.server, next, 320, wide = true)
                     if (thumbUrl != null || showCountdown) {
                         Box(
                             Modifier
                                 .width(thumbWidth)
                                 .height(thumbHeight)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF1D2333)),
+                                .background(Color(0xFF1D2333))
+                                .testTag("next:thumb"),
                             contentAlignment = Alignment.Center
                         ) {
                             thumbUrl?.let { url ->
@@ -367,13 +390,13 @@ internal fun NextEpisodeControl(
                                 )
                             }
                             if (showCountdown) {
-                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (paused) 0.52f else 0.36f)))
                                 Box(
-                                    Modifier.size(46.dp).testTag("next:countdown-ring"),
+                                    Modifier.size(52.dp).testTag("next:countdown-ring"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-                                        val stroke = 3.dp.toPx()
+                                        val stroke = 3.5.dp.toPx()
                                         drawCircle(Color(0xCC0D111C))
                                         drawArc(
                                             color = Color.White.copy(alpha = 0.25f),
@@ -383,7 +406,7 @@ internal fun NextEpisodeControl(
                                             style = Stroke(width = stroke)
                                         )
                                         drawArc(
-                                            color = Color(0xFFB8C4FF),
+                                            color = if (paused) Color(0xFF9AA3B8) else Color(0xFFB8C4FF),
                                             startAngle = -90f,
                                             sweepAngle = 360f * ringProgress,
                                             useCenter = false,
@@ -391,9 +414,9 @@ internal fun NextEpisodeControl(
                                         )
                                     }
                                     Text(
-                                        "${seconds}s",
+                                        if (paused) "❚❚" else "${seconds}s",
                                         color = Color.White,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.clearAndSetSemantics {}
                                     )
@@ -403,7 +426,11 @@ internal fun NextEpisodeControl(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            if (showCountdown) "Next episode · $seconds s left" else "Next episode",
+                            when {
+                                showCountdown && paused -> "Next episode · Paused · $seconds s left"
+                                showCountdown -> "Next episode · $seconds s left"
+                                else -> "Next episode"
+                            },
                             modifier = if (showCountdown) {
                                 Modifier.semantics { heading() }
                             } else {
@@ -413,25 +440,37 @@ internal fun NextEpisodeControl(
                                     contentDescription = "Next episode, ${catalogAnnouncement(next)}"
                                 }
                             },
-                            color = Color(0xFFD0D5E2),
+                            color = if (showCountdown && paused) Color(0xFFB0B8CC) else Color(0xFFD0D5E2),
                             style = MaterialTheme.typography.labelLarge
                         )
-                        val nextCode = app.pictureshow.core.episodeCode(next)
-                        if (next.indexNumber != null && nextCode != null) {
-                            Text(
-                                nextCode,
-                                color = Color(0xFFB0B8CC),
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.clearAndSetSemantics {}
-                            )
-                        }
                         Text(
-                            next.name,
+                            episodeHeading,
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (synopsis != null) {
+                            Text(
+                                synopsis,
+                                color = Color(0xFFC4CBDA),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = if (compact) 2 else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("next:synopsis")
+                            )
+                        }
+                        if (metaLine.isNotEmpty()) {
+                            Text(
+                                metaLine,
+                                color = Color(0xFFAAB3C6),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp).testTag("next:meta")
+                            )
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -460,7 +499,7 @@ internal fun NextEpisodeControl(
                             }
                         },
                         modifier = Modifier.testTag("next:cancel")
-                    ) { Text("Cancel next episode") }
+                    ) { Text("Cancel") }
                 }
             }
         }

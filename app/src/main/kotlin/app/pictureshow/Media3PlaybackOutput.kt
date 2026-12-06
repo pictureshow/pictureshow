@@ -223,6 +223,7 @@ internal class Media3PlaybackOutput(
     private var mediaSession: PlaybackMediaSession.Handle? = null
     private var subtitleServerStartMs = 0L
     private var physicalEnd: PhysicalPlaybackEnd? = null
+    private var deferredMkvCues: DeferredMkvCues? = null
     var passthroughEnabled: Boolean = true
     val subtitleDelayMs: Int get() = subtitleDelay.milliseconds
 
@@ -351,10 +352,28 @@ internal class Media3PlaybackOutput(
         } else {
             dataSources
         }
+        val mkvCues = if (!decision.isLive && decision.method != PlayMethod.Transcode && progressive) {
+            DeferredMkvCues(
+                mediaUri = requireNotNull(media.localConfiguration).uri,
+                cacheKey = "${server.id}:${decision.mediaSourceId}",
+                startPositionMs = positionMs,
+                dataSourceFactory = sourceData,
+                diagnostic = { PlaybackDiagnostics.write(decision, "mkv-cues", it) }
+            )
+        } else {
+            null
+        }
+        deferredMkvCues = mkvCues
+        val baseExtractors = DefaultExtractorsFactory().apply {
+            if (mkvCues?.disableStartupCueSeek == true) {
+                setMatroskaExtractorFlags(androidx.media3.extractor.mkv.MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
+            }
+        }
+        val wrappedExtractors = mkvCues?.wrapExtractors(baseExtractors) ?: baseExtractors
         val extractors = if (videoClock) {
             VideoClockExtractorsFactory { PlaybackDiagnostics.write(decision, "video-clock", it) }
         } else {
-            if (detector != null) VideoTailExtractorsFactory(videoTail) else DefaultExtractorsFactory()
+            if (detector != null) VideoTailExtractorsFactory(videoTail, wrappedExtractors) else wrappedExtractors
         }
         val sourceFactory = DefaultMediaSourceFactory(context, extractors)
             .setDataSourceFactory(detector?.sourceFactory(primaryDataSources) ?: primaryDataSources)
@@ -397,6 +416,8 @@ internal class Media3PlaybackOutput(
                 .setSeekForwardIncrementMs(10_000)
                 .build()
         } catch (failure: Throwable) {
+            deferredMkvCues?.cancel()
+            deferredMkvCues = null
             playbackThread.abortConstruction()
             playback = null
             throw failure
@@ -529,6 +550,7 @@ internal class Media3PlaybackOutput(
                     )
                     if (!initialReady) {
                         initialReady = true
+                        mkvCues?.onFirstReady()
                         // Stop the loader immediately, before a zero-reset source can keep playing.
                         // stop() retains playWhenReady so recovery preserves the viewer's pause intent.
                         if (!startPositionApplied(readyTargetMs, readyPosition.milliseconds)) {
@@ -924,6 +946,8 @@ internal class Media3PlaybackOutput(
         loadDiagnostics = null
         physicalEnd?.invalidate()
         physicalEnd = null
+        deferredMkvCues?.cancel()
+        deferredMkvCues = null
         mpv?.let { engine ->
             val exposed = mutablePlayer.value
             saved = position()
