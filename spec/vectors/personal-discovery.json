@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "suite": "personal-discovery",
+  "cases": [
+    {
+      "id": "optional-home-row-off-by-default",
+      "operation": "home-row-visible",
+      "input": {
+        "key": "personal:because-you-watched",
+        "preferences": {}
+      },
+      "expected": false
+    },
+    {
+      "id": "optional-home-row-on-when-enabled",
+      "operation": "home-row-visible",
+      "input": {
+        "key": "personal:people",
+        "preferences": {
+          "optionalRows": ["personal:people"]
+        }
+      },
+      "expected": true
+    },
+    {
+      "id": "optional-home-row-hidden-beats-enabled",
+      "operation": "home-row-visible",
+      "input": {
+        "key": "personal:people",
+        "preferences": {
+          "optionalRows": ["personal:people"],
+          "hidden": ["personal:people"]
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "builtin-home-row-visible-by-default",
+      "operation": "home-row-visible",
+      "input": {
+        "key": "latest:movies",
+        "preferences": {}
+      },
+      "expected": true
+    },
+    {
+      "id": "toggle-optional-row-on-and-off",
+      "operation": "toggle-home-row",
+      "input": {
+        "key": "personal:top-genres",
+        "preferences": {
+          "hidden": ["personal:top-genres"]
+        }
+      },
+      "expected": {
+        "visible": true,
+        "optionalRows": ["personal:top-genres"],
+        "hidden": []
+      }
+    },
+    {
+      "id": "toggle-enabled-optional-row-off",
+      "operation": "toggle-home-row",
+      "input": {
+        "key": "personal:top-genres",
+        "preferences": {
+          "optionalRows": ["personal:top-genres"]
+        }
+      },
+      "expected": {
+        "visible": false,
+        "optionalRows": [],
+        "hidden": ["personal:top-genres"]
+      }
+    },
+    {
+      "id": "movie-rec-title-recently-played",
+      "operation": "movie-recommendation-title",
+      "input": {
+        "type": "SimilarToRecentlyPlayed",
+        "baseline": "2046"
+      },
+      "expected": "Because you watched 2046"
+    },
+    {
+      "id": "movie-rec-title-liked-item",
+      "operation": "movie-recommendation-title",
+      "input": {
+        "type": "SimilarToLikedItem",
+        "baseline": "Spirited Away"
+      },
+      "expected": "Because you liked Spirited Away"
+    },
+    {
+      "id": "movie-rec-title-director",
+      "operation": "movie-recommendation-title",
+      "input": {
+        "type": "HasDirectorFromRecentlyPlayed",
+        "baseline": "Wong Kar-wai"
+      },
+      "expected": "Directed by Wong Kar-wai"
+    },
+    {
+      "id": "movie-rec-title-actor",
+      "operation": "movie-recommendation-title",
+      "input": {
+        "type": "HasLikedActor",
+        "baseline": "Tony Leung"
+      },
+      "expected": "Starring Tony Leung"
+    },
+    {
+      "id": "movie-rec-title-blank-baseline",
+      "operation": "movie-recommendation-title",
+      "input": {
+        "type": "SimilarToRecentlyPlayed",
+        "baseline": "   "
+      },
+      "expected": "Recommended for you"
+    },
+    {
+      "id": "movie-rec-rows-dedup-and-skip-missing",
+      "operation": "movie-recommendation-rows",
+      "input": {
+        "maxRows": 2,
+        "maxItems": 12,
+        "recommendations": [
+          {
+            "RecommendationType": "SimilarToRecentlyPlayed",
+            "BaselineItemName": "2046",
+            "Items": [
+              { "Id": "m1", "Name": "In the Mood for Love", "Type": "Movie" },
+              { "Id": "m-miss", "Name": "Missing", "Type": "Movie", "LocationType": "Virtual" },
+              { "Id": "m2", "Name": "Chungking Express", "Type": "Movie" }
+            ]
+          },
+          {
+            "RecommendationType": "SimilarToLikedItem",
+            "BaselineItemName": "Empty",
+            "Items": [
+              { "Id": "m1", "Name": "In the Mood for Love", "Type": "Movie" }
+            ]
+          },
+          {
+            "RecommendationType": "HasDirectorFromRecentlyPlayed",
+            "BaselineItemName": "Wong Kar-wai",
+            "Items": [
+              { "Id": "m2", "Name": "Chungking Express", "Type": "Movie" },
+              { "Id": "m3", "Name": "Happy Together", "Type": "Movie" }
+            ]
+          }
+        ]
+      },
+      "expected": [
+        { "key": "rec:because:0", "title": "Because you watched 2046", "ids": ["m1", "m2"] },
+        { "key": "rec:because:1", "title": "Directed by Wong Kar-wai", "ids": ["m3"] }
+      ]
+    },
+    {
+      "id": "top-genres-ranks-by-distinct-title-frequency",
+      "operation": "top-genres",
+      "input": {
+        "limit": 2,
+        "history": [
+          { "Id": "a", "Name": "A", "Genres": ["Drama", "Sci-Fi"] },
+          { "Id": "a", "Name": "A dup", "Genres": ["Sci-Fi", "Sci-Fi"] },
+          { "Id": "b", "Name": "B", "Genres": ["Comedy", "Drama"] },
+          { "Id": "c", "Name": "C", "Genres": ["Animation", "Comedy"] },
+          { "Id": "d", "Name": "D", "Genres": ["drama"] }
+        ]
+      },
+      "expected": ["Drama", "Comedy"]
+    },
+    {
+      "id": "unwatched-genre-picks-excludes-played-resumed-missing-and-excluded",
+      "operation": "unwatched-genre-picks",
+      "input": {
+        "excludeIds": ["m-ex"],
+        "items": [
+          { "Id": "m1", "Name": "Unwatched", "Type": "Movie" },
+          { "Id": "m2", "Name": "Played", "Type": "Movie", "UserData": { "Played": true } },
+          { "Id": "m3", "Name": "Resumable", "Type": "Movie", "UserData": { "PlaybackPositionTicks": 5000 } },
+          { "Id": "m4", "Name": "Missing", "Type": "Movie", "LocationType": "Virtual" },
+          { "Id": "m-ex", "Name": "Excluded", "Type": "Movie" },
+          { "Id": "m5", "Name": "Also Unwatched", "Type": "Movie" }
+        ]
+      },
+      "expected": ["m1", "m5"]
+    },
+    {
+      "id": "continue-series-ids-skips-active-resume-and-hidden",
+      "operation": "continue-series-ids",
+      "input": {
+        "nextUp": [
+          { "Id": "e1", "Type": "Episode", "SeriesId": "s-resume" },
+          { "Id": "e2", "Type": "Episode", "SeriesId": "s-hidden" },
+          { "Id": "e3", "Type": "Episode", "SeriesId": "s-left-1" }
+        ],
+        "playedEpisodes": [
+          { "Id": "e4", "Type": "Episode", "SeriesId": "s-left-1" },
+          { "Id": "e5", "Type": "Episode", "SeriesId": "s-left-2" }
+        ],
+        "resume": [
+          { "Id": "e6", "Type": "Episode", "SeriesId": "s-resume" }
+        ],
+        "hiddenSeries": ["s-hidden"]
+      },
+      "expected": ["s-left-1", "s-left-2"]
+    },
+    {
+      "id": "continue-series-items-prefers-progress-and-skips-finished",
+      "operation": "continue-series-items",
+      "input": {
+        "activeResumeSeriesIds": ["s-active"],
+        "series": [
+          { "Id": "s-zero", "Name": "Zero Pct", "Type": "Series", "UserData": { "PlayedPercentage": 0.0, "UnplayedItemCount": 10 } },
+          { "Id": "s-done", "Name": "Done", "Type": "Series", "UserData": { "Played": true, "UnplayedItemCount": 0 } },
+          { "Id": "s-active", "Name": "Active", "Type": "Series", "UserData": { "PlayedPercentage": 40.0, "UnplayedItemCount": 3 } },
+          { "Id": "s-partial", "Name": "Partial", "Type": "Series", "UserData": { "PlayedPercentage": 12.5, "UnplayedItemCount": 7 } }
+        ]
+      },
+      "expected": ["s-partial", "s-zero"]
+    },
+    {
+      "id": "top-cast-ranks-by-appearances-then-headshot-then-role",
+      "operation": "top-cast",
+      "input": {
+        "limit": 4,
+        "history": [
+          {
+            "Id": "m1",
+            "Name": "2046",
+            "People": [
+              { "Id": "p-noimg", "Name": "No Photo", "Type": "Actor" },
+              { "Id": "p-dir", "Name": "Wong Kar-wai", "Type": "Director", "PrimaryImageTag": "t-dir" },
+              { "Id": "p-star", "Name": "Tony Leung", "Type": "Actor", "PrimaryImageTag": "t-star" }
+            ]
+          },
+          {
+            "Id": "m2",
+            "Name": "In the Mood for Love",
+            "People": [
+              { "Id": "p-star", "Name": "Tony Leung", "Type": "Actor", "PrimaryImageTag": "t-star" },
+              { "Id": "p-writer", "Name": "Writer Person", "Type": "Writer", "PrimaryImageTag": "t-w" }
+            ]
+          }
+        ]
+      },
+      "expected": [
+        { "id": "p-star", "name": "Tony Leung", "caption": "2 titles", "hasImage": true },
+        { "id": "p-dir", "name": "Wong Kar-wai", "caption": "In 2046", "hasImage": true },
+        { "id": "p-writer", "name": "Writer Person", "caption": "In In the Mood for Love", "hasImage": true },
+        { "id": "p-noimg", "name": "No Photo", "caption": "In 2046", "hasImage": false }
+      ]
+    },
+    {
+      "id": "search-suggestions-merges-unwatched-and-deduplicates",
+      "operation": "search-suggestions",
+      "input": {
+        "suggestions": [
+          { "Id": "s1", "Name": "Howl's Moving Castle", "Type": "Movie" },
+          { "Id": "s2", "Name": "Already Watched", "Type": "Movie", "UserData": { "Played": true } }
+        ],
+        "popularUnwatched": [
+          { "Id": "s1-dup", "Name": "howl's moving castle", "Type": "Movie" },
+          { "Id": "s3", "Name": "Spirited Away", "Type": "Movie" }
+        ],
+        "nextUp": [
+          { "Id": "n1", "Name": "Episode 1", "Type": "Episode" }
+        ]
+      },
+      "expected": ["s1", "s3"]
+    },
+    {
+      "id": "search-suggestions-falls-back-to-next-up",
+      "operation": "search-suggestions",
+      "input": {
+        "suggestions": [],
+        "popularUnwatched": [],
+        "nextUp": [
+          { "Id": "n1", "Name": "Episode 1", "Type": "Episode" },
+          { "Id": "n2", "Name": "Virtual", "Type": "Episode", "LocationType": "Virtual" }
+        ]
+      },
+      "expected": ["n1"]
+    },
+    {
+      "id": "music-most-played-albums-aggregates-song-play-counts",
+      "operation": "music-most-played-albums",
+      "input": {
+        "tracks": [
+          { "Id": "t1", "Type": "Audio", "AlbumId": "alb-a", "UserData": { "PlayCount": 2 } },
+          { "Id": "t2", "Type": "Audio", "AlbumId": "alb-b", "UserData": { "PlayCount": 5 } },
+          { "Id": "t3", "Type": "Audio", "AlbumId": "alb-a", "UserData": { "PlayCount": 4 } }
+        ]
+      },
+      "expected": ["alb-a", "alb-b"]
+    },
+    {
+      "id": "music-most-played-artists-aggregates-album-artists-with-fallback",
+      "operation": "music-most-played-artists",
+      "input": {
+        "tracks": [
+          { "Id": "t1", "Type": "Audio", "AlbumArtists": [{ "Id": "art-1", "Name": "Linda" }], "UserData": { "PlayCount": 1 } },
+          { "Id": "t2", "Type": "Audio", "ArtistItems": [{ "Id": "art-2", "Name": "Pinegrove" }], "UserData": { "PlayCount": 3 } },
+          { "Id": "t3", "Type": "Audio", "AlbumArtists": [{ "Id": "art-1", "Name": "Linda" }], "UserData": { "PlayCount": 4 } }
+        ]
+      },
+      "expected": ["art-1", "art-2"]
+    },
+    {
+      "id": "music-instant-mix-seed-priority",
+      "operation": "music-instant-mix-seed",
+      "input": {
+        "played": [],
+        "favorites": [{ "Id": "fav-1", "Name": "Fav Track", "Type": "Audio" }],
+        "recentAlbums": [{ "Id": "rec-1", "Name": "Recent Album", "Type": "MusicAlbum" }]
+      },
+      "expected": "fav-1"
+    }
+  ]
+}

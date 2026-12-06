@@ -124,7 +124,9 @@ class ReferenceParityVectorsTest {
                         // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
                         "detail-family",
                         // TrackListsVectorsTest executes PLAY-08 uniform track labels and subtitle ordering.
-                        "track-lists"
+                        "track-lists",
+                        // PersonalDiscoveryVectorsTest executes HOME-15 personal discovery, search suggestions and music rows.
+                        "personal-discovery"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"

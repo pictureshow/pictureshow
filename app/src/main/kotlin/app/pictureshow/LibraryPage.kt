@@ -64,6 +64,10 @@ import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.libraryTabs
+import app.pictureshow.core.topCastFromHistory
+import app.pictureshow.core.topGenresFromHistory
+import app.pictureshow.core.unwatchedGenrePicks
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -72,6 +76,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
@@ -156,7 +161,12 @@ private const val GENRE_CAP = 600
 /** State for the Movies / TV Shows Recommended tab (View 04 / BROWSE-08). */
 data class RecommendedLibraryState(val rows: List<HomeRow> = emptyList(), val loading: Boolean = true, val error: String? = null)
 
-/** Loads library-scoped Continue watching, Next up (for TV), Recently added, Recently released and Top rated shelves. */
+/**
+ * Loads library-scoped Recommended shelves (BROWSE-08, HOME-15): Continue watching, Next up / Continue this series
+ * (TV), "Because you watched X", Recently added, unwatched top-genre picks, Cast you watch, Recently released and Top
+ * rated. Every shelf loads on its own in parallel and paints top-down as soon as ready, so no slow row blocks the
+ * first screen.
+ */
 class RecommendedLibraryViewModel(val account: Account, private val library: MediaItem, private val session: CatalogSession) :
     ViewModel() {
     private val mutableState = MutableStateFlow(RecommendedLibraryState())
@@ -189,79 +199,223 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
 
     private fun load(silent: Boolean = false) {
         job?.cancel()
-        if (!silent || state.value.rows.isEmpty()) {
+        val progressive = !silent || state.value.rows.isEmpty()
+        if (progressive) {
             mutableState.update { it.copy(loading = it.rows.isEmpty(), error = null) }
         }
         val isTv = library.collectionType == "tvshows"
         val itemType = if (isTv) "Series" else "Movie"
         job = viewModelScope.launch {
             coroutineScope {
-                val resumeDeferred = async { session.call(account) { libraryResume(account, library.id) } }
-                val nextUpDeferred = if (isTv) async { session.call(account) { libraryNextUp(account, library.id) } } else null
-                val addedDeferred = async {
-                    session.call(account) {
-                        items(
-                            account,
-                            BrowseQuery(
-                                library.id,
-                                includeItemTypes = itemType,
-                                recursive = true,
-                                sortBy = "DateCreated",
-                                descending = true,
-                                limit = 20
-                            )
+                val historyDeferred = async { collectViewerHistoryWithMetadata(account, session, library.id, isTv) }
+
+                val slots: List<Deferred<ClientResult<List<HomeRow>>>> = buildList {
+                    add(
+                        async {
+                            when (val r = session.call(account) { libraryResume(account, library.id) }) {
+                                is ClientResult.Failure -> r
+                                is ClientResult.Success -> ClientResult.Success(
+                                    r.value.items.takeIf { it.isNotEmpty() }
+                                        ?.let { listOf(HomeRow("rec:resume", "Continue watching", it, wide = true)) }
+                                        .orEmpty()
+                                )
+                            }
+                        }
+                    )
+                    if (isTv) {
+                        add(
+                            async {
+                                when (val r = session.call(account) { libraryNextUp(account, library.id) }) {
+                                    is ClientResult.Failure -> r
+                                    is ClientResult.Success -> ClientResult.Success(
+                                        r.value.items.takeIf { it.isNotEmpty() }
+                                            ?.let { listOf(HomeRow("rec:nextup", "Next up", it, wide = true)) }
+                                            .orEmpty()
+                                    )
+                                }
+                            }
                         )
                     }
-                }
-                val releasedDeferred = async {
-                    session.call(account) {
-                        items(
-                            account,
-                            BrowseQuery(
-                                library.id,
-                                includeItemTypes = itemType,
-                                recursive = true,
-                                sortBy = "PremiereDate",
-                                descending = true,
-                                limit = 20
-                            )
+                    add(
+                        async {
+                            if (isTv) {
+                                loadTvBecauseYouWatchedRows(account, session, library.id, keyPrefix = "rec:because", maxRows = 2)
+                            } else {
+                                loadMovieBecauseYouWatchedRows(account, session, library.id, keyPrefix = "rec:because", maxRows = 2)
+                            }
+                        }
+                    )
+                    if (isTv) {
+                        add(
+                            async {
+                                loadContinueSeriesRow(
+                                    account,
+                                    session,
+                                    parentId = library.id,
+                                    hiddenSeries = emptySet(),
+                                    key = "rec:continue-series"
+                                )
+                            }
                         )
                     }
-                }
-                val ratedDeferred = async {
-                    session.call(account) {
-                        items(
-                            account,
-                            BrowseQuery(
-                                library.id,
-                                includeItemTypes = itemType,
-                                recursive = true,
-                                sortBy = "CommunityRating",
-                                descending = true,
-                                limit = 20
+                    add(
+                        async {
+                            when (
+                                val r = session.call(account) {
+                                    items(
+                                        account,
+                                        BrowseQuery(
+                                            library.id,
+                                            includeItemTypes = itemType,
+                                            recursive = true,
+                                            sortBy = "DateCreated",
+                                            descending = true,
+                                            limit = 20
+                                        )
+                                    )
+                                }
+                            ) {
+                                is ClientResult.Failure -> r
+                                is ClientResult.Success -> ClientResult.Success(
+                                    r.value.items.takeIf { it.isNotEmpty() }
+                                        ?.let { listOf(HomeRow("rec:added", "Recently added", it)) }
+                                        .orEmpty()
+                                )
+                            }
+                        }
+                    )
+                    add(
+                        async {
+                            val history = historyDeferred.await()
+                            val genres = topGenresFromHistory(history.items, limit = 2)
+                            if (genres.isEmpty()) return@async ClientResult.Success(emptyList())
+                            val seen = history.excludeIds.toMutableSet()
+                            val fetched = genres.mapIndexed { index, genre ->
+                                async {
+                                    val page = (
+                                        session.call(account) {
+                                            items(
+                                                account,
+                                                BrowseQuery(
+                                                    library.id,
+                                                    includeItemTypes = itemType,
+                                                    recursive = true,
+                                                    sortBy = "CommunityRating,DateCreated",
+                                                    descending = true,
+                                                    limit = 20,
+                                                    filters = LibraryFilters(genre = genre, unwatched = true)
+                                                )
+                                            )
+                                        } as? ClientResult.Success
+                                        )?.value?.items.orEmpty()
+                                    Triple(index, genre, page)
+                                }
+                            }.mapNotNull { def ->
+                                val (index, genre, page) = def.await()
+                                val picks = unwatchedGenrePicks(page, excludeIds = seen, limit = 16)
+                                if (picks.isEmpty()) {
+                                    null
+                                } else {
+                                    picks.forEach { seen.add(it.id) }
+                                    HomeRow("rec:genre:$index", "Unwatched in $genre", picks)
+                                }
+                            }
+                            ClientResult.Success(fetched)
+                        }
+                    )
+                    add(
+                        async {
+                            val history = historyDeferred.await()
+                            val (people, captions) = topCastFromHistory(history.items, limit = 16)
+                            ClientResult.Success(
+                                if (people.isEmpty()) {
+                                    emptyList()
+                                } else {
+                                    listOf(HomeRow("rec:people", "Cast you watch", people, captions = captions))
+                                }
                             )
-                        )
+                        }
+                    )
+                    add(
+                        async {
+                            when (
+                                val r = session.call(account) {
+                                    items(
+                                        account,
+                                        BrowseQuery(
+                                            library.id,
+                                            includeItemTypes = itemType,
+                                            recursive = true,
+                                            sortBy = "PremiereDate",
+                                            descending = true,
+                                            limit = 20
+                                        )
+                                    )
+                                }
+                            ) {
+                                is ClientResult.Failure -> r
+                                is ClientResult.Success -> ClientResult.Success(
+                                    r.value.items.takeIf { it.isNotEmpty() }
+                                        ?.let { listOf(HomeRow("rec:released", "Recently released", it)) }
+                                        .orEmpty()
+                                )
+                            }
+                        }
+                    )
+                    add(
+                        async {
+                            when (
+                                val r = session.call(account) {
+                                    items(
+                                        account,
+                                        BrowseQuery(
+                                            library.id,
+                                            includeItemTypes = itemType,
+                                            recursive = true,
+                                            sortBy = "CommunityRating",
+                                            descending = true,
+                                            limit = 20
+                                        )
+                                    )
+                                }
+                            ) {
+                                is ClientResult.Failure -> r
+                                is ClientResult.Success -> ClientResult.Success(
+                                    r.value.items.takeIf { it.isNotEmpty() }
+                                        ?.let { listOf(HomeRow("rec:rated", "Top rated", it)) }
+                                        .orEmpty()
+                                )
+                            }
+                        }
+                    )
+                }
+
+                suspend fun readyPrefix(): List<HomeRow> {
+                    val out = mutableListOf<HomeRow>()
+                    for (slot in slots) {
+                        if (!slot.isCompleted) break
+                        val value = (slot.await() as? ClientResult.Success)?.value.orEmpty()
+                        out += value.filter { it.items.isNotEmpty() }
+                    }
+                    return out
+                }
+
+                if (progressive && state.value.rows.isEmpty()) {
+                    var remaining = slots.filterNot { it.isCompleted }
+                    while (remaining.isNotEmpty()) {
+                        val shown = readyPrefix()
+                        if (shown.isNotEmpty() && shown != state.value.rows) {
+                            mutableState.update { it.copy(rows = shown, loading = false, error = null) }
+                        }
+                        select<Unit> { remaining.forEach { slot -> slot.onAwait { } } }
+                        remaining = slots.filterNot { it.isCompleted }
                     }
                 }
-                val results = listOfNotNull(
-                    resumeDeferred.await(),
-                    nextUpDeferred?.await(),
-                    addedDeferred.await(),
-                    releasedDeferred.await(),
-                    ratedDeferred.await()
-                )
-                val resumeItems = (resumeDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                val nextUpItems = (nextUpDeferred?.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                val addedItems = (addedDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                val releasedItems = (releasedDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                val ratedItems = (ratedDeferred.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                val built = buildList {
-                    if (resumeItems.isNotEmpty()) add(HomeRow("rec:resume", "Continue watching", resumeItems, wide = true))
-                    if (nextUpItems.isNotEmpty()) add(HomeRow("rec:nextup", "Next up", nextUpItems, wide = true))
-                    if (addedItems.isNotEmpty()) add(HomeRow("rec:added", "Recently added", addedItems))
-                    if (releasedItems.isNotEmpty()) add(HomeRow("rec:released", "Recently released", releasedItems))
-                    if (ratedItems.isNotEmpty()) add(HomeRow("rec:rated", "Top rated", ratedItems))
-                }
+
+                val results = slots.map { it.await() }
+                val built = results.filterIsInstance<ClientResult.Success<List<HomeRow>>>()
+                    .flatMap { it.value }
+                    .filter { it.items.isNotEmpty() }
                 val failure = results.filterIsInstance<ClientResult.Failure>().firstOrNull()?.error?.message
                 mutableState.update { current ->
                     current.copy(
@@ -565,24 +719,36 @@ private fun RecommendedLibraryContent(
                             ) {
                                 itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                     val isFirst = rowIndex == 0 && itemIndex == 0
-                                    CatalogCard(
-                                        item = item,
-                                        account = account,
-                                        wide = row.wide,
-                                        width = if (row.wide) 224.dp else 124.dp,
-                                        onClick = { onOpen(item) },
-                                        modifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
-                                            .testTag("recommended:${row.key}:${item.id}")
-                                            .onFocusChanged { if (it.isFocused) heroCandidate = item }
-                                            .onPreviewKeyEvent {
-                                                if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
-                                                    onUpToTabs()
-                                                    true
-                                                } else {
-                                                    false
-                                                }
+                                    val cardModifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
+                                        .testTag("recommended:${row.key}:${item.id}")
+                                        .onFocusChanged { if (it.isFocused) heroCandidate = item }
+                                        .onPreviewKeyEvent {
+                                            if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
+                                                onUpToTabs()
+                                                true
+                                            } else {
+                                                false
                                             }
-                                    )
+                                        }
+                                    if (item.type == "Person") {
+                                        DetailPersonCard(
+                                            person = item,
+                                            account = account,
+                                            role = row.captions[item.id],
+                                            onClick = { onOpen(item) },
+                                            modifier = cardModifier
+                                        )
+                                    } else {
+                                        CatalogCard(
+                                            item = item,
+                                            account = account,
+                                            wide = row.wide,
+                                            width = if (row.wide) 224.dp else 124.dp,
+                                            subtitle = homeRowSubtitle(row, item),
+                                            onClick = { onOpen(item) },
+                                            modifier = cardModifier
+                                        )
+                                    }
                                 }
                             }
                         }

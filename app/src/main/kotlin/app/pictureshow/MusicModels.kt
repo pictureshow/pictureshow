@@ -31,6 +31,8 @@ import app.pictureshow.core.music.musicArtistTracksRequest
 import app.pictureshow.core.music.musicFavoriteArtistsRequest
 import app.pictureshow.core.music.musicGenreAlbumsRequest
 import app.pictureshow.core.music.musicGenreTracksRequest
+import app.pictureshow.core.music.musicItemsByIdsRequest
+import app.pictureshow.core.music.musicPlayedSongsRequest
 import app.pictureshow.core.music.musicPlaylistItemsRequest
 import app.pictureshow.core.music.musicRandomSongsRequest
 import app.pictureshow.core.music.musicRecentlyAddedRequest
@@ -40,6 +42,9 @@ import app.pictureshow.core.music.musicSectionRequest
 import app.pictureshow.core.music.orderTracks
 import app.pictureshow.core.music.playableTracks
 import app.pictureshow.core.music.reducePlaylistEdit
+import app.pictureshow.core.musicInstantMixSeed
+import app.pictureshow.core.musicMostPlayedAlbumIds
+import app.pictureshow.core.musicMostPlayedArtistIds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -90,12 +95,24 @@ internal data class MusicSectionState(
 
 internal data class MusicLandingState(
     val recentlyPlayed: List<MediaItem> = emptyList(),
+    val mostPlayedArtists: List<MediaItem> = emptyList(),
+    val mostPlayedAlbums: List<MediaItem> = emptyList(),
     val recentlyAdded: List<MediaItem> = emptyList(),
+    val instantMixTitle: String? = null,
+    val instantMix: List<MediaItem> = emptyList(),
     val recentlyReleased: List<MediaItem> = emptyList(),
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val error: ClientError? = null
-)
+) {
+    val hasAny: Boolean
+        get() = recentlyAdded.isNotEmpty() ||
+            instantMix.isNotEmpty() ||
+            mostPlayedArtists.isNotEmpty() ||
+            mostPlayedAlbums.isNotEmpty() ||
+            recentlyPlayed.isNotEmpty() ||
+            recentlyReleased.isNotEmpty()
+}
 
 internal data class MusicLibraryState(
     val account: Account,
@@ -142,24 +159,82 @@ internal class MusicLibraryViewModel(
                 val played = async { music.read(account, accounts, musicRecentlyPlayedRequest(library)) }
                 val added = async { music.read(account, accounts, musicRecentlyAddedRequest(library)) }
                 val released = async { music.read(account, accounts, musicRecentlyReleasedRequest(library)) }
+                val topSongs = async { music.read(account, accounts, musicPlayedSongsRequest(library)) }
+                val favorites = async { music.read(account, accounts, musicSectionRequest(MusicSection.FAVORITES, library, limit = 20)) }
+
                 val p = played.await()
                 val a = added.await()
                 val r = released.await()
                 val playedItems = (p as? ClientResult.Success)?.value?.items.orEmpty()
                 val addedItems = (a as? ClientResult.Success)?.value?.items.orEmpty()
                 val releasedItems = (r as? ClientResult.Success)?.value?.items.orEmpty()
-                val failure = listOf(p, a, r).filterIsInstance<ClientResult.Failure>().firstOrNull()?.error
-                mutable.update { s ->
-                    s.copy(
-                        landing = MusicLandingState(
-                            recentlyPlayed = playedItems,
-                            recentlyAdded = addedItems,
-                            recentlyReleased = releasedItems,
-                            loading = false,
-                            loaded = failure == null || playedItems.isNotEmpty() || addedItems.isNotEmpty() || releasedItems.isNotEmpty(),
-                            error = if (playedItems.isEmpty() && addedItems.isEmpty() && releasedItems.isEmpty()) failure else null
+                val baseFailure = listOf(p, a, r).filterIsInstance<ClientResult.Failure>().firstOrNull()?.error
+
+                // Paint primary shelves right away while play-count hydration and Instant Mix finish in parallel.
+                if (playedItems.isNotEmpty() || addedItems.isNotEmpty() || releasedItems.isNotEmpty()) {
+                    mutable.update { s ->
+                        s.copy(
+                            landing = s.landing.copy(
+                                recentlyPlayed = playedItems,
+                                recentlyAdded = addedItems,
+                                recentlyReleased = releasedItems,
+                                loading = false,
+                                error = null
+                            )
                         )
+                    }
+                }
+
+                val songs = (topSongs.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val favItems = (favorites.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                val albumIds = musicMostPlayedAlbumIds(songs, limit = 16)
+                val artistIds = musicMostPlayedArtistIds(songs, limit = 16)
+                val mixSeed = musicInstantMixSeed(songs, favItems, addedItems)
+
+                val albumsDef = if (albumIds.isNotEmpty()) {
+                    async { music.read(account, accounts, musicItemsByIdsRequest(albumIds)) }
+                } else {
+                    null
+                }
+                val artistsDef = if (artistIds.isNotEmpty()) {
+                    async { music.read(account, accounts, musicItemsByIdsRequest(artistIds)) }
+                } else {
+                    null
+                }
+                val mixDef = mixSeed?.let { seed ->
+                    async { music.instantMix(account, seed.id) }
+                }
+
+                val albumsById = (albumsDef?.await() as? ClientResult.Success)?.value?.items.orEmpty().associateBy(MediaItem::id)
+                val artistsById = (artistsDef?.await() as? ClientResult.Success)?.value?.items.orEmpty().associateBy(MediaItem::id)
+                val mostPlayedAlbums = albumIds.mapNotNull(albumsById::get)
+                val mostPlayedArtists = artistIds.mapNotNull(artistsById::get)
+                val mixTracks = (mixDef?.await() as? ClientResult.Success)?.value?.items.orEmpty()
+                    .filter { it.type == "Audio" }
+                    .distinctBy(MediaItem::id)
+                    .take(24)
+                val mixTitle = mixSeed?.name?.takeIf(String::isNotBlank)?.let { "Instant mix · $it" } ?: "Instant mix"
+
+                mutable.update { s ->
+                    val next = MusicLandingState(
+                        recentlyPlayed = playedItems,
+                        mostPlayedArtists = mostPlayedArtists,
+                        mostPlayedAlbums = mostPlayedAlbums,
+                        recentlyAdded = addedItems,
+                        instantMixTitle = if (mixTracks.isNotEmpty()) mixTitle else null,
+                        instantMix = mixTracks,
+                        recentlyReleased = releasedItems,
+                        loading = false,
+                        loaded = baseFailure == null ||
+                            playedItems.isNotEmpty() ||
+                            addedItems.isNotEmpty() ||
+                            releasedItems.isNotEmpty() ||
+                            mostPlayedAlbums.isNotEmpty() ||
+                            mostPlayedArtists.isNotEmpty() ||
+                            mixTracks.isNotEmpty(),
+                        error = null
                     )
+                    s.copy(landing = if (next.hasAny) next else next.copy(error = baseFailure))
                 }
             }
         }

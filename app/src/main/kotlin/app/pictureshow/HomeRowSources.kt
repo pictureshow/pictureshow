@@ -35,7 +35,7 @@ internal class HomeRowContext(
  * Rows Home adds beside its built-in ones, each read on its own. A new row type adds its source here; its key also
  * goes through the Home editor (HOME-01) like any other row.
  */
-internal fun homeRowSources(): List<HomeRowSource> = emptyList()
+internal fun homeRowSources(): List<HomeRowSource> = personalHomeRowSources()
 
 /** HOME-02: a pinned collection, playlist, favorites, genre or studio is its own read, so a slow pin holds back no other row. */
 internal fun pinRowSource(pin: HomePin) = HomeRowSource(pin.key) {

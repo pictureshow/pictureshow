@@ -134,6 +134,21 @@ internal fun TouchSearchScreen(
                     }
                 }
             }
+            val emptyQuery = normalizeSearch(state.query).isEmpty() && state.rows.isEmpty()
+            if (emptyQuery) {
+                items(state.suggestions, key = HomeRow::key) { row ->
+                    TouchCatalogShelf(
+                        row.title,
+                        row.items,
+                        account,
+                        row.wide,
+                        subtitle = { homeRowSubtitle(row, it) }
+                    ) {
+                        finishInput()
+                        onOpen(it)
+                    }
+                }
+            }
             items(state.rows, key = HomeRow::key) { row ->
                 // CAT-14a (phone review P-9): results that would show identical cards name their library, spoken too.
                 TouchCatalogShelf(

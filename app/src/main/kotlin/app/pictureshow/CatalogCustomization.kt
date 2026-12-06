@@ -91,12 +91,15 @@ import app.pictureshow.core.HomePreferences
 import app.pictureshow.core.LibraryFacets
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.OPTIONAL_HOME_ROWS
+import app.pictureshow.core.OPTIONAL_HOME_ROW_KEYS
 import app.pictureshow.core.VideoResolution
 import app.pictureshow.core.editableHomeKeys
 import app.pictureshow.core.homeEditorPinLabel
 import app.pictureshow.core.homePinPickerSupport
 import app.pictureshow.core.homeSavePresentation
 import app.pictureshow.core.imageUrl
+import app.pictureshow.core.isHomeRowVisible
 import app.pictureshow.core.moveHomeRow
 import app.pictureshow.core.namedPickerChoices
 import app.pictureshow.core.namedPickerFocusTarget
@@ -104,6 +107,7 @@ import app.pictureshow.core.nextUpSeriesHint
 import app.pictureshow.core.offerRestoreAllSeries
 import app.pictureshow.core.resetHomeLayout
 import app.pictureshow.core.summary
+import app.pictureshow.core.toggleHomeRowVisibility
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -590,8 +594,11 @@ internal fun HomeCustomization(
                 .filter { it.collectionType in listOf("movies", "tvshows") }
                 .map { "latest:${it.id}" to "Latest in ${it.name}" } +
             listOf("libraries" to "Libraries")
+    val enabledOptional = OPTIONAL_HOME_ROWS.filter { it.first in preferences.optionalRows }
     val known = (
-        defaults + state.availableRows.filterNot { it.key.startsWith("pin:") }.map { it.key to it.title } +
+        defaults + enabledOptional +
+            state.availableRows.filterNot { it.key.startsWith("pin:") || it.key in OPTIONAL_HOME_ROW_KEYS }
+                .map { it.key to it.title } +
             preferences.pins.map { it.key to homeEditorPinLabel(it, state.availableRows) }
         ).distinctBy { it.first }.toMap()
     val rows = editableHomeKeys(known.keys.toList(), preferences.copy(order = draftOrder ?: preferences.order))
@@ -631,10 +638,10 @@ internal fun HomeCustomization(
         items(rows, key = { it }) { key ->
             val index = rows.indexOf(key)
             HomeReorderRow(
-                key, known.getValue(key), key !in preferences.hidden, tv, moving == key,
+                key, known.getValue(key), isHomeRowVisible(key, preferences), tv, moving == key,
                 !state.saving && (moving == null || moving == key),
                 index > 0, index < rows.lastIndex,
-                toggle = { if (moving == null) change { it.copy(hidden = if (key in it.hidden) it.hidden - key else it.hidden + key) } },
+                toggle = { if (moving == null) change { toggleHomeRowVisibility(it, key) } },
                 pickOrDrop = {
                     if (moving == key) {
                         finish()
@@ -700,6 +707,18 @@ internal fun HomeCustomization(
                 Modifier.testTag("home:landing"),
                 enabled = !state.saving
             ) { value -> change { it.copy(landing = value) } }
+        }
+        item("personal-heading") { CatalogSection("Personal rows") }
+        items(OPTIONAL_HOME_ROWS, key = { "optional:${it.first}" }) { (key, label) ->
+            val enabled = isHomeRowVisible(key, preferences)
+            CatalogToggleRow(
+                label,
+                enabled,
+                Modifier.testTag("home:optional:$key"),
+                enabled = !state.saving && moving == null
+            ) { _ ->
+                change { toggleHomeRowVisibility(it, key) }
+            }
         }
         item("add-heading") { CatalogSection("Add a row") }
         items(HomePinKind.entries) { kind ->

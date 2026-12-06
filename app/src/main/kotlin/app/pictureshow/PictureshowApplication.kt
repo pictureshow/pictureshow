@@ -440,6 +440,21 @@ internal class PersistentIdentityService(
     override suspend fun parentalRatings(account: Account) = call(account.deviceId) { it.parentalRatings(account) }
     override suspend fun photos(account: Account, parentId: String, sortBy: String, descending: Boolean) =
         call(account.deviceId) { it.photos(account, parentId, sortBy, descending) }
+    override suspend fun movieRecommendations(account: Account, parentId: String, categoryLimit: Int, itemLimit: Int) =
+        call(account.deviceId) { it.movieRecommendations(account, parentId, categoryLimit, itemLimit) }
+    override suspend fun suggestions(account: Account, itemTypes: String, limit: Int) =
+        call(account.deviceId) { it.suggestions(account, itemTypes, limit) }
+    override suspend fun historyItems(
+        account: Account,
+        parentId: String,
+        includeItemTypes: String,
+        filters: String,
+        sortBy: String,
+        limit: Int
+    ) = call(account.deviceId) { it.historyItems(account, parentId, includeItemTypes, filters, sortBy, limit) }
+    override suspend fun itemsWithPeople(account: Account, ids: List<String>) = call(account.deviceId) { it.itemsWithPeople(account, ids) }
+    override suspend fun nextUpAll(account: Account, parentId: String, limit: Int) =
+        call(account.deviceId) { it.nextUpAll(account, parentId, limit) }
     override suspend fun item(account: Account, id: String) = call(account.deviceId) { it.item(account, id) }
     override suspend fun seasons(account: Account, seriesId: String) = call(account.deviceId) { it.seasons(account, seriesId) }
     override suspend fun episodes(account: Account, seriesId: String, seasonId: String) =

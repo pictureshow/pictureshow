@@ -76,6 +76,8 @@ const pendingPortSuites = new Set([
     "detail-family",
     // PLAY-08 uniform track labels and subtitle ordering (Android leg 199 Part F2): web port owed.
     "track-lists",
+    // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
+    "personal-discovery",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",
