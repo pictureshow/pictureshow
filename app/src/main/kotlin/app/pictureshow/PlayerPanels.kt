@@ -315,7 +315,7 @@ internal class PlayerPanelEntryFocus {
         entryPending = false
     }
 
-    fun Modifier.entry(initialIndex: Int?): Modifier {
+    fun Modifier.entry(initialIndex: Int?, claimFocus: Boolean = true): Modifier {
         this@PlayerPanelEntryFocus.initialIndex = initialIndex
         return this.onPreviewKeyEvent {
             allowNavigation()
@@ -330,7 +330,7 @@ internal class PlayerPanelEntryFocus {
             onEnter = { preferredIndex()?.let(rows::get)?.requestFocus() }
         }.onFocusChanged {
             if (!it.hasFocus) entryPending = true
-        }.focusGroup().onGloballyPositioned { if (!entered) requestInitial(initialIndex) }
+        }.focusGroup().onGloballyPositioned { if (!entered && claimFocus) requestInitial(initialIndex) }
     }
 }
 
@@ -344,6 +344,10 @@ internal fun TrackChoices(
     rowDescription: (Int, String) -> String? = { _, _ -> null },
     /** A text-only footer stays under the list instead of scrolling with it, where D-pad focus could never reach it. */
     pinnedFooter: Boolean = false,
+    /** False inside a sheet that draws its own surface (PLAY-32's two columns). */
+    sheet: Boolean = title != null,
+    /** Only one list in a sheet takes focus when it opens; the other is entered with the D-pad. */
+    claimFocus: Boolean = true,
     footer: (@Composable () -> Unit)? = null
 ) {
     val entry = remember { PlayerPanelEntryFocus() }
@@ -358,7 +362,7 @@ internal fun TrackChoices(
     // accessibility tree once the screen reader has acknowledged this initial target.
     Column(
         (
-            if (title != null) {
+            if (title != null && sheet) {
                 // One side sheet for every TV list (audio, subtitles, speed, quality, settings): full height, same width.
                 Modifier.tvSheetSurface(TV_SHEET_WIDTH)
                     .padding(horizontal = 20.dp, vertical = 28.dp)
@@ -366,7 +370,7 @@ internal fun TrackChoices(
                 Modifier
             }
             )
-            .then(with(entry) { Modifier.entry(initialIndex) }),
+            .then(with(entry) { Modifier.entry(initialIndex, claimFocus) }),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (title != null) {

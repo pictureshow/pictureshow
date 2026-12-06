@@ -390,7 +390,7 @@ class NextEpisodeResolutionTest {
 
     private fun reopenAndEnd(enableAccessibilityAtEnd: Boolean = false, holdTimeline: Boolean = false) {
         val previous = output.player.value
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         // Robolectric does not grant Dialog window focus; model the native focused window.
         compose.runOnIdle {
             org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.dispatchWindowFocusChanged(true)

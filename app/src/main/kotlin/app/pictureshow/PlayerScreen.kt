@@ -38,18 +38,25 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -105,6 +112,7 @@ import app.pictureshow.core.playback.TvPlayerBackAction
 import app.pictureshow.core.playback.tvPlayerBackAction
 import app.pictureshow.core.trickplayTile
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
 
@@ -154,9 +162,12 @@ internal fun PlayerViewing(
     var start by remember(account.key, item.id) { mutableLongStateOf(startMs) }
     val offline = LocalOfflinePlayback.current
     LaunchedEffect(current) { onCurrentItem(current) }
+    // PLAY-34: one sleep timer for the whole viewing, so a timed choice keeps counting into the next episode.
+    val sleep = remember(account.key, item.id) { PlayerSleepState() }
     key(current.id) {
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalPlaybackStartOrigin provides if (current.id == item.id) entryOrigin else PlaybackStartOrigin.SavedResume
+            LocalPlaybackStartOrigin provides if (current.id == item.id) entryOrigin else PlaybackStartOrigin.SavedResume,
+            LocalPlayerSleep provides sleep
         ) {
             content(current, start) { next ->
                 if (offline != null) {
@@ -175,7 +186,11 @@ private class PlayerTrackChooserRequest(
     val preparation: PlayerTrackMenuPreparation,
     val awaitingFirstSource: Boolean,
     initiallyOpen: Boolean,
-    var selectedIndex: Int
+    var selectedIndex: Int,
+    /** PLAY-32: one sheet with both lists; [type] is the column that takes focus first. */
+    val combined: Boolean = false,
+    /** The control that opened it, which takes focus back when it closes (PLAY-05). */
+    val opener: FocusRequester? = null
 ) {
     var opened by mutableStateOf(initiallyOpen)
 }
@@ -226,11 +241,7 @@ internal fun PlayerItemScreen(
     var playerTop by remember { mutableIntStateOf(0) }
     val offline = LocalOfflinePlayback.current
     val preferredLanguages = remember(host.preferredSubtitleLanguage, host.preferredAudioLanguage) {
-        listOfNotNull(
-            host.preferredSubtitleLanguage?.takeIf(String::isNotBlank),
-            host.preferredAudioLanguage?.takeIf(String::isNotBlank),
-            java.util.Locale.getDefault().language.takeIf(String::isNotBlank)
-        ).distinct()
+        PlayerTrackLanguages.of(host.preferredSubtitleLanguage, host.preferredAudioLanguage)
     }
     val trackMenus = rememberPlayerTrackMenus(
         state.decision?.mediaSourceId,
@@ -301,6 +312,10 @@ internal fun PlayerItemScreen(
     var actionsFocused by remember { mutableStateOf(false) }
     val nextCancelled by host::nextCancelled
     val ended by host::ended
+    val sleep = LocalPlayerSleep.current
+    val sleepTimer = sleep?.timer ?: app.pictureshow.core.playback.SleepTimer()
+    val asleep = sleepTimer.asleep
+    var sleepNow by remember { mutableLongStateOf(PlayerSleepState.now()) }
     val switching by host::switching
     val deferredNext by host::deferredNext
     val groupPresentation = host.sync?.state?.collectAsState()?.value
@@ -428,15 +443,26 @@ internal fun PlayerItemScreen(
         }
     }
 
+    fun openTracks(opener: FocusRequester) {
+        chooserRequest = PlayerTrackChooserRequest(
+            MediaStreamType.Audio,
+            trackMenus,
+            state.decision == null,
+            trackMenus.menus != null && state.decision != null,
+            state.audioIndex,
+            combined = true,
+            opener = opener
+        )
+        interaction++
+    }
+
     fun handleBack() {
         when {
             switching -> finish(reason = "back-during-next")
-
             extraPanel != null -> {
                 returnFocus = extraPanelFocus(extraPanel)
                 extraPanel = null
             }
-
             subtitleDelayOpen -> {
                 subtitleDelayOpen = false
                 returnFocus = subtitleFocus
@@ -454,16 +480,18 @@ internal fun PlayerItemScreen(
             }
 
             chooser != null -> {
-                returnFocus = if (chooser == MediaStreamType.Audio) audioFocus else subtitleFocus
+                returnFocus = chooserRequest?.opener ?: if (chooser == MediaStreamType.Audio) audioFocus else subtitleFocus
                 chooserRequest = null
             }
 
             else -> when (tvPlayerBackAction(controls, autoHiddenAtMs, android.os.SystemClock.uptimeMillis())) {
                 TvPlayerBackAction.HideControls -> hideControls(fromBack = true)
+
                 TvPlayerBackAction.ShowControls -> {
                     showRemoteControls()
                     interaction++
                 }
+
                 TvPlayerBackAction.Exit -> finish(reason = "back")
             }
         }
@@ -520,11 +548,13 @@ internal fun PlayerItemScreen(
                         trackMenus,
                         false,
                         false,
-                        if (request.type == MediaStreamType.Audio) state.audioIndex else state.subtitleIndex
+                        if (request.type == MediaStreamType.Audio) state.audioIndex else state.subtitleIndex,
+                        request.combined,
+                        request.opener
                     )
                 } else {
                     chooserRequest = null
-                    returnFocus = if (request.type == MediaStreamType.Audio) audioFocus else subtitleFocus
+                    returnFocus = request.opener ?: if (request.type == MediaStreamType.Audio) audioFocus else subtitleFocus
                 }
             } else if (trackMenus.menus != null && state.decision != null && error == null && !switching && !exitRequested) {
                 request.opened = true
@@ -542,6 +572,51 @@ internal fun PlayerItemScreen(
             extraPanel = null
             subtitleDelayOpen = false
         }
+    }
+    // PLAY-34: the sleep timer ticks once a second (and at the end, for End of episode). Firing pauses as the viewer's
+    // own pause does (progress keeps reporting, nothing stops), closes any sheet, dims the picture and lets the screen
+    // sleep; the next key wakes it with the controls up and playback still paused.
+    LaunchedEffect(sleep, sleepTimer.choice, sleepTimer.startedAtMs, ended) {
+        if (sleep == null) return@LaunchedEffect
+        while (true) {
+            val now = PlayerSleepState.now()
+            sleepNow = now
+            val timer = sleep.timer
+            if (timer.due(now, ended)) {
+                PlaybackDiagnostics.write("sleep-timer fired choice=${timer.choice} item=${item.id} ended=$ended")
+                if (!ended) output.pause()
+                sleep.timer = timer.fire(item.id)
+                extraPanel = null
+                chooserRequest = null
+                subtitleDelayOpen = false
+                chaptersOpen = false
+                seekOpen = false
+                controls = false
+                break
+            }
+            if (!timer.choice.timed) break
+            delay(1_000)
+        }
+    }
+    LaunchedEffect(asleep) { host.asleep = asleep }
+    val preferenceStore: PlaybackPreferencesStore = koinInject()
+    val preferenceScope = rememberCoroutineScope()
+
+    /** PLAY-35: applies at once to this player and is kept for the next viewing on this device. */
+    fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
+        host.localPreferences = localPreferences.copy(tuning = localPreferences.tuning.copy(dialogueBoost = mode))
+        output.setDialogueBoost(mode)
+        PlaybackDiagnostics.write("dialogue-boost mode=$mode encoded=${speedState.encodedAudio}")
+        preferenceScope.launch {
+            preferenceStore.update { it.copy(tuning = it.tuning.copy(dialogueBoost = mode)) }
+        }
+    }
+    fun wake() {
+        val current = sleep ?: return
+        current.timer = current.timer.wake()
+        controls = true
+        focusControls = true
+        interaction++
     }
     LaunchedEffect(accessibleControls) {
         if (accessibleControls) {
@@ -630,8 +705,20 @@ internal fun PlayerItemScreen(
         Box(
             Modifier.fillMaxSize().background(Color.Black).testTag("player:frame")
                 .onGloballyPositioned { playerTop = it.positionInRoot().y.toInt() }
+                // PLAY-34: asleep, the first key only wakes (Back included); the dim covers the picture and chrome.
+                .onPreviewKeyEvent { event ->
+                    if (!asleep) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyUp) wake()
+                    true
+                }
+                .drawWithContent {
+                    drawContent()
+                    if (asleep) drawRect(Color.Black.copy(alpha = 0.92f))
+                }
                 .playerTouchClick {
-                    if (!sheetOpen && error == null && !switching) {
+                    if (asleep) {
+                        wake()
+                    } else if (!sheetOpen && error == null && !switching) {
                         controls = true
                         interaction++
                     }
@@ -648,6 +735,12 @@ internal fun PlayerItemScreen(
                     menu = { if (controls) hideControls() else showRemoteControls() },
                     durationMs = if (host.isLive) 0L else duration,
                     heldSeek = heldSeek,
+                    // PLAY-32: with the controls already up, Up opens Audio & subtitles from the surface too.
+                    up = if (controls && !host.isLive && !accessibleControls && !restoringSeekFocus) {
+                        { openTracks(audioFocus) }
+                    } else {
+                        null
+                    },
                     skip = activeSegment(segments, position, localPreferences.segmentModes)
                         ?.takeIf { (localPreferences.segmentModes[it.type] ?: SegmentMode.Ask) == SegmentMode.Ask }
                         ?.let { segment ->
@@ -763,6 +856,7 @@ internal fun PlayerItemScreen(
             )
             // PLAY-27: top of the frame, away from bottom subtitles and controls; never takes remote focus.
             // It yields while a top-positioned cue (signs, forced translations) is on screen.
+            val topNoticeInset = if (controlsVisible) TV_PLAYER_TOP_CHROME + 8.dp else 36.dp
             PlayerConversionNotice(
                 state.decision,
                 state.subtitleIndex,
@@ -779,7 +873,9 @@ internal fun PlayerItemScreen(
                     !chaptersOpen &&
                     !seekOpen,
                 // 48 dp is the TV overscan-safe side margin.
-                modifier = Modifier.align(Alignment.TopStart).padding(horizontal = TV_PLAYER_SIDE_INSET, vertical = 36.dp)
+                // PLAY-33: below the top chrome while the controls are up, never under the logo or clock.
+                modifier = Modifier.align(Alignment.TopStart)
+                    .padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = topNoticeInset, bottom = 36.dp)
             ) {
                 controls = true
                 interaction++
@@ -789,7 +885,8 @@ internal fun PlayerItemScreen(
             EngineFallbackNotice(
                 host,
                 shown = player != null && foreground && !state.preparing && error == null && !switching,
-                modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = TV_PLAYER_SIDE_INSET, vertical = 36.dp)
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = topNoticeInset, bottom = 36.dp)
             )
             // Status notices are brief toasts at the top, never a sentence under the controls.
             Column(
@@ -858,9 +955,25 @@ internal fun PlayerItemScreen(
             }
             SyncPlayerChip(
                 host.sync,
-                Modifier.align(Alignment.TopStart).padding(horizontal = TV_PLAYER_SIDE_INSET, vertical = 28.dp).widthIn(max = 640.dp),
+                Modifier.align(Alignment.TopStart)
+                    .padding(
+                        start = TV_PLAYER_SIDE_INSET,
+                        end = TV_PLAYER_SIDE_INSET,
+                        top = if (controlsVisible) TV_PLAYER_TOP_CHROME else 28.dp
+                    )
+                    .widthIn(max = 640.dp),
                 tv = true
             )
+            if (controlsVisible) {
+                TvPlayerTopChrome(
+                    item,
+                    account,
+                    showTitle = !host.isLive,
+                    sleepCaption = sleepTimer.caption(sleepNow, item.type != "Episode"),
+                    hiddenFromReader = restoringSeekFocus || openerReturnTag != null,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
             // Keep opener nodes composed while the sibling modal hides this player tree.
             if (controlsVisible || (controls && extraPanel != null && error == null && !switching)) {
                 Column(
@@ -927,10 +1040,11 @@ internal fun PlayerItemScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Bottom
                         ) {
-                            val (heading, subline) = if (host.isLive) {
-                                (host.liveProgram?.name ?: item.name) to null
+                            // PLAY-33: the name moved to the top (logo or title); the bottom keeps the episode line or year.
+                            val heading = if (host.isLive) {
+                                host.liveProgram?.name ?: item.name
                             } else {
-                                playerTitleLines(item)
+                                playerTitleLines(item).second.orEmpty()
                             }
                             Column(
                                 Modifier.weight(1f).then(
@@ -946,20 +1060,12 @@ internal fun PlayerItemScreen(
                                     style = if (host.isLive) {
                                         MaterialTheme.typography.headlineSmall
                                     } else {
-                                        MaterialTheme.typography.titleLarge
+                                        MaterialTheme.typography.titleMedium
                                     },
+                                    color = if (host.isLive) Color.Unspecified else Color(0xFFD0D5E2),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                subline?.let {
-                                    Text(
-                                        it,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFFB8BFCE),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                             if (!host.isLive && !ended) {
                                 val endsAt = SeekSteps.endsAtEpochMs(
@@ -1010,7 +1116,7 @@ internal fun PlayerItemScreen(
                             paused = paused,
                             ended = ended,
                             arrowsSeek =
-                            rootFocused && !restoringSeekFocus && (!host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)),
+                                rootFocused && !restoringSeekFocus && (!host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)),
                             seeking = seekPreview != null,
                             chapters = metadata.chapters,
                             live = host.isLive,
@@ -1193,7 +1299,15 @@ internal fun PlayerItemScreen(
                                 modifier = if (restoringSeekFocus) {
                                     Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
                                 } else {
-                                    Modifier
+                                    // PLAY-32: Up from the controls (nothing sits above them) opens Audio & subtitles,
+                                    // returning to the control it came from. A screen reader reaches the button instead.
+                                    Modifier.onPreviewKeyEvent { event ->
+                                        if (event.key != Key.DirectionUp || accessibleControls) return@onPreviewKeyEvent false
+                                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 && !sheetOpen) {
+                                            openTracks(lastAction.current() ?: audioFocus)
+                                        }
+                                        true
+                                    }
                                 },
                                 start = {
                                     TvChromeButton(
@@ -1265,33 +1379,13 @@ internal fun PlayerItemScreen(
                                             modifier = remembersAction(chaptersFocus).then(readerOpenerOnly("player:chapters"))
                                         )
                                     }
+                                    // PLAY-32: one control for both lists. Subtitle delay and download return here too.
                                     TvChromeButton(
                                         playerActionIcon("cc"),
-                                        "Subtitles",
-                                        onClick = {
-                                            chooserRequest = PlayerTrackChooserRequest(
-                                                MediaStreamType.Subtitle,
-                                                trackMenus,
-                                                state.decision == null,
-                                                trackMenus.menus != null && state.decision != null,
-                                                state.subtitleIndex
-                                            )
-                                        },
-                                        modifier = remembersAction(subtitleFocus).then(readerOpenerOnly("player:subtitles"))
-                                    )
-                                    TvChromeButton(
-                                        playerActionIcon("audio"),
-                                        "Audio",
-                                        onClick = {
-                                            chooserRequest = PlayerTrackChooserRequest(
-                                                MediaStreamType.Audio,
-                                                trackMenus,
-                                                state.decision == null,
-                                                trackMenus.menus != null && state.decision != null,
-                                                state.audioIndex
-                                            )
-                                        },
-                                        modifier = remembersAction(audioFocus).then(readerOpenerOnly("player:audio"))
+                                        "Audio & subtitles",
+                                        onClick = { openTracks(audioFocus) },
+                                        modifier = remembersAction(audioFocus).focusRequester(subtitleFocus)
+                                            .testTag("player:tracks").then(readerOpenerOnly("player:tracks"))
                                     )
                                 }
                             )
@@ -1350,8 +1444,10 @@ internal fun PlayerItemScreen(
                                     foreground &&
                                     !pauseIntent &&
                                     deferredNext == null &&
+                                    sleepTimer.allowsAutomaticNext(item.id) &&
                                     host.localPreferences.tuning.canAutomaticallyAdvance(ended),
-                                showCountdown = nextEpisodeWillAutoAdvance(
+                                // PLAY-34: End of episode (or a timer that fired on this item) holds the next one.
+                                showCountdown = sleepTimer.allowsAutomaticNext(item.id) && nextEpisodeWillAutoAdvance(
                                     host.localPreferences.tuning.nextEpisodeCountdownSeconds,
                                     host.sync?.participating == true,
                                     accessibleControls,
@@ -1385,21 +1481,31 @@ internal fun PlayerItemScreen(
                 }
             }
             chooserRequest?.takeIf { it.opened && error == null && !switching && !exitRequested }?.let { request ->
+                val menus = request.preparation.menus ?: return@let
                 val type = request.type
-                val menu = request.preparation.menus?.get(type) ?: return@let
-                val streams = menu.streams
-                val selected = if (request.preparation === trackMenus) {
-                    if (type == MediaStreamType.Audio) state.audioIndex else state.subtitleIndex
-                } else {
-                    request.selectedIndex
+                val currentSource = request.preparation === trackMenus
+                fun selectedFor(t: MediaStreamType): Int? = when {
+                    !currentSource && t == type -> request.selectedIndex
+                    t == MediaStreamType.Audio -> state.audioIndex
+                    else -> state.subtitleIndex
                 }
-                SideEffect { request.selectedIndex = selected }
-                val title = if (type == MediaStreamType.Audio) "Audio" else "Subtitles"
+                val selected = selectedFor(type)
+                SideEffect {
+                    if (currentSource) {
+                        request.selectedIndex =
+                            state.run { if (type == MediaStreamType.Audio) audioIndex else subtitleIndex }
+                    }
+                }
+                val title = when {
+                    request.combined -> "Audio & subtitles"
+                    type == MediaStreamType.Audio -> "Audio"
+                    else -> "Subtitles"
+                }
                 val currentPreparation by rememberUpdatedState(trackMenus)
                 val closeChooser: () -> Unit = {
                     if (chooserRequest === request) {
                         chooserRequest = null
-                        returnFocus = if (type == MediaStreamType.Audio) audioFocus else subtitleFocus
+                        returnFocus = request.opener ?: if (type == MediaStreamType.Audio) audioFocus else subtitleFocus
                     }
                 }
                 val reconnect = offline?.reconnect
@@ -1426,85 +1532,143 @@ internal fun PlayerItemScreen(
                         }, onClose = { close(closeChooser) })
                         return@PlayerPanel
                     }
-                    val offersDownload = type == MediaStreamType.Subtitle && offline == null && !host.isLive
+                    val offersDownload = offline == null && !host.isLive
                     val openDownload: () -> Unit = {
                         close {
                             closeChooser()
                             subtitleDownloadOpen = true
                         }
                     }
+
+                    // Single lists close on a pick (the Live pills); the combined sheet stays so both can be set,
+                    // and Back closes it. Either way the pick applies at once (PLAY-08/22/23, viewer provenance PLAY-20).
+                    fun pick(t: MediaStreamType, menu: PlayerTrackMenu, index: Int, keepOpen: Boolean) {
+                        // Native callbacks can outlive the composition that supplied their rows.
+                        val active = controller?.state?.value
+                        val sameSource = request.preparation === currentPreparation &&
+                            active?.decision?.mediaSourceId == request.preparation.sourceId &&
+                            active?.decision?.mediaSource?.mediaStreams.orEmpty() == request.preparation.mediaStreams
+                        if (chooserRequest === request && sameSource && !exitRequested && !switching && setupError == null &&
+                            active?.error == null
+                        ) {
+                            if (index in menu.needsConnection && reconnect != null) {
+                                reconnect.pick(t, index)
+                                return
+                            }
+                            if (keepOpen) {
+                                if (index != selectedFor(t)) controller?.select(t, index)
+                                interaction++
+                            } else {
+                                select({
+                                    controller?.select(t, index)
+                                    interaction++
+                                }, closeChooser)
+                            }
+                        } else {
+                            close(closeChooser)
+                        }
+                    }
+
+                    @Composable
+                    fun subtitleFooter(menu: PlayerTrackMenu) {
+                        val subtitle = selectedFor(MediaStreamType.Subtitle)
+                        val burnedIn = menu.streams.firstOrNull { it.index == subtitle }?.deliveryMethod ==
+                            app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode
+                        // PLAY-11: delay is its own small sheet; burned-in subtitles explain in one line and offer no delay controls.
+                        if (subtitle != null && subtitle >= 0) {
+                            if (burnedIn) {
+                                Text(
+                                    app.pictureshow.core.playback.SubtitleTiming.BURNED_IN,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFB8BFCE),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            } else {
+                                TvSheetLinkRow(
+                                    "Subtitle delay",
+                                    {
+                                        close {
+                                            closeChooser()
+                                            subtitleDelayOpen = true
+                                        }
+                                    },
+                                    Modifier.testTag("player:subtitle-delay"),
+                                    value = subtitleDelayValue(subtitleDelayMs)
+                                )
+                            }
+                        }
+                        if (offersDownload) {
+                            TvSheetLinkRow(
+                                stringResource(R.string.subtitle_download_open),
+                                openDownload,
+                                Modifier.testTag("player:subtitle-download")
+                            )
+                        }
+                    }
+                    if (request.combined) {
+                        val audio = menus.audio
+                        val subtitles = menus.subtitles
+                        if (audio.choices.isEmpty() && subtitles.choices.isEmpty()) {
+                            EmptyTrackPanel(
+                                subtitles.emptyNotice ?: audio.emptyNotice.orEmpty(),
+                                onClose = { close(closeChooser) },
+                                action = if (offersDownload) stringResource(R.string.subtitle_download_open) to openDownload else null
+                            )
+                            return@PlayerPanel
+                        }
+                        TvTracksSheet(
+                            audio = {
+                                if (audio.choices.isEmpty()) {
+                                    TvTracksEmptyColumn("Audio", audio.emptyNotice)
+                                } else {
+                                    TrackChoices(
+                                        audio.choices,
+                                        selectedFor(MediaStreamType.Audio),
+                                        onSelect = { pick(MediaStreamType.Audio, audio, it, keepOpen = true) },
+                                        title = "Audio",
+                                        sheet = false,
+                                        rowDescription = { _, label -> "Audio, $label" }
+                                    )
+                                }
+                            },
+                            subtitles = {
+                                if (subtitles.choices.isEmpty()) {
+                                    TvTracksEmptyColumn("Subtitles", subtitles.emptyNotice) { subtitleFooter(subtitles) }
+                                } else {
+                                    TrackChoices(
+                                        subtitles.choices,
+                                        selectedFor(MediaStreamType.Subtitle),
+                                        onSelect = { pick(MediaStreamType.Subtitle, subtitles, it, keepOpen = true) },
+                                        title = "Subtitles",
+                                        sheet = false,
+                                        claimFocus = audio.choices.isEmpty(),
+                                        rowDescription = { _, label -> "Subtitles, $label" }
+                                    ) { subtitleFooter(subtitles) }
+                                }
+                            }
+                        )
+                        return@PlayerPanel
+                    }
+                    val menu = menus[type]
                     menu.emptyNotice?.let { notice ->
                         EmptyTrackPanel(
                             notice,
                             onClose = { close(closeChooser) },
-                            action = if (offersDownload) stringResource(R.string.subtitle_download_open) to openDownload else null
+                            action = if (offersDownload && type == MediaStreamType.Subtitle) {
+                                stringResource(R.string.subtitle_download_open) to openDownload
+                            } else {
+                                null
+                            }
                         )
                         return@PlayerPanel
                     }
                     TrackChoices(
                         menu.choices,
                         selected,
-                        onSelect = { index ->
-                            // Native callbacks can outlive the composition that supplied their rows.
-                            val active = controller?.state?.value
-                            val currentSource = request.preparation === currentPreparation &&
-                                active?.decision?.mediaSourceId == request.preparation.sourceId &&
-                                active?.decision?.mediaSource?.mediaStreams.orEmpty() == request.preparation.mediaStreams
-                            if (chooserRequest === request &&
-                                currentSource &&
-                                !exitRequested &&
-                                !switching &&
-                                setupError == null &&
-                                active?.error == null
-                            ) {
-                                if (index in menu.needsConnection && reconnect != null) {
-                                    reconnect.pick(type, index)
-                                    return@TrackChoices
-                                }
-                                select({
-                                    controller?.select(type, index)
-                                    interaction++
-                                }, closeChooser)
-                            } else {
-                                close(closeChooser)
-                            }
-                        },
+                        onSelect = { pick(type, menu, it, keepOpen = false) },
                         title = title
                     ) {
-                        if (type == MediaStreamType.Subtitle) {
-                            val burnedIn = streams.firstOrNull { it.index == selected }?.deliveryMethod ==
-                                app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode
-                            // PLAY-11: delay is its own small sheet; burned-in subtitles explain in one line and offer no delay controls.
-                            if (selected != null && selected >= 0) {
-                                if (burnedIn) {
-                                    Text(
-                                        app.pictureshow.core.playback.SubtitleTiming.BURNED_IN,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFFB8BFCE),
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                } else {
-                                    TvSheetLinkRow(
-                                        "Subtitle delay",
-                                        {
-                                            close {
-                                                closeChooser()
-                                                subtitleDelayOpen = true
-                                            }
-                                        },
-                                        Modifier.testTag("player:subtitle-delay"),
-                                        value = subtitleDelayValue(subtitleDelayMs)
-                                    )
-                                }
-                            }
-                            if (offersDownload) {
-                                TvSheetLinkRow(
-                                    stringResource(R.string.subtitle_download_open),
-                                    openDownload,
-                                    Modifier.testTag("player:subtitle-download")
-                                )
-                            }
-                        }
+                        if (type == MediaStreamType.Subtitle) subtitleFooter(menu)
                     }
                 }
             }
@@ -1599,7 +1763,55 @@ internal fun PlayerItemScreen(
                                 host.sync?.show()
                             }
                         },
-                        onStop = { finish(reason = "stop-button") }
+                        onStop = { finish(reason = "stop-button") },
+                        dialogueBoost = dialogueBoostLabel(localPreferences.tuning.dialogueBoost),
+                        dialogueBoostDetail = dialogueBoostDetail(localPreferences.tuning.dialogueBoost, speedState.encodedAudio),
+                        onDialogueBoost = { extraPanel = "Dialogue boost" },
+                        sleepTimer = if (host.sync?.participating == true) {
+                            null
+                        } else {
+                            app.pictureshow.core.playback.sleepTimerLabel(sleepTimer.choice, item.type != "Episode")
+                        },
+                        sleepTimerDetail = sleepTimer.remainingMs(sleepNow)?.let {
+                            "${((it + 59_999) / 60_000).coerceAtLeast(1)} min left"
+                        },
+                        onSleepTimer = { extraPanel = "Sleep timer" }
+                    )
+                }
+            } else if (title == "Dialogue boost") {
+                PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
+                    val modes = app.pictureshow.core.playback.DialogueBoostMode.entries
+                    val note = dialogueBoostDetail(localPreferences.tuning.dialogueBoost, speedState.encodedAudio, always = true)
+                    TrackChoices(
+                        modes.map { it.ordinal to dialogueBoostChoice(it) },
+                        localPreferences.tuning.dialogueBoost.ordinal,
+                        onSelect = { ordinal ->
+                            val mode = modes[ordinal]
+                            select({
+                                setDialogueBoost(mode)
+                                interaction++
+                            }, dismiss)
+                        },
+                        title = title,
+                        rowDescription = { _, label -> note?.let { "$label. $it" } },
+                        pinnedFooter = true,
+                        footer = note?.let { { Text(it) } }
+                    )
+                }
+            } else if (title == "Sleep timer") {
+                PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
+                    val choices = app.pictureshow.core.playback.SleepTimerChoice.entries
+                    TrackChoices(
+                        choices.map { it.ordinal to app.pictureshow.core.playback.sleepTimerLabel(it, item.type != "Episode") },
+                        sleepTimer.choice.ordinal,
+                        onSelect = { ordinal ->
+                            select({
+                                sleep?.let { it.timer = it.timer.choose(choices[ordinal], PlayerSleepState.now()) }
+                                sleepNow = PlayerSleepState.now()
+                                interaction++
+                            }, dismiss)
+                        },
+                        title = title
                     )
                 }
             } else if (title == "Quality") {
