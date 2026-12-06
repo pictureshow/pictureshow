@@ -295,7 +295,7 @@
         }
       },
       "expected": {
-        "caption": "Show · S1:E2 · 45m"
+        "caption": "Show · S1 E2 · 45m"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
@@ -573,7 +573,7 @@
         }
       },
       "expected": {
-        "code": "S1:E2"
+        "code": "S1 E2"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
     },
@@ -681,7 +681,7 @@
         }
       },
       "expected": {
-        "code": "S1:E1100"
+        "code": "S1 E1100"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/CatalogModels.kt"
     },

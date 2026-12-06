@@ -20,6 +20,7 @@ import app.pictureshow.core.moreLikeThis
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.specialFeatureExtras
 import app.pictureshow.core.trailerChoices
+import app.pictureshow.core.trailerThumbnailUrl
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +59,14 @@ class DetailDiscoveryViewModel(private val account: Account, private val item: M
 }
 
 /** One card in a discovery row: what it shows, the line under it, and what selecting it does. */
-data class DiscoveryEntry(val card: MediaItem, val subtitle: String?, val trailer: TrailerChoice? = null, val play: MediaItem? = null)
+data class DiscoveryEntry(
+    val card: MediaItem,
+    val subtitle: String?,
+    val trailer: TrailerChoice? = null,
+    val play: MediaItem? = null,
+    /** Art from outside the server: an online trailer's own thumbnail, or "" for none (the card's named tint, CAT-30a). */
+    val artworkUrl: String? = null
+)
 
 data class DiscoveryRow(val key: String, val title: String, val wide: Boolean, val entries: List<DiscoveryEntry>)
 
@@ -91,14 +99,11 @@ fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<Discover
                         if (choices.size == 1) "Trailer" else "Trailers",
                         true,
                         choices.map { choice ->
-                            val card = choice.item?.withTitleArt(title) ?: MediaItem(
-                                id = choice.key,
-                                name = choice.title,
-                                type = "Trailer",
-                                parentBackdropItemId = title.id,
-                                parentBackdropImageTags = title.backdropImageTags
-                            )
-                            DiscoveryEntry(card, trailerSource(choice), trailer = choice, play = choice.item)
+                            // CAT-30a: a trailer shows its own picture (a YouTube trailer's thumbnail), never the title's
+                            // backdrop, which made every trailer card look like the page behind it; with none, its named tint.
+                            val card = choice.item ?: MediaItem(id = choice.key, name = choice.title, type = "Trailer")
+                            val art = if (choice.item != null) null else choice.url?.let(::trailerThumbnailUrl).orEmpty()
+                            DiscoveryEntry(card, trailerSource(choice), trailer = choice, play = choice.item, artworkUrl = art)
                         }
                     )
                 )

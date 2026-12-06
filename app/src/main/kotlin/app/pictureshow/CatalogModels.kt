@@ -13,6 +13,7 @@ import app.pictureshow.core.HomeRow
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.isEmptyContainer
+import app.pictureshow.core.isMissing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -772,7 +773,12 @@ data class CatalogDetailState(
     /** PLAY-17: "Finished. You watched {title} to the end." on the page a completed viewing returned to. */
     val finishedLine: String? = null,
     /** PLAY-10: the language the TV's system captions fill a missing subtitle with; null while they are off (CAT-05a). */
-    val captionLanguage: String? = null
+    val captionLanguage: String? = null,
+    /**
+     * CAT-06b: full reads of the episodes the Season page's header has described, by id, for the file facts an episode
+     * list doesn't carry. Decoration only: the list's own entries stay authoritative for watch state.
+     */
+    val episodeDetails: Map<String, MediaItem> = emptyMap()
 )
 
 class CatalogDetailViewModel(
@@ -815,6 +821,7 @@ class CatalogDetailViewModel(
     private var job: Job? = null
     private var action: Job? = null
     private var seasonJob: Job? = null
+    private var episodeDetailJob: Job? = null
     private var seasonGeneration = 0
     private var retryDeadline: Job? = null
     private var parentReadPending = false
@@ -1003,7 +1010,14 @@ class CatalogDetailViewModel(
                             if (state.value.error == null) playbackRead() else readFinished()
                         }
                     } else if (item.type == "Season") {
-                        loadSeason(item, preserveError = false, retainRows = retainRows)
+                        // CAT-06b: the series' other seasons, for the tabs. Optional: without them the page is the season.
+                        val siblings = item.seriesId?.let { seriesId ->
+                            (session.call(account) { seasons(account, seriesId) } as? ClientResult.Success)?.value?.items
+                        }.orEmpty()
+                        currentCoroutineContext().ensureActive()
+                        mutableState.update { it.copy(seasons = siblings.takeIf { list -> list.any { s -> s.id == item.id } }.orEmpty()) }
+                        val shown = state.value.seasons.firstOrNull { it.id == state.value.selectedSeasonId } ?: item
+                        loadSeason(shown, preserveError = false, retainRows = retainRows)
                     } else {
                         mutableState.update { it.copy(loading = false) }
                     }
@@ -1013,6 +1027,21 @@ class CatalogDetailViewModel(
     }
 
     fun season(season: MediaItem) = loadSeason(season, preserveError = false)
+
+    /**
+     * CAT-06b: the Season page's header describes the episode in focus (or the one Play would start) with its file facts,
+     * which only a full read carries. One read at a time, each episode once per page.
+     */
+    fun episodeShown(episode: MediaItem) {
+        if (episode.id in state.value.episodeDetails || episode.isMissing) return
+        episodeDetailJob?.cancel()
+        episodeDetailJob = viewModelScope.launch {
+            val result = session.call(account) { item(account, episode.id) }
+            if (result is ClientResult.Success) {
+                mutableState.update { it.copy(episodeDetails = it.episodeDetails + (episode.id to result.value)) }
+            }
+        }
+    }
 
     private fun loadSeason(season: MediaItem, preserveError: Boolean, retainRows: Boolean = false) {
         seasonJob?.cancel()
@@ -1069,7 +1098,11 @@ class CatalogDetailViewModel(
 
     private fun mutate(watched: Boolean) {
         if (action?.isActive == true || state.value.loading || state.value.playbackPending) return
-        val item = state.value.item ?: return
+        val page = state.value.item ?: return
+        // CAT-06b: a Season page showing a sibling from its tabs marks that sibling, not the season it opened on.
+        val item = state.value.seasons.firstOrNull { page.type == "Season" && it.id == state.value.selectedSeasonId && it.id != page.id }
+            ?.let { sibling -> return mutateSibling(sibling, watched) }
+            ?: page
         if (watched && item.isEmptyContainer) return
         val old = item.userData
         val optimistic = if (watched) old.copy(played = !old.played) else old.copy(isFavorite = !old.isFavorite)
@@ -1086,6 +1119,32 @@ class CatalogDetailViewModel(
                     val updated = item.copy(userData = result.value)
                     mutableState.update { it.copy(item = updated, busy = false) }
                     session.changed(updated)
+                }
+            }
+        }
+    }
+
+    private fun mutateSibling(sibling: MediaItem, watched: Boolean) {
+        val old = sibling.userData
+        val optimistic = if (watched) old.copy(played = !old.played) else old.copy(isFavorite = !old.isFavorite)
+        fun withSibling(seasons: List<MediaItem>, data: ItemUserData) =
+            seasons.map { if (it.id == sibling.id) it.copy(userData = data) else it }
+        mutableState.update {
+            it.copy(seasons = withSibling(it.seasons, optimistic), busy = true, error = null, writeAttempt = it.writeAttempt + 1)
+        }
+        action = viewModelScope.launch {
+            val result = session.call(account) {
+                if (watched) played(account, sibling.id, !old.played) else favorite(account, sibling.id, !old.isFavorite)
+            }
+            when (result) {
+                is ClientResult.Failure -> mutableState.update {
+                    it.copy(seasons = withSibling(it.seasons, old), busy = false, error = result.error.message)
+                }
+                is ClientResult.Success -> {
+                    mutableState.update { it.copy(seasons = withSibling(it.seasons, result.value), busy = false) }
+                    session.changed(sibling.copy(userData = result.value))
+                    // Marking a whole season changes its episodes' marks too.
+                    if (watched) state.value.seasons.firstOrNull { it.id == sibling.id }?.let(::season)
                 }
             }
         }

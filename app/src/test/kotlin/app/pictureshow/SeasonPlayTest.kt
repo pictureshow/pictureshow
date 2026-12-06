@@ -106,7 +106,7 @@ class SeasonPlayTest {
                 )
             }
         }
-        compose.onNodeWithText("Resume S2:E3 · Episode 3").assertExists()
+        compose.onNodeWithText("Resume S2 E3 · Episode 3").assertExists()
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
     }

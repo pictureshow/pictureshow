@@ -65,7 +65,7 @@ fun CatalogCard(
     caption: (@Composable () -> Unit)? = null,
     artworkProgress: Float? = null,
     showProgress: Boolean = true,
-    /** Replaces the default line under the title, e.g. Home's "Show · Library · Next · S1:E2" (HOME-12, HOME-13). */
+    /** Replaces the default line under the title, e.g. Home's "Show · Library · Next · S1 E2" (HOME-12, HOME-13). */
     subtitle: String? = null,
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
     artworkUrl: String? = null

@@ -1,0 +1,280 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.ViewModelStore
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.darkColorScheme
+import app.pictureshow.core.Account
+import app.pictureshow.core.AccountStore
+import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ItemPage
+import app.pictureshow.core.ItemUserData
+import app.pictureshow.core.MediaItem
+import app.pictureshow.core.MediaPerson
+import app.pictureshow.core.RemoteTrailer
+import app.pictureshow.core.Server
+import app.pictureshow.core.TextPersistence
+import app.pictureshow.core.User
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+
+/** Round 5 Part L: the Season, Series, Episode and Movie pages on TV (CAT-05c, CAT-06a/06b, CAT-30a, CAT-33). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+@LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalCoroutinesApi::class)
+class DetailFamilyTest {
+    @get:Rule(order = -2)
+    val timeLimit = PerTestTimeLimit(180)
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
+    private val series = MediaItem("series", "Invented series", "Series", childCount = 2)
+    private val season1 = MediaItem("s1", "Season 1", "Season", seriesId = "series", indexNumber = 1, childCount = 2)
+    private val season2 = MediaItem("s2", "Season 2", "Season", seriesId = "series", indexNumber = 2, childCount = 2)
+    private fun episode(id: String, index: Int, data: ItemUserData = ItemUserData()) = MediaItem(
+        id,
+        "Episode $index",
+        "Episode",
+        seriesId = "series",
+        seriesName = "Invented series",
+        parentIndexNumber = 1,
+        indexNumber = index,
+        overview = "What happens in episode $index.",
+        runTimeTicks = 11 * 60 * 10_000_000L,
+        userData = data
+    )
+    private val episodes = listOf(
+        episode("e1", 1, ItemUserData(played = true)),
+        episode("e2", 2, ItemUserData(playbackPositionTicks = 120 * 10_000_000L)),
+        episode("e3", 3)
+    )
+
+    private fun key(key: Key) {
+        compose.onNodeWithTag("detail").performKeyInput { pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    private fun showSeason(
+        seasons: List<MediaItem> = listOf(season1, season2),
+        onPlay: (MediaItem, Boolean) -> Unit = { _, _ -> },
+        onOpen: (MediaItem) -> Unit = {},
+        onSeason: (MediaItem) -> Unit = {}
+    ) = compose.setContent {
+        MaterialTheme(colorScheme = darkColorScheme()) {
+            CatalogDetail(
+                CatalogDetailState(
+                    account,
+                    season1,
+                    loading = false,
+                    seasons = seasons,
+                    selectedSeasonId = "s1",
+                    episodes = episodes,
+                    readSucceeded = true
+                ),
+                onOpen,
+                onSeason,
+                {},
+                {},
+                {},
+                onPlay = onPlay
+            )
+        }
+    }
+
+    @Test fun theSeasonHeaderDescribesThePlayTargetThenTheFocusedEpisode() {
+        showSeason()
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        compose.onNodeWithText("S1 E2 · Episode 2").assertIsDisplayed()
+        compose.onNodeWithText("What happens in episode 2.").assertIsDisplayed()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("detail:episodes:e2").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
+        compose.onNodeWithText("S1 E3 · Episode 3").assertIsDisplayed()
+        compose.onNodeWithText("What happens in episode 3.").assertIsDisplayed()
+    }
+
+    @Test fun okOnAStripEpisodePlaysItResumedAndMenuOpensItsPage() {
+        val played = mutableListOf<Pair<String, Boolean>>()
+        val opened = mutableListOf<String>()
+        showSeason(onPlay = { item, resume -> played += item.id to resume }, onOpen = { opened += it.id })
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("detail:episodes:e2").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(listOf("e2" to true), played) }
+        key(Key.DirectionRight)
+        key(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(listOf("e2" to true, "e3" to false), played) }
+        key(Key.Menu)
+        compose.runOnIdle { assertEquals(listOf("e3"), opened) }
+    }
+
+    @Test fun theSeasonTabsSwitchSeasonsInPlace() {
+        val chosen = mutableListOf<String>()
+        showSeason(onSeason = { chosen += it.id })
+        compose.onNodeWithTag("detail:season-tabs").assertIsDisplayed()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("detail:season-tab:s1").assertIsFocused()
+        key(Key.DirectionRight)
+        key(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(listOf("s2"), chosen) }
+    }
+
+    @Test fun aSeasonWithNoSiblingsHasNoTabs() {
+        showSeason(seasons = emptyList())
+        compose.onNodeWithTag("detail:season-tabs").assertDoesNotExist()
+    }
+
+    @Test fun theWholeStripIsOnTheFirstScreen() {
+        showSeason()
+        val root = compose.onNodeWithTag("detail").getUnclippedBoundsInRoot()
+        val card = compose.onNodeWithTag("detail:episodes:e1").getUnclippedBoundsInRoot()
+        assertTrue(card.bottom <= root.bottom, "The strip's cards end at ${card.bottom}, below the screen's ${root.bottom}")
+    }
+
+    @Test fun aSeriesShowsSeasonsRightUnderItsActionsAndItsRun() {
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(
+                    CatalogDetailState(
+                        account,
+                        series.copy(
+                            productionYear = 2010,
+                            recordingStatus = "Ended",
+                            recordingEndDate = "2018-09-03T04:00:00Z",
+                            studios = listOf(app.pictureshow.core.NamedItem("n", "Invented Network"))
+                        ),
+                        loading = false,
+                        nextUp = listOf(episodes[1]),
+                        seasons = listOf(season1, season2),
+                        selectedSeasonId = "s1",
+                        episodes = episodes,
+                        readSucceeded = true
+                    ),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {}
+                )
+            }
+        }
+        compose.onNodeWithText("2010 – 2018 · Invented Network", substring = true).assertIsDisplayed()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("detail:seasons:s1").assertIsFocused()
+    }
+
+    @Test fun thePlayPillGrowsFromItsLeftEdgeSoItStaysOnTheTextColumn() {
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(
+                    CatalogDetailState(account, MediaItem("film", "Invented film", "Movie"), loading = false, readSucceeded = true),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {}
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        val title = compose.onNodeWithTag("detail:title").getUnclippedBoundsInRoot()
+        val play = compose.onNodeWithTag("detail:play").getUnclippedBoundsInRoot()
+        assertTrue(play.left >= title.left, "The focused Play starts at ${play.left}, left of the title's ${title.left}")
+    }
+
+    @Test fun peopleAreRoundHeadshotsWithTheirRoles() {
+        val film = MediaItem(
+            "film",
+            "Invented film",
+            "Movie",
+            people = listOf(MediaPerson("p1", "Ada Example", "The Lead", "Actor", null))
+        )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CatalogDetail(CatalogDetailState(account, film, loading = false, readSucceeded = true), {}, {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithTag("detail:people:p1").assertExists()
+        compose.onNodeWithText("The Lead", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("AE", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun anOnlineTrailerShowsItsOwnThumbnailNotTheTitlesBackdrop() {
+        val film = MediaItem(
+            "film",
+            "Invented film",
+            "Movie",
+            backdropImageTags = listOf("backdrop"),
+            remoteTrailers = listOf(
+                RemoteTrailer("https://www.youtube.com/watch?v=Cbnm1AYpY8o", "Trailer"),
+                RemoteTrailer("https://vimeo.com/12345", "Teaser")
+            )
+        )
+        val entries = discoveryRows(film, DetailDiscoveryState()).single { it.key == "trailers" }.entries
+        assertEquals("https://i.ytimg.com/vi/Cbnm1AYpY8o/hqdefault.jpg", entries[0].artworkUrl)
+        assertEquals("", entries[1].artworkUrl)
+        assertTrue(entries.all { it.card.parentBackdropImageTags.isEmpty() && it.card.backdropImageTags.isEmpty() })
+    }
+
+    @Test fun aSeasonPageReadsItsSiblingsAndMarksTheShownOne() = runTest(StandardTestDispatcher().also(Dispatchers::setMain)) {
+        val service = CatalogModelsTest.FakeCatalog()
+        val session = CatalogSession(
+            service,
+            AccountStore(object : TextPersistence {
+                override suspend fun read(): String? = null
+                override suspend fun write(value: String) {}
+            })
+        )
+        val store = ViewModelStore()
+        try {
+            service.detail = ClientResult.Success(season1)
+            service.seasonItems = ClientResult.Success(ItemPage(listOf(season1, season2)))
+            service.episodeBlock = { _, _ -> ClientResult.Success(ItemPage(episodes)) }
+            service.actionResult = ClientResult.Success(ItemUserData(played = true))
+            val vm = CatalogDetailViewModel(account, season1, session).also { store.put("season", it) }
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf("s1", "s2"), vm.state.value.seasons.map(MediaItem::id))
+            vm.season(season2)
+            testScheduler.advanceUntilIdle()
+            // What the server says once Season 2 is marked, when the change reloads the page.
+            service.seasonItems = ClientResult.Success(ItemPage(listOf(season1, season2.copy(userData = ItemUserData(played = true)))))
+            vm.played()
+            testScheduler.advanceUntilIdle()
+            assertEquals(Triple("played", "s2", true), service.actions.last())
+            assertTrue(vm.state.value.seasons.single { it.id == "s2" }.userData.played)
+            assertEquals(false, vm.state.value.item?.userData?.played)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+}

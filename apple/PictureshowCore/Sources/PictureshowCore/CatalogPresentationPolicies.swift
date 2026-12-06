@@ -164,8 +164,8 @@ public enum CatalogRules {
         }
     }
 
-    /// The primary detail action's words. A series or season names the episode Play starts ("Play S1:E1 · A Quiet
-    /// Morning", "Resume S1:E2 · Arrivals"); a movie or episode keeps "Play" or "Resume from 12:34".
+    /// The primary detail action's words. A series or season names the episode Play starts ("Play S1 E1 · A Quiet
+    /// Morning", "Resume S1 E2 · Arrivals"); a movie or episode keeps "Play" or "Resume from 12:34".
     public static func detailPlayLabel(item: MediaItem, playItem: MediaItem?, finished: Bool = false) -> String {
         if item.isMissing { return "Not in your library" }
         // PLAY-17: the return from a natural end replays a film or episode from the start; a series or season names its episode.

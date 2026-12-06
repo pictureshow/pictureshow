@@ -163,7 +163,7 @@ class SearchClientTest {
                     }
                     SearchKind.SHOWS -> assertEquals(3, item.userData.unplayedItemCount)
                     SearchKind.EPISODES -> {
-                        assertEquals("S1:E2", episodeLabel(item))
+                        assertEquals("S1 E2", episodeLabel(item))
                         assertEquals("Lantern Archipelago", item.seriesName)
                         assertEquals("thumb", item.parentThumbImageTag)
                     }

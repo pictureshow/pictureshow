@@ -291,17 +291,6 @@ class CatalogGridLargeFontTest {
         assertTrue(compose.onNodeWithTag("search:field").getUnclippedBoundsInRoot().top.value >= 0f, "The field stayed above the screen")
     }
 
-    @Test fun personGridShowsAWholeLongTitleCardAndBackIsStillReachable() {
-        showLarge {
-            val person = MediaItem("person", "A Person", "Person")
-            PersonScreen(PersonState(CatalogGridState(account, person, longTitles, longTitles.size), person), {}, {}, {}, {})
-        }
-        downToWholeCard("grid:long-", "grid")
-        press(Key.DirectionUp)
-        assertFocus("person:back")
-        assertTrue(compose.onNodeWithTag("person:back").getUnclippedBoundsInRoot().top.value >= 0f, "Back stayed above the screen")
-    }
-
     /** A focused control low on the page keeps its place when the text above it grows; the app stays alive through this. */
     private fun growWithFocusOn(tag: String) {
         compose.onNodeWithTag(tag).performScrollTo()
@@ -477,15 +466,6 @@ class CatalogGridLargeFontTest {
         assertEveryStopClearsTheStrip("grid:strip")
     }
 
-    @Test fun personGridStaysClearOfItsStripAtLargestFont() {
-        showLarge {
-            val person = MediaItem("person", "A Person", "Person")
-            PersonScreen(PersonState(CatalogGridState(account, person, longTitles, longTitles.size), person), {}, {}, {}, {})
-        }
-        assertEquals("A Person", stripText("grid:strip"))
-        assertEveryStopClearsTheStrip("grid:strip")
-    }
-
     private class Landing(val refused: Set<String> = emptySet()) {
         val asked = mutableListOf<String>()
         var lookedAround = false
@@ -557,22 +537,6 @@ class CatalogGridLargeFontTest {
 
     private val threeRowsOfLongTitles =
         longTitles + longTitles.map { it.copy(id = it.id + "-more") } + longTitles.map { it.copy(id = it.id + "-last") }
-
-    private fun showPerson(items: List<MediaItem> = longTitles, scale: Float = 1.3f, refreshError: String? = null) = showLarge(scale) {
-        val person = MediaItem("person", "A Person", "Person")
-        val grid = CatalogGridState(account, person, items, items.size, refreshError = refreshError)
-        PersonScreen(PersonState(grid, person), {}, {}, {}, {})
-    }
-
-    /** Nothing fixed sits over it: the head has moved into the grid, above it. */
-    private fun assertNotCutByTheHead(text: String) {
-        val head = compose.onAllNodes(hasTestTag("person:name")).fetchSemanticsNodes().singleOrNull()?.let {
-            compose.onNodeWithTag("person:back").getUnclippedBoundsInRoot().bottom
-        } ?: return
-        val found = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().singleOrNull() ?: return
-        assertTrue(found.boundsInRoot.height > 0f, "$text is hidden")
-        assertTrue(compose.onNode(hasText(text)).getUnclippedBoundsInRoot().top >= head, "$text is under the head")
-    }
 
     /** A section title is whole inside the list or wholly out of it: never a cut word under the strip. */
     private fun assertSectionTitleWholeOrGone(title: String, context: String) {
@@ -691,61 +655,12 @@ class CatalogGridLargeFontTest {
         assertFocus("search:field")
     }
 
-    @Test fun aScreenReaderReachesBackFromADeepPersonRowAtAHugeFont() {
-        accessibility.setScreenReader(true)
-        showPerson(threeRowsOfLongTitles, hugeFont)
-        val first = focusedTag()
-        var guard = 0
-        while (compose.onAllNodes(hasTestTag("person:back")).fetchSemanticsNodes().isNotEmpty()) {
-            press(Key.DirectionDown)
-            assertTrue(guard++ < 8, "The head never left")
-        }
-        while (focusedTag() != first) {
-            press(Key.DirectionUp)
-            assertTrue(guard++ < 16, "Never got back to the first card")
-        }
-        press(Key.DirectionUp)
-        assertFocus("person:back")
-    }
-
-    @Test fun aScreenReaderReachesBackFromACardThatPushedTheHeadOffAtAHugeFont() {
-        accessibility.setScreenReader(true)
-        showPerson(scale = hugeFont)
-        press(Key.DirectionUp)
-        assertFocus("person:back")
-        compose.onNodeWithTag("person:name").assertIsDisplayed()
-    }
-
-    @Test fun personHasItsHeadInTheGridForAScreenReader() {
-        accessibility.setScreenReader(true)
-        showPerson()
-        compose.onNodeWithTag("grid:strip").assertDoesNotExist()
-        assertFocusedCardWhole("the long title")
-        assertNotCutByTheHead("Movies and shows")
-        press(Key.DirectionUp)
-        assertFocus("person:back")
-        compose.onNodeWithTag("person:name").assertIsDisplayed()
-        assertNotCutByTheHead("Movies and shows")
-    }
-
     // As on a library grid: the Retry the viewer must act on comes before Back.
-    @Test fun upFromPersonsFirstRowReachesARefreshErrorsRetryBeforeBack() {
-        accessibility.setScreenReader(true)
-        showPerson(refreshError = "Unavailable")
-        press(Key.DirectionUp)
-        assertFocus("grid:retry")
-    }
 
     @Test fun aPasswordManagerDoesNotStopSearchsHeadCollapsing() {
         enabledService(AccessibilityServiceInfo.FEEDBACK_GENERIC)
         showSearch()
         assertEquals("Results for “film”", stripText("search:strip"))
-    }
-
-    @Test fun aPasswordManagerDoesNotStopPersonsHeadCollapsing() {
-        enabledService(AccessibilityServiceInfo.FEEDBACK_GENERIC)
-        showPerson()
-        assertEquals("A Person", stripText("grid:strip"))
     }
 
     @Test fun aGestureServiceCountsLikeAReader() {
@@ -754,13 +669,6 @@ class CatalogGridLargeFontTest {
         compose.onNodeWithTag("search:strip").assertDoesNotExist()
         press(Key.DirectionUp)
         assertFocus("search:field")
-    }
-
-    @Test fun touchExplorationAloneCountsLikeAReader() {
-        accessibility.setTouchExplorationEnabled(true)
-        accessibility.setEnabled(true)
-        showPerson()
-        compose.onNodeWithTag("grid:strip").assertDoesNotExist()
     }
 
     private fun flipReaderBothWays(whole: String?) {
@@ -792,12 +700,6 @@ class CatalogGridLargeFontTest {
         flipReaderBothWays("search:results")
     }
 
-    @Test fun aReaderTurnedOnAndOffKeepsTheCardOnPerson() {
-        showPerson(threeRowsOfLongTitles)
-        press(Key.DirectionDown)
-        flipReaderBothWays(null)
-    }
-
     @Test fun aReaderTurnedOnKeepsFocusOnSearchsField() {
         showSearch()
         press(Key.DirectionUp)
@@ -808,28 +710,6 @@ class CatalogGridLargeFontTest {
         accessibility.setScreenReader(false)
         settle()
         assertFocus("search:field")
-    }
-
-    @Test fun aReaderTurnedOnKeepsFocusOnPersonsBack() {
-        showPerson()
-        press(Key.DirectionUp)
-        assertFocus("person:back")
-        accessibility.setScreenReader(true)
-        settle()
-        assertEquals("person:back", focusedTag(), "reader turned on")
-        accessibility.setScreenReader(false)
-        settle()
-        assertEquals("person:back", focusedTag(), "reader turned off")
-    }
-
-    @Test fun aReaderTurnedOnKeepsPersonsBackInViewAtAHugeFont() {
-        showPerson(scale = hugeFont)
-        press(Key.DirectionUp)
-        assertFocus("person:back")
-        accessibility.setScreenReader(true)
-        settle()
-        assertEquals("person:back", focusedTag(), "reader turned on")
-        compose.onNodeWithTag("person:name").assertIsDisplayed()
     }
 
     private fun flipReaderKeeps(tag: String) {
@@ -933,15 +813,6 @@ class CatalogGridLargeFontTest {
         compose.onNodeWithTag("search:strip").assertDoesNotExist()
     }
 
-    @Test fun personStripNamesThePersonOnceTheHeadCollapses() {
-        showLarge {
-            val person = MediaItem("person", "A Person", "Person")
-            PersonScreen(PersonState(CatalogGridState(account, person, longTitles, longTitles.size), person), {}, {}, {}, {})
-        }
-        assertEquals("A Person", stripText("grid:strip"))
-        assertStripClearsTheCard("grid:strip")
-    }
-
     @Test fun downWaitsForTheLoadingPageAndLandsInTheColumn() {
         holdDownOnFilm9()
         runFrames(500)
@@ -1012,15 +883,6 @@ class CatalogGridLargeFontTest {
         repeat(3) { press(Key.DirectionRight) }
         press(Key.DirectionUp)
         assertFocus("grid:sort:DateCreated")
-    }
-
-    @Test fun upWithNoSortControlsStillUsesFocusSearch() {
-        showLarge(1f) {
-            val person = MediaItem("person", "A Person", "Person")
-            PersonScreen(PersonState(CatalogGridState(account, person, films, films.size), person), {}, {}, {}, {})
-        }
-        press(Key.DirectionUp)
-        assertFocus("person:back")
     }
 
     @Test fun aCardTooTallForTheScreenStaysBelowTheStripInTheGrid() {

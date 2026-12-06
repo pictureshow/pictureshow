@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
@@ -691,61 +690,6 @@ fun SearchScreen(
                 keyboard?.hide()
                 awaitCatalogFocus(field)
             }
-        }
-    }
-}
-
-@Composable
-fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (Int) -> Unit, onRetry: () -> Unit, onBack: () -> Unit) {
-    val back = remember { FocusRequester() }
-    LaunchedEffect(state.grid.loading, state.grid.items.isEmpty(), state.grid.error) {
-        if (!state.grid.loading && state.grid.items.isEmpty() && state.grid.error == null) back.requestFocus()
-    }
-    var gridFocused by remember { mutableStateOf(false) }
-    val assistiveService = rememberAssistiveServiceInUse()
-    val fontScale = LocalDensity.current.fontScale
-    val headCollapsed = fixedHeadCollapses(fontScale, gridFocused, assistiveService)
-    val headInList = fixedHeadInList(fontScale, assistiveService)
-    var backFocused by remember { mutableStateOf(false) }
-    // Back is composed anew when the head changes place, so it takes focus back if it held it.
-    val backHeldFocus = remember(headInList) { backFocused }
-    val grid = rememberLazyGridState()
-    LaunchedEffect(headInList) {
-        if (backHeldFocus) {
-            awaitCatalogFocus(back)
-            // The way into the grid is its focus restorer, which picks the last card. From inside, Back takes it.
-            if (headInList) back.requestFocus()
-        }
-    }
-    val head: @Composable (Modifier) -> Unit = { modifier ->
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            CatalogArtwork(state.person, state.grid.account, false, Modifier.width(64.dp).height(96.dp))
-            Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(state.person.name, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.testTag("person:name"))
-                Button(
-                    onClick = onBack,
-                    modifier = Modifier.focusRequester(back).testTag("person:back").onFocusChanged { backFocused = it.isFocused }
-                ) { Text("Back") }
-            }
-        }
-    }
-    Column(Modifier.fillMaxSize().background(Color(0xFF10131C))) {
-        if (!headInList) head(Modifier.collapsedOffScreen(headCollapsed).padding(start = 48.dp, top = 24.dp))
-        Box(Modifier.weight(1f).onFocusChanged { gridFocused = it.hasFocus }) {
-            CatalogGrid(
-                state.grid.copy(parent = state.person.copy(name = "Movies and shows")),
-                onOpen,
-                onNearEnd,
-                { _, _ -> },
-                onRetry,
-                showSort = false,
-                stripTitle = state.person.name.takeIf { headCollapsed },
-                pinStrip = headCollapsed,
-                head = if (headInList) ({ head(Modifier) }) else null,
-                headFocus = back.takeIf { headInList },
-                revealKey = headInList,
-                grid = grid
-            )
         }
     }
 }

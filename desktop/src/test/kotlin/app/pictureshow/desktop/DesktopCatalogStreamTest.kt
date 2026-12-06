@@ -315,7 +315,7 @@ class DesktopCatalogStreamTest {
             DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
                 c.login(s)
                 val merged = c.await { it.homeRows.any { r -> r.key == "watching" } }
-                assertEquals("Next · S1:E1", merged.homeRows.first { it.key == "watching" }.captions["e1"])
+                assertEquals("Next · S1 E1", merged.homeRows.first { it.key == "watching" }.captions["e1"])
                 c.changeHome { it.copy(mergeWatching = false) }
                 c.await { it.homeRows.any { r -> r.key == "nextup" } && it.homeRows.none { r -> r.key == "watching" } }
                 assertEquals(false, readHomePreferences(s.displayPreferences)?.mergeWatching)

@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "suite": "detail-family",
+  "description": "CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and CAT-02b on the Detail family (Android leg 199 Part L): a series' years and network, an episode's air date, a person's facts line and filmography rows, trailer thumbnails, chapter cards, and Play naming a date-numbered episode without a code.",
+  "cases": [
+    {
+      "id": "series-years-ended",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "ProductionYear": 2010,
+          "Status": "Ended",
+          "EndDate": "2018-09-03T04:00:00.0000000Z"
+        }
+      },
+      "expected": "2010 – 2018"
+    },
+    {
+      "id": "series-years-continuing",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "ProductionYear": 2005,
+          "Status": "Continuing"
+        }
+      },
+      "expected": "2005 – present"
+    },
+    {
+      "id": "series-years-ended-same-year",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "ProductionYear": 2019,
+          "Status": "Ended",
+          "EndDate": "2019-12-01T00:00:00Z"
+        }
+      },
+      "expected": "2019"
+    },
+    {
+      "id": "series-years-unknown-status",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "ProductionYear": 2001
+        }
+      },
+      "expected": "2001"
+    },
+    {
+      "id": "series-years-from-premiere",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "PremiereDate": "1999-03-31T00:00:00Z",
+          "Status": "Ended",
+          "EndDate": "2003-05-01T00:00:00Z"
+        }
+      },
+      "expected": "1999 – 2003"
+    },
+    {
+      "id": "series-years-movie-keeps-year",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "ProductionYear": 2014,
+          "Status": "Ended"
+        }
+      },
+      "expected": "2014"
+    },
+    {
+      "id": "series-years-none",
+      "operation": "series-years",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series"
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "series-network-first-studio",
+      "operation": "series-network",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series",
+          "Studios": [
+            {
+              "Name": "Cartoon Network",
+              "Id": "a"
+            },
+            {
+              "Name": "Frederator",
+              "Id": "b"
+            }
+          ]
+        }
+      },
+      "expected": "Cartoon Network"
+    },
+    {
+      "id": "series-network-none",
+      "operation": "series-network",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series"
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "person-facts-living",
+      "operation": "person-facts",
+      "input": {
+        "item": {
+          "Id": "p",
+          "Type": "Person",
+          "Name": "A Person",
+          "PremiereDate": "1997-01-21T05:00:00.0000000Z",
+          "ProductionLocations": [
+            "Boise, Idaho, USA",
+            "Boise, Idaho, U.S."
+          ]
+        },
+        "today": "2026-12-05"
+      },
+      "expected": "Born January 21, 1997 (age 29) · Boise, Idaho, USA"
+    },
+    {
+      "id": "person-facts-birthday-not-yet",
+      "operation": "person-facts",
+      "input": {
+        "item": {
+          "Id": "p",
+          "Type": "Person",
+          "Name": "A Person",
+          "PremiereDate": "1990-12-06T00:00:00Z"
+        },
+        "today": "2026-12-05"
+      },
+      "expected": "Born December 6, 1990 (age 35)"
+    },
+    {
+      "id": "person-facts-died",
+      "operation": "person-facts",
+      "input": {
+        "item": {
+          "Id": "p",
+          "Type": "Person",
+          "Name": "A Person",
+          "PremiereDate": "1931-03-02T00:00:00Z",
+          "EndDate": "2004-06-10T00:00:00Z",
+          "ProductionLocations": [
+            "Chicago, Illinois"
+          ]
+        },
+        "today": "2026-12-05"
+      },
+      "expected": "March 2, 1931 – June 10, 2004 (aged 73) · Chicago, Illinois"
+    },
+    {
+      "id": "person-facts-place-only",
+      "operation": "person-facts",
+      "input": {
+        "item": {
+          "Id": "p",
+          "Type": "Person",
+          "Name": "A Person",
+          "ProductionLocations": [
+            "  ",
+            "Lagos, Nigeria"
+          ]
+        },
+        "today": "2026-12-05"
+      },
+      "expected": "Lagos, Nigeria"
+    },
+    {
+      "id": "person-facts-nothing",
+      "operation": "person-facts",
+      "input": {
+        "item": {
+          "Id": "p",
+          "Type": "Person",
+          "Name": "A Person"
+        },
+        "today": "2026-12-05"
+      },
+      "expected": null
+    },
+    {
+      "id": "trailer-thumbnail-0",
+      "operation": "trailer-thumbnail",
+      "input": {
+        "url": "https://www.youtube.com/watch?v=Cbnm1AYpY8o"
+      },
+      "expected": "https://i.ytimg.com/vi/Cbnm1AYpY8o/hqdefault.jpg"
+    },
+    {
+      "id": "trailer-thumbnail-1",
+      "operation": "trailer-thumbnail",
+      "input": {
+        "url": "https://youtu.be/Cbnm1AYpY8o"
+      },
+      "expected": "https://i.ytimg.com/vi/Cbnm1AYpY8o/hqdefault.jpg"
+    },
+    {
+      "id": "trailer-thumbnail-2",
+      "operation": "trailer-thumbnail",
+      "input": {
+        "url": "https://vimeo.com/12345"
+      },
+      "expected": null
+    },
+    {
+      "id": "trailer-thumbnail-3",
+      "operation": "trailer-thumbnail",
+      "input": {
+        "url": "https://www.youtube.com/playlist?list=PL123"
+      },
+      "expected": null
+    },
+    {
+      "id": "chapter-cards-named-and-unnamed",
+      "operation": "chapter-cards",
+      "input": {
+        "chapters": [
+          {
+            "StartPositionTicks": 0,
+            "Name": "Opening"
+          },
+          {
+            "StartPositionTicks": 1780530000,
+            "Name": ""
+          },
+          {
+            "StartPositionTicks": 37230000000,
+            "Name": "Finale"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "index": 0,
+          "name": "Opening",
+          "start": "0:00"
+        },
+        {
+          "index": 1,
+          "name": "Chapter 2",
+          "start": "2:58"
+        },
+        {
+          "index": 2,
+          "name": "Finale",
+          "start": "1:02:03"
+        }
+      ]
+    },
+    {
+      "id": "chapter-cards-one-is-none",
+      "operation": "chapter-cards",
+      "input": {
+        "chapters": [
+          {
+            "StartPositionTicks": 0,
+            "Name": "Chapter 1"
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "id": "filmography-rows-by-kind-newest-first",
+      "operation": "filmography-rows",
+      "input": {
+        "items": [
+          {
+            "Id": "m1",
+            "Type": "Movie",
+            "Name": "Older Film",
+            "ProductionYear": 2001
+          },
+          {
+            "Id": "s1",
+            "Type": "Series",
+            "Name": "A Show",
+            "ProductionYear": 2010
+          },
+          {
+            "Id": "m2",
+            "Type": "Movie",
+            "Name": "Newer Film",
+            "ProductionYear": 2020
+          },
+          {
+            "Id": "e1",
+            "Type": "Episode",
+            "Name": "Guest Spot",
+            "ProductionYear": 2015
+          },
+          {
+            "Id": "m3",
+            "Type": "Movie",
+            "Name": "Undated Film"
+          },
+          {
+            "Id": "v1",
+            "Type": "MusicVideo",
+            "Name": "A Video",
+            "ProductionYear": 2012
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Movies",
+          "ids": [
+            "m2",
+            "m1",
+            "m3"
+          ]
+        },
+        {
+          "title": "Shows",
+          "ids": [
+            "s1"
+          ]
+        },
+        {
+          "title": "Episodes",
+          "ids": [
+            "e1"
+          ]
+        },
+        {
+          "title": "More",
+          "ids": [
+            "v1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filmography-rows-empty",
+      "operation": "filmography-rows",
+      "input": {
+        "items": []
+      },
+      "expected": []
+    },
+    {
+      "id": "air-date",
+      "operation": "air-date",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "PremiereDate": "2010-04-05T04:00:00.0000000Z"
+        }
+      },
+      "expected": "Apr 5, 2010"
+    },
+    {
+      "id": "air-date-unknown",
+      "operation": "air-date",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode"
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "play-label-dated-episode-drops-code",
+      "operation": "detail-play-label",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series"
+        },
+        "playItem": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "2008-02-10 - Attack of the Show",
+          "ParentIndexNumber": 2008,
+          "IndexNumber": 21001
+        }
+      },
+      "expected": "Play · 2008-02-10 - Attack of the Show",
+      "note": "CAT-02b / 09b: a date-numbered episode's code means nothing; Play names the episode alone."
+    },
+    {
+      "id": "play-label-dated-episode-resume",
+      "operation": "detail-play-label",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Season"
+        },
+        "playItem": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "2008-02-10 - Attack of the Show",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "UserData": {
+            "PlaybackPositionTicks": 600000000
+          }
+        }
+      },
+      "expected": "Resume · 2008-02-10 - Attack of the Show"
+    },
+    {
+      "id": "play-label-long-running-keeps-code",
+      "operation": "detail-play-label",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series"
+        },
+        "playItem": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Romance Dawn",
+          "ParentIndexNumber": 21,
+          "IndexNumber": 1071
+        }
+      },
+      "expected": "Play S21 E1071 · Romance Dawn",
+      "note": "Absolute numbering past 999 (long-running anime) is a real code and stays."
+    }
+  ]
+}

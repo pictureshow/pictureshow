@@ -47,7 +47,7 @@ fun imageRefUrl(server: Server, ref: ImageRef, maxWidth: Int, quality: Int = 90)
     }.buildString()
 
 /**
- * HOME-21: the facts line under the hero title, in order. An episode leads with its code ("S1:E1", CAT-02b), then year, runtime,
+ * HOME-21: the facts line under the hero title, in order. An episode leads with its code ("S1 E1", CAT-02b), then year, runtime,
  * parental rating and community rating. [endsAtEpochMillis] is when the title would end if started now, from what is
  * left of it (runtime minus resume position); each platform formats it as a local clock time ("Ends at 10:45 PM").
  */

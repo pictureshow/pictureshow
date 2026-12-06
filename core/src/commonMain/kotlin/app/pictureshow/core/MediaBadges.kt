@@ -74,8 +74,8 @@ private fun spatialBadge(stream: MediaStream): String? {
 fun detailPlaysAgain(item: MediaItem, finished: Boolean): Boolean = finished && !item.isMissing && item.type !in setOf("Series", "Season")
 
 /**
- * The primary detail action's words. A series or season names the episode Play will start ("Play S1:E1 · A Quiet
- * Morning", "Resume S1:E2 · Arrivals"), so nobody has to guess; a movie or episode keeps "Play" or "Resume from 12:34".
+ * The primary detail action's words. A series or season names the episode Play will start ("Play S1 E1 · A Quiet
+ * Morning", "Resume S1 E2 · Arrivals"), so nobody has to guess; a movie or episode keeps "Play" or "Resume from 12:34".
  */
 fun detailPlayLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
     // CAT-21: nothing plays an episode the library doesn't have; the primary says why instead.
@@ -87,5 +87,7 @@ fun detailPlayLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = f
     }
     val verb = if (position > 0) "Resume" else "Play"
     val name = playItem.name.takeIf { it.isNotBlank() && it != "Untitled" }
-    return listOfNotNull("$verb ${episodeLabel(playItem)}", name).joinToString(" · ")
+    // A date-numbered episode (a video channel's) has no code worth reading: "Play · {name}" (CAT-02b).
+    val code = episodeCode(playItem)
+    return listOfNotNull(code?.let { "$verb $it" } ?: verb, name).joinToString(" · ")
 }
