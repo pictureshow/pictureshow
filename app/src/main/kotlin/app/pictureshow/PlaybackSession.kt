@@ -53,6 +53,9 @@ internal interface PlaybackGateway {
     suspend fun closeLiveStream(liveStreamId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun stopEncoding(sessionId: String): ClientResult<Unit>
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
+
+    /** PLAY-10: the system-caption track that fills a missing subtitle selection in [source]; null when captions are off or none match. */
+    fun captionFill(source: MediaSourceInfo): Int? = null
 }
 
 private fun ClientResult<Unit>.reportOutcome() = PlaybackHttpOutcome(
@@ -131,6 +134,8 @@ internal class ServerPlaybackGateway(
         client.reportProgress(account, info, observe)
     override suspend fun stopped(info: PlaybackStopInfo, observe: (PlaybackHttpOutcome) -> Unit) =
         client.reportStopped(account, info, observe)
+    override fun captionFill(source: MediaSourceInfo): Int? =
+        captionLanguage?.let { captionSubtitleIndex(source.copy(defaultSubtitleStreamIndex = null), it) }
     override suspend fun closeLiveStream(liveStreamId: String) = client.closeLiveStream(account, liveStreamId)
     override suspend fun stopEncoding(sessionId: String) = client.stopEncoding(account, sessionId)
     override suspend fun played() = markPlayed()
@@ -871,10 +876,18 @@ internal class PlaybackSession(
             )
         )
         if (choice == null || !choice.changes || closing) return open(first, request, paused, openWhen)
+        // The server's rule giving no subtitle is its null, which system captions may fill (PLAY-10).
+        val carriedSubtitle = if (choice.subtitleComputed && choice.subtitleIndex == -1) {
+            gateway.captionFill(first.mediaSource)?.also {
+                diagnostic(PlaybackDiagnostics.line(first, "track-carry", "caption-fill=$it"))
+            } ?: -1
+        } else {
+            choice.subtitleIndex
+        }
         val carried = request.copy(
             mediaSourceId = sourceId,
             audioStreamIndex = choice.audioIndex ?: request.audioStreamIndex,
-            subtitleStreamIndex = choice.subtitleIndex ?: request.subtitleStreamIndex
+            subtitleStreamIndex = carriedSubtitle ?: request.subtitleStreamIndex
         )
         preparations.incrementAndGet()
         val second = when (val again = gateway.prepare(carried)) {

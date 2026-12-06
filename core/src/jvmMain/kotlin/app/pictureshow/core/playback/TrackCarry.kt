@@ -68,15 +68,19 @@ object TrackCarry {
         val baselineChanged = !(baseline < 0 && targetSubtitle < 0) && baseline != targetSubtitle
         return when {
             verdict is Decided && verdict.index != null -> Choice(audio, verdict.index)
-            baselineChanged -> Choice(audio, baseline, subtitleComputed = verdict !is Decided)
+            // Only a source that agreed with the baseline makes it the viewer's; a pick with no match here leaves it the rule's.
+            baselineChanged -> Choice(audio, baseline, subtitleComputed = !(verdict is Decided && verdict.agreed))
             else -> Choice(audio)
         }
     }
 
-    /** Silent: this source made no choice that bears on the target; ask the one before it. */
+    /**
+     * Silent: this source made no choice that bears on the target; ask the one before it. Decided stops the walk: with an
+     * index to carry, or null to keep the target's track, [agreed] when the source chose exactly that track.
+     */
     private sealed interface Verdict
     private data object Silent : Verdict
-    private data class Decided(val index: Int?) : Verdict
+    private data class Decided(val index: Int?, val agreed: Boolean = false) : Verdict
 
     private fun walk(sources: List<MediaSourceInfo>, verdict: (MediaSourceInfo) -> Verdict): Verdict =
         sources.asSequence().map(verdict).firstOrNull { it is Decided } ?: Silent
@@ -103,7 +107,7 @@ object TrackCarry {
         if (source.mediaStreams.filter { it.type == MediaStreamType.Audio }.map(::intent).distinct().size < 2) return Silent
         val wanted = intent(picked)
         val current = stream(target, MediaStreamType.Audio, targetAudio)?.let(::intent)
-        if (current == wanted) return Decided(null)
+        if (current == wanted) return Decided(null, agreed = true)
         // A source that never offered what the target would play made no choice against it.
         if (current != null && !offered(source, MediaStreamType.Audio, current)) return Silent
         // Without a language nothing says which track the viewer meant.
@@ -129,12 +133,12 @@ object TrackCarry {
         if (index < 0) {
             // Off on an episode without subtitles was no choice.
             if (source.mediaStreams.none { it.type == MediaStreamType.Subtitle }) return Silent
-            return Decided(if (current == Off) null else -1)
+            return if (current == Off) Decided(null, agreed = true) else Decided(-1)
         }
         // An index the episode no longer has says nothing.
         val picked = stream(source, MediaStreamType.Subtitle, index) ?: return Silent
         val wanted = intent(picked)
-        if (current == wanted) return Decided(null)
+        if (current == wanted) return Decided(null, agreed = true)
         // A target default worked out for audio that no longer plays is no evidence either way.
         if (!staleTarget && current is Track && !offered(source, MediaStreamType.Subtitle, current)) return Silent
         if (wanted.language == null) return Decided(null)
@@ -168,7 +172,7 @@ object TrackCarry {
         if (rules.mode == "None") return -1
         val preferred = StreamDefaults.language(rules.language)
         val isPreferred = { s: MediaStream -> preferred == null || StreamDefaults.language(s.language) == preferred }
-        val isUndefined = { s: MediaStream -> s.language.isNullOrBlank() || s.language.lowercase() in undefinedLanguages }
+        val isUndefined = { s: MediaStream -> s.language.isNullOrEmpty() || s.language.lowercase() in undefinedLanguages }
         val sorted = target.mediaStreams.filter { it.type == MediaStreamType.Subtitle }.sortedWith(
             compareBy<MediaStream>(
                 { !it.isExternal },
@@ -188,6 +192,7 @@ object TrackCarry {
             "Smart" -> if (preferred == null || audioLanguage != preferred) sorted.firstOrNull(isPreferred) else onlyForced()
             "Always" -> sorted.firstOrNull { !it.isForced && isPreferred(it) } ?: onlyForced()
             "OnlyForced" -> onlyForced()
+            // "Default", and any mode a newer server might add, behave as Jellyfin's Default.
             else -> sorted.firstOrNull { it.isExternal || it.isDefault || it.isForced }
         }
         return picked?.index ?: -1

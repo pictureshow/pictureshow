@@ -75,6 +75,8 @@ class PlaybackSessionTest {
             if (stopFailures-- > 0) return ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Offline"))
             return ClientResult.Success(Unit)
         }
+        var caption: Int? = null
+        override fun captionFill(source: MediaSourceInfo): Int? = caption
         override suspend fun stopEncoding(sessionId: String): ClientResult<Unit> {
             events += "delete"
             encodes += sessionId
@@ -195,6 +197,24 @@ class PlaybackSessionTest {
         runCurrent()
         // The carried audio is the viewer's; the subtitle the rule gave it plays like a default and is left out.
         assertEquals(1, gateway.starts.single().audioStreamIndex)
+        assertEquals(null, gateway.starts.single().subtitleStreamIndex)
+    }
+
+    @Test
+    fun theRulesNoSubtitleLetsSystemCaptionsFillItAsTheServersNullWould() = runTest {
+        val gateway = Gateway().apply {
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3)))
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(sessionId = "session-two", subtitleIndex = 3)))
+            caption = 3
+        }
+        val session = PlaybackSession(gateway, Output(), backgroundScope, "en", trackCarry = { _, _, _ ->
+            TrackCarry.Choice(audioIndex = 1, subtitleIndex = -1, subtitleComputed = true)
+        })
+        session.start(0)
+        runCurrent()
+        assertEquals(3, gateway.requests[1].subtitleStreamIndex)
+        session.ready()
+        runCurrent()
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
     }
 
