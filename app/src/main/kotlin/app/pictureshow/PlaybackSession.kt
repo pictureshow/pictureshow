@@ -7,6 +7,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.playback.AudioOnlyRecovery
 import app.pictureshow.core.playback.DeviceCapabilities
+import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
@@ -196,7 +197,12 @@ internal class PlaybackSession(
     private val onCompletionPending: () -> Unit = {},
     private val diagnostic: (String) -> Unit = {},
     /** A growing recording can finish only on decoder EOS; a channel cannot become watched. */
-    private val allowLiveCompletion: Boolean = false
+    private val allowLiveCompletion: Boolean = false,
+    /**
+     * PLAY-31: the series' latest track choice for the source about to open, given the indices it would open with.
+     * Asked once, at the first preparation of a viewing that had no handoff tracks; null carries nothing.
+     */
+    private val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> app.pictureshow.core.playback.TrackCarry.Choice?)? = null
 ) {
     private val mutable = MutableStateFlow(PlaybackState())
     val state = mutable.asStateFlow()
@@ -211,6 +217,7 @@ internal class PlaybackSession(
     // route change or fallback is still automatic until the viewer chooses that track type.
     private var audioChosenByViewer = false
     private var subtitleChosenByViewer = false
+    private var carryPending = false
 
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
@@ -245,6 +252,7 @@ internal class PlaybackSession(
         if (decision == null && mutable.value.error == null) {
             if (tracks?.audioIndex != null) audioChosenByViewer = true
             if (tracks?.subtitleIndex != null) subtitleChosenByViewer = true
+            carryPending = trackCarry != null && tracks?.audioIndex == null && tracks?.subtitleIndex == null
             negotiate(
                 PlaybackRequest(
                     startPosition = positionMs.coerceAtLeast(0).milliseconds,
@@ -811,6 +819,8 @@ internal class PlaybackSession(
                     if (closing) {
                         // PlaybackInfo may already have created an encode even though the screen is gone.
                         finishDecision()
+                    } else if (carryPending && carried(next, request, audio, subtitle, paused, openWhen)) {
+                        // Prepared again with the series' latest choice; that preparation opened the output.
                     } else if (!openWhen()) {
                         retireStream(releaseOutput = false)
                     } else {
@@ -831,6 +841,44 @@ internal class PlaybackSession(
                 }
             }
         }
+    }
+
+    /**
+     * PLAY-31: ask the server again, source pinned, when the series' latest choice differs from what this episode
+     * would play. A carried type continues the viewer's own choice, so it reports with viewer provenance (PLAY-20) and
+     * the server remembers it for this episode too.
+     */
+    private suspend fun carried(
+        next: PlayDecision,
+        request: PlaybackRequest,
+        audio: Int,
+        subtitle: Int,
+        paused: Boolean,
+        openWhen: () -> Boolean
+    ): Boolean {
+        carryPending = false
+        val lookup = trackCarry ?: return false
+        if (next.isLive) return false
+        val choice = lookup(next.mediaSource, audio, subtitle)
+        trace(
+            "track-carry",
+            "audio=${choice?.audioIndex ?: "keep"} subtitle=${choice?.subtitleIndex?.let { if (it < 0) "off" else "$it" } ?: "keep"}"
+        )
+        if (choice == null || !choice.changes || closing) return false
+        val sourceId = next.mediaSourceId?.takeIf(String::isNotBlank) ?: return false
+        if (choice.audioIndex != null) audioChosenByViewer = true
+        if (choice.subtitleIndex != null) subtitleChosenByViewer = true
+        retireStream(releaseOutput = false)
+        negotiate(
+            request.copy(
+                mediaSourceId = sourceId,
+                audioStreamIndex = choice.audioIndex ?: request.audioStreamIndex,
+                subtitleStreamIndex = choice.subtitleIndex ?: request.subtitleStreamIndex
+            ),
+            paused,
+            openWhen
+        )
+        return true
     }
 
     private fun trace(event: String, fields: String) {

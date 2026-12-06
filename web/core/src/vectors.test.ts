@@ -175,6 +175,9 @@ const pendingPortSuites = new Set([
 ]);
 // PLAY player chrome (Android leg 188 Part B): web port owed.
 const pendingPortOperations = new Set([
+    // PLAY-31 track carry (Android leg 203 Part P): web port owed.
+    "track-carry",
+    "track-carry-source",
     "held-seek-step",
     "held-seek-repeat",
     "next-episode-countdown-progress",

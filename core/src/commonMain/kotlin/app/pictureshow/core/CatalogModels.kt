@@ -12,7 +12,9 @@ data class ItemUserData(
     @SerialName("Played") val played: Boolean = false,
     @SerialName("IsFavorite") val isFavorite: Boolean = false,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
-    @SerialName("PlayedPercentage") val playedPercentage: Double? = null
+    @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
+    /** When this user last played the item; PLAY-31 reads it to find a series' latest choice. */
+    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null
 )
 
 /** A person's credit on an item; Type describes the credit, not the navigable item type. */

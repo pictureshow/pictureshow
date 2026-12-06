@@ -17,6 +17,7 @@ import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackProgressInfo
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PlaybackStopInfo
+import app.pictureshow.core.playback.TrackCarry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -138,6 +139,71 @@ class PlaybackSessionTest {
         session.select(MediaStreamType.Audio, -1)
         runCurrent()
         assertTrue(session.state.value.audioIndex >= 0)
+    }
+
+    @Test
+    fun seriesCarryPreparesAgainPinnedAndReportsOnlyTheCarriedTypeAsTheViewers() = runTest {
+        val gateway = Gateway().apply {
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(subtitleIndex = 3)))
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(sessionId = "session-two", subtitleIndex = 3)))
+        }
+        val output = Output()
+        val asked = mutableListOf<Triple<String?, Int, Int>>()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en", trackCarry = { source, audio, subtitle ->
+            asked += Triple(source.id, audio, subtitle)
+            TrackCarry.Choice(subtitleIndex = -1)
+        })
+        session.start(12_000)
+        runCurrent()
+        // Asked once, with what the episode would have played by itself; the first answer never opened.
+        assertEquals(listOf(Triple("source-one", 2, 3)), asked)
+        assertEquals(2, gateway.requests.size)
+        assertEquals(null, gateway.requests[0].mediaSourceId)
+        assertEquals(null, gateway.requests[0].subtitleStreamIndex)
+        assertEquals("source-one", gateway.requests[1].mediaSourceId)
+        assertEquals(-1, gateway.requests[1].subtitleStreamIndex)
+        assertEquals(null, gateway.requests[1].audioStreamIndex)
+        assertEquals(12.seconds, gateway.requests[1].startPosition)
+        assertEquals(1, output.opens)
+        assertEquals(2, session.state.value.audioIndex)
+        assertEquals(-1, session.state.value.subtitleIndex)
+        session.ready()
+        runCurrent()
+        // The carried Off is the viewer's (the server remembers it for this episode); audio stays automatic.
+        assertEquals(-1, gateway.starts.single().subtitleStreamIndex)
+        assertEquals(null, gateway.starts.single().audioStreamIndex)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun carryThatChangesNothingKeepsTheFirstPreparationAndHandoffTracksSkipIt() = runTest {
+        val gateway = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision(subtitleIndex = 3))) }
+        val output = Output()
+        var asked = 0
+        val session = PlaybackSession(gateway, output, backgroundScope, "en", trackCarry = { _, _, _ ->
+            asked++
+            TrackCarry.Choice()
+        })
+        session.start(0)
+        runCurrent()
+        assertEquals(1, asked)
+        assertEquals(1, gateway.requests.size)
+        assertEquals(1, output.opens)
+        session.ready()
+        runCurrent()
+        assertEquals(null, gateway.starts.single().subtitleStreamIndex)
+        assertEquals(null, gateway.starts.single().audioStreamIndex)
+
+        val handoff = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision(subtitleIndex = 3))) }
+        var handoffAsked = 0
+        val resumed = PlaybackSession(handoff, Output(), backgroundScope, "en", trackCarry = { _, _, _ ->
+            handoffAsked++
+            TrackCarry.Choice(audioIndex = 1)
+        })
+        resumed.start(0, PlaybackStartTracks("source-one", null, 3))
+        runCurrent()
+        assertEquals(0, handoffAsked)
+        assertEquals(1, handoff.requests.size)
     }
 
     @Test

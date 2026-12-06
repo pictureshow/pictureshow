@@ -640,6 +640,23 @@ class ApplicationParityVectorsTest {
                         input["configuration"]?.takeUnless { it == JsonNull }?.jsonObject?.let(::UserConfiguration),
                         input.getValue("tvLanguage").jsonPrimitive.content
                     )?.let(::JsonPrimitive) ?: JsonNull
+                    "track-carry" -> app.pictureshow.core.playback.TrackCarry.choose(
+                        app.pictureshow.core.playback.PlaybackJson.decodeFromJsonElement(input.getValue("source")),
+                        app.pictureshow.core.playback.PlaybackJson.decodeFromJsonElement(input.getValue("target")),
+                        input.getValue("targetAudio").jsonPrimitive.int,
+                        input.getValue("targetSubtitle").jsonPrimitive.int,
+                        input.getValue("rememberAudio").jsonPrimitive.boolean,
+                        input.getValue("rememberSubtitles").jsonPrimitive.boolean
+                    ).let { choice ->
+                        buildJsonObject {
+                            put("audio", choice.audioIndex?.let(::JsonPrimitive) ?: JsonNull)
+                            put("subtitle", choice.subtitleIndex?.let(::JsonPrimitive) ?: JsonNull)
+                        }
+                    }
+                    "track-carry-source" -> app.pictureshow.core.playback.TrackCarry.source(
+                        Json.decodeFromJsonElement(input.getValue("recent")),
+                        input.getValue("targetId").jsonPrimitive.content
+                    )?.id?.let(::JsonPrimitive) ?: JsonNull
                     "caption-index" -> captionSubtitleIndex(
                         Json.decodeFromJsonElement(input.getValue("source")),
                         input.getValue("preferredLanguage").jsonPrimitive.content

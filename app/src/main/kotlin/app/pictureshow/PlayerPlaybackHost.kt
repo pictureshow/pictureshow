@@ -33,7 +33,9 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.MediaSegment
 import app.pictureshow.core.PlaybackExtrasClient
+import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.UserConfigurationClient
+import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayOutcome
@@ -41,11 +43,15 @@ import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackNetwork
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PostCredits
+import app.pictureshow.core.playback.TrackCarry
 import io.ktor.client.HttpClient
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -696,7 +702,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         BuildConfig.VERSION_NAME
                     )
                 val client = PlaybackClient(http, clientIdentity)
-                extras = PlaybackExtrasClient(http, clientIdentity) { message -> Log.i("NextEpisode", message) }
+                val extrasClient = PlaybackExtrasClient(http, clientIdentity) { message -> Log.i("NextEpisode", message) }
+                extras = extrasClient
                 tiles = TrickplayCache(http, account, clientIdentity, item.id)
                 val captionsEnabled =
                     offline == null && (context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager)?.isEnabled == true
@@ -705,12 +712,19 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 } else {
                     null
                 }
+                val configurationLoad: Deferred<UserConfiguration?>? = when {
+                    configuration != null -> CompletableDeferred(configuration)
+                    offline == null -> reportScope.async {
+                        (UserConfigurationClient(http, clientIdentity).configuration(account) as? ClientResult.Success)?.value
+                    }
+                    else -> null
+                }
                 if (configuration != null) {
                     preferredSubtitleLanguage = configuration.subtitleLanguage.takeIf(String::isNotBlank)
                     preferredAudioLanguage = configuration.audioLanguage.takeIf(String::isNotBlank)
-                } else if (offline == null) {
+                } else if (configurationLoad != null) {
                     reportScope.launch {
-                        val loaded = (UserConfigurationClient(http, clientIdentity).configuration(account) as? ClientResult.Success)?.value
+                        val loaded = configurationLoad.await()
                         if (loaded != null) {
                             withContext(Dispatchers.Main.immediate) {
                                 preferredSubtitleLanguage = loaded.subtitleLanguage.takeIf(String::isNotBlank)
@@ -720,6 +734,21 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     }
                 }
                 val captionLanguage = captionSubtitleLanguage(captionsEnabled, configuration, Locale.getDefault().toLanguageTag())
+                // PLAY-31: read the series' latest played episode beside the first PlaybackInfo, not before it.
+                val carrySeries = item.seriesId?.takeIf { it.isNotBlank() && item.type == "Episode" && handoff == null }
+                val recentEpisodes = if (carrySeries != null && configurationLoad != null) {
+                    reportScope.async { extrasClient.recentlyPlayedEpisodes(account, carrySeries) }
+                } else {
+                    null
+                }
+                val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> TrackCarry.Choice?)? =
+                    if (recentEpisodes == null || configurationLoad == null) {
+                        null
+                    } else {
+                        { target, audio, subtitle ->
+                            seriesTrackCarry(item.id, recentEpisodes, configurationLoad, target, audio, subtitle)
+                        }
+                    }
                 val report = Any()
                 val capabilityChanges = PlaybackCapabilityChanges { controller?.routeChanged() }
                 val localOwner = LocalVideoOwnerAdapter(
@@ -760,7 +789,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         reportScope.cancel()
                     },
                     diagnostic = PlaybackDiagnostics::write,
-                    allowLiveCompletion = item.type != "TvChannel"
+                    allowLiveCompletion = item.type != "TvChannel",
+                    trackCarry = trackCarry
                 )
                 controller = session
                 output.onStop = { if (sync?.transport("stop") != true) finish(reason = "system-stop") }

@@ -28,6 +28,11 @@ class UserConfiguration(val fields: JsonObject) {
     val subtitleLanguage: String get() = fields["SubtitleLanguagePreference"]?.jsonPrimitive?.contentOrNull.orEmpty()
     val subtitleMode: String get() = fields["SubtitleMode"]?.jsonPrimitive?.contentOrNull ?: "Default"
 
+    /** Jellyfin's defaults are true; PLAY-31 carries a track type only while the server remembers it. */
+    val rememberAudioSelections: Boolean get() = fields["RememberAudioSelections"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
+    val rememberSubtitleSelections: Boolean get() =
+        fields["RememberSubtitleSelections"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
+
     fun withPreference(name: String, value: String): UserConfiguration {
         require(name in PREFERENCES)
         return UserConfiguration(JsonObject(fields + (name to JsonPrimitive(value))))

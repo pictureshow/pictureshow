@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import app.pictureshow.core.ClientError
+import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.ItemUserData
+import app.pictureshow.core.MediaItem
+import app.pictureshow.core.UserConfiguration
+import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStream
+import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.TrackCarry
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+class SeriesTrackCarryTest {
+    private val streams = listOf(
+        MediaStream(type = MediaStreamType.Audio, index = 1, language = "eng"),
+        MediaStream(type = MediaStreamType.Audio, index = 2, language = "spa"),
+        MediaStream(type = MediaStreamType.Subtitle, index = 3, language = "eng")
+    )
+    private val target = MediaSourceInfo(id = "e2-source", mediaStreams = streams, defaultAudioStreamIndex = 1, defaultSubtitleStreamIndex = 3)
+    private val e1 = MediaItem(
+        "e1",
+        type = "Episode",
+        userData = ItemUserData(lastPlayedDate = "2026-12-06T10:00:00.0000000Z"),
+        mediaSources = listOf(MediaSourceInfo(id = "e1-source", mediaStreams = streams, defaultAudioStreamIndex = 2, defaultSubtitleStreamIndex = -1))
+    )
+
+    private fun remember(audio: Boolean, subtitles: Boolean) = CompletableDeferred<UserConfiguration?>(
+        UserConfiguration(
+            JsonObject(mapOf("RememberAudioSelections" to JsonPrimitive(audio), "RememberSubtitleSelections" to JsonPrimitive(subtitles)))
+        )
+    )
+
+    @Test
+    fun carriesTheLatestEpisodesChoiceGatedByTheUsersRememberSettings() = runTest {
+        val log = mutableListOf<String>()
+        val recent = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Success(listOf(e1)))
+        assertEquals(
+            TrackCarry.Choice(audioIndex = 2, subtitleIndex = -1),
+            seriesTrackCarry("e2", recent, remember(audio = true, subtitles = true), target, 1, 3, log = { log += it })
+        )
+        assertTrue(log.single().contains("source=e1"))
+        assertEquals(
+            TrackCarry.Choice(audioIndex = 2),
+            seriesTrackCarry("e2", recent, remember(audio = true, subtitles = false), target, 1, 3, log = {})
+        )
+        // An unanswered configuration read falls back to Jellyfin's defaults (both on).
+        assertEquals(
+            TrackCarry.Choice(audioIndex = 2, subtitleIndex = -1),
+            seriesTrackCarry("e2", recent, CompletableDeferred(), target, 1, 3, waitMs = 40, log = {})
+        )
+    }
+
+    @Test
+    fun slowFailedOrSelfSourcedReadsCarryNothing() = runTest {
+        val log = mutableListOf<String>()
+        val settings = remember(audio = true, subtitles = true)
+        assertNull(seriesTrackCarry("e2", CompletableDeferred(), settings, target, 1, 3, waitMs = 40, log = { log += it }))
+        val failed = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Offline")))
+        assertNull(seriesTrackCarry("e2", failed, settings, target, 1, 3, log = { log += it }))
+        val self = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Success(listOf(e1.copy(id = "e2"), e1)))
+        assertNull(seriesTrackCarry("e2", self, settings, target, 1, 3, log = { log += it }))
+        assertEquals(listOf("source=timeout", "source=failed", "source=none"), log.map { it.split(' ')[2] })
+    }
+}

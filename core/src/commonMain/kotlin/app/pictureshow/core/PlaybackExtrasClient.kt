@@ -27,6 +27,32 @@ class PlaybackExtrasClient(client: HttpClient, identity: ClientIdentity, private
         }
 
     /**
+     * PLAY-31: the series' two most recently played episodes, user-scoped with MediaSources so each source's
+     * DefaultAudioStreamIndex/DefaultSubtitleStreamIndex include what the server remembered for this user.
+     */
+    suspend fun recentlyPlayedEpisodes(account: Account, seriesId: String): ClientResult<List<MediaItem>> =
+        when (
+            val result = catalog.request<ItemPage>(
+                account,
+                "Items",
+                mapOf(
+                    "parentId" to seriesId,
+                    "recursive" to "true",
+                    "includeItemTypes" to "Episode",
+                    "sortBy" to "DatePlayed",
+                    "sortOrder" to "Descending",
+                    "limit" to "2",
+                    "fields" to "MediaSources",
+                    "enableUserData" to "true",
+                    "enableImages" to "false"
+                )
+            )
+        ) {
+            is ClientResult.Success -> ClientResult.Success(result.value.items)
+            is ClientResult.Failure -> result
+        }
+
+    /**
      * Ask for available episodes before the server computes adjacency. Jellyfin includes missing
      * placeholders for API keys and users who display missing episodes; those cannot be played.
      * Keep the server's aired order, including inserted specials and season boundaries.
