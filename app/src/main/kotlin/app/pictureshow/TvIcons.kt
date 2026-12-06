@@ -215,6 +215,15 @@ internal fun tvIcon(kind: String): ImageVector {
                     moveTo(5.5f, 20f)
                     arcTo(6.5f, 6.5f, 0f, false, true, 18.5f, 20f)
                 }
+                "mic" -> {
+                    roundRect(9f, 3.5f, 15f, 13.5f, r = 3f)
+                    moveTo(6.5f, 11.5f)
+                    arcTo(5.5f, 5.5f, 0f, false, false, 17.5f, 11.5f)
+                    moveTo(12f, 17f)
+                    lineTo(12f, 20.5f)
+                    moveTo(8.5f, 20.5f)
+                    lineTo(15.5f, 20.5f)
+                }
                 else -> {
                     // folder (any other library)
                     moveTo(3.5f, 6f)

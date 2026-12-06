@@ -273,6 +273,7 @@ internal fun TouchPictureshow(
             composable("servers") {
                 val vm: ServerViewModel = koinViewModel()
                 val screen by vm.state.collectAsStateWithLifecycle()
+                var editingHeaders by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { vm.scan() }
                 DisposableEffect(Unit) { onDispose { vm.leave() } }
                 LaunchedEffect(screen.connected) {
@@ -280,6 +281,15 @@ internal fun TouchPictureshow(
                         vm.consumeConnected()
                         nav.navigate(serverRoute("login", it)) { launchSingleTop = true }
                     }
+                }
+                if (editingHeaders) {
+                    TouchServerHeadersDialog(
+                        serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let { app.pictureshow.core.shortServerHost(it) },
+                        savedNames = screen.draftHeaderNames,
+                        onAdd = vm::addDraftHeader,
+                        onRemove = vm::removeDraftHeader,
+                        onDismiss = { editingHeaders = false }
+                    )
                 }
                 TouchServers(
                     screen,
@@ -298,7 +308,8 @@ internal fun TouchPictureshow(
                             )
                     } else {
                         null
-                    }
+                    },
+                    onCustomHeaders = { editingHeaders = true }
                 )
             }
             composable("accounts") { entry ->

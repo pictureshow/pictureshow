@@ -745,6 +745,7 @@ private fun RecommendedLibraryContent(
                                             wide = row.wide,
                                             width = if (row.wide) 224.dp else 124.dp,
                                             subtitle = homeRowSubtitle(row, item),
+                                            showResumeFrame = row.key == "rec:resume",
                                             onClick = { onOpen(item) },
                                             modifier = cardModifier
                                         )

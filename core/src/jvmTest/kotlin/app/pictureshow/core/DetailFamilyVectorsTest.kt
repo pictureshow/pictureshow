@@ -79,6 +79,16 @@ class DetailFamilyVectorsTest {
                     val playItem = input["playItem"]?.takeUnless { it is JsonNull }?.let { json.decodeFromJsonElement<MediaItem>(it) }
                     JsonPrimitive(detailPlayLabel(item(), playItem))
                 }
+                "chapter-art-source" -> JsonPrimitive(
+                    chapterArtSource(item(), input.getValue("chapterIndex").jsonPrimitive.content.toInt()).name
+                )
+                "chapter-fallback-backdrop" -> chapterFallbackBackdrop(item())?.let { ref ->
+                    buildJsonObject {
+                        put("itemId", ref.itemId)
+                        put("type", ref.type)
+                        put("tag", ref.tag)
+                    }
+                } ?: JsonNull
                 else -> error("$id: unknown operation $operation")
             }
             if (case.getValue("expected") != actual) failures += "$id => $actual"

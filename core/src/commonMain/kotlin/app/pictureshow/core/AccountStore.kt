@@ -49,7 +49,8 @@ fun serverLabel(server: Server, all: List<Server>): String {
     return if (repeats) "$name · ${server.url}" else name
 }
 
-private val MACHINE_NAME = Regex("[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+private val MACHINE_NAME =
+    Regex("[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 /** A container id or GUID standing in for a server name. */
 internal fun isMachineName(name: String): Boolean = MACHINE_NAME.matches(name.lowercase())
@@ -60,16 +61,24 @@ fun AccountSnapshot.serverLabel(server: Server): String = serverLabel(server, re
  * SHELL-01: what a viewer reads for a server on profile and account screens, which never show an address (the address
  * lives in "About this server"). The server's own name when it has a real one; null when it has none (empty, or a
  * container id or GUID left as the name) and it is the only server, because one server needs no name. With other
- * servers beside it, a nameless server is called by its host (no scheme, port or path), and a name two servers share
- * gets its host added, so each entry still says which it is.
+ * servers beside it, a nameless server is called by its short host (first DNS label, keeping IPv4/IPv6/single-label
+ * whole, or the full host only when another saved server shares that short host), and a name two servers share gets
+ * its host added, so each entry still says which it is.
  */
 fun serverDisplayName(server: Server, all: List<Server>): String? {
     val others = all.distinctBy { it.id }.filterNot { it.id == server.id }
     val name = server.name.trim()
     val named = name.isNotEmpty() && !isMachineName(name)
-    if (!named) return if (others.isEmpty()) null else serverHost(server.url)
+    fun hostLabel(): String {
+        val full = serverHost(server.url)
+        val short = shortServerHost(server.url)
+        if (short.equals(full, ignoreCase = true)) return full
+        val collides = others.any { shortServerHost(it.url).equals(short, ignoreCase = true) }
+        return if (collides) full else short
+    }
+    if (!named) return if (others.isEmpty()) null else hostLabel()
     val shared = others.any { it.name.trim().equals(name, ignoreCase = true) }
-    return if (shared) "$name · ${serverHost(server.url)}" else name
+    return if (shared) "$name · ${hostLabel()}" else name
 }
 
 fun AccountSnapshot.serverDisplayName(server: Server): String? = serverDisplayName(server, rememberedServers)
@@ -80,6 +89,18 @@ fun serverHost(url: String): String {
     val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
     val host = if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
     return host.ifEmpty { url.trim() }
+}
+
+/**
+ * Short display host for viewer-facing surfaces: the first DNS label ("jellyfin.home.example.com" -> "jellyfin"),
+ * while IPv4 addresses, IPv6 literals and single-label hosts stay whole.
+ */
+fun shortServerHost(url: String): String {
+    val host = serverHost(url)
+    if (host.startsWith("[") || host.contains(':')) return host
+    if ('.' !in host) return host
+    if (host.split('.').all { it.isNotEmpty() && it.all(Char::isDigit) }) return host
+    return host.substringBefore('.').ifEmpty { host }
 }
 
 /** Writes commit before publishing state, so failed persistence never pretends a sign-in was saved. */

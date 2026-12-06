@@ -1,6 +1,7 @@
 package app.pictureshow
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,6 +21,9 @@ import app.pictureshow.core.SearchKind
 import app.pictureshow.core.SearchService
 import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.viewModel
@@ -39,7 +44,24 @@ internal fun deviceDisplayName(context: android.content.Context): String =
     runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
         .getOrNull()?.takeIf(String::isNotBlank) ?: Build.MODEL
 
-class PictureshowApplication : Application() {
+class PictureshowApplication :
+    Application(),
+    SingletonImageLoader.Factory {
+    private var serverHeadersStore: ServerHeadersStore? = null
+
+    /** AUTH-21: Coil image fetches share the origin-scoped custom HTTP headers interceptor. */
+    override fun newImageLoader(context: Context): ImageLoader {
+        val lookup = ServerHeadersLookup { url -> serverHeadersStore?.headersFor(url).orEmpty() }
+        val okHttp = OkHttpClient.Builder()
+            .addNetworkInterceptor(ServerHeadersInterceptor(lookup))
+            .build()
+        return ImageLoader.Builder(context)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+            }
+            .build()
+    }
+
     /** AUTH-18's away clock, which the touch player also tells about picture-in-picture. */
     internal var relockObserver: ProfileRelockObserver? = null
         private set
@@ -66,7 +88,8 @@ class PictureshowApplication : Application() {
             modules(
                 module {
                     single { preferences }
-                    single { AccountStore(AccountPersistence(get())) }
+                    single { ServerHeadersStore(get()) }
+                    single { AccountStore(AccountPersistence(get()) { get<ServerHeadersStore>().syncRetained(it) }) }
                     single {
                         app.pictureshow.core.ProfileLockStore(ProfileLockPersistence(get()), app.pictureshow.core.JvmProfilePinHasher())
                     }
@@ -116,9 +139,13 @@ class PictureshowApplication : Application() {
                         val http = get<HttpClient>()
                         suspend fun identity(account: Account) =
                             app.pictureshow.core.ClientIdentity(name, store.getOrCreate(), BuildConfig.VERSION_NAME).forAccount(account)
+                        val headers = get<ServerHeadersStore>()
+                        val wsHttp = OkHttpClient.Builder()
+                            .addNetworkInterceptor(ServerHeadersInterceptor(headers))
+                            .build()
                         RemoteTargetHost(
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
-                            OkHttpRemoteSocketFactory(),
+                            OkHttpRemoteSocketFactory(wsHttp, headers),
                             register = { account, commands ->
                                 app.pictureshow.core.control.RemoteClient(http, identity(account))
                                     .registerTarget(account, commands.isNotEmpty(), commands)
@@ -159,7 +186,7 @@ class PictureshowApplication : Application() {
                         )
                     }
                     single {
-                        createApiHttpClient()
+                        createApiHttpClient(get<ServerHeadersStore>())
                     }
                     single<JellyfinService> {
                         val name = deviceDisplayName(this@PictureshowApplication)
@@ -248,7 +275,7 @@ class PictureshowApplication : Application() {
                     }
                     viewModel { (account: Account, items: List<String>) -> MusicPlaylistPickerViewModel(account, items, get()) }
                     viewModel { (account: Account) -> PlaybackSettingsViewModel(account, get(), get(), get()) }
-                    viewModel { ServerViewModel(get(), get()) }
+                    viewModel { ServerViewModel(get(), get(), get()) }
                     viewModel { (server: Server) -> LoginViewModel(server, get(), get()) }
                     viewModel { (server: Server, saved: androidx.lifecycle.SavedStateHandle) ->
                         QuickConnectViewModel(server, get(), get(), saved)
@@ -278,6 +305,10 @@ class PictureshowApplication : Application() {
             )
         }
         val koin = dependencyGraph.koin
+        val headersStore = koin.get<ServerHeadersStore>()
+        serverHeadersStore = headersStore
+        PlaybackMedia.headersLookup = headersStore
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { headersStore.load() } }
         val lock = koin.get<app.pictureshow.core.ProfileLockStore>()
         if (usesTvInterface(this) && !BuildConfig.FIRE_TV) {
             watchNext = WatchNextCoordinator(

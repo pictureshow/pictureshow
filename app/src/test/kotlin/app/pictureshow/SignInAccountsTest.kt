@@ -557,10 +557,32 @@ class SignInAccountsTest {
         runBlocking { accounts.remember(twin) }
         chooser(home = "Viewer one")
         manage()
-        // SHELL-01: a shared name adds the host, never the whole address.
-        click("Remove server Screen room · media.example.test")
+        // SHELL-01: a shared name adds the short host, never the whole address.
+        click("Remove server Screen room · media")
         waitForText("Remove server?")
-        compose.onNodeWithText("This removes Screen room · media.example.test", substring = true).assertExists()
+        compose.onNodeWithText("This removes Screen room · media", substring = true).assertExists()
+    }
+
+    @Test
+    fun whosWatchingShowsShortHostForMachineIdServerBesideAnother() {
+        val household = Account(
+            Server("home-id", "3f9a1c0be472", "https://jellyfin.home.example.com", "12.0.0"),
+            User("u-home", "Viewer one"),
+            "token-home"
+        )
+        val demo = Account(
+            Server("demo-id", "Demo", "https://demo.example.com", "12.0.0"),
+            User("u-demo", "Viewer two"),
+            "token-demo"
+        )
+        runBlocking {
+            accounts.remember(household)
+            accounts.remember(demo)
+        }
+        chooser()
+        compose.onNodeWithContentDescription("Viewer one on jellyfin").assertExists()
+        compose.onNodeWithContentDescription("3f9a1c0be472", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("jellyfin.home.example.com", substring = true).assertDoesNotExist()
     }
 
     @Test

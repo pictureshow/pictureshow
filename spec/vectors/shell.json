@@ -70,20 +70,20 @@
       "expected": null
     },
     {
-      "id": "server-display-name.nameless-beside-another-is-its-host",
+      "id": "server-display-name.nameless-beside-another-is-its-short-host",
       "operation": "server-display-name",
       "input": {
         "server": {
           "id": "b",
           "name": "3f9a1c0be472",
-          "url": "http://nas.example.test:8096",
+          "url": "https://jellyfin.home.example.com:8920/media",
           "version": "12"
         },
         "all": [
           {
             "id": "b",
             "name": "3f9a1c0be472",
-            "url": "http://nas.example.test:8096",
+            "url": "https://jellyfin.home.example.com:8920/media",
             "version": "12"
           },
           {
@@ -94,7 +94,61 @@
           }
         ]
       },
-      "expected": "nas.example.test"
+      "expected": "jellyfin"
+    },
+    {
+      "id": "server-display-name.nameless-colliding-short-host-uses-full-host",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "b1",
+          "name": "3f9a1c0be472",
+          "url": "https://jellyfin.home.example.com",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "b1",
+            "name": "3f9a1c0be472",
+            "url": "https://jellyfin.home.example.com",
+            "version": "12"
+          },
+          {
+            "id": "b2",
+            "name": "a1b2c3d4e5f6",
+            "url": "https://jellyfin.cabin.example.com",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "jellyfin.home.example.com"
+    },
+    {
+      "id": "server-display-name.nameless-ipv4-stays-whole",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "ip",
+          "name": "3f9a1c0be472",
+          "url": "http://192.0.2.10:8096",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "ip",
+            "name": "3f9a1c0be472",
+            "url": "http://192.0.2.10:8096",
+            "version": "12"
+          },
+          {
+            "id": "a",
+            "name": "Home",
+            "url": "https://media.example.test:8920/jellyfin",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "192.0.2.10"
     },
     {
       "id": "server-display-name.one-server-by-two-addresses-is-still-alone",
@@ -124,7 +178,7 @@
       "expected": null
     },
     {
-      "id": "server-display-name.a-shared-name-adds-the-host",
+      "id": "server-display-name.a-shared-name-adds-the-short-host",
       "operation": "server-display-name",
       "input": {
         "server": {
@@ -148,7 +202,7 @@
           }
         ]
       },
-      "expected": "Home · media.example.test"
+      "expected": "Home · media"
     },
     {
       "id": "server-display-name.the-other-of-a-shared-name",
@@ -175,7 +229,7 @@
           }
         ]
       },
-      "expected": "home · den.example.test"
+      "expected": "home · den"
     },
     {
       "id": "server-display-name.a-guid-name-beside-another-is-its-host",
@@ -224,6 +278,42 @@
         ]
       },
       "expected": "cafe"
+    },
+    {
+      "id": "quick-connect-approval-url.https-with-proxy-path",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "https://media.example.com/jellyfin/",
+        "code": "482 913"
+      },
+      "expected": "https://media.example.com/jellyfin/web/#/quickconnect?code=482913"
+    },
+    {
+      "id": "quick-connect-approval-url.http-with-port",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "http://nas.example.com:8096",
+        "code": "ab12cd"
+      },
+      "expected": "http://nas.example.com:8096/web/#/quickconnect?code=AB12CD"
+    },
+    {
+      "id": "quick-connect-approval-url.invalid-code-returns-null",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "https://media.example.com",
+        "code": "123"
+      },
+      "expected": null
+    },
+    {
+      "id": "quick-connect-approval-url.invalid-scheme-returns-null",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "javascript:alert(1)",
+        "code": "482913"
+      },
+      "expected": null
     }
   ]
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -103,7 +105,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
-import app.pictureshow.core.serverHost
+import app.pictureshow.core.shortServerHost
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -540,6 +542,24 @@ internal fun Pictureshow(
     val musicBarShown = tvShowsMusicBar(musicState.visible, tvRoute)
     val syncStayShown = tvShowsSyncStay(tvRoute)
     var musicBarHeight by remember { mutableIntStateOf(0) }
+    val cardFrameHttp = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<io.ktor.client.HttpClient>()
+    val cardFrameIdentities = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<DeviceIdentityStore>()
+    val cardFrameContext = LocalContext.current
+    val activeAccount = state.snapshot.currentAccount?.takeIf { !it.expired }
+    val cardFrames = remember(activeAccount?.key, activeAccount?.accessToken, cardFrameHttp, cardFrameIdentities) {
+        if (activeAccount != null && cardFrameHttp != null && cardFrameIdentities != null) {
+            CardFrames(cardFrameHttp, activeAccount) {
+                ClientIdentity(
+                    deviceDisplayName(cardFrameContext),
+                    activeAccount.deviceId?.takeIf(String::isNotBlank) ?: cardFrameIdentities.getOrCreate(),
+                    BuildConfig.VERSION_NAME
+                )
+            }
+        } else {
+            null
+        }
+    }
+    DisposableEffect(cardFrames) { onDispose { cardFrames?.close() } }
     NavHost(
         navController = nav,
         startDestination = "waiting",
@@ -580,6 +600,7 @@ internal fun Pictureshow(
         composable("servers") {
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
+            var editingHeaders by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { vm.scan() }
             DisposableEffect(Unit) { onDispose { vm.leave() } }
             LaunchedEffect(screen.connected) {
@@ -588,13 +609,22 @@ internal fun Pictureshow(
                     nav.navigate(serverRoute("login", it)) { launchSingleTop = true }
                 }
             }
+            if (editingHeaders) {
+                TvServerHeadersDialog(
+                    serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let(::shortServerHost),
+                    savedNames = screen.draftHeaderNames,
+                    onAdd = vm::addDraftHeader,
+                    onRemove = vm::removeDraftHeader,
+                    onDismiss = { editingHeaders = false }
+                )
+            }
             val remembered = state.snapshot.rememberedServers
             val discoveryFocus =
                 rememberDiscoveryFocus(screen.discovered.firstOrNull()?.id.takeIf { state.snapshot.lastServer == null }, screen.connecting)
             ServerDiscoveryPage(modifier = discoveryFocus.container) {
                 Text("Choose a server on your network, or enter an address.")
                 remembered.forEachIndexed { index, server ->
-                    val named = state.snapshot.serverDisplayName(server) ?: serverHost(server.url)
+                    val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
                     val label = if (server == state.snapshot.lastServer) "Sign in to $named" else "$named · remembered"
                     Action(label, initial = index == 0 && state.snapshot.lastServer != null) {
                         nav.navigate(serverRoute("login", server)) {
@@ -632,6 +662,11 @@ internal fun Pictureshow(
                     }
                 )
                 Action("Search again", enabled = !screen.scanning, onClick = vm::scan)
+                Action(
+                    if (screen.draftHeaderNames.isEmpty()) "Custom headers" else "Custom headers (${screen.draftHeaderNames.size})",
+                    enabled = !screen.connecting,
+                    modifier = Modifier.testTag("servers:custom-headers")
+                ) { editingHeaders = true }
                 if (state.snapshot.rememberedServers.isNotEmpty()) {
                     Action("Remembered accounts") {
                         // Reuse the original chooser; discard this entire Add a server flow.
@@ -647,6 +682,22 @@ internal fun Pictureshow(
         }
         composable("accounts") { entry ->
             val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
+            val headersStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() }
+            val headersScope = rememberCoroutineScope()
+            val savedHeadersByOrigin by remember(headersStore) {
+                headersStore?.headerNames ?: kotlinx.coroutines.flow.flowOf(emptyMap())
+            }.collectAsStateWithLifecycle(emptyMap())
+            var headersForServer by remember { mutableStateOf<Server?>(null) }
+            headersForServer?.takeIf { headersStore != null }?.let { target ->
+                val origin = app.pictureshow.core.serverHeaderOrigin(target.url)
+                TvServerHeadersDialog(
+                    serverTitle = state.snapshot.serverDisplayName(target) ?: shortServerHost(target.url),
+                    savedNames = origin?.let { savedHeadersByOrigin[it] }.orEmpty(),
+                    onAdd = { header -> headersScope.launch { headersStore!!.addHeader(target.url, header) } },
+                    onRemove = { name -> headersScope.launch { headersStore!!.removeHeader(target.url, name) } },
+                    onDismiss = { headersForServer = null }
+                )
+            }
             var pinFor by remember { mutableStateOf<app.pictureshow.core.Account?>(null) }
             val accountsVm: AccountsViewModel = koinViewModel()
             pinFor?.takeIf { pinStore != null }?.let { target ->
@@ -893,6 +944,8 @@ internal fun Pictureshow(
                             val removeLabel = state.snapshot.serverDisplayName(server)
                                 ?.let { "Remove server $it" }
                                 ?: "Remove this server"
+                            val origin = app.pictureshow.core.serverHeaderOrigin(server.url)
+                            val headerCount = origin?.let { savedHeadersByOrigin[it]?.size } ?: 0
                             ManageServerEntry(
                                 identity = identity,
                                 displayName = state.snapshot.serverDisplayName(server) ?: "Jellyfin server",
@@ -910,7 +963,9 @@ internal fun Pictureshow(
                                     removalOpenerLabel = removeLabel
                                     removeServerId = server.id
                                     removeServerUrl = server.url
-                                }
+                                },
+                                headersLabel = if (headerCount > 0) "Custom headers ($headerCount)" else "Custom headers",
+                                onHeaders = headersStore?.let { { headersForServer = server } }
                             )
                         }
                         ManageProfilesPage(
@@ -1025,18 +1080,32 @@ internal fun Pictureshow(
             LaunchedEffect(vm) { vm.start() }
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             Page("Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")) {
-                Text(androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv))
-                screen.code?.let { code -> QuickConnectCode(code) }
-                if (screen.renewed) StatusLine("The previous code is no longer valid. Enter this new code.")
-                if (screen.busy) {
-                    StatusLine("Getting a code…")
-                } else if (!screen.disabled && screen.error == null) {
-                    StatusLine("Waiting for approval. Expired codes are renewed automatically.")
+                val qrUrl = remember(server.url, screen.code) {
+                    screen.code?.let { app.pictureshow.core.quickConnectApprovalUrl(server.url, it) }
                 }
-                if (screen.disabled) StatusLine("Quick Connect is disabled on this server. Use your username and password.")
-                Message(screen.error)
-                if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                Action("Back") { nav.popBackStack() }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(40.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv))
+                        screen.code?.let { code -> QuickConnectCode(code) }
+                        if (screen.renewed) StatusLine("The previous code is no longer valid. Enter this new code.")
+                        if (screen.busy) {
+                            StatusLine("Getting a code…")
+                        } else if (!screen.disabled && screen.error == null) {
+                            StatusLine("Waiting for approval. Expired codes are renewed automatically.")
+                        }
+                        if (screen.disabled) StatusLine("Quick Connect is disabled on this server. Use your username and password.")
+                        Message(screen.error)
+                        if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
+                        Action("Back") { nav.popBackStack() }
+                    }
+                    if (qrUrl != null && !screen.disabled) {
+                        QuickConnectQrCard(qrUrl, Modifier.padding(top = 8.dp))
+                    }
+                }
             }
         }
 
@@ -1067,46 +1136,48 @@ internal fun Pictureshow(
                     val watchDownloads = rememberHomeDownloadsOffer(screen, account.key) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) }
                     val seerrConnected = rememberSeerrConnection(account.key) != null
                     if (editing) HomeCustomization(screen, account, catalogService, vm::customize) { editing = false }
-                    CatalogHome(
-                        screen.copy(
-                            busy = profileState.busy,
-                            error = screen.error ?: profileState.error,
-                            rows = if (destination ==
-                                "libraries"
-                            ) {
-                                listOf(app.pictureshow.core.HomeRow("libraries", "Libraries", screen.libraries, library = true))
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        CatalogHome(
+                            screen.copy(
+                                busy = profileState.busy,
+                                error = screen.error ?: profileState.error,
+                                rows = if (destination ==
+                                    "libraries"
+                                ) {
+                                    listOf(app.pictureshow.core.HomeRow("libraries", "Libraries", screen.libraries, library = true))
+                                } else {
+                                    screen.rows
+                                }
+                            ),
+                            profileState.account.copy(server = account.server),
+                            serverLabel = state.snapshot.serverDisplayName(account.server),
+                            onOpen = { nav.navigate(itemRoute(it)) },
+                            onRetry = {
+                                profile.verify()
+                                vm.reload()
+                            },
+                            onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
+                            onSignOut = profile::signOut,
+                            onSearch = { nav.navigate(searchRoute()) },
+                            onResume = vm::resumed,
+                            onSettings = { nav.navigate("settings") },
+                            onCustomize = {
+                                if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
+                                    vm.customizationOpened()
+                                    editing = true
+                                }
+                            },
+                            onLiveTv = { nav.navigate("live-tv") },
+                            onFavorites = { nav.navigate("favorites") },
+                            onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
+                            onWatchDownloads = watchDownloads,
+                            onRequests = if (seerrConnected) {
+                                { nav.navigate(SEERR_ROUTE) }
                             } else {
-                                screen.rows
+                                null
                             }
-                        ),
-                        profileState.account.copy(server = account.server),
-                        serverLabel = state.snapshot.serverDisplayName(account.server),
-                        onOpen = { nav.navigate(itemRoute(it)) },
-                        onRetry = {
-                            profile.verify()
-                            vm.reload()
-                        },
-                        onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
-                        onSignOut = profile::signOut,
-                        onSearch = { nav.navigate(searchRoute()) },
-                        onResume = vm::resumed,
-                        onSettings = { nav.navigate("settings") },
-                        onCustomize = {
-                            if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
-                                vm.customizationOpened()
-                                editing = true
-                            }
-                        },
-                        onLiveTv = { nav.navigate("live-tv") },
-                        onFavorites = { nav.navigate("favorites") },
-                        onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
-                        onWatchDownloads = watchDownloads,
-                        onRequests = if (seerrConnected) {
-                            { nav.navigate(SEERR_ROUTE) }
-                        } else {
-                            null
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -1328,19 +1399,21 @@ internal fun Pictureshow(
                         ) ||
                     item.type in listOf("CollectionFolder", "BoxSet", "Folder")
                 ) {
-                    TvLibraryPage(
-                        account,
-                        item,
-                        entry.arguments?.getString("genre"),
-                        catalog,
-                        catalogService,
-                        onOpen = { opened, screen ->
-                            val photo = opened.type == "Photo"
-                            nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
-                        },
-                        onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
-                        onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) }
-                    )
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        TvLibraryPage(
+                            account,
+                            item,
+                            entry.arguments?.getString("genre"),
+                            catalog,
+                            catalogService,
+                            onOpen = { opened, screen ->
+                                val photo = opened.type == "Photo"
+                                nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
+                            },
+                            onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
+                            onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) }
+                        )
+                    }
                 } else {
                     val vm: CatalogDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                     val screen by vm.state.collectAsStateWithLifecycle()
@@ -1368,35 +1441,39 @@ internal fun Pictureshow(
                             awaitCancellation()
                         }
                     }
-                    CatalogDetail(
-                        screen,
-                        { nav.navigate(itemRoute(it)) },
-                        vm::season,
-                        vm::played,
-                        vm::favorite,
-                        vm::reload,
-                        onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
-                        onFocusRestored = { target, focused -> exitHandoff?.finish(entry.id, target, focused) },
-                        onPendingAction = { action -> exitHandoff?.accessibleSelect(entry.id, action) ?: false },
-                        onPendingFocus = { exitHandoff?.accessibleFocus(entry.id) },
-                        onPendingQueueNeeded = {
-                            if (nav.currentBackStackEntry?.id == entry.id) exitHandoff?.prepare(entry.id)
-                        },
-                        onPendingControlsReady = { exitHandoff?.live(entry.id, it) },
-                        onPendingQueueExpired = { exitHandoff?.expired(entry.id) == true },
-                        onPlayedRequest = vm::playedRequested,
-                        origin = item,
-                        recordingContext = entry.arguments?.getBoolean("liveRecording") == true,
-                        onDownload = { shown, season, seasonName ->
-                            offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
-                        },
-                        discovery = discoveryRows(screen.item ?: item, discovery),
-                        onDiscovery = { chosen -> openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) } },
-                        onSubtitleDownload = { subtitleTarget = it },
-                        onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
-                        onEpisodeShown = vm::episodeShown,
-                        chapterFrame = chapterFrames::frame
-                    )
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        CatalogDetail(
+                            screen,
+                            { nav.navigate(itemRoute(it)) },
+                            vm::season,
+                            vm::played,
+                            vm::favorite,
+                            vm::reload,
+                            onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
+                            onFocusRestored = { target, focused -> exitHandoff?.finish(entry.id, target, focused) },
+                            onPendingAction = { action -> exitHandoff?.accessibleSelect(entry.id, action) ?: false },
+                            onPendingFocus = { exitHandoff?.accessibleFocus(entry.id) },
+                            onPendingQueueNeeded = {
+                                if (nav.currentBackStackEntry?.id == entry.id) exitHandoff?.prepare(entry.id)
+                            },
+                            onPendingControlsReady = { exitHandoff?.live(entry.id, it) },
+                            onPendingQueueExpired = { exitHandoff?.expired(entry.id) == true },
+                            onPlayedRequest = vm::playedRequested,
+                            origin = item,
+                            recordingContext = entry.arguments?.getBoolean("liveRecording") == true,
+                            onDownload = { shown, season, seasonName ->
+                                offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
+                            },
+                            discovery = discoveryRows(screen.item ?: item, discovery),
+                            onDiscovery = { chosen ->
+                                openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }
+                            },
+                            onSubtitleDownload = { subtitleTarget = it },
+                            onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
+                            onEpisodeShown = vm::episodeShown,
+                            chapterFrame = chapterFrames::frame
+                        )
+                    }
                     subtitleTarget?.let { target ->
                         TvSubtitleDownloadDialog(account, target) { subtitleTarget = null }
                     }

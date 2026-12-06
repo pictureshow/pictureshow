@@ -80,6 +80,8 @@ const pendingPortSuites = new Set([
     "player-finish",
     // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
     "personal-discovery",
+    // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
+    "server-headers",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",

@@ -302,10 +302,62 @@ fun SearchScreen(
                 Modifier.collapsedOffScreen(headCollapsed).onFocusChanged { headFocused = it.hasFocus },
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // View 15: a clean TV pill search bar with leading search icon and trailing clear action.
+                // View 15: a clean TV pill search bar with leading voice mic (when available), search icon and trailing clear action.
                 val pillShape = RoundedCornerShape(50)
                 val clearFocus = remember { FocusRequester() }
+                val voiceFocus = remember { FocusRequester() }
+                val voiceController = rememberVoiceSearchController("Search movies, shows, episodes and people")
+                var voiceNotice by remember { mutableStateOf<String?>(null) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (voiceController.available) {
+                        Surface(
+                            onClick = {
+                                editing = false
+                                keyboard?.hide()
+                                voiceNotice = null
+                                voiceController.start(
+                                    onResult = { spoken ->
+                                        fieldValue = TextFieldValue(spoken, TextRange(spoken.length))
+                                        focusResults = true
+                                        selected = ""
+                                        selections = emptyMap()
+                                        onQuery(spoken)
+                                        onSubmit()
+                                    },
+                                    onUnavailable = { voiceNotice = "Voice search is not available on this TV." }
+                                )
+                            },
+                            shape = ClickableSurfaceDefaults.shape(pillShape),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = Color(0xFF1A2030),
+                                contentColor = Color(0xFFDDE2EE),
+                                focusedContainerColor = Color(0xFFF1F3F8),
+                                focusedContentColor = Color(0xFF10131C)
+                            ),
+                            modifier = Modifier.focusRequester(voiceFocus).size(44.dp).testTag("search:voice")
+                                .onFocusChanged { if (it.isFocused) headControl = voiceFocus }
+                                .onPreviewKeyEvent {
+                                    when {
+                                        it.type != KeyEventType.KeyDown -> false
+                                        it.key == Key.DirectionRight -> {
+                                            field.requestFocus()
+                                            true
+                                        }
+                                        it.key == Key.DirectionDown -> {
+                                            down()
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                                .semantics { contentDescription = "Voice search" }
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(tvIcon("mic"), contentDescription = null, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
                     InterceptPlatformTextInput(interceptor = { request, next -> next.startInputMethod(searchInputRequest(request)) }) {
                         BasicTextField(
                             value = fieldValue,
@@ -393,6 +445,17 @@ fun SearchScreen(
                                             true
                                         }
 
+                                        it.key == Key.DirectionLeft &&
+                                            voiceController.available &&
+                                            (!editing || fieldValue.selection.start == 0) -> {
+                                            if (it.type == KeyEventType.KeyDown) {
+                                                editing = false
+                                                keyboard?.hide()
+                                                voiceFocus.requestFocus()
+                                            }
+                                            true
+                                        }
+
                                         it.key == Key.DirectionRight &&
                                             fieldValue.text.isNotEmpty() &&
                                             (!editing || fieldValue.selection.end >= fieldValue.text.length) -> {
@@ -447,6 +510,7 @@ fun SearchScreen(
                     }
                     HomeClock(Modifier.padding(start = 8.dp))
                 }
+                voiceNotice?.let { Text(it, color = CatalogMuted, modifier = Modifier.catalogFocusTarget(!handoff)) }
                 state.storageError?.let { Text(it, modifier = Modifier.catalogFocusTarget(!handoff)) }
                 if (normalizeSearch(state.query).isEmpty()) {
                     if (state.recent.isNotEmpty()) {

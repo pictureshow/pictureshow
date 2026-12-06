@@ -176,7 +176,7 @@ public final class JellyfinClient: @unchecked Sendable {
     }
     public func views(account: Account) async throws -> [MediaItem] { try await page(account: account, path: "UserViews", query: [URLQueryItem(name: "includeHidden", value: "true")]).items }
     public func resume(account: Account) async throws -> [MediaItem] {
-        try await page(account: account, path: "UserItems/Resume", query: [URLQueryItem(name: "mediaTypes", value: "Video"), URLQueryItem(name: "limit", value: "24")]).items
+        try await page(account: account, path: "UserItems/Resume", query: [URLQueryItem(name: "mediaTypes", value: "Video"), URLQueryItem(name: "limit", value: "24")], fieldList: fields + ",Trickplay").items
     }
     public func nextUp(account: Account, seriesID: String? = nil) async throws -> [MediaItem] {
         try await page(account: account, path: "Shows/NextUp", query: [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "seriesId", value: seriesID)].filter { $0.value != nil }).items
@@ -319,10 +319,10 @@ public final class JellyfinClient: @unchecked Sendable {
         try await page(account: account, path: "Shows/\(ServerURLs.encode(seriesID))/Seasons").items
     }
     public func episodes(account: Account, seriesID: String, seasonID: String) async throws -> [MediaItem] {
-        try await page(account: account, path: "Shows/\(ServerURLs.encode(seriesID))/Episodes", query: [URLQueryItem(name: "seasonId", value: seasonID)]).items
+        try await page(account: account, path: "Shows/\(ServerURLs.encode(seriesID))/Episodes", query: [URLQueryItem(name: "seasonId", value: seasonID)], fieldList: fields + ",Trickplay").items
     }
-    private func page(account: Account, path: String, query: [URLQueryItem] = []) async throws -> ItemPage {
-        try decoder.decode(ItemPage.self, from: await request(account: account, path: path, query: query + [URLQueryItem(name: "fields", value: fields)]))
+    private func page(account: Account, path: String, query: [URLQueryItem] = [], fieldList: String? = nil) async throws -> ItemPage {
+        try decoder.decode(ItemPage.self, from: await request(account: account, path: path, query: query + [URLQueryItem(name: "fields", value: fieldList ?? fields)]))
     }
     public func imageURL(account: Account, item: MediaItem, maxWidth: Int = 600, maxHeight: Int? = nil, wide: Bool = false) -> URL? {
         var imageID = item.id; var type = "Primary"; var tag = item.imageTags["Primary"]

@@ -791,6 +791,116 @@
       },
       "expected": "Mario's Paradox, Vsauce, Dec 22, 2010",
       "note": "CAT-02b: a dated episode is announced by its title and air date, never 'Season 2010, Episode 122201'."
+    },
+    {
+      "id": "chapter-art-source.chapter-image-wins",
+      "operation": "chapter-art-source",
+      "input": {
+        "item": {
+          "Id": "m1",
+          "Type": "Movie",
+          "Name": "Film",
+          "Chapters": [
+            { "StartPositionTicks": 0, "Name": "Opening", "ImageTag": "ch0" },
+            { "StartPositionTicks": 3400000000, "Name": "Act 2" }
+          ],
+          "Trickplay": {
+            "m1": {
+              "320": { "Width": 320, "Height": 180, "TileWidth": 10, "TileHeight": 10, "ThumbnailCount": 100, "Interval": 10000 }
+            }
+          }
+        },
+        "chapterIndex": 0
+      },
+      "expected": "ChapterImage"
+    },
+    {
+      "id": "chapter-art-source.trickplay-when-no-chapter-image",
+      "operation": "chapter-art-source",
+      "input": {
+        "item": {
+          "Id": "m1",
+          "Type": "Movie",
+          "Name": "Film",
+          "Chapters": [
+            { "StartPositionTicks": 0, "Name": "Opening" },
+            { "StartPositionTicks": 3400000000, "Name": "Act 2" }
+          ],
+          "Trickplay": {
+            "m1": {
+              "320": { "Width": 320, "Height": 180, "TileWidth": 10, "TileHeight": 10, "ThumbnailCount": 100, "Interval": 10000 }
+            }
+          }
+        },
+        "chapterIndex": 1
+      },
+      "expected": "Trickplay"
+    },
+    {
+      "id": "chapter-art-source.quiet-tile-when-neither-image-nor-trickplay",
+      "operation": "chapter-art-source",
+      "input": {
+        "item": {
+          "Id": "m1",
+          "Type": "Movie",
+          "Name": "Film",
+          "Chapters": [
+            { "StartPositionTicks": 0, "Name": "Opening" },
+            { "StartPositionTicks": 3400000000, "Name": "Act 2" }
+          ]
+        },
+        "chapterIndex": 1
+      },
+      "expected": "QuietTile"
+    },
+    {
+      "id": "chapter-fallback-backdrop.uses-own-backdrop-first",
+      "operation": "chapter-fallback-backdrop",
+      "input": {
+        "item": {
+          "Id": "m1",
+          "Type": "Movie",
+          "Name": "Film",
+          "BackdropImageTags": ["bd1"],
+          "ParentBackdropItemId": "p1",
+          "ParentBackdropImageTags": ["pbd"]
+        }
+      },
+      "expected": {
+        "itemId": "m1",
+        "type": "Backdrop",
+        "tag": "bd1"
+      }
+    },
+    {
+      "id": "chapter-fallback-backdrop.falls-back-to-parent-backdrop",
+      "operation": "chapter-fallback-backdrop",
+      "input": {
+        "item": {
+          "Id": "ep1",
+          "Type": "Episode",
+          "Name": "Ep",
+          "ParentBackdropItemId": "s1",
+          "ParentBackdropImageTags": ["sbd"]
+        }
+      },
+      "expected": {
+        "itemId": "s1",
+        "type": "Backdrop",
+        "tag": "sbd"
+      }
+    },
+    {
+      "id": "chapter-fallback-backdrop.null-when-none",
+      "operation": "chapter-fallback-backdrop",
+      "input": {
+        "item": {
+          "Id": "m2",
+          "Type": "Movie",
+          "Name": "No Art"
+        }
+      },
+      "expected": null
     }
   ]
 }

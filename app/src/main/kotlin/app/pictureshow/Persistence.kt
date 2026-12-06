@@ -8,14 +8,21 @@ import app.pictureshow.core.TextPersistence
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 
-class AccountPersistence(private val preferences: DataStore<Preferences>) : TextPersistence {
+class AccountPersistence(
+    private val preferences: DataStore<Preferences>,
+    private val onRetained: ((app.pictureshow.core.AccountSnapshot) -> Unit)? = null
+) : TextPersistence {
     override suspend fun read(): String? = preferences.data.first()[ACCOUNTS]
 
     override suspend fun write(value: String) {
+        val snapshot = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString<app.pictureshow.core.AccountSnapshot>(value)
         preferences.edit {
-            retainSeerrAccounts(it, kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(value))
+            retainSeerrAccounts(it, snapshot)
+            retainServerHeaders(it, snapshot)
             it[ACCOUNTS] = value
         }
+        onRetained?.invoke(snapshot)
     }
 
     private companion object {

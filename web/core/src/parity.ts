@@ -845,6 +845,7 @@ export function playbackRequest(
 
 const CARD_FIELDS =
         "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount",
+    RESUME_CARD_FIELDS = `${CARD_FIELDS},Trickplay`,
     SEARCH_FIELDS =
         "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount";
 export class ParityCatalogClient {
@@ -912,7 +913,7 @@ export class ParityCatalogClient {
         return this.request("UserItems/Resume", {
             mediaTypes: "Video",
             limit: 24,
-            fields: CARD_FIELDS,
+            fields: RESUME_CARD_FIELDS,
         });
     }
     nextUp(seriesId?: string) {
@@ -1010,7 +1011,7 @@ export class ParityCatalogClient {
     episodes(seriesId: string, seasonId: string) {
         return this.request(`Shows/${encode(seriesId)}/Episodes`, {
             seasonId,
-            fields: CARD_FIELDS,
+            fields: RESUME_CARD_FIELDS,
         });
     }
     played(id: string, value: boolean) {

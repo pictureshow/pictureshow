@@ -128,7 +128,9 @@ class ReferenceParityVectorsTest {
                         // PlayerFinishVectorsTest executes PLAY-34 sleep timer and PLAY-35 dialogue boost rules.
                         "player-finish",
                         // PersonalDiscoveryVectorsTest executes HOME-15 personal discovery, search suggestions and music rows.
-                        "personal-discovery"
+                        "personal-discovery",
+                        // ServerHeadersVectorsTest executes AUTH-21 per-server custom HTTP headers.
+                        "server-headers"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"

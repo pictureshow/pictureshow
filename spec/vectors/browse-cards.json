@@ -824,6 +824,186 @@
         "includeItemTypes": "MusicAlbum"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
+    },
+    {
+      "id": "resume-trickplay.in-progress-movie-picks-tile",
+      "operation": "resume-trickplay",
+      "input": {
+        "item": {
+          "Id": "mov1",
+          "Name": "Example Film",
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 1250000000,
+            "Played": false
+          },
+          "Trickplay": {
+            "mov1": {
+              "320": {
+                "Width": 320,
+                "Height": 180,
+                "TileWidth": 10,
+                "TileHeight": 10,
+                "ThumbnailCount": 200,
+                "Interval": 10000
+              }
+            }
+          }
+        },
+        "preferredWidth": 320
+      },
+      "expected": {
+        "sourceId": "mov1",
+        "width": 320,
+        "sheet": 0,
+        "column": 2,
+        "row": 1,
+        "positionMs": 125000
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "resume-trickplay.single-source-episode-matches-sole-key",
+      "operation": "resume-trickplay",
+      "input": {
+        "item": {
+          "Id": "ep1",
+          "Name": "Episode One",
+          "Type": "Episode",
+          "UserData": {
+            "PlaybackPositionTicks": 650000000,
+            "Played": false
+          },
+          "Trickplay": {
+            "src-abc": {
+              "320": {
+                "Width": 320,
+                "Height": 180,
+                "TileWidth": 5,
+                "TileHeight": 5,
+                "ThumbnailCount": 100,
+                "Interval": 10000
+              }
+            }
+          }
+        },
+        "preferredWidth": 320
+      },
+      "expected": {
+        "sourceId": "src-abc",
+        "width": 320,
+        "sheet": 0,
+        "column": 1,
+        "row": 1,
+        "positionMs": 65000
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "resume-trickplay.unstarted-returns-null",
+      "operation": "resume-trickplay",
+      "input": {
+        "item": {
+          "Id": "ep2",
+          "Name": "Episode Two",
+          "Type": "Episode",
+          "UserData": {
+            "PlaybackPositionTicks": 0,
+            "Played": false
+          },
+          "Trickplay": {
+            "ep2": {
+              "320": {
+                "Width": 320,
+                "Height": 180,
+                "TileWidth": 10,
+                "TileHeight": 10,
+                "ThumbnailCount": 200,
+                "Interval": 10000
+              }
+            }
+          }
+        },
+        "preferredWidth": 320
+      },
+      "expected": {
+        "target": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "resume-trickplay.watched-returns-null",
+      "operation": "resume-trickplay",
+      "input": {
+        "item": {
+          "Id": "ep3",
+          "Name": "Episode Three",
+          "Type": "Episode",
+          "UserData": {
+            "PlaybackPositionTicks": 500000000,
+            "Played": true
+          },
+          "Trickplay": {
+            "ep3": {
+              "320": {
+                "Width": 320,
+                "Height": 180,
+                "TileWidth": 10,
+                "TileHeight": 10,
+                "ThumbnailCount": 200,
+                "Interval": 10000
+              }
+            }
+          }
+        },
+        "preferredWidth": 320
+      },
+      "expected": {
+        "target": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "resume-trickplay.ambiguous-multi-version-returns-null",
+      "operation": "resume-trickplay",
+      "input": {
+        "item": {
+          "Id": "mov2",
+          "Name": "Multi Version",
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 500000000,
+            "Played": false
+          },
+          "Trickplay": {
+            "ver-a": {
+              "320": {
+                "Width": 320,
+                "Height": 180,
+                "TileWidth": 10,
+                "TileHeight": 10,
+                "ThumbnailCount": 200,
+                "Interval": 10000
+              }
+            },
+            "ver-b": {
+              "320": {
+                "Width": 320,
+                "Height": 180,
+                "TileWidth": 10,
+                "TileHeight": 10,
+                "ThumbnailCount": 200,
+                "Interval": 10000
+              }
+            }
+          }
+        },
+        "preferredWidth": 320
+      },
+      "expected": {
+        "target": null
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     }
   ]
 }

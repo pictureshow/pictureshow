@@ -52,11 +52,20 @@ internal fun interface RemoteSocketFactory {
 }
 
 /** The token goes in the header: 12.4 refuses it in the query (measured), and URLs end up in logs. */
-internal class OkHttpRemoteSocketFactory(private val client: OkHttpClient = OkHttpClient()) : RemoteSocketFactory {
+internal class OkHttpRemoteSocketFactory(
+    private val client: OkHttpClient = OkHttpClient(),
+    private val serverHeaders: ServerHeadersLookup = EmptyServerHeadersLookup
+) : RemoteSocketFactory {
     override fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket {
-        val request = Request.Builder().url(
-            url.replaceFirst("ws", "http", ignoreCase = true)
-        ).header("Authorization", authorization).build()
+        val httpUrl = url.replaceFirst("ws", "http", ignoreCase = true)
+        val requestBuilder = Request.Builder().url(httpUrl).header("Authorization", authorization)
+        // OkHttp skips networkInterceptors on WebSocket upgrades, so origin-scoped custom headers attach here.
+        serverHeaders.headersFor(httpUrl).forEach { header ->
+            if (!app.pictureshow.core.isReservedCustomHeader(header.name)) {
+                requestBuilder.header(header.name, header.value)
+            }
+        }
+        val request = requestBuilder.build()
         val socket = client.newWebSocket(
             request,
             object : WebSocketListener() {

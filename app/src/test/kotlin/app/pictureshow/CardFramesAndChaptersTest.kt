@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import app.pictureshow.core.Account
+import app.pictureshow.core.Chapter
+import app.pictureshow.core.ItemUserData
+import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Server
+import app.pictureshow.core.TrickplayInfo
+import app.pictureshow.core.User
+import app.pictureshow.core.chapterCards
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+class CardFramesAndChaptersTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun testFrame(): ImageBitmap = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).asImageBitmap()
+
+    private val account = Account(
+        Server("srv", "Home", "https://media.example.test", "12.0.0"),
+        User("u1", "Viewer"),
+        "token"
+    )
+
+    private val trickplay = mapOf(
+        "m1" to mapOf("320" to TrickplayInfo(320, 180, 10, 10, 100, 10_000))
+    )
+
+    @Test
+    fun resumeCardShowsTrickplayFrameAndProgressLine() {
+        val item = MediaItem(
+            id = "m1",
+            name = "Example Film",
+            type = "Movie",
+            runTimeTicks = 36_000_000_000L,
+            userData = ItemUserData(playbackPositionTicks = 12_000_000_000L, played = false),
+            trickplay = trickplay
+        )
+        val fakeFrames = object : CardFrameSource {
+            override suspend fun resumeFrame(item: MediaItem): ImageBitmap = testFrame()
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalCardFrames provides fakeFrames) {
+                CatalogCard(
+                    item = item,
+                    account = account,
+                    wide = true,
+                    showResumeFrame = true,
+                    onClick = {}
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("card:resume-frame", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("card:progress", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun resumeCardWithoutTrickplayFallsBackWithoutFrameOverlay() {
+        val item = MediaItem(
+            id = "m2",
+            name = "No Trickplay Film",
+            type = "Movie",
+            runTimeTicks = 36_000_000_000L,
+            userData = ItemUserData(playbackPositionTicks = 12_000_000_000L, played = false)
+        )
+        val fakeFrames = object : CardFrameSource {
+            override suspend fun resumeFrame(item: MediaItem): ImageBitmap? = null
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalCardFrames provides fakeFrames) {
+                CatalogCard(
+                    item = item,
+                    account = account,
+                    wide = true,
+                    showResumeFrame = true,
+                    onClick = {}
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("card:resume-frame", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("card:progress", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun chapterWithoutImageOrTrickplayShowsQuietBackdropTileWithTimeNeverFolderIcon() {
+        val title = MediaItem(
+            id = "m3",
+            name = "Book of Stories",
+            type = "Movie",
+            backdropImageTags = listOf("bd-tag"),
+            chapters = listOf(
+                Chapter(startTicks = 0L, name = "Chapter 1"),
+                Chapter(startTicks = 3_400_000_000L, name = "Chapter 2")
+            )
+        )
+        val chapters = chapterCards(title.chapters)
+        val chapter = chapters[1]
+        compose.setContent {
+            CatalogCard(
+                item = chapter.chapterItem(title),
+                account = account,
+                wide = true,
+                showArtPlaceholder = false,
+                artworkUrl = "",
+                artworkOverlay = { ChapterCardArt(account, title, chapter, chapterFrame = null) },
+                onClick = {}
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chapter:quiet-tile", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("5:40", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("card:placeholder-icon", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun chapterWithTrickplayShowsFrameOverQuietTile() {
+        val title = MediaItem(
+            id = "m1",
+            name = "Trickplay Film",
+            type = "Movie",
+            chapters = listOf(
+                Chapter(startTicks = 0L, name = "Chapter 1"),
+                Chapter(startTicks = 3_400_000_000L, name = "Chapter 2")
+            ),
+            trickplay = trickplay
+        )
+        val chapter = chapterCards(title.chapters)[1]
+        compose.setContent {
+            Box(Modifier.size(240.dp, 135.dp)) {
+                ChapterCardArt(account, title, chapter) { _, _ -> testFrame() }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chapter:frame", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("card:placeholder-icon", useUnmergedTree = true).assertDoesNotExist()
+    }
+}

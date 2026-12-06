@@ -8,9 +8,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
 
-internal fun createApiHttpClient(): HttpClient = HttpClient(OkHttp) {
+internal fun createApiHttpClient(headers: ServerHeadersLookup = EmptyServerHeadersLookup): HttpClient = HttpClient(OkHttp) {
     configureApiHttpClient()
-    engine { addInterceptor(CancelledResponseInterceptor()) }
+    engine {
+        addInterceptor(CancelledResponseInterceptor())
+        addNetworkInterceptor(ServerHeadersInterceptor(headers))
+    }
 }
 
 internal fun HttpClientConfig<*>.configureApiHttpClient() {

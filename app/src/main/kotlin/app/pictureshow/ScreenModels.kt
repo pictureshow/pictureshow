@@ -8,6 +8,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.CustomHeader
 import app.pictureshow.core.DiscoveredServer
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.JellyfinService
@@ -16,6 +17,7 @@ import app.pictureshow.core.QuickConnectState
 import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.User
+import app.pictureshow.core.mergeCustomHeader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -96,17 +98,36 @@ data class ServerState(
     val connecting: Boolean = false,
     val discovered: List<DiscoveredServer> = emptyList(),
     val connected: Server? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** AUTH-21: names of custom headers staged for the next Connect attempt (values are never exposed in UI state). */
+    val draftHeaderNames: List<String> = emptyList()
 )
 
-class ServerViewModel(private val service: JellyfinService, private val discovery: ServerDiscovery) : ViewModel() {
+class ServerViewModel(
+    private val service: JellyfinService,
+    private val discovery: ServerDiscovery,
+    private val headersStore: ServerHeadersStore? = null
+) : ViewModel() {
     private val mutableState = MutableStateFlow(ServerState())
     val state = mutableState.asStateFlow()
     private var scanJob: Job? = null
     private var connectJob: Job? = null
+    private val draftHeaders = mutableListOf<CustomHeader>()
 
     fun address(value: String) {
         mutableState.update { it.copy(address = value, error = null) }
+    }
+
+    fun addDraftHeader(header: CustomHeader) {
+        val merged = mergeCustomHeader(draftHeaders, header)
+        draftHeaders.clear()
+        draftHeaders.addAll(merged)
+        mutableState.update { it.copy(draftHeaderNames = draftHeaders.map(CustomHeader::name)) }
+    }
+
+    fun removeDraftHeader(name: String) {
+        draftHeaders.removeAll { it.name.equals(name, ignoreCase = true) }
+        mutableState.update { it.copy(draftHeaderNames = draftHeaders.map(CustomHeader::name)) }
     }
 
     fun scan() {
@@ -138,11 +159,30 @@ class ServerViewModel(private val service: JellyfinService, private val discover
 
     fun connect(address: String = state.value.address) {
         if (connectJob?.isActive == true) return
+        val staged = draftHeaders.toList()
         connectJob = viewModelScope.launch {
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
-            when (val result = service.probe(address)) {
-                is ClientResult.Success -> mutableState.update { it.copy(connecting = false, connected = result.value) }
-                is ClientResult.Failure -> mutableState.update { it.copy(connecting = false, error = result.error.message) }
+            if (staged.isNotEmpty()) headersStore?.setPendingForAddress(address, staged)
+            try {
+                when (val result = service.probe(address)) {
+                    is ClientResult.Success -> {
+                        if (staged.isNotEmpty()) {
+                            runCatching { headersStore?.saveForServer(result.value.url, staged) }
+                            draftHeaders.clear()
+                        }
+                        mutableState.update {
+                            it.copy(
+                                connecting = false,
+                                connected = result.value,
+                                draftHeaderNames = draftHeaders.map(CustomHeader::name)
+                            )
+                        }
+                    }
+
+                    is ClientResult.Failure -> mutableState.update { it.copy(connecting = false, error = result.error.message) }
+                }
+            } finally {
+                headersStore?.clearPending()
             }
         }
     }
@@ -154,7 +194,9 @@ class ServerViewModel(private val service: JellyfinService, private val discover
     fun leave() {
         scanJob?.cancel()
         connectJob?.cancel()
-        mutableState.update { it.copy(connected = null, connecting = false) }
+        draftHeaders.clear()
+        headersStore?.clearPending()
+        mutableState.update { it.copy(connected = null, connecting = false, draftHeaderNames = emptyList()) }
     }
 }
 
