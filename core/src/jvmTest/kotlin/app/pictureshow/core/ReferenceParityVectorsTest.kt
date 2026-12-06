@@ -527,7 +527,7 @@ class ReferenceParityVectorsTest {
                     maxHeight = d.int("maxHeight"),
                     maxFrameRate = d.getValue("maxFrameRate").jsonPrimitive.double,
                     maxFrameRateAtMaxSize =
-                        d["maxFrameRateAtMaxSize"]?.jsonPrimitive?.double ?: d.getValue("maxFrameRate").jsonPrimitive.double,
+                    d["maxFrameRateAtMaxSize"]?.jsonPrimitive?.double ?: d.getValue("maxFrameRate").jsonPrimitive.double,
                     maxBitDepth = d.optionalInt("maxBitDepth") ?: 8,
                     hdrFormats = d.hdr(),
                     dolbyVisionProfiles = d["dolbyVisionProfiles"]?.jsonArray?.map { it.jsonPrimitive.int }?.toSet().orEmpty(),
@@ -571,9 +571,9 @@ class ReferenceParityVectorsTest {
             )
         )
     }
+
     private fun decisionJson(outcome: PlayOutcome): JsonElement = when (outcome) {
         is PlayOutcome.Unplayable -> obj("unplayable" to JsonPrimitive(outcome.reason.name))
-
         is PlayOutcome.Play -> outcome.decision.let { d ->
             obj(
                 "method" to JsonPrimitive(d.method.name),

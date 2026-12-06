@@ -459,10 +459,12 @@ internal fun PlayerItemScreen(
     fun handleBack() {
         when {
             switching -> finish(reason = "back-during-next")
+
             extraPanel != null -> {
                 returnFocus = extraPanelFocus(extraPanel)
                 extraPanel = null
             }
+
             subtitleDelayOpen -> {
                 subtitleDelayOpen = false
                 returnFocus = subtitleFocus
@@ -486,12 +488,10 @@ internal fun PlayerItemScreen(
 
             else -> when (tvPlayerBackAction(controls, autoHiddenAtMs, android.os.SystemClock.uptimeMillis())) {
                 TvPlayerBackAction.HideControls -> hideControls(fromBack = true)
-
                 TvPlayerBackAction.ShowControls -> {
                     showRemoteControls()
                     interaction++
                 }
-
                 TvPlayerBackAction.Exit -> finish(reason = "back")
             }
         }
