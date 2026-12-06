@@ -30,6 +30,8 @@ open class PictureshowRenderersFactory internal constructor(
     private val passthroughEnabled: Boolean = true,
     private val subtitleDiagnostics: SubtitleCueDiagnostics? = null,
     private val disabledPassthrough: Set<app.pictureshow.core.playback.PassthroughEncoding> = emptySet(),
+    /** PLAY-35: when set, decoded audio passes through the dialogue boost (passthrough never does). */
+    private val dialogueBoost: DialogueBoostControl? = null,
     private val onEncodedAudio: (Boolean) -> Unit = {}
 ) : DefaultRenderersFactory(context) {
     init {
@@ -90,7 +92,9 @@ open class PictureshowRenderersFactory internal constructor(
         } else {
             PcmAudioOutputProvider(routeProvider)
         }
-        return DefaultAudioSink.Builder(context)
+        val builder = DefaultAudioSink.Builder(context)
+        dialogueBoost?.let { builder.setAudioProcessors(arrayOf(DialogueBoostAudioProcessor(it))) }
+        return builder
             .setEnableFloatOutput(false)
             .setEnableAudioOutputPlaybackParameters(false)
             .setAudioOutputProvider(object : androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider(provider) {

@@ -115,6 +115,9 @@ internal class Media3PlaybackOutput(
     var onEngineStalled: (FirstFrameAction) -> Unit = {}
     var matchFrameRate: Boolean = false
     var disabledPassthrough: Set<app.pictureshow.core.playback.PassthroughEncoding> = emptySet()
+
+    /** PLAY-35: read by every player this output builds, so a change applies to the audio playing now. */
+    val dialogueBoost = DialogueBoostControl()
     private val fdDiagnostics = PlaybackFdDiagnostics()
     private var activePlayer: ExoPlayer? = null
 
@@ -226,6 +229,12 @@ internal class Media3PlaybackOutput(
     private var deferredMkvCues: DeferredMkvCues? = null
     var passthroughEnabled: Boolean = true
     val subtitleDelayMs: Int get() = subtitleDelay.milliseconds
+
+    /** PLAY-35: applies at once to the engine playing now and to every one this output opens later. */
+    fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
+        dialogueBoost.mode = mode
+        mpv?.dialogueBoost(mode)
+    }
 
     fun setSubtitleDelayMs(milliseconds: Int) {
         if (!subtitleDelay.set(milliseconds)) return
@@ -379,7 +388,14 @@ internal class Media3PlaybackOutput(
             .setDataSourceFactory(detector?.sourceFactory(primaryDataSources) ?: primaryDataSources)
         val baseRenderers =
             renderersFactory
-                ?: PictureshowRenderersFactory(context, subtitleDelay, passthroughEnabled, captions, disabledPassthrough) { encoded ->
+                ?: PictureshowRenderersFactory(
+                    context,
+                    subtitleDelay,
+                    passthroughEnabled,
+                    captions,
+                    disabledPassthrough,
+                    dialogueBoost
+                ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)
                     }
@@ -746,6 +762,7 @@ internal class Media3PlaybackOutput(
         }
         mpv = next
         next.subtitleDelayMs(subtitleDelay.milliseconds)
+        if (dialogueBoost.mode != app.pictureshow.core.playback.DialogueBoostMode.Off) next.dialogueBoost(dialogueBoost.mode)
         PlaybackDiagnostics.write(
             decision,
             "open",

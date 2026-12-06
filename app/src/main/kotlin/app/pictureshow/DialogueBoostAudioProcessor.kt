@@ -1,0 +1,91 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import app.pictureshow.core.playback.DialogueBoost
+import app.pictureshow.core.playback.DialogueBoostMode
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
+
+/** PLAY-35: the viewer's choice, read by the audio thread at each buffer. One per player output. */
+class DialogueBoostControl {
+    @Volatile var mode: DialogueBoostMode = DialogueBoostMode.Off
+}
+
+/**
+ * PLAY-35: dialogue boost in Media3's PCM chain. Encoded passthrough never reaches audio processors, so this only ever
+ * shapes decoded audio. Active for 16-bit and float PCM of 1-8 channels in every mode, so switching never reconfigures
+ * the sink; Off passes samples through unchanged (delayed by the limiter's 5 ms look-ahead, as the other modes are).
+ */
+@UnstableApi
+class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : BaseAudioProcessor() {
+    private var boost: DialogueBoost? = null
+    private var scratch = FloatArray(0)
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        val encoding = inputAudioFormat.encoding
+        if ((encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) || inputAudioFormat.channelCount !in 1..8 ||
+            inputAudioFormat.sampleRate !in 8_000..384_000
+        ) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val format = inputAudioFormat
+        val dsp = boost ?: DialogueBoost(format.sampleRate, format.channelCount).also { boost = it }
+        dsp.mode = control.mode
+        val float = format.encoding == C.ENCODING_PCM_FLOAT
+        val samples = inputBuffer.remaining() / (if (float) 4 else 2)
+        val frames = samples / format.channelCount
+        if (frames == 0) return
+        if (scratch.size < samples) scratch = FloatArray(samples)
+        val input = inputBuffer.order(ByteOrder.nativeOrder())
+        if (float) {
+            for (i in 0 until samples) scratch[i] = input.getFloat()
+        } else {
+            for (i in 0 until samples) scratch[i] = input.getShort() / 32768f
+        }
+        dsp.process(scratch, scratch, frames)
+        write(scratch, samples, float)
+    }
+
+    /** Emit the look-ahead's last frames so the end of a title is not cut by 5 ms. */
+    override fun onQueueEndOfStream() {
+        val dsp = boost ?: return
+        val samples = dsp.latencyFrames * inputAudioFormat.channelCount
+        if (scratch.size < samples) scratch = FloatArray(samples)
+        scratch.fill(0f, 0, samples)
+        dsp.process(scratch, scratch, dsp.latencyFrames)
+        write(scratch, samples, inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT)
+    }
+
+    private fun write(values: FloatArray, samples: Int, float: Boolean) {
+        val out = replaceOutputBuffer(samples * if (float) 4 else 2)
+        if (float) {
+            for (i in 0 until samples) out.putFloat(values[i])
+        } else {
+            for (i in 0 until samples) out.putShort((values[i] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
+        }
+        out.flip()
+    }
+
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        val format = inputAudioFormat
+        val dsp = boost
+        // A new format arrives through flush: rebuild for it; otherwise a seek clears the history.
+        if (dsp != null && (dsp.sampleRate != format.sampleRate || dsp.channels != format.channelCount)) boost = null else dsp?.reset()
+    }
+
+    override fun onReset() {
+        boost = null
+        scratch = FloatArray(0)
+    }
+}

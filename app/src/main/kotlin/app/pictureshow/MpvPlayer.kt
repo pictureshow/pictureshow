@@ -552,6 +552,14 @@ internal class MpvPlayer(
     }
 
     /**
+     * PLAY-35: dialogue boost as mpv's own lavfi chain. mpv bypasses filters for spdif passthrough, so like Media3 this
+     * only shapes decoded audio. Off clears the chain.
+     */
+    fun dialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
+        if (!released) onMpv { api.setPropertyString(handle, "af", mpvDialogueBoostFilter(mode)) }
+    }
+
+    /**
      * mpv thread, once a file has loaded: adds the server's external subtitles, learns the id mpv gave each, then hands
      * the tracks back to the main looper to apply the viewer's choices (as they stand by then).
      */
@@ -827,4 +835,24 @@ internal class MpvPlayer(
             Player.COMMAND_SET_VIDEO_SURFACE
         ).build()
     }
+}
+
+/**
+ * PLAY-35 for mpv: the same shaping as the Media3 processor, from the filters this build's libavfilter carries
+ * (equalizer, acompressor, alimiter). alimiter limits sample peaks without oversampling, so its limit sits 1 dB lower
+ * than the Media3 limiter's true-peak ceiling. Gains and times follow [app.pictureshow.core.playback.DialogueBoostTuning].
+ */
+internal fun mpvDialogueBoostFilter(mode: app.pictureshow.core.playback.DialogueBoostMode): String {
+    val tuning = app.pictureshow.core.playback.DialogueBoostTuning.of(mode) ?: return ""
+    val limit = Math.pow(10.0, (app.pictureshow.core.playback.DialogueBoostTuning.CEILING_DBTP - 1.0) / 20.0)
+    fun f(value: Double) = String.format(Locale.ROOT, "%.3f", value)
+    return "lavfi=[" +
+        "equalizer=f=${f(tuning.speechHz)}:t=q:w=${f(tuning.speechQ)}:g=${f(tuning.speechGainDb)}," +
+        "lowshelf=f=120:g=${f(tuning.shelfGainDb)}," +
+        "acompressor=threshold=${f(
+            tuning.thresholdDb
+        )}dB:ratio=${f(tuning.ratio)}:knee=${f(Math.pow(10.0, tuning.kneeDb / 20.0).coerceAtMost(8.0))}" +
+        ":attack=10:release=250:makeup=${f(Math.pow(10.0, tuning.makeupDb / 20.0))}:link=maximum," +
+        "alimiter=limit=${f(limit)}:attack=5:release=80:level=disabled" +
+        "]"
 }
