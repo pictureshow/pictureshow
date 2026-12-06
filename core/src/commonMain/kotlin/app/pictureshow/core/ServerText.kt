@@ -4,6 +4,8 @@
 package app.pictureshow.core
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -68,3 +70,9 @@ object ServerTextSerializer : KSerializer<String> {
     override fun deserialize(decoder: Decoder): String = decodeServerText(decoder.decodeString())
     override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
 }
+
+/** [ServerTextSerializer] for a field the server may leave out or send as null. */
+object OptionalServerTextSerializer : KSerializer<String?> by ServerTextSerializer.nullable
+
+/** [ServerTextSerializer] for each line of a list (taglines). */
+object ServerTextListSerializer : KSerializer<List<String>> by ListSerializer(ServerTextSerializer)

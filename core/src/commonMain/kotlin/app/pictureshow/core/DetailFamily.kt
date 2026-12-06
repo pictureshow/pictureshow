@@ -103,8 +103,12 @@ fun filmographyRows(items: List<MediaItem>): List<FilmographyRow> {
         FilmographyRow("Shows", series + folded, captions),
         FilmographyRow("Episodes", episodes.filter { it.seriesId.isNullOrBlank() }),
         FilmographyRow("More", items.filter { it.type !in known })
-    ).map { row -> row.copy(items = row.items.sortedWith(newestFirst), captions = row.captions.filterKeys { id -> row.items.any { it.id == id } }) }
-        .filter { it.items.isNotEmpty() }
+    ).map { row ->
+        row.copy(
+            items = row.items.sortedWith(newestFirst),
+            captions = row.captions.filterKeys { id -> row.items.any { it.id == id } }
+        )
+    }.filter { it.items.isNotEmpty() }
 }
 
 private data class IsoDate(val year: Int, val month: Int, val day: Int)

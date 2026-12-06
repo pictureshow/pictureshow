@@ -100,7 +100,8 @@ class SearchClientTest {
                     assertEquals("/base/jellyfin/Items", request.url.encodedPath)
                     assertEquals(
                         mapOf(
-                            "userId" to "viewer", "personIds" to "person & #", "recursive" to "true", "includeItemTypes" to "Movie,Series,Episode",
+                            "userId" to "viewer", "personIds" to "person & #", "recursive" to "true",
+                            "includeItemTypes" to "Movie,Series,Episode",
                             "sortBy" to "ProductionYear,SortName", "sortOrder" to "Descending", "startIndex" to "60", "limit" to "60",
                             "enableTotalRecordCount" to "true",
                             "fields" to "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"

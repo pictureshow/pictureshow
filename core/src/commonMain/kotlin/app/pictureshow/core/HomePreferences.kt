@@ -191,8 +191,7 @@ val MediaItem.isResumable: Boolean get() = userData.playbackPositionTicks > 0
  * A next episode in the merged row says so, "Next · S1 E2", so it isn't mistaken for one already started (HOME-12). A dated
  * episode names its air date ("Next · Dec 22, 2010") and one with neither says "Next" alone ([episodeMarker]).
  */
-fun nextCaption(item: MediaItem): String =
-    listOfNotNull("Next", episodeMarker(item).takeIf { item.type == "Episode" }).joinToString(" · ")
+fun nextCaption(item: MediaItem): String = listOfNotNull("Next", episodeMarker(item).takeIf { item.type == "Episode" }).joinToString(" · ")
 
 private fun homeTitleKey(text: String?) = (text ?: "").trim().replace(Regex("\\s+"), " ").lowercase()
 
