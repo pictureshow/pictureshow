@@ -123,8 +123,10 @@ class ReferenceParityVectorsTest {
                         "detail-facts",
                         // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
                         "detail-family",
-                        // TrackListsVectorsTest executes PLAY-08 uniform track labels and subtitle ordering.
-                        "track-lists"
+                        // TrackListsVectorsTest executes PLAY-08/PLAY-32 uniform track labels and ordering.
+                        "track-lists",
+                        // PlayerFinishVectorsTest executes PLAY-34 sleep timer and PLAY-35 dialogue boost rules.
+                        "player-finish"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"

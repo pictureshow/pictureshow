@@ -50,7 +50,9 @@ data class PlaybackTuning(
     val nextEpisodeCountdownSeconds: Int = 10,
     val stillWatching: StillWatching = StillWatching.ThreeEpisodes,
     /** PLAY-60: which player opens streamed video. */
-    val engine: PlaybackEngineChoice = PlaybackEngineChoice.Automatic
+    val engine: PlaybackEngineChoice = PlaybackEngineChoice.Automatic,
+    /** PLAY-35: dialogue boost / night mode for decoded audio; kept per device like the other tuning. */
+    val dialogueBoost: DialogueBoostMode = DialogueBoostMode.Off
 ) {
     /** Reject malformed persisted values individually, preserving other accepted preferences. */
     fun normalized() = copy(

@@ -335,4 +335,7 @@ internal class PlayerLastAction<T : Any> {
         hiddenAt = nowMs
     }
     fun restorable(nowMs: Long): T? = last.takeIf { app.pictureshow.core.playback.restoresLastAction(hiddenAt, nowMs) }
+
+    /** The action that holds (or last held) focus, e.g. the opener of a sheet a key opened. */
+    fun current(): T? = last
 }

@@ -172,30 +172,30 @@ class PlayerBackFeedbackTest {
     @Test fun backWithinAutoHideGraceReshowsControlsInsteadOfExiting() {
         launch(false)
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").assertIsDisplayed()
+        compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
         // Wait for the 10 s auto-hide to trigger while playback is playing.
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(11_000)
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
-        compose.onNodeWithText("Subtitles").assertDoesNotExist()
+        compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
         // BACK within 3 s of auto-hide re-shows controls instead of exiting.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1_500))
         compose.mainClock.autoAdvance = true
         compose.onRoot().performKeyInput { pressKey(Key.Back) }
-        compose.onNodeWithText("Subtitles").assertIsDisplayed()
+        compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, exits) }
     }
 
     @Test fun backAfterAutoHideGraceExpiresExitsPlayback() {
         launch(false)
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").assertIsDisplayed()
+        compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(11_000)
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
-        compose.onNodeWithText("Subtitles").assertDoesNotExist()
+        compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
         // Wait past the 3 s auto-hide grace window.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3_500))
         compose.mainClock.autoAdvance = true
@@ -209,12 +209,12 @@ class PlayerBackFeedbackTest {
     @Test fun pairedKeyAndSystemBackHidesControlsOnceWithoutExitingPlayback() {
         launch(false)
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").assertIsDisplayed()
+        compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
         // Android 14+ predictive back can deliver one physical BACK press to both Key.Back and BackHandler.
         compose.onRoot().performKeyInput { pressKey(Key.Back) }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        compose.onNodeWithText("Subtitles").assertDoesNotExist()
+        compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
         compose.onNodeWithTag("player:back-hint").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, exits) }
         // A second physical BACK press (also paired) exits cleanly.
@@ -242,8 +242,8 @@ class PlayerBackFeedbackTest {
             output.player.value != null
         }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag("player:subtitle-delay").fetchSemanticsNodes().isNotEmpty()
@@ -267,9 +267,9 @@ class PlayerBackFeedbackTest {
         }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Audio & subtitles").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Subtitles").assertIsFocused()
+        compose.onNodeWithText("Audio & subtitles").assertIsFocused()
         compose.runOnIdle { assertEquals(0, exits) }
     }
 
@@ -281,8 +281,8 @@ class PlayerBackFeedbackTest {
             output.player.value != null
         }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag("player:subtitle-delay").fetchSemanticsNodes().isNotEmpty()
@@ -312,7 +312,7 @@ class PlayerBackFeedbackTest {
             }
             compose.waitUntil(10_000) {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Audio & subtitles").fetchSemanticsNodes().isNotEmpty()
             }
             compose.runOnIdle { assertEquals(0, exits) }
         } finally {
@@ -330,8 +330,8 @@ class PlayerBackFeedbackTest {
             output.player.value != null
         }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag("player:subtitle-delay").fetchSemanticsNodes().isNotEmpty()
@@ -362,8 +362,8 @@ class PlayerBackFeedbackTest {
             output.player.value != null
         }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.onAllNodesWithText(app.pictureshow.core.playback.SubtitleTiming.BURNED_IN).fetchSemanticsNodes().isNotEmpty()
@@ -498,12 +498,12 @@ class PlayerBackFeedbackTest {
         val decision = CompletableDeferred<Unit>()
         try {
             launch(true, decision, sourceWithId)
-            compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-            compose.onNodeWithText("Subtitles").assertIsFocused()
+            compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            compose.onNodeWithText("Audio & subtitles").assertIsFocused()
             compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
             compose.waitUntil(5_000) {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithText("Audio & subtitles").fetchSemanticsNodes().isEmpty()
             }
             compose.onNodeWithTag("player:panel").assertDoesNotExist()
             decision.complete(Unit)
@@ -529,14 +529,14 @@ class PlayerBackFeedbackTest {
         val decision = CompletableDeferred<Unit>()
         try {
             launch(true, decision)
-            compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-            compose.onNodeWithText("Subtitles").assertIsFocused()
+            compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+            compose.onNodeWithText("Audio & subtitles").assertIsFocused()
             compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
             compose.waitUntil(5_000) {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithText("Audio & subtitles").fetchSemanticsNodes().isEmpty()
             }
-            compose.onNodeWithText("Subtitles").assertDoesNotExist()
+            compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
             compose.onNodeWithTag("player:panel").assertDoesNotExist()
             if (stopActivity) {
                 compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
@@ -546,9 +546,9 @@ class PlayerBackFeedbackTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
-                compose.onAllNodesWithText("Subtitles").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Audio & subtitles").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Subtitles").assertIsDisplayed()
+            compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
             decision.complete(Unit)
             compose.waitUntil(10_000) {
                 shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -556,7 +556,7 @@ class PlayerBackFeedbackTest {
             }
             compose.waitForIdle()
             compose.onNodeWithTag("player:panel").assertDoesNotExist()
-            compose.onNodeWithText("Subtitles").assertIsDisplayed()
+            compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
             assertEquals(0, exits)
         } finally {
             decision.complete(Unit)

@@ -297,6 +297,9 @@ internal class PlaybackHostState(
     var tiles by mutableStateOf<TrickplayCache?>(null)
     var preferredSubtitleLanguage by mutableStateOf<String?>(null)
     var preferredAudioLanguage by mutableStateOf<String?>(null)
+
+    /** PLAY-34: the sleep timer fired; the screen may sleep even at an end where the player still wants to play. */
+    var asleep by mutableStateOf(false)
     var nextCancelled by mutableStateOf(false)
     var ended by mutableStateOf(false)
     var switching by mutableStateOf(false)
@@ -693,6 +696,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.matchFrameRate = localPreferences.tuning.matchFrameRate
                 output.disabledPassthrough = localPreferences.tuning.disabledPassthrough
                 output.mpvSubtitles = localPreferences.appearance
+                output.setDialogueBoost(localPreferences.tuning.dialogueBoost)
                 val activeProbe = DeviceCapabilityProbe(context, effectiveSettings)
                 probe = activeProbe
                 val clientIdentity =
@@ -933,7 +937,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         position = state.seekTargetMs ?: if (ended) output.position().milliseconds else it.currentPosition.coerceAtLeast(0)
                         duration = it.duration.takeIf { value -> value != C.TIME_UNSET && value > 0 } ?: 0
                     }
-                    view.keepScreenOn = player?.playWhenReady == true && state.error == null
+                    view.keepScreenOn = player?.playWhenReady == true && state.error == null && !asleep
                 }
                 delay(500)
             }

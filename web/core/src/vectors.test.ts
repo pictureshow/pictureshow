@@ -74,8 +74,10 @@ const pendingPortSuites = new Set([
     "detail-facts",
     // CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and dated Play labels on the Detail family (Android leg 199 Part L): web port owed.
     "detail-family",
-    // PLAY-08 uniform track labels and subtitle ordering (Android leg 199 Part F2): web port owed.
+    // PLAY-08 uniform track labels and subtitle ordering (Android leg 199 Part F2), PLAY-32 audio ordering (leg 203): web port owed.
     "track-lists",
+    // PLAY-34 sleep timer and PLAY-35 dialogue boost (Android leg 203 Part P): web port owed.
+    "player-finish",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",
