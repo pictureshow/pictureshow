@@ -100,7 +100,14 @@ internal fun DetailSeasonTabs(
     }
     Box(modifier.onFocusChanged { onFocused(it.hasFocus) }, contentAlignment = Alignment.CenterStart) {
         // The chosen season names the page, so a reader finds it by heading as on any Detail page.
-        entry?.let { chosen -> Box(Modifier.matchParentSize().semantics { heading(); contentDescription = chosen.name }) }
+        entry?.let { chosen ->
+            Box(
+                Modifier.matchParentSize().semantics {
+                    heading()
+                    contentDescription = chosen.name
+                }
+            )
+        }
         TvTabBar(
             modifier = Modifier.background(SeasonTabsScrim, RoundedCornerShape(50)),
             tabs = tabs,
@@ -265,7 +272,12 @@ internal fun BoxScope.ChapterFrame(title: MediaItem, chapter: ChapterCard, frame
         value = frame(title, chapter.startTicks / 10_000 + CHAPTER_FRAME_LEAD_MS)
     }
     image?.let {
-        Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().testTag("chapter:frame"))
+        Image(
+            it,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize().testTag("chapter:frame")
+        )
     }
 }
 

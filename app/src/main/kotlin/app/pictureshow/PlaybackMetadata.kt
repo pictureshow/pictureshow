@@ -21,7 +21,11 @@ internal fun playbackMetadata(item: MediaItem): MediaMetadata {
     } else {
         "Video"
     }
-    val title = if (episode) listOfNotNull(episodeLabel(item), episodeTitle(item)).filter(String::isNotBlank).joinToString(" · ") else item.name
+    val title = if (episode) {
+        listOfNotNull(episodeLabel(item), episodeTitle(item)).filter(String::isNotBlank).joinToString(" · ")
+    } else {
+        item.name
+    }
     return MediaMetadata.Builder().setTitle(title).setDisplayTitle(title).setArtist(subtitle).setSubtitle(subtitle).build()
 }
 

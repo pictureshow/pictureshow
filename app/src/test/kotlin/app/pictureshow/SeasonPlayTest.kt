@@ -117,7 +117,14 @@ class SeasonPlayTest {
         compose.setContent {
             PictureshowTheme {
                 CatalogDetail(
-                    CatalogDetailState(account, season2, loading = false, selectedSeasonId = "s2", episodes = episodes, readSucceeded = true),
+                    CatalogDetailState(
+                        account,
+                        season2,
+                        loading = false,
+                        selectedSeasonId = "s2",
+                        episodes = episodes,
+                        readSucceeded = true
+                    ),
                     {},
                     {},
                     {},
