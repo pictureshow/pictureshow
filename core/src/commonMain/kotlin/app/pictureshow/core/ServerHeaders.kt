@@ -56,12 +56,7 @@ private val RESERVED_CUSTOM_HEADERS = setOf(
 
 fun isReservedCustomHeader(name: String): Boolean = name.trim().lowercase() in RESERVED_CUSTOM_HEADERS
 
-fun validateCustomHeader(
-    name: String,
-    value: String,
-    existingCount: Int = 0,
-    replacingExisting: Boolean = false
-): HeaderValidationResult {
+fun validateCustomHeader(name: String, value: String, existingCount: Int = 0, replacingExisting: Boolean = false): HeaderValidationResult {
     val cleanName = name.trim()
     val cleanValue = value.trim()
     if (cleanName.isEmpty()) {
