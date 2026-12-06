@@ -114,8 +114,8 @@ class AccessibilitySemanticsTest {
         }
         compose.onNodeWithTag("grid:sort:SortName").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ascending"))
         compose.onNodeWithTag("grid:sort:SortName").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
-        compose.onNodeWithText("Name · Ascending").assertIsSelected()
-        compose.onNodeWithText("Name · Descending").assertIsNotSelected()
+        compose.onNodeWithText("Name").assertIsSelected()
+        compose.onNodeWithText("Date added").assertIsNotSelected()
     }
 
     @Test

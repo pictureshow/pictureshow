@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -29,6 +32,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
@@ -53,7 +57,9 @@ internal fun <T> TvTabBar(
     modifier: Modifier = Modifier,
     focus: Map<T, FocusRequester> = remember(tabs) { tabs.associate { it.value to FocusRequester() } },
     selectOnFocus: Boolean = true,
-    rowTag: String? = null
+    rowTag: String? = null,
+    inactiveContentColor: Color = CatalogMuted,
+    verticalPadding: Dp = 4.dp
 ) {
     val scroll = rememberScrollState()
     val minHeight = (36 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -64,19 +70,25 @@ internal fun <T> TvTabBar(
             .focusGroup()
             .horizontalScroll(scroll)
             // Padding holds the 1.04x focus scale clear of the scroll viewport's edges (View 27).
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = verticalPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
             val isSelected = tab.value == selected
+            var focused by remember { mutableStateOf(false) }
+            val textColor = when {
+                focused -> Color(0xFF10131C)
+                isSelected -> Color.White
+                else -> inactiveContentColor
+            }
             Surface(
                 onClick = { onSelect(tab.value) },
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = if (isSelected) Color(0x29FFFFFF) else Color.Transparent,
-                    contentColor = if (isSelected) Color.White else CatalogMuted,
+                    contentColor = if (isSelected) Color.White else inactiveContentColor,
                     focusedContainerColor = Color(0xFFF1F3F8),
                     focusedContentColor = Color(0xFF10131C),
                     pressedContainerColor = Color(0xFFDADFEA),
@@ -85,7 +97,10 @@ internal fun <T> TvTabBar(
                 modifier = Modifier
                     .heightIn(min = minHeight)
                     .then(focus[tab.value]?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    .onFocusChanged { if (it.isFocused && selectOnFocus && !isSelected) onSelect(tab.value) }
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        if (it.isFocused && selectOnFocus && !isSelected) onSelect(tab.value)
+                    }
                     .testTag(tab.tag)
                     .semantics {
                         role = Role.Tab
@@ -93,10 +108,14 @@ internal fun <T> TvTabBar(
                         stateDescription = if (isSelected) "Selected" else ""
                     }
             ) {
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.heightIn(min = minHeight).padding(horizontal = 16.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
                         tab.label,
                         maxLines = 1,
+                        color = textColor,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         style = MaterialTheme.typography.labelLarge
                     )

@@ -420,7 +420,9 @@ internal fun LiveTvScreen(
                         tabs = tabItems,
                         selected = tab,
                         onSelect = ::selectTab,
-                        selectOnFocus = false
+                        selectOnFocus = false,
+                        inactiveContentColor = LiveMuted,
+                        verticalPadding = 1.dp
                     )
                 } else {
                     LiveTouchNavigation(tab, onTab = ::selectTab)
