@@ -59,6 +59,14 @@ class BrowseCardsVectorsTest {
                 put("tabs", JsonArray(tabs.map { JsonPrimitive(it.label) }))
             }
 
+            "library-rail-icon" -> buildJsonObject {
+                val icon = libraryRailIconKind(
+                    input["collectionType"]?.jsonPrimitive?.takeIf { it !is JsonNull }?.content,
+                    input["name"]?.jsonPrimitive?.takeIf { it !is JsonNull }?.content
+                )
+                put("icon", icon)
+            }
+
             "library-tab-count" -> buildJsonObject {
                 val count = libraryTabCount(
                     input.getValue("heldAny").jsonPrimitive.boolean,

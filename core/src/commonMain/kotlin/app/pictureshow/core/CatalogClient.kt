@@ -40,7 +40,16 @@ interface CatalogService {
 
     suspend fun resume(account: Account): ClientResult<ItemPage>
 
+    /** Resumable titles scoped to one library (Movies or TV Shows Recommended tab). */
+    suspend fun libraryResume(account: Account, parentId: String): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
+
     suspend fun nextUp(account: Account, seriesId: String? = null): ClientResult<ItemPage>
+
+    /** Next up episodes scoped to one TV library (TV Shows Recommended tab). */
+    suspend fun libraryNextUp(account: Account, parentId: String): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
+
+    /** Favorite people for the Favorites destination (View 26). */
+    suspend fun favoritePeople(account: Account, limit: Int = 60): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
 
     suspend fun latest(account: Account, parentId: String): ClientResult<List<MediaItem>>
 
@@ -149,10 +158,33 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         mapOf("mediaTypes" to "Video", "limit" to "24", "fields" to CARD_FIELDS)
     )
 
+    override suspend fun libraryResume(account: Account, parentId: String): ClientResult<ItemPage> = request(
+        account,
+        "UserItems/Resume",
+        mapOf("parentId" to parentId, "mediaTypes" to "Video", "limit" to "20", "fields" to CARD_FIELDS)
+    )
+
     override suspend fun nextUp(account: Account, seriesId: String?): ClientResult<ItemPage> = request(
         account,
         "Shows/NextUp",
         mapOf("limit" to "24", "fields" to CARD_FIELDS, "seriesId" to seriesId)
+    )
+
+    override suspend fun libraryNextUp(account: Account, parentId: String): ClientResult<ItemPage> = request(
+        account,
+        "Shows/NextUp",
+        mapOf("parentId" to parentId, "limit" to "20", "fields" to CARD_FIELDS)
+    )
+
+    override suspend fun favoritePeople(account: Account, limit: Int): ClientResult<ItemPage> = request(
+        account,
+        "Persons",
+        mapOf(
+            "isFavorite" to "true",
+            "limit" to limit.coerceIn(1, 200).toString(),
+            "enableTotalRecordCount" to "true",
+            "fields" to CARD_FIELDS
+        )
     )
 
     override suspend fun latest(account: Account, parentId: String): ClientResult<List<MediaItem>> = when (
@@ -361,12 +393,12 @@ fun imageUrl(server: Server, item: MediaItem, width: Int, height: Int? = null, w
 }
 
 /**
- * ACCESS-01: containers get neutral artwork. Their art can be a server-generated collage of children this viewer cannot
- * access, and image GET is public, so a permitted container/image tag cannot authorize those child pixels. Their cards
- * show the name on the tint instead (CAT-02a).
+ * ACCESS-01: aggregate library/metadata containers get neutral artwork because Jellyfin can auto-generate collages
+ * containing children this viewer cannot access, and public image GET does not enforce viewer policy. Collections
+ * (BoxSet) carry their own poster/backdrop metadata rather than a dynamic library collage, so their art is shown.
  */
 fun artworkWithheld(item: MediaItem): Boolean =
-    item.type in setOf("CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist", "Genre", "MusicGenre", "Studio") ||
+    item.type in setOf("CollectionFolder", "UserView", "Folder", "Playlist", "Genre", "MusicGenre", "Studio") ||
         !item.collectionType.isNullOrBlank()
 
 private typealias ItemImage = ImageRef

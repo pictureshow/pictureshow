@@ -13,10 +13,10 @@ enum class SearchKind(val itemType: String, val title: String) {
     MOVIES("Movie", "Movies"),
     SHOWS("Series", "Shows"),
     EPISODES("Episode", "Episodes"),
-    COLLECTIONS("BoxSet", "Collections"),
     PEOPLE("Person", "People"),
+    COLLECTIONS("BoxSet", "Collections"),
 
-    // Music groups come after every video group, so a video library's results keep their order.
+    // Music groups come after every video and people group, so video results always lead on TV.
     ALBUMS("MusicAlbum", "Albums"),
     ARTISTS("MusicArtist", "Artists"),
     SONGS("Audio", "Songs"),

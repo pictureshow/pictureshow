@@ -404,10 +404,116 @@
       "id": "grid-strip-detail.unknown-sort-reads-as-name",
       "operation": "grid-strip-detail",
       "input": {
-        "sortBy": "Runtime",
+        "sortBy": "UnknownSortField",
         "descending": true
       },
       "expected": "Name, descending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.date-played-descending",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "DatePlayed",
+        "descending": true
+      },
+      "expected": "Date played, descending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.community-rating-descending",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "CommunityRating",
+        "descending": true
+      },
+      "expected": "Community rating, descending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.critic-rating-descending",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "CriticRating",
+        "descending": true
+      },
+      "expected": "Critic rating, descending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.parental-rating-ascending",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "OfficialRating",
+        "descending": false
+      },
+      "expected": "Parental rating, ascending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.runtime-descending",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "Runtime",
+        "descending": true
+      },
+      "expected": "Runtime, descending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.play-count-descending",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "PlayCount",
+        "descending": true
+      },
+      "expected": "Play count, descending",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-strip-detail.random-has-no-direction",
+      "operation": "grid-strip-detail",
+      "input": {
+        "sortBy": "Random",
+        "descending": true
+      },
+      "expected": "Random",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "sort-has-direction.random-is-false",
+      "operation": "sort-has-direction",
+      "input": {
+        "sortBy": "Random"
+      },
+      "expected": false,
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "sort-has-direction.name-is-true",
+      "operation": "sort-has-direction",
+      "input": {
+        "sortBy": "SortName"
+      },
+      "expected": true,
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
+    },
+    {
+      "id": "grid-sort-fields.full-jellyfin-set",
+      "operation": "grid-sort-fields",
+      "input": {},
+      "expected": [
+        "SortName",
+        "DateCreated",
+        "PremiereDate",
+        "DatePlayed",
+        "CommunityRating",
+        "CriticRating",
+        "OfficialRating",
+        "Runtime",
+        "PlayCount",
+        "Random"
+      ],
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/GridNavigation.kt"
     },
     {

@@ -357,6 +357,7 @@
       },
       "expected": {
         "tabs": [
+          "Recommended",
           "Library",
           "Collections",
           "Genres"
@@ -374,6 +375,7 @@
       },
       "expected": {
         "tabs": [
+          "Recommended",
           "Library",
           "Genres"
         ]
@@ -389,7 +391,10 @@
         "genres": null
       },
       "expected": {
-        "tabs": []
+        "tabs": [
+          "Recommended",
+          "Library"
+        ]
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },
@@ -402,7 +407,46 @@
         "genres": 0
       },
       "expected": {
-        "tabs": []
+        "tabs": [
+          "Recommended",
+          "Library"
+        ]
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-rail-icon.youtube-is-distinct-from-tvshows",
+      "operation": "library-rail-icon",
+      "input": {
+        "collectionType": "tvshows",
+        "name": "YouTube"
+      },
+      "expected": {
+        "icon": "videos"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-rail-icon.homevideos-is-videos",
+      "operation": "library-rail-icon",
+      "input": {
+        "collectionType": "homevideos",
+        "name": "Home Videos"
+      },
+      "expected": {
+        "icon": "videos"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "library-rail-icon.tvshows-is-shows",
+      "operation": "library-rail-icon",
+      "input": {
+        "collectionType": "tvshows",
+        "name": "TV Shows"
+      },
+      "expected": {
+        "icon": "shows"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
     },

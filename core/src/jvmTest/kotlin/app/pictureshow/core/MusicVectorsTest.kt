@@ -154,6 +154,15 @@ class MusicVectorsTest {
         "genre-tracks" -> json.encodeToJsonElement(
             musicGenreTracksRequest(text(input, "genre")!!, text(input, "library")!!, input["start"]?.jsonPrimitive?.int ?: 0)
         )
+        "recently-added" -> json.encodeToJsonElement(
+            app.pictureshow.core.music.musicRecentlyAddedRequest(text(input, "library")!!)
+        )
+        "recently-played" -> json.encodeToJsonElement(
+            app.pictureshow.core.music.musicRecentlyPlayedRequest(text(input, "library")!!)
+        )
+        "recently-released" -> json.encodeToJsonElement(
+            app.pictureshow.core.music.musicRecentlyReleasedRequest(text(input, "library")!!)
+        )
         "order" -> json.encodeToJsonElement(orderTracks(tracks(input)).map { it.id })
         "discs" -> json.encodeToJsonElement(albumDiscs(tracks(input)))
         "artist-line" -> JsonPrimitive(

@@ -493,9 +493,101 @@
         ]
       },
       "expected": [
-        "MusicArtist",
         "Movie",
+        "MusicArtist",
         "Audio"
+      ]
+    },
+    {
+      "id": "search-presentation.group-order-blue-video-leads-music",
+      "operation": "search-group-order",
+      "input": {
+        "query": "blue",
+        "groups": [
+          {
+            "type": "MusicAlbum",
+            "names": [
+              "Blue"
+            ]
+          },
+          {
+            "type": "Audio",
+            "names": [
+              "Blue"
+            ]
+          },
+          {
+            "type": "Series",
+            "names": [
+              "The Blue Planet"
+            ]
+          },
+          {
+            "type": "Movie",
+            "names": [
+              "Blue Velvet"
+            ]
+          },
+          {
+            "type": "Person",
+            "names": [
+              "Blue Ivy"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "Movie",
+        "Series",
+        "Person",
+        "MusicAlbum",
+        "Audio"
+      ]
+    },
+    {
+      "id": "search-presentation.group-order-people-before-collections",
+      "operation": "search-group-order",
+      "input": {
+        "query": "zzq",
+        "groups": [
+          {
+            "type": "BoxSet",
+            "names": [
+              "Collection"
+            ]
+          },
+          {
+            "type": "Person",
+            "names": [
+              "Actor"
+            ]
+          },
+          {
+            "type": "Episode",
+            "names": [
+              "Episode"
+            ]
+          },
+          {
+            "type": "Series",
+            "names": [
+              "Show"
+            ]
+          },
+          {
+            "type": "Movie",
+            "names": [
+              "Film"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "Movie",
+        "Series",
+        "Episode",
+        "Person",
+        "BoxSet"
       ]
     },
     {
