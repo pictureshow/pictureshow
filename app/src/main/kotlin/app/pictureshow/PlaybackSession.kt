@@ -813,18 +813,15 @@ internal class PlaybackSession(
         }
     }
 
-    private fun openingTracks(next: PlayDecision, request: PlaybackRequest): Pair<Int, Int> =
-        (request.audioStreamIndex?.takeIf { it >= 0 } ?: PlaybackMedia.defaultStream(
-            next.mediaSource.mediaStreams,
-            MediaStreamType.Audio,
-            next.mediaSource.defaultAudioStreamIndex,
-            preferredLanguage
-        )) to (request.subtitleStreamIndex ?: PlaybackMedia.defaultStream(
-            next.mediaSource.mediaStreams,
-            MediaStreamType.Subtitle,
-            next.mediaSource.defaultSubtitleStreamIndex,
-            preferredLanguage
-        ))
+    private fun openingTracks(next: PlayDecision, request: PlaybackRequest): Pair<Int, Int> {
+        val source = next.mediaSource
+        val streams = source.mediaStreams
+        val audio = request.audioStreamIndex?.takeIf { it >= 0 }
+            ?: PlaybackMedia.defaultStream(streams, MediaStreamType.Audio, source.defaultAudioStreamIndex, preferredLanguage)
+        val subtitle = request.subtitleStreamIndex
+            ?: PlaybackMedia.defaultStream(streams, MediaStreamType.Subtitle, source.defaultSubtitleStreamIndex, preferredLanguage)
+        return audio to subtitle
+    }
 
     private suspend fun open(next: PlayDecision, request: PlaybackRequest, paused: Boolean, openWhen: () -> Boolean) {
         decision = next

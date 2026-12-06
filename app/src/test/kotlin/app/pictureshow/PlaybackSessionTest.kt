@@ -156,7 +156,7 @@ class PlaybackSessionTest {
         session.start(12_000)
         runCurrent()
         // Asked once, with what the episode would have played by itself; the first answer never opened.
-        assertEquals(listOf(Triple("source-one", 2, 3)), asked)
+        assertEquals(listOf<Triple<String?, Int, Int>>(Triple("source-one", 2, 3)), asked)
         assertEquals(2, gateway.requests.size)
         assertEquals(null, gateway.requests[0].mediaSourceId)
         assertEquals(null, gateway.requests[0].subtitleStreamIndex)
@@ -184,7 +184,9 @@ class PlaybackSessionTest {
             outcomes += ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Offline"))
         }
         val output = Output()
-        val session = PlaybackSession(gateway, output, backgroundScope, "en", trackCarry = { _, _, _ -> TrackCarry.Choice(subtitleIndex = -1) })
+        val session = PlaybackSession(gateway, output, backgroundScope, "en", trackCarry = { _, _, _ ->
+            TrackCarry.Choice(subtitleIndex = -1)
+        })
         session.start(0)
         runCurrent()
         // The carried request failed: the episode plays its own first answer, and nothing became the viewer's.
@@ -199,7 +201,9 @@ class PlaybackSessionTest {
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
 
         val lookup = CompletableDeferred<TrackCarry.Choice?>()
-        val closing = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3))) }
+        val closing = Gateway().apply {
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3)))
+        }
         val closingOutput = Output()
         val leaving = PlaybackSession(closing, closingOutput, backgroundScope, "en", trackCarry = { _, _, _ -> lookup.await() })
         leaving.start(0)

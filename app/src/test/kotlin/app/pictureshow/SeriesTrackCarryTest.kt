@@ -28,12 +28,15 @@ class SeriesTrackCarryTest {
         MediaStream(type = MediaStreamType.Audio, index = 2, language = "spa"),
         MediaStream(type = MediaStreamType.Subtitle, index = 3, language = "eng")
     )
-    private val target = MediaSourceInfo(id = "e2-source", mediaStreams = streams, defaultAudioStreamIndex = 1, defaultSubtitleStreamIndex = 3)
+    private val target =
+        MediaSourceInfo(id = "e2-source", mediaStreams = streams, defaultAudioStreamIndex = 1, defaultSubtitleStreamIndex = 3)
     private val e1 = MediaItem(
         "e1",
         type = "Episode",
         userData = ItemUserData(lastPlayedDate = "2026-12-06T10:00:00.0000000Z"),
-        mediaSources = listOf(MediaSourceInfo(id = "e1-source", mediaStreams = streams, defaultAudioStreamIndex = 2, defaultSubtitleStreamIndex = -1))
+        mediaSources = listOf(
+            MediaSourceInfo(id = "e1-source", mediaStreams = streams, defaultAudioStreamIndex = 2, defaultSubtitleStreamIndex = -1)
+        )
     )
 
     private fun remember(audio: Boolean, subtitles: Boolean) = CompletableDeferred<UserConfiguration?>(
