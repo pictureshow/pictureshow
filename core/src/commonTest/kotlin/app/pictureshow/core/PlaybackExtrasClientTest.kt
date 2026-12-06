@@ -83,6 +83,39 @@ class PlaybackExtrasClientTest {
     }
 
     @Test
+    fun recentlyPlayedEpisodesAsksUserScopedDatePlayedOrderWithPerUserTrackDefaults() = runTest {
+        val http = HttpClient(MockEngine) {
+            engine {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    assertEquals("/jellyfin/Items", request.url.encodedPath)
+                    val query = request.url.parameters
+                    assertEquals("u", query["userId"])
+                    assertEquals("series", query["parentId"])
+                    assertEquals("true", query["recursive"])
+                    assertEquals("Episode", query["includeItemTypes"])
+                    assertEquals("DatePlayed", query["sortBy"])
+                    assertEquals("Descending", query["sortOrder"])
+                    assertEquals("10", query["limit"])
+                    assertEquals("MediaSources", query["fields"])
+                    respond(
+                        """{"Items":[{"Id":"e1","Type":"Episode","UserData":{"LastPlayedDate":"2026-12-06T10:00:00.0000000Z"},""" +
+                            """"MediaSources":[{"Id":"m1","DefaultAudioStreamIndex":2,"DefaultSubtitleStreamIndex":-1}]},""" +
+                            """{"Id":"e2","Type":"Episode","UserData":{}}]}"""
+                    )
+                }
+            }
+        }
+        val response = PlaybackExtrasClient(http, identity).recentlyPlayedEpisodes(account, "series")
+        val items = assertIs<ClientResult.Success<List<MediaItem>>>(response, response.toString()).value
+        assertEquals("2026-12-06T10:00:00.0000000Z", items[0].userData.lastPlayedDate)
+        assertEquals(2, items[0].mediaSources.single().defaultAudioStreamIndex)
+        assertEquals(-1, items[0].mediaSources.single().defaultSubtitleStreamIndex)
+        assertNull(items[1].userData.lastPlayedDate)
+        http.close()
+    }
+
+    @Test
     fun missingOptionalEndpointFailsSafelyAndImagesKeepBasePathAndSourceWithoutTokens() = runTest {
         val http = HttpClient(MockEngine) {
             engine {

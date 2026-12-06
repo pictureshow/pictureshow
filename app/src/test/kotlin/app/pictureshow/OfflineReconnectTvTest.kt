@@ -135,10 +135,10 @@ class OfflineReconnectTvTest {
 
     private fun openAudio() {
         press(Key.DirectionUp)
-        idle { compose.onAllNodesWithText("Audio").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Audio").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Audio").assertIsFocused()
-        compose.onNodeWithText("Audio").performKeyInput { pressKey(Key.DirectionCenter) }
+        idle { compose.onAllNodesWithText("Audio & subtitles").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithText("Audio & subtitles").assertIsFocused()
+        compose.onNodeWithText("Audio & subtitles").performKeyInput { pressKey(Key.DirectionCenter) }
         // The panel lands on the selected row.
         idle { runCatching { compose.onNodeWithTag("track:1").assertIsFocused() }.isSuccess }
     }
@@ -148,7 +148,8 @@ class OfflineReconnectTvTest {
 
     private fun pickJapanese() {
         openAudio()
-        press(Key.DirectionDown)
+        // PLAY-32 orders audio by language: the local English stream has no language code, so Japanese lists first.
+        press(Key.DirectionUp)
         idle { runCatching { compose.onNodeWithTag("track:6").assertIsFocused() }.isSuccess }
         compose.onNodeWithTag("track:6").performKeyInput { pressKey(Key.DirectionCenter) }
     }
@@ -189,7 +190,7 @@ class OfflineReconnectTvTest {
             assertTrue(fixture.settles.isEmpty())
             assertEquals(0, exits)
         }
-        compose.onNodeWithText("Audio").assertIsFocused()
+        compose.onNodeWithText("Audio & subtitles").assertIsFocused()
     }
 
     @Test fun `Back from the offer is a no`() {

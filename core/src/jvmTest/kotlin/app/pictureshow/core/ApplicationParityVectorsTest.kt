@@ -640,6 +640,32 @@ class ApplicationParityVectorsTest {
                         input["configuration"]?.takeUnless { it == JsonNull }?.jsonObject?.let(::UserConfiguration),
                         input.getValue("tvLanguage").jsonPrimitive.content
                     )?.let(::JsonPrimitive) ?: JsonNull
+                    "track-carry" -> app.pictureshow.core.playback.TrackCarry.choose(
+                        app.pictureshow.core.playback.PlaybackJson.decodeFromJsonElement(input.getValue("sources")),
+                        app.pictureshow.core.playback.PlaybackJson.decodeFromJsonElement(input.getValue("target")),
+                        input.getValue("targetAudio").jsonPrimitive.int,
+                        input.getValue("targetSubtitle").jsonPrimitive.int,
+                        input.getValue("rememberAudio").jsonPrimitive.boolean,
+                        input.getValue("rememberSubtitles").jsonPrimitive.boolean,
+                        input["subtitleRules"]?.jsonObject?.let {
+                            app.pictureshow.core.playback.TrackCarry.SubtitleRules(
+                                it.getValue("mode").jsonPrimitive.content,
+                                it.getValue("language").jsonPrimitive.content
+                            )
+                        }
+                    ).let { choice ->
+                        buildJsonObject {
+                            put("audio", choice.audioIndex?.let(::JsonPrimitive) ?: JsonNull)
+                            put("subtitle", choice.subtitleIndex?.let(::JsonPrimitive) ?: JsonNull)
+                            put("subtitleComputed", choice.subtitleComputed)
+                        }
+                    }
+                    "track-carry-source" -> JsonArray(
+                        app.pictureshow.core.playback.TrackCarry.sources(
+                            Json.decodeFromJsonElement(input.getValue("recent")),
+                            input.getValue("targetId").jsonPrimitive.content
+                        ).map { JsonPrimitive(it.id) }
+                    )
                     "caption-index" -> captionSubtitleIndex(
                         Json.decodeFromJsonElement(input.getValue("source")),
                         input.getValue("preferredLanguage").jsonPrimitive.content

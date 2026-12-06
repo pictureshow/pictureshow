@@ -223,7 +223,10 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     val trackMenus = rememberPlayerTrackMenus(
         host.state.decision?.mediaSourceId,
         host.state.decision?.mediaSource?.mediaStreams.orEmpty(),
-        LocalOfflinePlayback.current?.undownloaded.orEmpty()
+        LocalOfflinePlayback.current?.undownloaded.orEmpty(),
+        remember(host.preferredSubtitleLanguage, host.preferredAudioLanguage) {
+            PlayerTrackLanguages.of(host.preferredSubtitleLanguage, host.preferredAudioLanguage)
+        }
     )
     val playback = rememberPlayerPlayback(host.player, onPause = {
         // Leaving pauses the player too: the controls stay down while the stop report finishes, or Back looks refused.

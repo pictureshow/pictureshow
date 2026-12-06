@@ -7,6 +7,7 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.playback.AudioOnlyRecovery
 import app.pictureshow.core.playback.DeviceCapabilities
+import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
@@ -52,6 +53,9 @@ internal interface PlaybackGateway {
     suspend fun closeLiveStream(liveStreamId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun stopEncoding(sessionId: String): ClientResult<Unit>
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
+
+    /** PLAY-10: the system-caption track that fills a missing subtitle selection in [source]; null when captions are off or none match. */
+    fun captionFill(source: MediaSourceInfo): Int? = null
 }
 
 private fun ClientResult<Unit>.reportOutcome() = PlaybackHttpOutcome(
@@ -130,6 +134,8 @@ internal class ServerPlaybackGateway(
         client.reportProgress(account, info, observe)
     override suspend fun stopped(info: PlaybackStopInfo, observe: (PlaybackHttpOutcome) -> Unit) =
         client.reportStopped(account, info, observe)
+    override fun captionFill(source: MediaSourceInfo): Int? =
+        captionLanguage?.let { captionSubtitleIndex(source.copy(defaultSubtitleStreamIndex = null), it) }
     override suspend fun closeLiveStream(liveStreamId: String) = client.closeLiveStream(account, liveStreamId)
     override suspend fun stopEncoding(sessionId: String) = client.stopEncoding(account, sessionId)
     override suspend fun played() = markPlayed()
@@ -196,7 +202,12 @@ internal class PlaybackSession(
     private val onCompletionPending: () -> Unit = {},
     private val diagnostic: (String) -> Unit = {},
     /** A growing recording can finish only on decoder EOS; a channel cannot become watched. */
-    private val allowLiveCompletion: Boolean = false
+    private val allowLiveCompletion: Boolean = false,
+    /**
+     * PLAY-31: the series' latest track choice for the source about to open, given the indices it would open with.
+     * Asked once, at the first preparation of a viewing that had no handoff tracks; null carries nothing.
+     */
+    private val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> app.pictureshow.core.playback.TrackCarry.Choice?)? = null
 ) {
     private val mutable = MutableStateFlow(PlaybackState())
     val state = mutable.asStateFlow()
@@ -211,6 +222,7 @@ internal class PlaybackSession(
     // route change or fallback is still automatic until the viewer chooses that track type.
     private var audioChosenByViewer = false
     private var subtitleChosenByViewer = false
+    private var carryPending = false
 
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
@@ -245,6 +257,7 @@ internal class PlaybackSession(
         if (decision == null && mutable.value.error == null) {
             if (tracks?.audioIndex != null) audioChosenByViewer = true
             if (tracks?.subtitleIndex != null) subtitleChosenByViewer = true
+            carryPending = trackCarry != null && tracks?.audioIndex == null && tracks?.subtitleIndex == null
             negotiate(
                 PlaybackRequest(
                     startPosition = positionMs.coerceAtLeast(0).milliseconds,
@@ -779,7 +792,11 @@ internal class PlaybackSession(
         ready = false
         lastPosition = PlaybackPosition(request.startPosition.inWholeMilliseconds, paused)
         mutable.value = mutable.value.copy(preparing = true, error = null, reportError = null)
-        when (val result = gateway.prepare(request)) {
+        val result = gateway.prepare(request)
+        // PLAY-31 is asked once per viewing, at its first answer only; a retry or fallback never carries again.
+        val carry = carryPending
+        carryPending = false
+        when (result) {
             is ClientResult.Failure -> {
                 trace("failure", "reason=negotiation-${result.error.kind}")
                 mutable.value = mutable.value.copy(preparing = false, error = playbackStartFailureCopy(result.error))
@@ -791,46 +808,110 @@ internal class PlaybackSession(
                     mutable.value = mutable.value.copy(preparing = false, error = outcome.message)
                     finishDecision(failed = !closing)
                 }
-                is PlayOutcome.Play -> {
-                    val next = outcome.decision
-                    decision = next
-                    reportingDecision = next
-                    val audio = request.audioStreamIndex?.takeIf { it >= 0 } ?: PlaybackMedia.defaultStream(
-                        next.mediaSource.mediaStreams,
-                        MediaStreamType.Audio,
-                        next.mediaSource.defaultAudioStreamIndex,
-                        preferredLanguage
-                    )
-                    val subtitle = request.subtitleStreamIndex ?: PlaybackMedia.defaultStream(
-                        next.mediaSource.mediaStreams,
-                        MediaStreamType.Subtitle,
-                        next.mediaSource.defaultSubtitleStreamIndex,
-                        preferredLanguage
-                    )
-                    mutable.value = mutable.value.copy(decision = next, audioIndex = audio, subtitleIndex = subtitle)
-                    if (closing) {
-                        // PlaybackInfo may already have created an encode even though the screen is gone.
-                        finishDecision()
-                    } else if (!openWhen()) {
-                        retireStream(releaseOutput = false)
+                is PlayOutcome.Play ->
+                    if (carry) {
+                        carryOrOpen(outcome.decision, request, paused, openWhen)
                     } else {
-                        try {
-                            output.open(
-                                next,
-                                lastPosition.milliseconds,
-                                audio,
-                                subtitle,
-                                if (started || seeking) output.position().paused else paused
-                            )
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            failed(true, next)
-                        }
+                        open(outcome.decision, request, paused, openWhen)
                     }
+            }
+        }
+    }
+
+    private fun openingTracks(next: PlayDecision, request: PlaybackRequest): Pair<Int, Int> {
+        val source = next.mediaSource
+        val streams = source.mediaStreams
+        val audio = request.audioStreamIndex?.takeIf { it >= 0 }
+            ?: PlaybackMedia.defaultStream(streams, MediaStreamType.Audio, source.defaultAudioStreamIndex, preferredLanguage)
+        val subtitle = request.subtitleStreamIndex
+            ?: PlaybackMedia.defaultStream(streams, MediaStreamType.Subtitle, source.defaultSubtitleStreamIndex, preferredLanguage)
+        return audio to subtitle
+    }
+
+    private suspend fun open(next: PlayDecision, request: PlaybackRequest, paused: Boolean, openWhen: () -> Boolean) {
+        decision = next
+        reportingDecision = next
+        val (audio, subtitle) = openingTracks(next, request)
+        mutable.value = mutable.value.copy(decision = next, audioIndex = audio, subtitleIndex = subtitle)
+        if (closing) {
+            // PlaybackInfo may already have created an encode even though the screen is gone.
+            finishDecision()
+        } else if (!openWhen()) {
+            retireStream(releaseOutput = false)
+        } else {
+            try {
+                output.open(
+                    next,
+                    lastPosition.milliseconds,
+                    audio,
+                    subtitle,
+                    if (started || seeking) output.position().paused else paused
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed(true, next)
+            }
+        }
+    }
+
+    /**
+     * PLAY-31: when the series' latest choice differs from what this episode would play, ask the server again with
+     * the source and the carried indices pinned. The carried answer is asked before the first is let go, so a failed or
+     * refused one still plays the episode's own answer. A carried type continues the viewer's own choice, so it reports
+     * with viewer provenance (PLAY-20) and the server remembers it for this episode too. Back during the lookup goes
+     * through [open]'s closing path like any other answer.
+     */
+    private suspend fun carryOrOpen(first: PlayDecision, request: PlaybackRequest, paused: Boolean, openWhen: () -> Boolean) {
+        val lookup = trackCarry
+        val sourceId = first.mediaSourceId?.takeIf(String::isNotBlank)
+        if (lookup == null || first.isLive || sourceId == null || closing) return open(first, request, paused, openWhen)
+        val (audio, subtitle) = openingTracks(first, request)
+        val choice = lookup(first.mediaSource, audio, subtitle)
+        diagnostic(
+            PlaybackDiagnostics.line(
+                first,
+                "track-carry",
+                "audio=${choice?.audioIndex ?: "keep"} subtitle=${choice?.subtitleIndex?.let { if (it < 0) "off" else "$it" } ?: "keep"}"
+            )
+        )
+        if (choice == null || !choice.changes || closing) return open(first, request, paused, openWhen)
+        // The server's rule giving no subtitle is its null, which system captions may fill (PLAY-10).
+        val carriedSubtitle = if (choice.subtitleComputed && choice.subtitleIndex == -1) {
+            gateway.captionFill(first.mediaSource)?.also {
+                diagnostic(PlaybackDiagnostics.line(first, "track-carry", "caption-fill=$it"))
+            } ?: -1
+        } else {
+            choice.subtitleIndex
+        }
+        val carried = request.copy(
+            mediaSourceId = sourceId,
+            audioStreamIndex = choice.audioIndex ?: request.audioStreamIndex,
+            subtitleStreamIndex = carriedSubtitle ?: request.subtitleStreamIndex
+        )
+        preparations.incrementAndGet()
+        val second = when (val again = gateway.prepare(carried)) {
+            is ClientResult.Failure -> {
+                diagnostic(PlaybackDiagnostics.line(first, "track-carry-failed", "reason=negotiation-${again.error.kind}"))
+                null
+            }
+            is ClientResult.Success -> when (val outcome = again.value) {
+                is PlayOutcome.Play -> outcome.decision
+                is PlayOutcome.Unplayable -> {
+                    diagnostic(PlaybackDiagnostics.line(first, "track-carry-failed", "reason=no-playable-source"))
+                    null
                 }
             }
         }
+        if (second == null) return open(first, request, paused, openWhen)
+        // The first answer never opened; let go of anything the server set up for it.
+        if (first.method == PlayMethod.Transcode) first.playSessionId?.let { stopEncoding(it) }
+        closeLive(first)
+        requested = carried
+        if (choice.audioIndex != null) audioChosenByViewer = true
+        // A subtitle worked out by the server's rule plays like the target's own default and is not reported as chosen.
+        if (choice.subtitleIndex != null && !choice.subtitleComputed) subtitleChosenByViewer = true
+        open(second, carried, paused, openWhen)
     }
 
     private fun trace(event: String, fields: String) {

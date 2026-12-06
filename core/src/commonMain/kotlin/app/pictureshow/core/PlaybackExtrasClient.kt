@@ -27,6 +27,33 @@ class PlaybackExtrasClient(client: HttpClient, identity: ClientIdentity, private
         }
 
     /**
+     * PLAY-31: the series' most recently played episodes (the newest [TRACK_CARRY_DEPTH]), user-scoped with
+     * MediaSources so each source's DefaultAudioStreamIndex/DefaultSubtitleStreamIndex include what the server
+     * remembered for this user. Ten reach back past a run of single-language episodes to the viewer's last real choice.
+     */
+    suspend fun recentlyPlayedEpisodes(account: Account, seriesId: String): ClientResult<List<MediaItem>> {
+        val result = catalog.request<ItemPage>(
+            account,
+            "Items",
+            mapOf(
+                "parentId" to seriesId,
+                "recursive" to "true",
+                "includeItemTypes" to "Episode",
+                "sortBy" to "DatePlayed",
+                "sortOrder" to "Descending",
+                "limit" to "$TRACK_CARRY_DEPTH",
+                "fields" to "MediaSources",
+                "enableUserData" to "true",
+                "enableImages" to "false"
+            )
+        )
+        return when (result) {
+            is ClientResult.Success -> ClientResult.Success(result.value.items)
+            is ClientResult.Failure -> result
+        }
+    }
+
+    /**
      * Ask for available episodes before the server computes adjacency. Jellyfin includes missing
      * placeholders for API keys and users who display missing episodes; those cannot be played.
      * Keep the server's aired order, including inserted specials and season boundaries.
@@ -68,6 +95,9 @@ class PlaybackExtrasClient(client: HttpClient, identity: ClientIdentity, private
         }
     }
 }
+
+/** PLAY-31: how many recently played episodes a track carry may walk back through. */
+const val TRACK_CARRY_DEPTH = 10
 
 @Serializable
 private data class SegmentPage(@SerialName("Items") val items: List<MediaSegment> = emptyList())

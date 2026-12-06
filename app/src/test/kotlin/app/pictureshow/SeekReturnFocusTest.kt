@@ -231,7 +231,7 @@ class SeekReturnFocusTest {
         launch(true)
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:next").fetchSemanticsNodes().isNotEmpty() }
         val titleId = compose.onNodeWithText("An episode").fetchSemanticsNode().id
-        val otherId = compose.onNodeWithText("Audio").fetchSemanticsNode().id
+        val otherId = compose.onNodeWithText("Audio & subtitles").fetchSemanticsNode().id
         val positionId = compose.onNodeWithContentDescription("Playback position").fetchSemanticsNode().id
         val rewindId = compose.onNodeWithTag("player:rewind").fetchSemanticsNode().id
         val forwardId = compose.onNodeWithTag("player:forward").fetchSemanticsNode().id

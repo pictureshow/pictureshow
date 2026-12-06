@@ -35,10 +35,25 @@ internal class PlayerTrackMenuPreparation(val sourceId: String?, val mediaStream
 
 internal const val NEEDS_CONNECTION = "needs a connection"
 
+/**
+ * PLAY-32: the language order each chooser leads with. Subtitles: the preferred subtitle language, then the preferred
+ * audio language, then the device language. Audio: the preferred audio language, then the device language.
+ */
+internal data class PlayerTrackLanguages(val subtitles: List<String> = emptyList(), val audio: List<String> = emptyList()) {
+    companion object {
+        fun of(subtitlePreference: String?, audioPreference: String?, device: String = java.util.Locale.getDefault().language) =
+            PlayerTrackLanguages(
+                subtitles = listOfNotNull(subtitlePreference, audioPreference, device).filter(String::isNotBlank).distinct(),
+                audio = listOfNotNull(audioPreference, device).filter(String::isNotBlank).distinct()
+            )
+    }
+}
+
 internal fun preparePlayerTrackMenus(
     mediaStreams: List<MediaStream>,
     undownloaded: List<MediaStream> = emptyList(),
-    preferredLanguages: List<String> = emptyList()
+    preferredLanguages: List<String> = emptyList(),
+    audioLanguages: List<String> = preferredLanguages
 ): PlayerTrackMenus {
     fun menu(type: MediaStreamType): PlayerTrackMenu {
         val streams = mediaStreams.filter { it.type == type }
@@ -46,7 +61,8 @@ internal fun preparePlayerTrackMenus(
         val needed = missing.map { it.index }.toSet()
         // A caption whose file never finished is listed once, as what it is.
         val local = streams.filter { it.index !in needed }
-        val ordered = app.pictureshow.core.playback.orderTrackStreams(type, local + missing, preferredLanguages)
+        val languages = if (type == MediaStreamType.Audio) audioLanguages else preferredLanguages
+        val ordered = app.pictureshow.core.playback.orderTrackStreams(type, local + missing, languages)
         val labels = trackLabels(ordered)
         val rows = ordered.mapIndexed { i, stream ->
             stream.index to if (stream.index in needed) "${labels[i]} · $NEEDS_CONNECTION" else labels[i]
@@ -64,12 +80,12 @@ internal fun rememberPlayerTrackMenus(
     sourceId: String?,
     mediaStreams: List<MediaStream>,
     undownloaded: List<MediaStream> = emptyList(),
-    preferredLanguages: List<String> = emptyList()
+    languages: PlayerTrackLanguages = PlayerTrackLanguages()
 ): PlayerTrackMenuPreparation {
-    val preparation = remember(sourceId, mediaStreams, preferredLanguages) { PlayerTrackMenuPreparation(sourceId, mediaStreams) }
+    val preparation = remember(sourceId, mediaStreams, languages) { PlayerTrackMenuPreparation(sourceId, mediaStreams) }
     LaunchedEffect(preparation) {
         preparation.menus = withContext(Dispatchers.Default) {
-            preparePlayerTrackMenus(mediaStreams, undownloaded, preferredLanguages)
+            preparePlayerTrackMenus(mediaStreams, undownloaded, languages.subtitles, languages.audio)
         }
     }
     return preparation

@@ -330,7 +330,15 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     onQuality: () -> Unit,
     onInfo: () -> Unit,
     onWatchTogether: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    /** PLAY-35: current mode, and why it isn't shaping the sound now (passthrough), if so. */
+    dialogueBoost: String? = null,
+    dialogueBoostDetail: String? = null,
+    onDialogueBoost: () -> Unit = {},
+    /** PLAY-34: current choice and time left; null hides the row (a SyncPlay group shares one timeline). */
+    sleepTimer: String? = null,
+    sleepTimerDetail: String? = null,
+    onSleepTimer: () -> Unit = {}
 ) {
     val first = remember { FocusRequester() }
     Column(
@@ -353,6 +361,26 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             enabled = qualityEnabled,
             indent = false
         )
+        dialogueBoost?.let {
+            TvSheetLinkRow(
+                "Dialogue boost",
+                onDialogueBoost,
+                Modifier.testTag("player:dialogue-boost"),
+                value = it,
+                detail = dialogueBoostDetail,
+                indent = false
+            )
+        }
+        sleepTimer?.let {
+            TvSheetLinkRow(
+                "Sleep timer",
+                onSleepTimer,
+                Modifier.testTag("player:sleep-timer"),
+                value = it,
+                detail = sleepTimerDetail,
+                indent = false
+            )
+        }
         TvSheetLinkRow("Playback info", onInfo, Modifier.testTag("player:info"), indent = false)
         TvSheetLinkRow(watchTogether, onWatchTogether, Modifier.testTag("player:syncplay"), indent = false)
         TvSheetLinkRow("Stop playback", onStop, Modifier.testTag("player:stop"), indent = false, chevron = false)
@@ -360,5 +388,39 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     LaunchedEffect(Unit) {
         withFrameNanos { }
         first.requestFocus()
+    }
+}
+
+/** PLAY-32: the Audio & subtitles sheet holds two side-sheet lists side by side. */
+internal val TV_TRACKS_SHEET_WIDTH = 700.dp
+
+/**
+ * PLAY-32: one sheet, Audio on the left (focused first) and Subtitles on the right, each a list of the side-sheet
+ * family. Left and Right move between them; Back closes the sheet.
+ */
+@Composable
+internal fun TvTracksSheet(audio: @Composable () -> Unit, subtitles: @Composable () -> Unit) {
+    Row(
+        Modifier.tvSheetSurface(TV_TRACKS_SHEET_WIDTH).padding(horizontal = 20.dp, vertical = 28.dp).testTag("player:tracks-sheet"),
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Box(Modifier.weight(1f).fillMaxHeight()) { audio() }
+        Box(Modifier.weight(1f).fillMaxHeight()) { subtitles() }
+    }
+}
+
+/** A column of the tracks sheet with nothing to pick: its title, why, and any action under it (find subtitles). */
+@Composable
+internal fun TvTracksEmptyColumn(title: String, notice: String?, actions: @Composable () -> Unit = {}) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).clearAndSetSemantics { }
+        )
+        notice?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8BFCE), modifier = Modifier.padding(start = 12.dp))
+        }
+        Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
     }
 }

@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -390,7 +391,7 @@ class NextEpisodeResolutionTest {
 
     private fun reopenAndEnd(enableAccessibilityAtEnd: Boolean = false, holdTimeline: Boolean = false) {
         val previous = output.player.value
-        compose.onNodeWithText("Subtitles").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         // Robolectric does not grant Dialog window focus; model the native focused window.
         compose.runOnIdle {
             org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.dispatchWindowFocusChanged(true)
@@ -410,6 +411,12 @@ class NextEpisodeResolutionTest {
             throw AssertionError("Reopen preparations=${preparations.get()} reports=$reports decision=${decision()} logs=$logs", error)
         }
         ready()
+        // PLAY-32: the combined sheet stays open after a pick; Back closes it first.
+        compose.runOnIdle {
+            (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog)
+                .onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1 }
         compose.onRoot().performKeyInput { pressKey(Key.Back) }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
