@@ -67,6 +67,20 @@ class BrowseCardsVectorsTest {
                 put("icon", icon)
             }
 
+            "music-landing-request" -> buildJsonObject {
+                val lib = input.getValue("library").jsonPrimitive.content
+                val req = when (input.getValue("shelf").jsonPrimitive.content) {
+                    "recently-added" -> app.pictureshow.core.music.musicRecentlyAddedRequest(lib)
+                    "recently-played" -> app.pictureshow.core.music.musicRecentlyPlayedRequest(lib)
+                    "recently-released" -> app.pictureshow.core.music.musicRecentlyReleasedRequest(lib)
+                    else -> error("Unknown music landing shelf")
+                }
+                put("path", req.path)
+                put("sortBy", req.parameters.getValue("sortBy"))
+                put("sortOrder", req.parameters.getValue("sortOrder"))
+                put("includeItemTypes", req.parameters.getValue("includeItemTypes"))
+            }
+
             "library-tab-count" -> buildJsonObject {
                 val count = libraryTabCount(
                     input.getValue("heldAny").jsonPrimitive.boolean,

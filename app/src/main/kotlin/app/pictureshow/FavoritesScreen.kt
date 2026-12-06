@@ -176,7 +176,9 @@ internal fun TvFavoritesContent(
         if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
         heroItem = candidate
     }
-    val heroShown = heroItem?.let { shown -> state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+    val heroShown = heroItem?.let { shown ->
+        state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
+    }
         ?: state.rows.firstOrNull()?.items?.firstOrNull()
     val firstFocus = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
@@ -271,7 +273,9 @@ internal fun TvFavoritesContent(
                                             wide = row.wide,
                                             width = if (row.wide) 240.dp else 144.dp,
                                             onClick = { onOpen(item) },
-                                            modifier = (if (rowIndex == 0 && itemIndex == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                                            modifier = (
+                                                if (rowIndex == 0 && itemIndex == 0) Modifier.focusRequester(firstFocus) else Modifier
+                                                )
                                                 .testTag("favorites:${row.key}:${item.id}")
                                                 .onFocusChanged { if (it.isFocused) heroCandidate = item }
                                         )

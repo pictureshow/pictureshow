@@ -170,7 +170,14 @@ class RecommendedLibraryViewModel(
                     session.call(account) {
                         items(
                             account,
-                            BrowseQuery(library.id, includeItemTypes = itemType, recursive = true, sortBy = "DateCreated", descending = true, limit = 20)
+                            BrowseQuery(
+                                library.id,
+                                includeItemTypes = itemType,
+                                recursive = true,
+                                sortBy = "DateCreated",
+                                descending = true,
+                                limit = 20
+                            )
                         )
                     }
                 }
@@ -178,7 +185,14 @@ class RecommendedLibraryViewModel(
                     session.call(account) {
                         items(
                             account,
-                            BrowseQuery(library.id, includeItemTypes = itemType, recursive = true, sortBy = "PremiereDate", descending = true, limit = 20)
+                            BrowseQuery(
+                                library.id,
+                                includeItemTypes = itemType,
+                                recursive = true,
+                                sortBy = "PremiereDate",
+                                descending = true,
+                                limit = 20
+                            )
                         )
                     }
                 }
@@ -186,7 +200,14 @@ class RecommendedLibraryViewModel(
                     session.call(account) {
                         items(
                             account,
-                            BrowseQuery(library.id, includeItemTypes = itemType, recursive = true, sortBy = "CommunityRating", descending = true, limit = 20)
+                            BrowseQuery(
+                                library.id,
+                                includeItemTypes = itemType,
+                                recursive = true,
+                                sortBy = "CommunityRating",
+                                descending = true,
+                                limit = 20
+                            )
                         )
                     }
                 }
@@ -267,7 +288,17 @@ internal fun TvLibraryPage(
         titles.resumed()
         collections.resumed()
     }
-    TabbedLibrary(library, titles, collections, genres, catalogService, onOpen, onOpenGenre, recommended = recommended, onShufflePlay = onShufflePlay)
+    TabbedLibrary(
+        library,
+        titles,
+        collections,
+        genres,
+        catalogService,
+        onOpen,
+        onOpenGenre,
+        recommended = recommended,
+        onShufflePlay = onShufflePlay
+    )
 }
 
 /** BROWSE-08: the tabbed page itself, apart from where its view models come from. */
@@ -405,7 +436,9 @@ private fun RecommendedLibraryContent(
         if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
         heroItem = candidate
     }
-    val heroShown = heroItem?.let { shown -> state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+    val heroShown = heroItem?.let { shown ->
+        state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
+    }
         ?: state.rows.firstOrNull()?.items?.firstOrNull()
     val firstCard = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }

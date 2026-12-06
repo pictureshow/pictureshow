@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -535,8 +536,9 @@ internal fun CatalogSortPicker(state: CatalogGridState, sort: (String, Boolean) 
                 )
             }
         }
-        val current = options.firstOrNull { it.first == state.sortBy && (!app.pictureshow.core.sortHasDirection(it.first) || it.second == state.descending) }
-            ?: options.first()
+        val current = options.firstOrNull {
+            it.first == state.sortBy && (!app.pictureshow.core.sortHasDirection(it.first) || it.second == state.descending)
+        } ?: options.first()
         CatalogChoicePicker("Sort", current, options, { it.third }, { sort(it.first, it.second) }, close)
     }
 }

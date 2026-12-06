@@ -695,7 +695,12 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpen: 
                                         ) {
                                             if (item.type == "Audio") {
                                                 val tracks = items.filter { it.type == "Audio" }
-                                                account.musicPlay(tracks, item, "recommended:${state.library.id}", title)?.let(host::request)
+                                                account.musicPlay(
+                                                    tracks,
+                                                    item,
+                                                    "recommended:${state.library.id}",
+                                                    title
+                                                )?.let(host::request)
                                             } else {
                                                 onOpen(item, null)
                                             }
@@ -732,7 +737,12 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpen: 
                     if (item.type == "Audio") {
                         TvMusicTrackRow(item, null, account, host, number = "", onPlay = {
                             val tracks = section.items.filter { it.type == "Audio" }
-                            account.musicPlay(tracks, item, "${state.section.name}:${state.library.id}", state.section.title)?.let(host::request)
+                            account.musicPlay(
+                                tracks,
+                                item,
+                                "${state.section.name}:${state.library.id}",
+                                state.section.title
+                            )?.let(host::request)
                         }, onOpen = onOpen, onFavorite = null)
                     } else {
                         TvMusicCard(item, account, modifier = Modifier.fillMaxWidth()) {

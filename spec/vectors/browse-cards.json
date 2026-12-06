@@ -746,6 +746,51 @@
         "caption": "Science Channel · 2m 25s"
       },
       "source": "core/src/commonMain/kotlin/app/pictureshow/core/BrowseCards.kt"
+    },
+    {
+      "id": "music-landing.recently-added-albums",
+      "operation": "music-landing-request",
+      "input": {
+        "shelf": "recently-added",
+        "library": "lib"
+      },
+      "expected": {
+        "path": "Items",
+        "sortBy": "DateCreated",
+        "sortOrder": "Descending",
+        "includeItemTypes": "MusicAlbum"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
+    },
+    {
+      "id": "music-landing.recently-played-music",
+      "operation": "music-landing-request",
+      "input": {
+        "shelf": "recently-played",
+        "library": "lib"
+      },
+      "expected": {
+        "path": "Items",
+        "sortBy": "DatePlayed",
+        "sortOrder": "Descending",
+        "includeItemTypes": "MusicAlbum,Audio"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
+    },
+    {
+      "id": "music-landing.recently-released-albums",
+      "operation": "music-landing-request",
+      "input": {
+        "shelf": "recently-released",
+        "library": "lib"
+      },
+      "expected": {
+        "path": "Items",
+        "sortBy": "PremiereDate",
+        "sortOrder": "Descending",
+        "includeItemTypes": "MusicAlbum"
+      },
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/music/MusicCatalog.kt"
     }
   ]
 }

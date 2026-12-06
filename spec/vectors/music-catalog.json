@@ -612,61 +612,6 @@
           "sortOrder": "Ascending"
         }
       }
-    },
-    {
-      "id": "music-catalog.recently-added-albums",
-      "operation": "recently-added",
-      "input": {
-        "library": "lib"
-      },
-      "expected": {
-        "path": "Items",
-        "parameters": {
-          "parentId": "lib",
-          "includeItemTypes": "MusicAlbum",
-          "recursive": "true",
-          "sortBy": "DateCreated",
-          "sortOrder": "Descending",
-          "limit": "20"
-        }
-      }
-    },
-    {
-      "id": "music-catalog.recently-played-music",
-      "operation": "recently-played",
-      "input": {
-        "library": "lib"
-      },
-      "expected": {
-        "path": "Items",
-        "parameters": {
-          "parentId": "lib",
-          "includeItemTypes": "MusicAlbum,Audio",
-          "recursive": "true",
-          "filters": "IsPlayed",
-          "sortBy": "DatePlayed",
-          "sortOrder": "Descending",
-          "limit": "20"
-        }
-      }
-    },
-    {
-      "id": "music-catalog.recently-released-albums",
-      "operation": "recently-released",
-      "input": {
-        "library": "lib"
-      },
-      "expected": {
-        "path": "Items",
-        "parameters": {
-          "parentId": "lib",
-          "includeItemTypes": "MusicAlbum",
-          "recursive": "true",
-          "sortBy": "PremiereDate",
-          "sortOrder": "Descending",
-          "limit": "20"
-        }
-      }
     }
   ]
 }

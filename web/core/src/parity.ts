@@ -432,13 +432,13 @@ export function imageUrl(
     height?: number | null,
     wide = false,
 ): string | null {
-    // Public image GET cannot authorize the children in a container collage.
+    // Public image GET cannot authorize the children in a dynamic container collage.
+    // BoxSets (collections) carry their own poster/backdrop metadata rather than a dynamic library collage.
     if (
         [
             "CollectionFolder",
             "UserView",
             "Folder",
-            "BoxSet",
             "Playlist",
             "Genre",
             "MusicGenre",

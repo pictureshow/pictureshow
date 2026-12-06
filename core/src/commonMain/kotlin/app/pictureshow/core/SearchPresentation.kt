@@ -51,7 +51,9 @@ fun searchGroupOrder(query: String, groups: List<SearchGroup>): List<String> {
         } ?: 2
     }
     fun fixed(type: String): Int = SearchKind.entries.indexOfFirst { it.itemType == type }.let { if (it < 0) Int.MAX_VALUE else it }
-    return groups.distinctBy { it.type }.sortedWith(compareBy<SearchGroup>({ bucket(it.type) }, { tier(it) }, { fixed(it.type) })).map { it.type }
+    return groups.distinctBy { it.type }
+        .sortedWith(compareBy<SearchGroup>({ bucket(it.type) }, { tier(it) }, { fixed(it.type) }))
+        .map { it.type }
 }
 
 private val SEARCH_ARTICLES = listOf("the ", "a ", "an ")

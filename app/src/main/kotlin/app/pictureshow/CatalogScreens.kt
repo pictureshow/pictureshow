@@ -1355,7 +1355,10 @@ fun CatalogGrid(
                                             contentDescription = "Shuffle"
                                         }
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             val size = with(LocalDensity.current) { LocalTextStyle.current.fontSize.toDp() }
                                             Icon(tvIcon("shuffle"), contentDescription = null, modifier = Modifier.size(size * 1.25f))
                                             Text("Shuffle", Modifier.clearAndSetSemantics {})
