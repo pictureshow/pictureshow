@@ -50,7 +50,11 @@ internal class SearchClient(client: HttpClient, identity: ClientIdentity) : Sear
                 "recursive" to "true",
                 "includeItemTypes" to kind.itemType,
                 "enableTotalRecordCount" to "true",
-                "fields" to if (kind == SearchKind.SONGS) "$SEARCH_CARD_FIELDS,$MUSIC_TRACK_FIELDS" else SEARCH_CARD_FIELDS
+                "fields" to when (kind) {
+                    SearchKind.SONGS -> "$SEARCH_CARD_FIELDS,$MUSIC_TRACK_FIELDS"
+                    SearchKind.COLLECTIONS -> "$SEARCH_CARD_FIELDS,Settings"
+                    else -> SEARCH_CARD_FIELDS
+                }
             )
             if (kind == SearchKind.PLAYLISTS) parameters += "mediaTypes" to "Audio"
         }

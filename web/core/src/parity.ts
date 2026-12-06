@@ -425,16 +425,18 @@ function queryUrl(
         if (v != null) u.searchParams.append(k, String(v));
     return u.href;
 }
-export function imageUrl(
-    server: string,
-    item: any,
-    width: number,
-    height?: number | null,
-    wide = false,
-): string | null {
-    // Public image GET cannot authorize the children in a dynamic container collage.
-    // BoxSets (collections) carry their own poster/backdrop metadata rather than a dynamic library collage.
-    if (
+/**
+ * ACCESS-01: public image GET cannot authorize the children in a dynamic container collage.
+ * Jellyfin's CollectionImageProvider builds an unfiltered child collage only for locked BoxSets
+ * (LockData === true), never for unlocked ones (LockData === false), so a BoxSet shows its artwork
+ * only when the server explicitly reports LockData === false (locked or missing fails closed).
+ */
+export function artworkWithheld(item: {
+    Type?: string;
+    CollectionType?: string | null;
+    LockData?: boolean | null;
+}): boolean {
+    return (
         [
             "CollectionFolder",
             "UserView",
@@ -443,11 +445,25 @@ export function imageUrl(
             "Genre",
             "MusicGenre",
             "Studio",
-        ].includes(item.Type) ||
+        ].includes(item.Type ?? "") ||
+        (item.Type === "BoxSet" && item.LockData !== false) ||
         (typeof item.CollectionType === "string" &&
             item.CollectionType.trim() !== "")
-    )
-        return null;
+    );
+}
+export function includesBoxSet(includeItemTypes?: string | null): boolean {
+    return (includeItemTypes ?? "")
+        .split(",")
+        .some((part) => part.trim().toLowerCase() === "boxset");
+}
+export function imageUrl(
+    server: string,
+    item: any,
+    width: number,
+    height?: number | null,
+    wide = false,
+): string | null {
+    if (artworkWithheld(item)) return null;
     const own = (type: string) =>
         item.ImageTags?.[type]?.trim()
             ? { id: item.Id, type, tag: item.ImageTags[type] }
@@ -932,7 +948,9 @@ export class ParityCatalogClient {
                       startIndex: Math.max(0, q.startIndex ?? 0),
                       limit,
                       enableTotalRecordCount: true,
-                      fields: CARD_FIELDS,
+                      fields: includesBoxSet(q.includeItemTypes)
+                          ? `${CARD_FIELDS},Settings`
+                          : CARD_FIELDS,
                   },
         );
     }
@@ -1027,7 +1045,10 @@ export class ParityCatalogClient {
                       } as Record<string, string>
                   )[kind],
                   enableTotalRecordCount: true,
-                  fields: SEARCH_FIELDS,
+                  fields:
+                      kind === "COLLECTIONS"
+                          ? `${SEARCH_FIELDS},Settings`
+                          : SEARCH_FIELDS,
               });
     }
     personItems(personId: string, startIndex = 0, limit = 60) {

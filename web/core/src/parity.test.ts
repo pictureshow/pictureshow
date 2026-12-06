@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { describe, it, expect, vi } from "vitest";
 import {
+    artworkWithheld,
+    imageUrl,
     nextTrigger,
     defaultStream,
     captionIndex,
@@ -140,5 +142,46 @@ describe("portable policy and native transport boundaries", () => {
         expect(url.searchParams.get("isMissing")).toBe("false");
         expect(url.searchParams.get("adjacentTo")).toBe("current");
         expect(next.Id).toBe("special");
+    });
+    it("withholds BoxSet artwork unless LockData is explicitly false and requests Settings only for BoxSet queries", async () => {
+        const base = {
+            Id: "box",
+            Type: "BoxSet",
+            ImageTags: { Primary: "poster", Thumb: "thumb" },
+        };
+        expect(artworkWithheld(base)).toBe(true);
+        expect(artworkWithheld({ ...base, LockData: true })).toBe(true);
+        expect(artworkWithheld({ ...base, LockData: false })).toBe(false);
+        expect(
+            imageUrl(context.server.url, { ...base, LockData: false }, 320),
+        ).toContain("/Items/box/Images/Primary?tag=poster");
+        expect(
+            imageUrl(context.server.url, { ...base, LockData: true }, 320),
+        ).toBeNull();
+        expect(imageUrl(context.server.url, base, 320)).toBeNull();
+
+        const send = vi.fn<typeof fetch>(
+            async () => new Response('{"Items":[]}'),
+        );
+        const client = new ParityCatalogClient(context, send);
+        await client.items({
+            parentId: "movies",
+            recursive: true,
+            includeItemTypes: "BoxSet",
+        });
+        await client.items({
+            parentId: "movies",
+            recursive: true,
+            includeItemTypes: "Movie",
+        });
+        await client.search("COLLECTIONS", "halloween");
+        await client.search("MOVIES", "halloween");
+        const fields = send.mock.calls.map((c) =>
+            new URL(String(c[0])).searchParams.get("fields"),
+        );
+        expect(fields[0]?.split(",")).toContain("Settings");
+        expect(fields[1]?.split(",")).not.toContain("Settings");
+        expect(fields[2]?.split(",")).toContain("Settings");
+        expect(fields[3]?.split(",")).not.toContain("Settings");
     });
 });

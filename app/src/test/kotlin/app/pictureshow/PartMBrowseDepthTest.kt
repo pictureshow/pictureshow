@@ -67,11 +67,15 @@ class PartMBrowseDepthTest {
 
     @Test
     fun boxSetResolvesOwnPosterWhileLibraryContainerRemainsWithheld() {
-        val halloween = MediaItem("box-1", "Halloween", "BoxSet", imageTags = mapOf("Primary" to "tag-h"))
+        val halloween = MediaItem("box-1", "Halloween", "BoxSet", imageTags = mapOf("Primary" to "tag-h"), lockData = false)
+        val locked = halloween.copy(id = "box-2", lockData = true)
+        val missingLock = halloween.copy(id = "box-3", lockData = null)
         val moviesLib = MediaItem("lib-1", "Movies", "CollectionFolder", collectionType = "movies", imageTags = mapOf("Primary" to "tag-m"))
         val url = imageUrl(server, halloween, 320)
-        assertNotNull(url, "BoxSet with Primary tag must load its poster")
+        assertNotNull(url, "Unlocked BoxSet (LockData=false) with Primary tag must load its poster")
         assertTrue(url.contains("/Items/box-1/Images/Primary?tag=tag-h"))
+        assertNull(imageUrl(server, locked, 320), "Locked BoxSet (LockData=true) stays withheld under ACCESS-01")
+        assertNull(imageUrl(server, missingLock, 320), "BoxSet without LockData fails closed under ACCESS-01")
         assertNull(imageUrl(server, moviesLib, 320), "CollectionFolder collage stays withheld under ACCESS-01")
     }
 

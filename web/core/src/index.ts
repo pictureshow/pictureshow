@@ -63,6 +63,7 @@ export type Item = {
     };
     ChildCount?: number;
     RecursiveItemCount?: number;
+    LockData?: boolean;
     MediaSources?: Source[];
 };
 export type Page = { Items: Item[] };

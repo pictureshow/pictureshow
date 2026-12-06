@@ -286,4 +286,46 @@ class CatalogClientTest {
         assertTrue(imageUrl(server, fallback.copy(imageTags = mapOf("Primary" to "ep")), 400)!!.contains("Items/e/Images/Primary"))
         assertNull(imageUrl(server, MediaItem("no-art"), 320))
     }
+
+    @Test
+    fun boxSetArtRequiresUnlockedLockDataAndBoxSetQueriesRequestSettings() = runTest {
+        val unlocked = MediaItem(
+            "box-open",
+            "Unlocked Set",
+            "BoxSet",
+            imageTags = mapOf("Primary" to "poster", "Thumb" to "thumb", "Logo" to "logo"),
+            backdropImageTags = listOf("back"),
+            lockData = false
+        )
+        val locked = unlocked.copy(id = "box-locked", lockData = true)
+        val unknown = unlocked.copy(id = "box-unknown", lockData = null)
+
+        assertTrue(imageUrl(server, unlocked, 320)!!.contains("Items/box-open/Images/Primary"))
+        assertEquals(ImageRef("box-open", "Backdrop", "back"), heroBackdrop(unlocked))
+        assertEquals(ImageRef("box-open", "Logo", "logo"), heroLogo(unlocked))
+
+        assertNull(imageUrl(server, locked, 320))
+        assertNull(heroBackdrop(locked))
+        assertNull(heroLogo(locked))
+
+        assertNull(imageUrl(server, unknown, 320))
+        assertNull(heroBackdrop(unknown))
+        assertNull(heroLogo(unknown))
+
+        val seenFields = mutableListOf<String?>()
+        val body = page(
+            """{"Id":"box-open","Name":"Unlocked Set","Type":"BoxSet","LockData":false,"ImageTags":{"Primary":"p"}}""",
+            """{"Id":"box-locked","Name":"Locked Set","Type":"BoxSet","LockData":true,"ImageTags":{"Primary":"c"}}"""
+        )
+        val c = client(body) { request -> seenFields += request.url.parameters["fields"] }
+        val boxSets = assertIs<ClientResult.Success<ItemPage>>(
+            c.items(account, BrowseQuery("movies", includeItemTypes = "BoxSet", recursive = true))
+        ).value.items
+        assertEquals(listOf(false, true), boxSets.map(MediaItem::lockData))
+        c.items(account, BrowseQuery("movies", includeItemTypes = "Movie", recursive = true))
+        c.namedItems(account, "BoxSet")
+        assertTrue(seenFields[0]!!.split(",").contains("Settings"))
+        assertFalse(seenFields[1]!!.split(",").contains("Settings"))
+        assertEquals("Settings", seenFields[2])
+    }
 }

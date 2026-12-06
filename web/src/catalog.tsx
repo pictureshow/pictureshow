@@ -21,7 +21,11 @@ import {
     type Row,
 } from "@pictureshow/core";
 import { detailReadyCue } from "@pictureshow/core/rc26";
-import { searchDuplicateLabels } from "@pictureshow/core/parity";
+import {
+    artworkWithheld,
+    includesBoxSet,
+    searchDuplicateLabels,
+} from "@pictureshow/core/parity";
 import "./catalog.css";
 import {
     projectCompletion,
@@ -220,6 +224,7 @@ function itemState(item: CatalogItem) {
     return parts;
 }
 function imagePath(item: CatalogItem, width: number, wide = false) {
+    if (artworkWithheld(item)) return undefined;
     const tags = item.ImageTags ?? {};
     if ((wide || item.Type === "Episode") && tags.Thumb)
         return `Items/${encode(item.Id)}/Images/Thumb?tag=${encode(tags.Thumb)}&maxWidth=${width}&quality=85`;
@@ -2341,6 +2346,9 @@ function BrowseGrid({
                 busyRef.current = true;
                 setBusy(true);
                 setError("");
+                const browse = person
+                    ? null
+                    : browseQuery(parent, sort, descending, filters);
                 const path =
                     "Items?" +
                     query(
@@ -2357,17 +2365,16 @@ function BrowseGrid({
                                   fields: SEARCH_FIELDS,
                               }
                             : {
-                                  ...browseQuery(
-                                      parent,
-                                      sort,
-                                      descending,
-                                      filters,
-                                  ),
+                                  ...browse!,
                                   startIndex: previous.start,
                                   // A letter jump fetches through its title at once.
                                   limit: Math.max(PAGE_SIZE, want),
                                   enableTotalRecordCount: true,
-                                  fields: CARD_FIELDS,
+                                  fields: includesBoxSet(
+                                      browse!.includeItemTypes,
+                                  )
+                                      ? `${CARD_FIELDS},Settings`
+                                      : CARD_FIELDS,
                               },
                     );
                 try {
@@ -2936,7 +2943,9 @@ export function Search({ client, navigate, onError }: Props) {
                             fields:
                                 kind.kind === "PEOPLE"
                                     ? undefined
-                                    : SEARCH_FIELDS,
+                                    : kind.kind === "COLLECTIONS"
+                                      ? `${SEARCH_FIELDS},Settings`
+                                      : SEARCH_FIELDS,
                         });
                     return {
                         key: `search:${kind.kind}`,

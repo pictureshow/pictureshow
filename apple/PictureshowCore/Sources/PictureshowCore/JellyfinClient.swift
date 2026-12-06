@@ -222,18 +222,23 @@ public final class JellyfinClient: @unchecked Sendable {
     public func browse(account: Account, parentID: String, startIndex: Int = 0, limit: Int = 60) async throws -> [MediaItem] {
         try await browsePage(account: account, parentID: parentID, startIndex: startIndex, limit: limit).items
     }
+    private static func includesBoxSet(_ includeItemTypes: String?) -> Bool {
+        includeItemTypes?.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("BoxSet") == .orderedSame } == true
+    }
     public func browsePage(account: Account, parentID: String, startIndex: Int = 0, limit: Int = 60, sortBy: String = "SortName", descending: Bool = false, recursive: Bool = false, includeItemTypes: String? = nil, ids: [String] = []) async throws -> ItemPage {
         let query: [URLQueryItem]
         if !ids.isEmpty {
             query = [URLQueryItem(name: "ids", value: ids.joined(separator: ",")), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableUserData", value: "true"), URLQueryItem(name: "fields", value: "ChildCount,RecursiveItemCount")]
         } else {
-            query = [URLQueryItem(name: "parentId", value: parentID), URLQueryItem(name: "recursive", value: String(recursive)), URLQueryItem(name: "includeItemTypes", value: includeItemTypes), URLQueryItem(name: "sortBy", value: sortBy), URLQueryItem(name: "sortOrder", value: descending ? "Descending" : "Ascending"), URLQueryItem(name: "startIndex", value: String(max(0,startIndex))), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: fields)].filter { $0.value != nil }
+            let itemFields = Self.includesBoxSet(includeItemTypes) ? fields + ",Settings" : fields
+            query = [URLQueryItem(name: "parentId", value: parentID), URLQueryItem(name: "recursive", value: String(recursive)), URLQueryItem(name: "includeItemTypes", value: includeItemTypes), URLQueryItem(name: "sortBy", value: sortBy), URLQueryItem(name: "sortOrder", value: descending ? "Descending" : "Ascending"), URLQueryItem(name: "startIndex", value: String(max(0,startIndex))), URLQueryItem(name: "limit", value: String(min(200,max(1,limit)))), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: itemFields)].filter { $0.value != nil }
         }
         return try decoder.decode(ItemPage.self, from: await request(account: account, path: "Items", query: query))
     }
     /// One page of a library grid with the viewer's sort and filters.
     public func libraryPage(account: Account, query: LibraryQuery, startIndex: Int = 0, limit: Int = 100) async throws -> ItemPage {
-        try decoder.decode(ItemPage.self, from: await request(account: account, path: "Items", query: query.queryItems(startIndex: startIndex, limit: limit, fields: fields)))
+        let itemFields = query.collectionType == "boxsets" ? fields + ",Settings" : fields
+        return try decoder.decode(ItemPage.self, from: await request(account: account, path: "Items", query: query.queryItems(startIndex: startIndex, limit: limit, fields: itemFields)))
     }
     /// Genre names present under a library, for the filter menu.
     public func genres(account: Account, parentID: String) async throws -> [String] {
@@ -273,7 +278,8 @@ public final class JellyfinClient: @unchecked Sendable {
         // Artists aren't library items: /Items searches them badly, and /Artists is where the music tabs read them.
         case .artists: parameters += [URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: cardFields)]
         default:
-            parameters += [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: kind.rawValue), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: kind == .songs ? cardFields + ",SortName,ParentId" : cardFields)]
+            let searchFields = kind == .songs ? cardFields + ",SortName,ParentId" : kind == .collections ? cardFields + ",Settings" : cardFields
+            parameters += [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: kind.rawValue), URLQueryItem(name: "enableTotalRecordCount", value: "true"), URLQueryItem(name: "fields", value: searchFields)]
             // Only music playlists: a video playlist isn't a music result.
             if kind == .playlists { parameters.append(URLQueryItem(name: "mediaTypes", value: "Audio")) }
         }

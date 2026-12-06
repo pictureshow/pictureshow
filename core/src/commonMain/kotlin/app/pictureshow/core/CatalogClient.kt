@@ -138,6 +138,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "limit" to "60",
                 "recursive" to "true",
                 "includeItemTypes" to kind.takeIf { path == "Items" },
+                "fields" to "Settings".takeIf { kind == "BoxSet" },
                 "sortBy" to "SortName"
             )
         )
@@ -227,7 +228,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "startIndex" to query.startIndex.coerceAtLeast(0).toString(),
                 "limit" to query.limit.coerceIn(1, 200).toString(),
                 "enableTotalRecordCount" to "true",
-                "fields" to CARD_FIELDS
+                "fields" to if (includesBoxSet(query.includeItemTypes)) "$CARD_FIELDS,Settings" else CARD_FIELDS
             ) + query.filters.parameters()
         }
     )
@@ -394,12 +395,18 @@ fun imageUrl(server: Server, item: MediaItem, width: Int, height: Int? = null, w
 
 /**
  * ACCESS-01: aggregate library/metadata containers get neutral artwork because Jellyfin can auto-generate collages
- * containing children this viewer cannot access, and public image GET does not enforce viewer policy. Collections
- * (BoxSet) carry their own poster/backdrop metadata rather than a dynamic library collage, so their art is shown.
+ * containing children this viewer cannot access, and public image GET does not enforce viewer policy. Jellyfin's
+ * `CollectionImageProvider` builds an unfiltered child collage only for locked collections (`LockData == true`), never
+ * for unlocked ones (`LockData == false`), so a BoxSet shows its artwork only when the server explicitly reports
+ * `LockData == false` (locked or missing fails closed to neutral art).
  */
 fun artworkWithheld(item: MediaItem): Boolean =
     item.type in setOf("CollectionFolder", "UserView", "Folder", "Playlist", "Genre", "MusicGenre", "Studio") ||
+        (item.type == "BoxSet" && item.lockData != false) ||
         !item.collectionType.isNullOrBlank()
+
+internal fun includesBoxSet(includeItemTypes: String?): Boolean =
+    includeItemTypes?.split(',')?.any { it.trim().equals("BoxSet", ignoreCase = true) } == true
 
 private typealias ItemImage = ImageRef
 

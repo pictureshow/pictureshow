@@ -97,7 +97,13 @@ data class MediaItem(
     /** A series' network or a film's studios, on the single-item detail read (CAT-06a). */
     @SerialName("Studios") val studios: List<NamedItem> = emptyList(),
     /** A person's birthplace, on the single-item detail read (CAT-17a). */
-    @SerialName("ProductionLocations") val productionLocations: List<String> = emptyList()
+    @SerialName("ProductionLocations") val productionLocations: List<String> = emptyList(),
+    /**
+     * ACCESS-01: present on single-item detail reads and list queries that request `Settings`. Jellyfin's
+     * `CollectionImageProvider` only generates unfiltered child collages for locked BoxSets (`LockData == true`), so
+     * BoxSet art is shown only when the server explicitly reports `LockData == false`.
+     */
+    @SerialName("LockData") val lockData: Boolean? = null
 )
 
 /** Counts are nullable: older/partial responses without cardinality do not establish emptiness. */

@@ -514,6 +514,68 @@
       }
     },
     {
+      "id": "catalog-items-boxsets",
+      "operation": "http",
+      "input": {
+        "action": "catalog.items",
+        "recursive": true,
+        "includeItemTypes": "BoxSet",
+        "responses": [
+          {
+            "status": 200,
+            "body": {
+              "Items": []
+            }
+          }
+        ]
+      },
+      "expected": {
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/jellyfin/Items",
+            "query": {
+              "userId": [
+                "viewer"
+              ],
+              "parentId": [
+                "library"
+              ],
+              "recursive": [
+                "true"
+              ],
+              "includeItemTypes": [
+                "BoxSet"
+              ],
+              "sortBy": [
+                "SortName"
+              ],
+              "sortOrder": [
+                "Ascending"
+              ],
+              "startIndex": [
+                "0"
+              ],
+              "limit": [
+                "60"
+              ],
+              "enableTotalRecordCount": [
+                "true"
+              ],
+              "fields": [
+                "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,Settings"
+              ]
+            },
+            "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",
+            "body": null
+          }
+        ],
+        "result": {
+          "kind": "success"
+        }
+      }
+    },
+    {
       "id": "catalog-played-true",
       "operation": "http",
       "input": {
@@ -845,7 +907,7 @@
                 "true"
               ],
               "fields": [
-                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount"
+                "PrimaryImageAspectRatio,ProductionYear,Overview,Genres,ChildCount,RecursiveItemCount,Settings"
               ]
             },
             "authorization": "MediaBrowser Client=\"Pictureshow\", Device=\"Fixture%20TV\", DeviceId=\"account-device\", Version=\"0.1.0\", Token=\"fixture-token\"",

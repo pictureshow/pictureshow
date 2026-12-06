@@ -693,6 +693,7 @@ enum SpecCaseManifest {
         catalog-items-defaults|reference/http
         catalog-items-clamped|reference/http
         catalog-items-ids|reference/http
+        catalog-items-boxsets|reference/http
         catalog-played-true|reference/http
         catalog-played-false|reference/http
         catalog-favorite-true|reference/http

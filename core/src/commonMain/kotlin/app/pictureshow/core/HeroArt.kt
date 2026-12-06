@@ -15,6 +15,7 @@ data class ImageRef(val itemId: String, val type: String, val tag: String)
  * behind the page: a title with none of those shows no backdrop and the page keeps its plain background.
  */
 fun heroBackdrop(item: MediaItem): ImageRef? {
+    if (artworkWithheld(item)) return null
     item.backdropImageTags.firstOrNull()?.takeIf(String::isNotBlank)?.let { return ImageRef(item.id, "Backdrop", it) }
     val parent = item.parentBackdropItemId
     val parentTag = item.parentBackdropImageTags.firstOrNull()?.takeIf(String::isNotBlank)
@@ -29,6 +30,7 @@ fun heroBackdrop(item: MediaItem): ImageRef? {
 
 /** HOME-20: the title's logo (clear art), its own first, else its series' logo; null means the title is drawn as text. */
 fun heroLogo(item: MediaItem): ImageRef? {
+    if (artworkWithheld(item)) return null
     item.imageTags["Logo"]?.takeIf(String::isNotBlank)?.let { return ImageRef(item.id, "Logo", it) }
     val parent = item.parentLogoItemId
     val tag = item.parentLogoImageTag?.takeIf(String::isNotBlank)

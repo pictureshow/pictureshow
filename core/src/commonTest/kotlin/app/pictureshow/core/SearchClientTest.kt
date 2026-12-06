@@ -64,7 +64,11 @@ class SearchClientTest {
                                     "recursive" to "true",
                                     "includeItemTypes" to kind.itemType,
                                     "enableTotalRecordCount" to "true",
-                                    "fields" to if (kind == SearchKind.SONGS) "$cardFields,SortName,ParentId" else cardFields
+                                    "fields" to when (kind) {
+                                        SearchKind.SONGS -> "$cardFields,SortName,ParentId"
+                                        SearchKind.COLLECTIONS -> "$cardFields,Settings"
+                                        else -> cardFields
+                                    }
                                 )
                             if (kind == SearchKind.PLAYLISTS) expected += "mediaTypes" to "Audio"
                         }
@@ -147,7 +151,7 @@ class SearchClientTest {
                 "SeriesName":"Lantern Archipelago","SeriesId":"show","ParentIndexNumber":1,"IndexNumber":2,
                 "ParentThumbItemId":"show","ParentThumbImageTag":"thumb","ParentBackdropItemId":"show","ParentBackdropImageTags":["backdrop"],
                 "SeriesPrimaryImageTag":"poster","UserData":{"PlaybackPositionTicks":30000000}}""",
-            SearchKind.COLLECTIONS to """{"Id":"collection","Type":"BoxSet","Name":"Paper Voyages","IsFolder":true}""",
+            SearchKind.COLLECTIONS to """{"Id":"collection","Type":"BoxSet","Name":"Paper Voyages","IsFolder":true,"LockData":false}""",
             SearchKind.PEOPLE to
                 """{"Id":"person","Name":"Aster Quill","Type":"Person","ImageTags":null,"Overview":null,"UserData":null,"ChannelId":null}"""
         )
@@ -168,7 +172,10 @@ class SearchClientTest {
                         assertEquals("Lantern Archipelago", item.seriesName)
                         assertEquals("thumb", item.parentThumbImageTag)
                     }
-                    SearchKind.COLLECTIONS -> assertTrue(item.isFolder)
+                    SearchKind.COLLECTIONS -> {
+                        assertTrue(item.isFolder)
+                        assertEquals(false, item.lockData)
+                    }
                     SearchKind.PEOPLE -> {
                         assertTrue(item.imageTags.isEmpty())
                         assertEquals(null, item.overview)
