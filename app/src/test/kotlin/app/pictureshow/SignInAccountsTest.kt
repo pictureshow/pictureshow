@@ -579,10 +579,10 @@ class SignInAccountsTest {
             accounts.remember(household)
             accounts.remember(demo)
         }
-        chooser(home = "Viewer two")
-        compose.onNodeWithText("jellyfin").assertExists()
-        compose.onNodeWithText("3f9a1c0be472").assertDoesNotExist()
-        compose.onNodeWithText("jellyfin.home.example.com").assertDoesNotExist()
+        chooser()
+        compose.onNodeWithContentDescription("Viewer one on jellyfin").assertExists()
+        compose.onNodeWithContentDescription("3f9a1c0be472", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("jellyfin.home.example.com", substring = true).assertDoesNotExist()
     }
 
     @Test

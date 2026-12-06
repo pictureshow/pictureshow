@@ -137,12 +137,13 @@ class PictureshowApplication :
                         val http = get<HttpClient>()
                         suspend fun identity(account: Account) =
                             app.pictureshow.core.ClientIdentity(name, store.getOrCreate(), BuildConfig.VERSION_NAME).forAccount(account)
+                        val headers = get<ServerHeadersStore>()
                         val wsHttp = OkHttpClient.Builder()
-                            .addNetworkInterceptor(ServerHeadersInterceptor(get<ServerHeadersStore>()))
+                            .addNetworkInterceptor(ServerHeadersInterceptor(headers))
                             .build()
                         RemoteTargetHost(
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
-                            OkHttpRemoteSocketFactory(wsHttp),
+                            OkHttpRemoteSocketFactory(wsHttp, headers),
                             register = { account, commands ->
                                 app.pictureshow.core.control.RemoteClient(http, identity(account))
                                     .registerTarget(account, commands.isNotEmpty(), commands)

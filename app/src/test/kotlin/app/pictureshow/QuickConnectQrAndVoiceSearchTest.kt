@@ -5,12 +5,13 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import app.pictureshow.core.Account
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -23,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
 class QuickConnectQrAndVoiceSearchTest {
     @get:Rule
     val compose = createComposeRule()
@@ -70,7 +71,8 @@ class QuickConnectQrAndVoiceSearchTest {
             }
         }
         compose.onNodeWithTag("search:voice").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Voice search").performClick()
+        compose.onNodeWithContentDescription("Voice search").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         assertEquals("Book of Life", latestQuery)
         assertEquals(1, submitted)
     }

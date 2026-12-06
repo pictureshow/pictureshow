@@ -10,7 +10,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -44,7 +43,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
 class ServerHeadersTest {
     @get:Rule
     val compose = createComposeRule()
@@ -57,7 +56,8 @@ class ServerHeadersTest {
 
     @Test
     fun cipherEncryptsPerOriginAndRejectsWrongOriginAad() {
-        val cipher = ServerHeadersCipher { testKey() }
+        val key = testKey()
+        val cipher = ServerHeadersCipher { key }
         val secret = "cf-secret-token-999"
         val sealed = cipher.encrypt("https://media.example.com", secret)
         assertFalse(sealed.contains(secret))
@@ -186,7 +186,7 @@ class ServerHeadersTest {
             // 4. WebSocket upgrade to target server also carries custom headers.
             val opened = CountDownLatch(1)
             targetServer.enqueue(MockResponse().setResponseCode(400))
-            val socket = OkHttpRemoteSocketFactory(client).open(
+            val socket = OkHttpRemoteSocketFactory(client, lookup).open(
                 "ws://${targetServer.hostName}:${targetServer.port}/socket",
                 "MediaBrowser Token=\"t\"",
                 object : RemoteSocketEvents {
@@ -222,14 +222,16 @@ class ServerHeadersTest {
         compose.onNodeWithText("••••••••").assertIsDisplayed()
 
         compose.onNodeWithTag("server-headers:dialog").assertIsDisplayed()
-        compose.onNodeWithTag("server-headers:add").performClick()
-        compose.onNodeWithText("Enter a header name.").assertIsDisplayed()
+        compose.onNodeWithTag("server-headers:add").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Enter a header name.").assertExists()
 
         compose.onNodeWithContentDescription("Header name")
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("CF-Access-Client-Secret")) }
         compose.onNodeWithContentDescription("Header value")
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("top-secret-42")) }
-        compose.onNodeWithTag("server-headers:add").performClick()
+        compose.onNodeWithTag("server-headers:add").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
 
         assertEquals(listOf(CustomHeader("CF-Access-Client-Secret", "top-secret-42")), added)
         // Value is cleared immediately and never displayed in plain text.

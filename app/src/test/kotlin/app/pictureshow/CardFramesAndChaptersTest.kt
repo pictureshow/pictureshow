@@ -4,11 +4,13 @@
 package app.pictureshow
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,10 +31,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
 class CardFramesAndChaptersTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private fun testFrame(): ImageBitmap = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).asImageBitmap()
 
     private val account = Account(
         Server("srv", "Home", "https://media.example.test", "12.0.0"),
@@ -55,7 +59,7 @@ class CardFramesAndChaptersTest {
             trickplay = trickplay
         )
         val fakeFrames = object : CardFrameSource {
-            override suspend fun resumeFrame(item: MediaItem): ImageBitmap = ImageBitmap(16, 9)
+            override suspend fun resumeFrame(item: MediaItem): ImageBitmap = testFrame()
         }
         compose.setContent {
             CompositionLocalProvider(LocalCardFrames provides fakeFrames) {
@@ -147,7 +151,7 @@ class CardFramesAndChaptersTest {
         val chapter = chapterCards(title.chapters)[1]
         compose.setContent {
             Box(Modifier.size(240.dp, 135.dp)) {
-                ChapterCardArt(account, title, chapter) { _, _ -> ImageBitmap(16, 9) }
+                ChapterCardArt(account, title, chapter) { _, _ -> testFrame() }
             }
         }
         compose.waitForIdle()
