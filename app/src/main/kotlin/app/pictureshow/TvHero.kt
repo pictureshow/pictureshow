@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -154,19 +156,25 @@ internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color,
             current = target
             over = false
             progress.snapTo(0f)
-            if (previous != null && target != null) {
-                over = withTimeoutOrNull(BACKDROP_READY_MILLIS) { snapshotFlow { target.ref in loaded }.first { it } } != null
+        }
+        // A change runs to its end even when focus left before it finished and came back to its picture: otherwise the
+        // hero would stay on the outgoing picture, or a blend of the two, under this title until the next change.
+        if (progress.value < 1f) {
+            val incoming = current
+            if (previous != null && incoming != null && progress.value == 0f) {
+                over = withTimeoutOrNull(BACKDROP_READY_MILLIS) { snapshotFlow { incoming.ref in loaded }.first { it } } != null
             }
             progress.animateTo(1f, tween(450))
             previous = null
             over = false
-            loaded.keys.filter { it != current?.ref }.forEach { loaded.remove(it) }
         }
     }
     Box(modifier.clearAndSetSemantics {}) {
         // One keyed loop, so the outgoing picture keeps its loaded state when it moves from current to previous.
         listOfNotNull(previous, current).forEach { art ->
             key(art.ref) {
+                // A picture counts as loaded only while it is on screen: one that left and comes back loads again.
+                DisposableEffect(Unit) { onDispose { loaded.remove(art.ref) } }
                 val incoming = art === current
                 BackdropImage(
                     art,
@@ -220,25 +228,32 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
 @Composable
 private fun BoxScope.HeroScrims(background: Color) {
     // The left and bottom fades are one colour, so a single draw of the bottom fade composited over the left one is the
-    // same picture as the two drawn in turn, at half the fill over the whole hero.
-    val brush = remember(background) { HeroScrimBrush(background) }
-    Box(Modifier.matchParentSize().background(brush))
+    // same picture as the two drawn in turn, at half the fill over the whole hero. Android's GPU renderer composes two
+    // gradients in one shader from Android 9 (API 28, "Same type shaders inside ComposeShader" in the hardware
+    // acceleration docs); before that, as on Fire OS 6, it draws them in turn.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val brush = remember(background) { HeroScrimBrush(background) }
+        Box(Modifier.matchParentSize().background(brush))
+    } else {
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(*heroScrimLeft(background))))
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(*heroScrimBottom(background))))
+    }
 }
+
+private fun heroScrimLeft(background: Color) =
+    arrayOf(0f to background, .38f to background.copy(alpha = .72f), .7f to Color.Transparent)
+
+private fun heroScrimBottom(background: Color) =
+    arrayOf(.45f to Color.Transparent, .82f to background.copy(alpha = .8f), 1f to background)
 
 private class HeroScrimBrush(private val background: Color) : ShaderBrush() {
     override fun createShader(size: Size): Shader = CompositeShader(
-        dst = LinearGradientShader(
-            from = Offset.Zero,
-            to = Offset(size.width, 0f),
-            colors = listOf(background, background.copy(alpha = .72f), Color.Transparent),
-            colorStops = listOf(0f, .38f, .7f)
-        ),
-        src = LinearGradientShader(
-            from = Offset.Zero,
-            to = Offset(0f, size.height),
-            colors = listOf(Color.Transparent, background.copy(alpha = .8f), background),
-            colorStops = listOf(.45f, .82f, 1f)
-        ),
+        dst = heroScrimLeft(background).let { stops ->
+            LinearGradientShader(Offset.Zero, Offset(size.width, 0f), stops.map { it.second }, stops.map { it.first })
+        },
+        src = heroScrimBottom(background).let { stops ->
+            LinearGradientShader(Offset.Zero, Offset(0f, size.height), stops.map { it.second }, stops.map { it.first })
+        },
         blendMode = BlendMode.SrcOver
     )
 

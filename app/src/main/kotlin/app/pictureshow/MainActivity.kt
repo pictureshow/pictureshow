@@ -476,7 +476,8 @@ internal fun Pictureshow(
         accountInstalled = true
         StartupProbe.first("route:start")
         val destination = offlineStartRoute(accountDestination(state.snapshot), offlineEngine, state.snapshot.currentKey, context)
-        StartupProbe.first("route:$destination")
+        // The screen's name only: a sign-in route carries the server and the user name.
+        if (StartupProbe.enabled) StartupProbe.first("route:${destination.substringBefore('?').substringBefore('/')}")
         nav.navigate(destination) {
             popUpTo(nav.graph.id) { inclusive = true }
             launchSingleTop = true

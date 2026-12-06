@@ -49,11 +49,26 @@ class CatalogHomeProgressiveTest {
     private val heldResume = CompletableDeferred<Unit>()
     private var holdLatest = true
     private var holdResume = false
-    private val service = object : app.pictureshow.core.CatalogService by fake {
+    private val heldLatestFor = mutableMapOf<String, CompletableDeferred<Unit>>()
+    private val heldAncestors = CompletableDeferred<Unit>()
+    private val service = object : app.pictureshow.core.CatalogService by fake, app.pictureshow.core.SearchService {
         override suspend fun latest(account: Account, parentId: String): ClientResult<List<MediaItem>> {
             if (holdLatest) heldLatest.await()
+            heldLatestFor[parentId]?.await()
             return fake.latest(account, parentId)
         }
+
+        // HOME-13's library names: the one read Home makes after every row has answered.
+        override suspend fun searchAncestors(account: Account, itemId: String): ClientResult<List<MediaItem>> {
+            heldAncestors.await()
+            return ClientResult.Success(listOf(movies))
+        }
+
+        override suspend fun search(account: Account, query: String, kind: app.pictureshow.core.SearchKind): ClientResult<ItemPage> =
+            ClientResult.Success(ItemPage())
+
+        override suspend fun personItems(account: Account, personId: String, startIndex: Int, limit: Int): ClientResult<ItemPage> =
+            ClientResult.Success(ItemPage())
 
         override suspend fun resume(account: Account): ClientResult<ItemPage> {
             if (holdResume) heldResume.await()
@@ -112,6 +127,54 @@ class CatalogHomeProgressiveTest {
         heldLatest.complete(Unit)
         runCurrent()
         assertEquals(listOf("latest:movies", "libraries"), vm.state.value.rows.map { it.key })
+    }
+
+    @Test fun theLastRowsShowBeforeTheLibraryNamesAreRead() = runTest(dispatcher) {
+        // The same film in another library makes Continue watching name its library (HOME-13), which takes a read.
+        fake.latestItems = mapOf("movies" to ClientResult.Success(listOf(MediaItem("film-4k", film.name, "Movie"))))
+        val vm = CatalogHomeViewModel(account, session).also { store.put("home", it) }
+        runCurrent()
+        assertEquals(listOf("watching"), vm.state.value.rows.map { it.key })
+        heldLatest.complete(Unit)
+        runCurrent()
+        val filled = vm.state.value
+        assertEquals(listOf("watching", "latest:movies", "libraries"), filled.rows.map { it.key }, "Latest waits for no names")
+        assertTrue(filled.settling)
+        heldAncestors.complete(Unit)
+        runCurrent()
+        val settled = vm.state.value
+        assertFalse(settled.settling)
+        assertEquals(mapOf("film" to "Movies"), settled.rows.first { it.key == "watching" }.libraryNames)
+    }
+
+    @Test fun aReloadWhileThePageFillsInKeepsFillingItIn() = runTest(dispatcher) {
+        val shows = MediaItem("shows", "Shows", "CollectionFolder", collectionType = "tvshows")
+        fake.libraryViews = ClientResult.Success(ItemPage(listOf(movies, shows)))
+        fake.latestItems = mapOf(
+            "movies" to ClientResult.Success(listOf(newest)),
+            "shows" to ClientResult.Success(listOf(MediaItem("series", "Invented series", "Series")))
+        )
+        holdLatest = false
+        val moviesRead = CompletableDeferred<Unit>().also { heldLatestFor["movies"] = it }
+        val showsRead = CompletableDeferred<Unit>().also { heldLatestFor["shows"] = it }
+        val vm = CatalogHomeViewModel(account, session).also { store.put("home", it) }
+        runCurrent()
+        assertEquals(listOf("watching"), vm.state.value.rows.map { it.key })
+        vm.reload() // a change arriving during a cold start
+        runCurrent()
+        assertEquals(listOf("watching"), vm.state.value.rows.map { it.key }, "The reload takes no row off the screen")
+        moviesRead.complete(Unit)
+        runCurrent()
+        assertEquals(
+            listOf("watching", "latest:movies"),
+            vm.state.value.rows.map { it.key },
+            "A row the reload completes shows while a row below it is still being read"
+        )
+        assertTrue(vm.state.value.settling)
+        showsRead.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("watching", "latest:movies", "latest:shows", "libraries"), vm.state.value.rows.map { it.key })
+        assertFalse(vm.state.value.settling)
     }
 
     private object NoPersistence : TextPersistence {

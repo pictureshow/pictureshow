@@ -410,7 +410,9 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
             mutableState.update {
                 it.copy(loading = it.rows.isEmpty(), error = null, unreachable = false, refreshing = pulled || it.refreshing)
             }
-            val progressive = state.value.rows.isEmpty()
+            // A reload that starts while the first load is still filling the page in (a change arriving during a cold
+            // start) carries on filling it in rather than holding the missing rows for the slowest read.
+            val progressive = state.value.rows.isEmpty() || state.value.settling
             StartupProbe.mark("home:reload")
             coroutineScope {
                 val configuration = async {
@@ -427,7 +429,9 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 val sources = (preferences.preferences.pins.distinctBy { it.key }.map(::pinRowSource) + homeRowSources())
                     .distinctBy { it.key }
                 val sourceReads = sources.associate { source ->
-                    source.key to async { source.read(context).also { StartupProbe.mark("home:source ${source.key.substringBefore(':')}") } }
+                    source.key to async {
+                        source.read(context).also { if (StartupProbe.enabled) StartupProbe.mark("home:source ${source.key.substringBefore(':')}") }
+                    }
                 }
                 val views = viewsRead.await()
                 val libraries = libraryRead.await()
@@ -469,13 +473,16 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
 
                 if (progressive) {
                     var out = reads.filterNot { it.isCompleted }
-                    while (out.isNotEmpty()) {
+                    while (true) {
                         val (rows, pending) = answered()
                         val shown = app.pictureshow.core.homeRowsSoFar(rows, pending, preferences.preferences)
-                        if (shown.isNotEmpty() && shown != state.value.rows) {
+                        // Never fewer rows than the screen shows: a reload's early answers must not take rows away.
+                        if (shown.isNotEmpty() && shown.size >= state.value.rows.size && shown != state.value.rows) {
                             mutableState.update { it.copy(rows = shown, loading = false, settling = true) }
-                            StartupProbe.mark("home:rows-so-far n=${shown.size} pending=${pending.size}")
+                            if (StartupProbe.enabled) StartupProbe.mark("home:rows-so-far n=${shown.size} pending=${pending.size}")
                         }
+                        // The last answer shows its rows here too, before HOME-13's library names are read.
+                        if (out.isEmpty()) break
                         select<Unit> { out.forEach { read -> read.onAwait { } } }
                         out = out.filterNot { it.isCompleted }
                     }
