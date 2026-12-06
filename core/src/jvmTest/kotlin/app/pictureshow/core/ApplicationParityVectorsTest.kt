@@ -646,11 +646,18 @@ class ApplicationParityVectorsTest {
                         input.getValue("targetAudio").jsonPrimitive.int,
                         input.getValue("targetSubtitle").jsonPrimitive.int,
                         input.getValue("rememberAudio").jsonPrimitive.boolean,
-                        input.getValue("rememberSubtitles").jsonPrimitive.boolean
+                        input.getValue("rememberSubtitles").jsonPrimitive.boolean,
+                        input["subtitleRules"]?.jsonObject?.let {
+                            app.pictureshow.core.playback.TrackCarry.SubtitleRules(
+                                it.getValue("mode").jsonPrimitive.content,
+                                it.getValue("language").jsonPrimitive.content
+                            )
+                        }
                     ).let { choice ->
                         buildJsonObject {
                             put("audio", choice.audioIndex?.let(::JsonPrimitive) ?: JsonNull)
                             put("subtitle", choice.subtitleIndex?.let(::JsonPrimitive) ?: JsonNull)
+                            put("subtitleComputed", choice.subtitleComputed)
                         }
                     }
                     "track-carry-source" -> JsonArray(

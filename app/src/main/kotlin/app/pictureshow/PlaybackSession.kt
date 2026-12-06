@@ -896,7 +896,8 @@ internal class PlaybackSession(
         closeLive(first)
         requested = carried
         if (choice.audioIndex != null) audioChosenByViewer = true
-        if (choice.subtitleIndex != null) subtitleChosenByViewer = true
+        // A subtitle worked out by the server's rule plays like the target's own default and is not reported as chosen.
+        if (choice.subtitleIndex != null && !choice.subtitleComputed) subtitleChosenByViewer = true
         open(second, carried, paused, openWhen)
     }
 

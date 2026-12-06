@@ -45,6 +45,28 @@ class SeriesTrackCarryTest {
         )
     )
 
+    private fun subtitleRules(mode: String, language: String) = CompletableDeferred<UserConfiguration?>(
+        UserConfiguration(JsonObject(mapOf("SubtitleMode" to JsonPrimitive(mode), "SubtitleLanguagePreference" to JsonPrimitive(language))))
+    )
+
+    @Test
+    fun carriedAudioTakesTheSubtitleTheUsersRuleGivesIt() = runTest {
+        // e1 chose Spanish audio and left subtitles to the server; the target's English subtitles were picked for English.
+        val silent = e1.copy(mediaSources = listOf(e1.mediaSources.single().copy(defaultSubtitleStreamIndex = null)))
+        val recent = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Success(listOf(silent)))
+        val log = mutableListOf<String>()
+        assertEquals(
+            TrackCarry.Choice(audioIndex = 2, subtitleIndex = -1, subtitleComputed = true),
+            seriesTrackCarry("e2", recent, subtitleRules("Default", ""), target, 1, 3, log = { log += it })
+        )
+        assertTrue(log.single().endsWith("subtitle=-1 subtitle-by=server-rule"), log.single())
+        // "Always English" keeps English subtitles under Spanish audio: the target's own default already is that.
+        assertEquals(
+            TrackCarry.Choice(audioIndex = 2),
+            seriesTrackCarry("e2", recent, subtitleRules("Always", "eng"), target, 1, 3, log = {})
+        )
+    }
+
     @Test
     fun carriesTheLatestEpisodesChoiceGatedByTheUsersRememberSettings() = runTest {
         val log = mutableListOf<String>()
@@ -54,8 +76,10 @@ class SeriesTrackCarryTest {
             seriesTrackCarry("e2", recent, remember(audio = true, subtitles = true), target, 1, 3, log = { log += it })
         )
         assertTrue(log.single().contains("source=e1"))
+        // Subtitle memory off: e1's Off stays behind, but the target's subtitle default was worked out for English audio,
+        // so the server's rule (here Jellyfin's default mode: no flagged track, none) decides for the carried Spanish.
         assertEquals(
-            TrackCarry.Choice(audioIndex = 2),
+            TrackCarry.Choice(audioIndex = 2, subtitleIndex = -1, subtitleComputed = true),
             seriesTrackCarry("e2", recent, remember(audio = true, subtitles = false), target, 1, 3, log = {})
         )
         // An unanswered configuration read falls back to Jellyfin's defaults (both on).

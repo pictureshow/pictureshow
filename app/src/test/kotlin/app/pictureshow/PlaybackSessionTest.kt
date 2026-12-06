@@ -178,6 +178,27 @@ class PlaybackSessionTest {
     }
 
     @Test
+    fun aSubtitleWorkedOutByTheServersRuleIsNotReportedAsTheViewers() = runTest {
+        val gateway = Gateway().apply {
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3)))
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(sessionId = "session-two", subtitleIndex = 3)))
+        }
+        val session = PlaybackSession(gateway, Output(), backgroundScope, "en", trackCarry = { _, _, _ ->
+            TrackCarry.Choice(audioIndex = 1, subtitleIndex = -1, subtitleComputed = true)
+        })
+        session.start(0)
+        runCurrent()
+        assertEquals(1, gateway.requests[1].audioStreamIndex)
+        assertEquals(-1, gateway.requests[1].subtitleStreamIndex)
+        assertEquals(-1, session.state.value.subtitleIndex)
+        session.ready()
+        runCurrent()
+        // The carried audio is the viewer's; the subtitle the rule gave it plays like a default and is left out.
+        assertEquals(1, gateway.starts.single().audioStreamIndex)
+        assertEquals(null, gateway.starts.single().subtitleStreamIndex)
+    }
+
+    @Test
     fun failedCarryPlaysTheFirstAnswerAndBackDuringTheLookupOpensNothing() = runTest {
         val gateway = Gateway().apply {
             outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3)))

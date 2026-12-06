@@ -64,7 +64,8 @@ internal suspend fun seriesTrackCarry(
         audio,
         subtitle,
         settings?.rememberAudioSelections ?: true,
-        settings?.rememberSubtitleSelections ?: true
+        settings?.rememberSubtitleSelections ?: true,
+        settings?.let { TrackCarry.SubtitleRules(it.subtitleMode, it.subtitleLanguage) }
     )
     // Each source as id:audio/subtitle defaults, newest first, so a log shows which one spoke.
     val read = sources.joinToString(",") {
@@ -73,7 +74,8 @@ internal suspend fun seriesTrackCarry(
     log(
         "track-carry item=$itemId source=$read target=$audio/$subtitle " +
             "remember=${settings?.rememberAudioSelections ?: "default"}/${settings?.rememberSubtitleSelections ?: "default"} " +
-            "audio=${choice.audioIndex ?: "keep"} subtitle=${choice.subtitleIndex ?: "keep"}"
+            "audio=${choice.audioIndex ?: "keep"} subtitle=${choice.subtitleIndex ?: "keep"}" +
+            if (choice.subtitleComputed) " subtitle-by=server-rule" else ""
     )
     return choice
 }

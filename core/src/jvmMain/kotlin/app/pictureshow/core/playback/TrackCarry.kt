@@ -12,16 +12,24 @@ import app.pictureshow.core.MediaItem
  * the series' played episodes newer than the target, newest first, read user-scoped so their per-user default indices
  * include what the server remembered there. A choice carries as intent, never as an index: the language, plus forced
  * and hearing-impaired for subtitles, or subtitles Off. For each type the newest source that made a choice against
- * what the target would play decides; a source that offered no such alternative (a Japanese-only episode against an
- * English default) says nothing, and the walk goes on to the one before it. Subtitles Off always counts as a choice. A
- * subtitle track belongs to the audio it was read with, so it carries only onto audio of the same language. Same-language
- * differences (codec, channels, commentary) stay with the target's own default. No device store.
+ * what the target would play decides; a source that offered no such alternative (a Japanese-only episode) says nothing,
+ * and the walk goes on to the one before it. A subtitle choice, Off included, belongs to the audio it was made with, so
+ * it carries only onto audio of the same language. When the audio carries to another language, the target's own
+ * subtitle default (worked out by the server for its other audio) is replaced by Jellyfin's rule for the new audio.
+ * Same-language differences (codec, channels, commentary) stay with the target's own default. No device store.
  */
 object TrackCarry {
-    /** What to request instead of the target's own default; null keeps that type. A subtitle of -1 is Off. */
-    data class Choice(val audioIndex: Int? = null, val subtitleIndex: Int? = null) {
+    /**
+     * What to request instead of the target's own default; null keeps that type. A subtitle of -1 is Off.
+     * [subtitleComputed]: no episode spoke for subtitles, so [subtitleIndex] is the server's own rule applied to the
+     * carried audio. It plays like the target's default and is not reported as the viewer's choice.
+     */
+    data class Choice(val audioIndex: Int? = null, val subtitleIndex: Int? = null, val subtitleComputed: Boolean = false) {
         val changes: Boolean get() = audioIndex != null || subtitleIndex != null
     }
+
+    /** The user's SubtitleMode and SubtitleLanguagePreference, as Jellyfin's user configuration names them. */
+    data class SubtitleRules(val mode: String, val language: String)
 
     /**
      * [recent] is the series' episodes in the server's DatePlayed-descending order. The played ones newer than the
@@ -36,6 +44,7 @@ object TrackCarry {
     /**
      * [sources] newest first. [targetAudio]/[targetSubtitle] are the indices the target would open with. The user's
      * RememberAudioSelections/RememberSubtitleSelections gate each type, as they gate the server's own memory.
+     * [subtitleRules] null (the configuration did not arrive) keeps the target's subtitle default when the audio carries.
      */
     fun choose(
         sources: List<MediaSourceInfo>,
@@ -43,16 +52,25 @@ object TrackCarry {
         targetAudio: Int,
         targetSubtitle: Int,
         rememberAudio: Boolean,
-        rememberSubtitles: Boolean
+        rememberSubtitles: Boolean,
+        subtitleRules: SubtitleRules? = null
     ): Choice {
-        val audio = if (rememberAudio) walk(sources) { audioVerdict(it, target, targetAudio) } else null
+        val audio = if (rememberAudio) (walk(sources) { audioVerdict(it, target, targetAudio) } as? Decided)?.index else null
         val audioLanguage = stream(target, MediaStreamType.Audio, audio ?: targetAudio)?.let { StreamDefaults.language(it.language) }
-        val subtitle = if (rememberSubtitles) {
-            walk(sources) { subtitleVerdict(it, target, targetSubtitle, audioLanguage, audioCarried = audio != null) }
+        // Jellyfin works out the subtitle default for the item's own audio and ignores a requested audio index there,
+        // so once the audio changes language the client applies the server's rule for the new audio itself.
+        val baseline = if (audio != null && subtitleRules != null) serverSubtitle(target, subtitleRules, audioLanguage) else targetSubtitle
+        val verdict = if (rememberSubtitles) {
+            walk(sources) { subtitleVerdict(it, target, baseline, audioLanguage, staleTarget = audio != null && subtitleRules == null) }
         } else {
-            null
+            Silent
         }
-        return Choice(audio, subtitle)
+        val baselineChanged = !(baseline < 0 && targetSubtitle < 0) && baseline != targetSubtitle
+        return when {
+            verdict is Decided && verdict.index != null -> Choice(audio, verdict.index)
+            baselineChanged -> Choice(audio, baseline, subtitleComputed = verdict !is Decided)
+            else -> Choice(audio)
+        }
     }
 
     /** Silent: this source made no choice that bears on the target; ask the one before it. */
@@ -60,13 +78,8 @@ object TrackCarry {
     private data object Silent : Verdict
     private data class Decided(val index: Int?) : Verdict
 
-    private fun walk(sources: List<MediaSourceInfo>, verdict: (MediaSourceInfo) -> Verdict): Int? {
-        for (source in sources) {
-            val found = verdict(source)
-            if (found is Decided) return found.index
-        }
-        return null
-    }
+    private fun walk(sources: List<MediaSourceInfo>, verdict: (MediaSourceInfo) -> Verdict): Verdict =
+        sources.asSequence().map(verdict).firstOrNull { it is Decided } ?: Silent
 
     private sealed interface Intent
     private data object Off : Intent
@@ -86,6 +99,8 @@ object TrackCarry {
 
     private fun audioVerdict(source: MediaSourceInfo, target: MediaSourceInfo, targetAudio: Int): Verdict {
         val picked = source.defaultAudioStreamIndex?.let { stream(source, MediaStreamType.Audio, it) } ?: return Silent
+        // One language on offer is no choice at all: a Japanese-only episode says nothing about a dub watcher.
+        if (source.mediaStreams.filter { it.type == MediaStreamType.Audio }.map(::intent).distinct().size < 2) return Silent
         val wanted = intent(picked)
         val current = stream(target, MediaStreamType.Audio, targetAudio)?.let(::intent)
         if (current == wanted) return Decided(null)
@@ -101,22 +116,27 @@ object TrackCarry {
         target: MediaSourceInfo,
         targetSubtitle: Int,
         audioLanguage: String?,
-        audioCarried: Boolean
+        staleTarget: Boolean
     ): Verdict {
         // Only -1 is a remembered Off. A null default is the server's computed "none": the viewer chose nothing there,
         // and a client may still have shown a track of its own (system captions).
         val index = source.defaultSubtitleStreamIndex ?: return Silent
-        val current: Intent? = if (targetSubtitle < 0) Off else stream(target, MediaStreamType.Subtitle, targetSubtitle)?.let(::intent)
-        if (index < 0) return Decided(if (current == Off) null else -1)
-        val picked = stream(source, MediaStreamType.Subtitle, index) ?: return Silent
-        // A subtitle pick was made for the audio beside it; English subtitles chosen for Japanese audio say nothing
-        // about an English dub.
+        // A subtitle choice, Off included, was made for the audio beside it: English subtitles chosen for Japanese audio,
+        // or Off chosen for an English dub, say nothing about the other. An unknown language matches only unknown.
         val sourceAudio = source.defaultAudioStreamIndex?.let { stream(source, MediaStreamType.Audio, it) }
         if (sourceAudio?.let { StreamDefaults.language(it.language) } != audioLanguage) return Silent
+        val current: Intent? = if (targetSubtitle < 0) Off else stream(target, MediaStreamType.Subtitle, targetSubtitle)?.let(::intent)
+        if (index < 0) {
+            // Off on an episode without subtitles was no choice.
+            if (source.mediaStreams.none { it.type == MediaStreamType.Subtitle }) return Silent
+            return Decided(if (current == Off) null else -1)
+        }
+        // An index the episode no longer has says nothing.
+        val picked = stream(source, MediaStreamType.Subtitle, index) ?: return Silent
         val wanted = intent(picked)
         if (current == wanted) return Decided(null)
-        // The target's own subtitle default was computed for its own audio; once the audio carried it says nothing.
-        if (!audioCarried && current is Track && !offered(source, MediaStreamType.Subtitle, current)) return Silent
+        // A target default worked out for audio that no longer plays is no evidence either way.
+        if (!staleTarget && current is Track && !offered(source, MediaStreamType.Subtitle, current)) return Silent
         if (wanted.language == null) return Decided(null)
         return Decided(match(source, picked, target, MediaStreamType.Subtitle, wanted))
     }
@@ -136,4 +156,40 @@ object TrackCarry {
     }
 
     private fun same(a: String?, b: String?): Boolean = !a.isNullOrBlank() && a.equals(b, ignoreCase = true)
+
+    private val undefinedLanguages = setOf("und", "unknown", "undetermined", "mul", "zxx")
+
+    /**
+     * Jellyfin 12.0's subtitle default (MediaStreamSelector.GetDefaultSubtitleStreamIndex) for [target] played with
+     * audio in [audioLanguage]; -1 when it would show none. An empty preference matches any language. Languages compare
+     * after the same normalisation as the rest of the carry.
+     */
+    private fun serverSubtitle(target: MediaSourceInfo, rules: SubtitleRules, audioLanguage: String?): Int {
+        if (rules.mode == "None") return -1
+        val preferred = StreamDefaults.language(rules.language)
+        val isPreferred = { s: MediaStream -> preferred == null || StreamDefaults.language(s.language) == preferred }
+        val isUndefined = { s: MediaStream -> s.language.isNullOrBlank() || s.language.lowercase() in undefinedLanguages }
+        val sorted = target.mediaStreams.filter { it.type == MediaStreamType.Subtitle }.sortedWith(
+            compareBy<MediaStream>(
+                { !it.isExternal },
+                { !it.isDefault },
+                { !(!it.isForced && isPreferred(it)) },
+                { !(it.isForced && isPreferred(it)) },
+                { !(it.isForced && isUndefined(it)) },
+                { !it.isForced }
+            )
+        )
+        val onlyForced = {
+            sorted.filter { it.isForced && (isPreferred(it) || isUndefined(it)) }
+                .sortedWith(compareBy({ !isPreferred(it) }, { !isUndefined(it) }))
+                .firstOrNull()
+        }
+        val picked = when (rules.mode) {
+            "Smart" -> if (preferred == null || audioLanguage != preferred) sorted.firstOrNull(isPreferred) else onlyForced()
+            "Always" -> sorted.firstOrNull { !it.isForced && isPreferred(it) } ?: onlyForced()
+            "OnlyForced" -> onlyForced()
+            else -> sorted.firstOrNull { it.isExternal || it.isDefault || it.isForced }
+        }
+        return picked?.index ?: -1
+    }
 }
