@@ -3,6 +3,7 @@ package app.pictureshow
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -11,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -57,6 +61,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +79,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,7 +101,8 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PassthroughEncoding
-import app.pictureshow.core.serverLabel
+import app.pictureshow.core.serverDisplayName
+import app.pictureshow.core.serverHost
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -203,6 +211,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // The starting window carried the logo mark (values-v26); from here the window behind every page is plain navy.
+        window.setBackgroundDrawable(getColor(R.color.app_background).toDrawable())
     }
 
     override fun onStart() {
@@ -559,7 +569,7 @@ internal fun Pictureshow(
             }
         )
     ) {
-        composable("waiting") { Page("Pictureshow") { Text("Loading…") } }
+        composable("waiting") { StartupMark() }
         composable("servers") {
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
@@ -577,7 +587,7 @@ internal fun Pictureshow(
             ServerDiscoveryPage(modifier = discoveryFocus.container) {
                 Text("Choose a server on your network, or enter an address.")
                 remembered.forEachIndexed { index, server ->
-                    val named = state.snapshot.serverLabel(server)
+                    val named = state.snapshot.serverDisplayName(server) ?: serverHost(server.url)
                     val label = if (server == state.snapshot.lastServer) "Sign in to $named" else "$named · remembered"
                     Action(label, initial = index == 0 && state.snapshot.lastServer != null) {
                         nav.navigate(serverRoute("login", server)) {
@@ -656,6 +666,8 @@ internal fun Pictureshow(
             SignInCompletion(screen.selected, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             var returnFocus by rememberSaveable { mutableStateOf<String?>(SignOutFocus.take()) }
             var removalOpenerLabel by rememberSaveable { mutableStateOf<String?>(null) }
+            // AUTH-20: the picker and its Manage profiles page share this route, so removal focus returns stay here.
+            var manage by rememberSaveable { mutableStateOf(false) }
             var returningFromRemoval by rememberSaveable { mutableStateOf(false) }
             var removeKey by rememberSaveable { mutableStateOf<String?>(null) }
             var removeServerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -690,17 +702,16 @@ internal fun Pictureshow(
                         // While committing, hardware Back must not expose controls from the parent page.
                         BackHandler(enabled = screen.busy) { }
                         val description = if (removingAccount != null) {
-                            "This removes ${removingAccount.user.name} on " +
-                                "${state.snapshot.serverLabel(removingAccount.server)} from this TV."
+                            "This removes ${removingAccount.user.name}${onServer(state.snapshot, removingAccount.server)} from this TV."
                         } else {
                             requireNotNull(removingServer)
                             val count = state.snapshot.accounts.count {
                                 it.server.id == removingServer.id && it.server.url == removingServer.url
                             }
                             if (count == 0) {
-                                "This removes ${state.snapshot.serverLabel(removingServer)} from this TV."
+                                "This removes ${serverPhrase(state.snapshot, removingServer)} from this TV."
                             } else {
-                                "This removes ${state.snapshot.serverLabel(removingServer)} and $count remembered " +
+                                "This removes ${serverPhrase(state.snapshot, removingServer)} and $count remembered " +
                                     "${if (count == 1) "account" else "accounts"} from this TV."
                             }
                         }
@@ -745,44 +756,102 @@ internal fun Pictureshow(
                         }
                     }
                 }
+            } else if (!manage) {
+                androidx.compose.runtime.key("picker") {
+                    // AUTH-20: who is watching. Removal and other servers' sign-ins live in Manage profiles.
+                    val servers = state.snapshot.rememberedServers.distinctBy { it.id to it.url }
+                    val severalServers = servers.distinctBy { it.id }.size > 1
+                    val offerSignedOutServer = state.snapshot.currentAccount == null && state.snapshot.lastServer != null
+                    val initialAccount = state.snapshot.currentAccount ?: state.snapshot.accounts.firstOrNull()
+                    val tiles = state.snapshot.accounts.map { account ->
+                        val serverName = state.snapshot.serverDisplayName(account.server)
+                        ProfileTile(
+                            key = account.key,
+                            name = account.user.name,
+                            server = serverName.takeIf { severalServers },
+                            status = accountCardStatus(account),
+                            account = account,
+                            spoken = account.user.name + serverName?.let { " on $it" }.orEmpty() +
+                                accountCardStatus(account)?.let { " · $it" }.orEmpty()
+                        )
+                    }
+                    val initialKey = returnFocus ?: when {
+                        offerSignedOutServer || initialAccount == null -> "add-user"
+                        else -> initialAccount.key
+                    }
+                    WhoIsWatchingPage(
+                        tiles = tiles,
+                        serverName = servers.singleOrNull()?.let { state.snapshot.serverDisplayName(it) },
+                        initialKey = initialKey,
+                        enabled = !screen.busy,
+                        message = screen.error,
+                        onPick = { tile ->
+                            val account = tile.account
+                            // A card with no session opens sign-in with its name filled; selecting it first
+                            // would make it current and show the expired-session warning (AUTH-10).
+                            if (account.expired || account.signedOut) {
+                                returnFocus = account.key
+                                nav.navigate(serverRoute("login", account.server) + "&username=${Uri.encode(account.user.name)}") {
+                                    launchSingleTop = true
+                                }
+                            } else if (profilePinOnSwitch(pinStore, account.key, state.snapshot.currentKey)) {
+                                returnFocus = account.key
+                                pinFor = account
+                            } else {
+                                vm.select(account.key)
+                            }
+                        },
+                        onManageProfile = { tile ->
+                            returnFocus = "remove:${tile.key}"
+                            manage = true
+                        },
+                        onAddUser = {
+                            returnFocus = "add-user"
+                            // Add a viewer where this TV is: the server just signed out of, else the current one, else
+                            // the only one. Another server's sign-in is under Switch server or Manage profiles.
+                            val target = if (offerSignedOutServer) {
+                                state.snapshot.lastServer
+                            } else {
+                                state.snapshot.currentAccount?.server ?: servers.singleOrNull()
+                            }
+                            if (target != null) {
+                                nav.navigate(serverRoute("login", target)) { launchSingleTop = true }
+                            } else {
+                                nav.navigate("servers") { launchSingleTop = true }
+                            }
+                        },
+                        onSwitchServer = {
+                            returnFocus = "servers"
+                            nav.navigate("servers") { launchSingleTop = true }
+                        },
+                        onManage = {
+                            returnFocus = null
+                            manage = true
+                        }
+                    )
+                }
             } else {
-                androidx.compose.runtime.key("chooser") {
+                androidx.compose.runtime.key("manage") {
+                    BackHandler(enabled = !screen.busy) {
+                        returnFocus = "manage"
+                        manage = false
+                    }
                     ConfirmationFocus(
                         removalOpenerLabel.takeIf { returningFromRemoval },
                         onRestored = { returningFromRemoval = false }
                     ) {
-                        Page("Who’s watching?") {
+                        Page("Manage profiles") {
                             val offerSignedOutServer = state.snapshot.currentAccount == null && state.snapshot.lastServer != null
-                            val initialAccount = state.snapshot.currentAccount ?: state.snapshot.accounts.firstOrNull()
-                            state.snapshot.accounts.forEach { account ->
+                            state.snapshot.accounts.forEachIndexed { index, account ->
+                                val label = "Remove ${account.user.name}${onServer(state.snapshot, account.server)}"
                                 Action(
-                                    "${account.user.name} on ${state.snapshot.serverLabel(account.server)}" +
-                                        accountCardStatus(account)?.let { " · $it" }.orEmpty(),
-                                    initial = returnFocus == account.key ||
-                                        (returnFocus == null && !offerSignedOutServer && account.key == initialAccount?.key),
-                                    enabled = !screen.busy
-                                ) {
-                                    // A card with no session opens sign-in with its name filled; selecting it first
-                                    // would make it current and show the expired-session warning (AUTH-10).
-                                    if (account.expired || account.signedOut) {
-                                        returnFocus = account.key
-                                        nav.navigate(serverRoute("login", account.server) + "&username=${Uri.encode(account.user.name)}") {
-                                            launchSingleTop = true
-                                        }
-                                    } else if (profilePinOnSwitch(pinStore, account.key, state.snapshot.currentKey)) {
-                                        returnFocus = account.key
-                                        pinFor = account
-                                    } else {
-                                        vm.select(account.key)
-                                    }
-                                }
-                                Action(
-                                    "Remove ${account.user.name} on ${state.snapshot.serverLabel(account.server)}",
-                                    initial = returnFocus == "remove:${account.key}",
+                                    label,
+                                    initial = returnFocus == "remove:${account.key}" ||
+                                        (returnFocus == null && !offerSignedOutServer && index == 0),
                                     enabled = !screen.busy
                                 ) {
                                     returnFocus = "remove:${account.key}"
-                                    removalOpenerLabel = "Remove ${account.user.name} on ${state.snapshot.serverLabel(account.server)}"
+                                    removalOpenerLabel = label
                                     removeKey = account.key
                                 }
                             }
@@ -790,20 +859,24 @@ internal fun Pictureshow(
                             state.snapshot.rememberedServers.forEachIndexed { index, server ->
                                 val identity = "server:${server.id}:${server.url}"
                                 Action(
-                                    "Sign in another user on ${state.snapshot.serverLabel(server)}",
-                                    initial = returnFocus == identity || (returnFocus == null && offerSignedOutServer && index == 0),
+                                    "Sign in another user${onServer(state.snapshot, server)}",
+                                    initial = returnFocus == identity ||
+                                        (returnFocus == null && (offerSignedOutServer || state.snapshot.accounts.isEmpty()) && index == 0),
                                     enabled = !screen.busy
                                 ) {
                                     returnFocus = identity
                                     nav.navigate(serverRoute("login", server)) { launchSingleTop = true }
                                 }
+                                val removeLabel = state.snapshot.serverDisplayName(server)
+                                    ?.let { "Remove server $it" }
+                                    ?: "Remove this server"
                                 Action(
-                                    "Remove server ${state.snapshot.serverLabel(server)}",
+                                    removeLabel,
                                     initial = returnFocus == "remove:$identity",
                                     enabled = !screen.busy
                                 ) {
                                     returnFocus = "remove:$identity"
-                                    removalOpenerLabel = "Remove server ${state.snapshot.serverLabel(server)}"
+                                    removalOpenerLabel = removeLabel
                                     removeServerId = server.id
                                     removeServerUrl = server.url
                                 }
@@ -816,6 +889,10 @@ internal fun Pictureshow(
                             ) {
                                 returnFocus = "add"
                                 nav.navigate("servers") { launchSingleTop = true }
+                            }
+                            Action("Done", enabled = !screen.busy) {
+                                returnFocus = "manage"
+                                manage = false
                             }
                         }
                     }
@@ -852,7 +929,7 @@ internal fun Pictureshow(
                     it.user.name == entry.arguments?.getString("username")
             } == true
             BackHandler(enabled = nav.previousBackStackEntry == null) { leaveLogin(nav) }
-            Page("Sign in to ${state.snapshot.serverLabel(server)}") {
+            Page("Sign in to ${state.snapshot.serverDisplayName(server) ?: "Jellyfin"}") {
                 // Sign in again after Sign out (AUTH-10): the saved name is filled, so Password is where the viewer starts.
                 val knownUser = state.snapshot.accounts.any {
                     it.signedOut &&
@@ -912,7 +989,7 @@ internal fun Pictureshow(
             // Leaving the sign-in flow clears the owner and cancels polling.
             LaunchedEffect(vm) { vm.start() }
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
-            Page("Quick Connect · ${state.snapshot.serverLabel(server)}") {
+            Page("Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")) {
                 Text(androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv))
                 screen.code?.let { code -> QuickConnectCode(code) }
                 if (screen.renewed) StatusLine("The previous code is no longer valid. Enter this new code.")
@@ -968,7 +1045,7 @@ internal fun Pictureshow(
                             }
                         ),
                         profileState.account.copy(server = account.server),
-                        serverLabel = state.snapshot.serverLabel(account.server),
+                        serverLabel = state.snapshot.serverDisplayName(account.server),
                         onOpen = { nav.navigate(itemRoute(it)) },
                         onRetry = {
                             profile.verify()
@@ -1053,8 +1130,14 @@ internal fun Pictureshow(
                     onSupport = { nav.navigate("supporter") },
                     onSyncPlay = sync::show,
                     supportedPassthrough = supportedPassthrough,
-                    account = SettingsAccount(profileState.account.user.name, state.snapshot.serverLabel(account.server)),
+                    account = SettingsAccount(
+                        profileState.account.user.name,
+                        state.snapshot.serverDisplayName(account.server),
+                        account.server.url,
+                        account.server.version
+                    ),
                     onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
+                    onSwitchServer = { nav.navigate("servers") { launchSingleTop = true } },
                     onSignOut = profile::signOut,
                     signingOut = profileState.busy,
                     separateNextUp = separateNextUp.first,
@@ -1317,7 +1400,7 @@ internal fun Page(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val restoring = LocalRestoringConfirmationFocus.current
-    Box(modifier.fillMaxSize().background(Color(0xFF10131C)).padding(horizontal = 48.dp, vertical = 32.dp)) {
+    Box(modifier.fillMaxSize().background(AppBackground).padding(horizontal = 48.dp, vertical = 32.dp)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(scroll).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1522,4 +1605,32 @@ internal fun RemoteField(
         )
     }
     LaunchedEffect(Unit) { if (initial) focus.requestFocus() }
+}
+
+/** " on <server>" for a viewer-facing label, or nothing when the server has no name worth showing (SHELL-01). */
+internal fun onServer(snapshot: app.pictureshow.core.AccountSnapshot, server: Server): String =
+    snapshot.serverDisplayName(server)?.let { " on $it" }.orEmpty()
+
+/** A server in a sentence: its display name, or "this server" (SHELL-01: the address is not a name). */
+internal fun serverPhrase(snapshot: app.pictureshow.core.AccountSnapshot, server: Server): String =
+    snapshot.serverDisplayName(server) ?: "this server"
+
+/**
+ * What shows while saved sign-ins load: the same navy and centred mark as the starting window, so a cold start reads as
+ * one splash rather than a splash, then a blank page with "Loading…". The mark is an API 26 vector; older TVs get navy.
+ */
+@Composable
+private fun StartupMark() {
+    Box(
+        Modifier.fillMaxSize().background(AppBackground).semantics { contentDescription = "Pictureshow is loading" },
+        contentAlignment = Alignment.Center
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Image(
+                painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.size(160.dp).testTag("startup:mark")
+            )
+        }
+    }
 }

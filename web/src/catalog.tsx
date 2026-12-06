@@ -571,8 +571,9 @@ async function loadHome(client: Jellyfin) {
         rows: [
             { key: "resume", title: "Continue watching", items: resume.Items },
             { key: "next", title: "Next up", items: next.Items },
-            { key: "libraries", title: "Libraries", items: views.Items },
+            // HOME-27: Latest rows come before Libraries.
             ...latest,
+            { key: "libraries", title: "Libraries", items: views.Items },
         ].filter((row) => row.items.length),
         errors,
     };
@@ -2974,6 +2975,21 @@ export function Search({ client, navigate, onError }: Props) {
         !!data || queryText.length < 2,
     );
     const firstDown = useRef(false);
+    // #104: Enter before the results arrive keeps focus in the query and hands it to the first result once that
+    // query's results render; blurring at once dropped focus to the page background.
+    const pendingResultFocus = useRef<string | null>(null);
+    useEffect(() => {
+        const pending = pendingResultFocus.current;
+        if (pending === null || data?.query !== pending) return;
+        pendingResultFocus.current = null;
+        const frame = requestAnimationFrame(() => {
+            const card = document.querySelector<HTMLElement>(
+                ".catalog-search .catalog-card",
+            );
+            if (card && document.activeElement === field.current) card.focus();
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [data]);
     return (
         <div className="catalog-page catalog-search" ref={ref}>
             <h1>Search</h1>
@@ -2982,12 +2998,14 @@ export function Search({ client, navigate, onError }: Props) {
                 onSubmit={(event) => {
                     event.preventDefault();
                     saveRecent(text);
-                    field.current?.blur();
-                    document
-                        .querySelector<HTMLElement>(
-                            ".catalog-search .catalog-card",
-                        )
-                        ?.focus();
+                    const card = document.querySelector<HTMLElement>(
+                        ".catalog-search .catalog-card",
+                    );
+                    if (card && data?.query === queryText && !busy) {
+                        card.focus();
+                    } else if (queryText.length >= 2) {
+                        pendingResultFocus.current = queryText;
+                    }
                 }}
             >
                 <label htmlFor="catalog-search-field">
@@ -3006,7 +3024,10 @@ export function Search({ client, navigate, onError }: Props) {
                         value={text}
                         // Typing replaces the last query instead of appending to it.
                         onFocus={(event) => event.currentTarget.select()}
-                        onChange={(event) => setText(event.target.value)}
+                        onChange={(event) => {
+                            pendingResultFocus.current = null;
+                            setText(event.target.value);
+                        }}
                         onKeyDown={(event) => {
                             if (event.key === "ArrowDown") {
                                 event.preventDefault();

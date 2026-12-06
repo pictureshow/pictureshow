@@ -58,6 +58,9 @@ class HomeHeroVectorsTest {
                     }
                 }
                 "hero-summary" -> heroSummary(item())?.let(::JsonPrimitive) ?: JsonNull
+                "home-hero-summary" -> homeHeroSummary(item())?.let(::JsonPrimitive) ?: JsonNull
+                "home-hero-shows-facts" ->
+                    JsonPrimitive(homeHeroShowsFacts(item(), input.getValue("nowEpochMillis").jsonPrimitive.long))
                 "blurhash" -> {
                     val hash = input.getValue("hash").jsonPrimitive.content
                     val width = input.getValue("width").jsonPrimitive.int

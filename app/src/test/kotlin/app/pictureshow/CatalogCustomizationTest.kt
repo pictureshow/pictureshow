@@ -441,7 +441,7 @@ class CatalogCustomizationTest {
         row.assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(
-                listOf("nextup", "libraries", "latest:library-1", "latest:library-2", "latest:library-3", "latest:library-4", "resume"),
+                listOf("nextup") + (1..5).map { "latest:library-$it" } + "resume",
                 preferences.order.take(7)
             )
         }

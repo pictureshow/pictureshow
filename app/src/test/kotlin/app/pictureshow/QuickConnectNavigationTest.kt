@@ -354,8 +354,8 @@ class QuickConnectNavigationTest {
         waitForText("Viewer")
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("Sign in another user on Screen room")
-        compose.onNodeWithText("Sign in another user on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        waitForText("Who’s watching?")
+        compose.onNodeWithContentDescription("Add user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()

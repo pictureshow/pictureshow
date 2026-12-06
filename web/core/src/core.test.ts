@@ -186,7 +186,7 @@ it("home keeps meaningful view order and omits empty rows", () => {
         assembleHome(views, [movie], [], { tv: [movie], movies: [] }).map(
             (r) => r.key,
         ),
-    ).toEqual(["resume", "libraries", "latest:tv"]);
+    ).toEqual(["resume", "latest:tv", "libraries"]);
 });
 it("direct play requires known browser-decodable container and both codecs", () => {
     expect(canDirect(source, () => true)).toBe(true);

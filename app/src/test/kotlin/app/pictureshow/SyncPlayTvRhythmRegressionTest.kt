@@ -67,7 +67,6 @@ class SyncPlayTvRhythmRegressionTest {
     private var surface = 0
     private var border = 0
     private var onSurface = 0
-    private var onSurfaceVariant = 0
     private var bodyLarge = TextStyle.Default
     private var titleSmall = TextStyle.Default
     private var window = IntSize.Zero
@@ -108,7 +107,6 @@ class SyncPlayTvRhythmRegressionTest {
                 surface = MaterialTheme.colorScheme.surface.toArgb()
                 border = MaterialTheme.colorScheme.borderVariant.toArgb()
                 onSurface = MaterialTheme.colorScheme.onSurface.toArgb()
-                onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
                 bodyLarge = MaterialTheme.typography.bodyLarge
                 titleSmall = MaterialTheme.typography.titleSmall
                 window = LocalWindowInfo.current.containerSize
@@ -284,14 +282,14 @@ class SyncPlayTvRhythmRegressionTest {
         assertEquals("bodyLarge", c.token("settingTypography"))
         assertEquals("onSurface", c.token("settingInk"))
         assertEquals("titleSmall", c.token("sectionTypography"))
-        assertEquals("onSurfaceVariant", c.token("sectionInk"))
+        assertEquals("accent", c.token("sectionInk"))
         val repeat = layout(text(R.string.sync_repeat)).layoutInput.style
         val row = layout(compose.onNodeWithTag("tv-settings:label:${compose.activity.getString(R.string.sync_shuffle)}", true))
             .layoutInput.style
         val groupNode = text(R.string.sync_group_playback)
         val group = layout(groupNode).layoutInput.style
         assertEquals(titleSmall.fontSize, group.fontSize, "Use the actual production section heading as the hierarchy reference")
-        assertEquals(onSurfaceVariant, group.color.toArgb(), "The actual section retains its quieter foreground")
+        assertEquals(AppAccent.toArgb(), group.color.toArgb(), "The actual section keeps the one TV section-header ink (leg 199)")
         assertTrue(groupNode.fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
         assertFalse(text(R.string.sync_repeat).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
         assertEquals(bodyLarge.fontSize, row.fontSize, "The actual sibling row uses the TV setting-title scale")

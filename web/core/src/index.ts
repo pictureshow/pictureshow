@@ -362,9 +362,6 @@ export function assembleHome(
         ...(next.length
             ? [{ key: "nextup", title: "Next up", items: next }]
             : []),
-        ...(views.length
-            ? [{ key: "libraries", title: "Libraries", items: views }]
-            : []),
         ...views
             .filter(
                 (v) =>
@@ -376,6 +373,10 @@ export function assembleHome(
                 title: "Latest in " + v.Name,
                 items: latest[v.Id],
             })),
+        // HOME-27: Latest rows come before Libraries.
+        ...(views.length
+            ? [{ key: "libraries", title: "Libraries", items: views }]
+            : []),
     ];
 }
 export type Decision = {

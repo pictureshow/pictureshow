@@ -258,7 +258,7 @@ class DesktopControllerTest {
             val dir = directory()
             DesktopController(dir).use { c ->
                 c.login(f)
-                assertEquals(listOf("libraries", "latest:library"), c.state.value.homeRows.map { it.key })
+                assertEquals(listOf("latest:library", "libraries"), c.state.value.homeRows.map { it.key })
                 c.back(); c.await { it.route == DesktopRoute.Home && !it.busy }
                 assertNotNull(c.state.value.account)
                 assertTrue(File(dir, "accounts.json").readText().contains("Viewer"))

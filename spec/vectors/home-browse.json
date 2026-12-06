@@ -759,15 +759,15 @@
       },
       "expected": [
         {
-          "key": "libraries",
-          "ids": [
-            "a"
-          ]
-        },
-        {
           "key": "latest:b",
           "ids": [
             "unplayed"
+          ]
+        },
+        {
+          "key": "libraries",
+          "ids": [
+            "a"
           ]
         }
       ]
@@ -809,13 +809,6 @@
       },
       "expected": [
         {
-          "key": "libraries",
-          "ids": [
-            "b",
-            "a"
-          ]
-        },
-        {
           "key": "latest:b",
           "ids": [
             "played",
@@ -826,6 +819,13 @@
           "key": "latest:a",
           "ids": [
             "series"
+          ]
+        },
+        {
+          "key": "libraries",
+          "ids": [
+            "b",
+            "a"
           ]
         }
       ]

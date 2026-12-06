@@ -83,7 +83,7 @@
         "settingTypography": "bodyLarge",
         "settingInk": "onSurface",
         "sectionTypography": "titleSmall",
-        "sectionInk": "onSurfaceVariant",
+        "sectionInk": "accent",
         "commands": 0
       }
     }

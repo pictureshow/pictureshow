@@ -60,6 +60,8 @@ const spec =
     fileURLToPath(new URL("../../../spec", import.meta.url));
 // Frozen by the Android reference and owed by this runner: visible as todos, never as passes.
 const pendingPortSuites = new Set([
+    // SHELL-01 server display names on profile screens (Android leg 199 Part N): web port owed.
+    "shell",
     // HOME-20..23 TV hero art, facts and BlurHash (Android leg 188): web port owed.
     "home-hero",
     // CAT-02a card badge, progress and caption; BROWSE-08 library tabs (Android leg 196 Part J): web port owed.

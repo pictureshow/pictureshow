@@ -163,7 +163,7 @@ final class ClientTests: XCTestCase {
             }
         }
         let content = try await client.homeContent(account: account)
-        XCTAssertEqual(content.rows.map(\.id), ["nextup", "libraries", "latest:library"])
+        XCTAssertEqual(content.rows.map(\.id), ["nextup", "latest:library", "libraries"])
         XCTAssertEqual(content.warnings.count, 1); XCTAssertTrue(content.warnings[0].hasPrefix("Continue watching:"))
     }
     func testStopEncodingOnlyTouchesThisAccountsDeviceAndPlaySession() async throws {

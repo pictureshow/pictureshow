@@ -113,6 +113,8 @@ class ReferenceParityVectorsTest {
                         "seerr",
                         // HomeHeroVectorsTest executes HOME-20..23.
                         "home-hero",
+                        // ShellVectorsTest executes SHELL-01 server display names.
+                        "shell",
                         // DetailActionsVectorsTest executes CAT-05/06 TV detail action order.
                         "detail-actions",
                         // SeekPreviewsVectorsTest executes SET-24 seek previews.

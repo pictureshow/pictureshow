@@ -269,8 +269,10 @@ internal fun TvSettingsSectionHeader(title: String, modifier: Modifier = Modifie
             Modifier.tvSettingsContentBounds(visual).semantics {
                 heading()
             },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.titleSmall
+            // One style for every group header (leg 199): an accent label, so a header never reads as a row.
+            color = AppAccent,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
         )
         supportingText?.let {
             Text(
@@ -763,11 +765,13 @@ internal fun TvSettingsList(
     minimalFocusScroll: Boolean = false,
     scrollState: ScrollState? = null,
     contentTopPadding: androidx.compose.ui.unit.Dp = 12.dp,
+    /** What the list sits on, so its edge fades match: the raised sheet colour in a panel, the page colour on a page. */
+    fill: Color = MaterialTheme.colorScheme.surface,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val rememberedScroll = rememberScrollState()
     val scroll = scrollState ?: rememberedScroll
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = fill
     val density = LocalDensity.current
     val topClearance = with(density) { 40.dp.toPx() }
     val fullBottomFade = with(density) { 40.dp.toPx() }

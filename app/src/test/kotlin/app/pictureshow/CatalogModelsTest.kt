@@ -79,7 +79,7 @@ class CatalogModelsTest {
         service.latestItems = mapOf("movies" to ok(listOf(movie)), "shows" to ok(listOf(MediaItem("series", type = "Series"))))
         val vm = own(CatalogHomeViewModel(account, session))
         advanceUntilIdle()
-        assertEquals(listOf("libraries", "latest:shows", "latest:movies"), vm.state.value.rows.map { it.key })
+        assertEquals(listOf("latest:shows", "latest:movies", "libraries"), vm.state.value.rows.map { it.key })
         assertEquals(listOf("shows", "movies"), service.latestCalls)
         assertFalse(vm.state.value.loading)
     }
@@ -92,7 +92,7 @@ class CatalogModelsTest {
         service.latestItems = mapOf("movies" to ok(listOf(movie)))
         val vm = own(CatalogHomeViewModel(account, session))
         advanceUntilIdle()
-        assertEquals(listOf("watching", "libraries", "latest:movies"), vm.state.value.rows.map { it.key })
+        assertEquals(listOf("watching", "latest:movies", "libraries"), vm.state.value.rows.map { it.key })
         assertNotNull(vm.state.value.error)
         service.resumeItems = ok(ItemPage(listOf(movie)))
         vm.reload()

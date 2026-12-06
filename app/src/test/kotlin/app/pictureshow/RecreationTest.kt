@@ -154,7 +154,13 @@ class RecreationTest {
     }
 
     private fun click(label: String) {
-        compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        // Who's watching profiles (AUTH-20) are round avatars: their name is the spoken description, not text.
+        val node = if (compose.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription(label)
+        } else {
+            compose.onNodeWithText(label)
+        }
+        node.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
     }
 
@@ -257,7 +263,7 @@ class RecreationTest {
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         waitFor("Who’s watching?")
-        click("Add a server")
+        click("Switch server")
         waitFor("Find your Jellyfin server")
         compose.onNodeWithContentDescription("Server address").assertIsFocused()
         compose.onNodeWithText("Screen room · remembered").assertExists()
@@ -270,8 +276,9 @@ class RecreationTest {
         launch(signedIn = true, activityRecreation = true)
         compose.runOnIdle { runBlocking { accounts.removeAccount(account.key) } }
         waitFor("Who’s watching?")
-        compose.onNodeWithText("Viewer on Other server").assertExists()
-        compose.onNodeWithText("Sign in another user on Screen room").assertIsFocused()
+        compose.onNodeWithContentDescription("Viewer on Other server").assertExists()
+        // AUTH-20: Add user signs in again on the server just signed out of.
+        compose.onNodeWithContentDescription("Add user").assertIsFocused()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         waitFor("Sign in to Screen room")
         compose.onNodeWithContentDescription("Username").assertExists()

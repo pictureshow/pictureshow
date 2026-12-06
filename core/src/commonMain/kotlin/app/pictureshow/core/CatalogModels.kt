@@ -138,7 +138,10 @@ data class HomeRow(
     val libraryNames: Map<String, String> = emptyMap()
 )
 
-/** Server view order is meaningful; unavailable or empty sections do not remove other rows. */
+/**
+ * Server view order is meaningful; unavailable or empty sections do not remove other rows. HOME-27: the Latest rows come
+ * before Libraries, so content starts right under the hero (the libraries are also in the TV rail).
+ */
 fun assembleHome(
     views: List<MediaItem>,
     resume: List<MediaItem>,
@@ -147,11 +150,11 @@ fun assembleHome(
 ): List<HomeRow> = buildList {
     if (resume.isNotEmpty()) add(HomeRow("resume", "Continue watching", resume, wide = true))
     if (nextUp.isNotEmpty()) add(HomeRow("nextup", "Next up", nextUp, wide = true))
-    if (views.isNotEmpty()) add(HomeRow("libraries", "Libraries", views, library = true))
     views.filter { it.collectionType in listOf("movies", "tvshows") }.forEach { view ->
         val items = latest[view.id].orEmpty()
         if (items.isNotEmpty()) add(HomeRow("latest:${view.id}", "Latest in ${view.name}", items))
     }
+    if (views.isNotEmpty()) add(HomeRow("libraries", "Libraries", views, library = true))
 }
 
 fun resumeLabel(ticks: Long): String {
