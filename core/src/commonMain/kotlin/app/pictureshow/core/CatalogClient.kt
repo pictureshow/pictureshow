@@ -156,13 +156,13 @@ internal class CatalogClient(private val client: HttpClient, private val identit
     override suspend fun resume(account: Account): ClientResult<ItemPage> = request(
         account,
         "UserItems/Resume",
-        mapOf("mediaTypes" to "Video", "limit" to "24", "fields" to CARD_FIELDS)
+        mapOf("mediaTypes" to "Video", "limit" to "24", "fields" to RESUME_CARD_FIELDS)
     )
 
     override suspend fun libraryResume(account: Account, parentId: String): ClientResult<ItemPage> = request(
         account,
         "UserItems/Resume",
-        mapOf("parentId" to parentId, "mediaTypes" to "Video", "limit" to "20", "fields" to CARD_FIELDS)
+        mapOf("parentId" to parentId, "mediaTypes" to "Video", "limit" to "20", "fields" to RESUME_CARD_FIELDS)
     )
 
     override suspend fun nextUp(account: Account, seriesId: String?): ClientResult<ItemPage> = request(
@@ -283,7 +283,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
     override suspend fun episodes(account: Account, seriesId: String, seasonId: String): ClientResult<ItemPage> = request(
         account,
         "Shows/${seriesId.encodeURLPathPart()}/Episodes",
-        mapOf("seasonId" to seasonId, "fields" to CARD_FIELDS)
+        mapOf("seasonId" to seasonId, "fields" to RESUME_CARD_FIELDS)
     )
 
     override suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData> = request(
@@ -375,6 +375,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
 
     private companion object {
         const val CARD_FIELDS = "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount"
+        const val RESUME_CARD_FIELDS = "$CARD_FIELDS,Trickplay"
         const val SORT_NAME_LIMIT = 10000
     }
 }

@@ -747,6 +747,7 @@ fun CatalogHome(
                                                         // A library's name sits inside its tile's top edge, so a row peeking at the
                                                         // bottom of the first screen still says what it is (T-15).
                                                         nameInArtwork = row.library,
+                                                        showResumeFrame = row.key == "resume",
                                                         onClick = {
                                                             select(rowIndex, itemIndex)
                                                             onOpen(item)
@@ -3369,17 +3370,17 @@ fun CatalogDetail(
                             onDetails = if (playsEpisodes) onOpen else null,
                             heading = !(seasonPage && section == "episodes"),
                             cardWidth = if (seasonPage && section == "episodes") SeasonStripCardWidth else null,
-                            artworkOverlays = if (section == "chapters" && item != null && chapterFrame != null) {
+                            showResumeFrames = playsEpisodes,
+                            artworkOverlays = if (section == "chapters" && item != null) {
                                 { card ->
                                     chapters.firstOrNull { it.chapterItemId() == card.id }
-                                        ?.takeIf { chapterArtworkUrl(state.account, item, it).isEmpty() }
-                                        ?.let { chapter -> ChapterFrame(item, chapter, chapterFrame) }
+                                        ?.let { chapter -> ChapterCardArt(state.account, item, chapter, chapterFrame) }
                                 }
                             } else {
                                 null
                             },
                             artworkUrls = if (section == "chapters" && item != null) {
-                                chapters.associate { it.chapterItemId() to chapterArtworkUrl(state.account, item, it) }
+                                chapters.associate { it.chapterItemId() to "" }
                             } else {
                                 discoveryRow?.entries?.mapNotNull { entry -> entry.artworkUrl?.let { entry.card.id to it } }
                                     ?.toMap()?.takeIf { it.isNotEmpty() }
@@ -4334,7 +4335,9 @@ private fun DetailRow(
     /** Art from outside the server by card id; "" draws the card's named tint (CAT-30a). */
     artworkUrls: Map<String, String>? = null,
     /** Drawn over a card's art, by card (a chapter's trickplay frame, CAT-33). */
-    artworkOverlays: (@Composable BoxScope.(MediaItem) -> Unit)? = null
+    artworkOverlays: (@Composable BoxScope.(MediaItem) -> Unit)? = null,
+    /** CAT-02c: show the trickplay frame at each in-progress episode's resume point on the strip. */
+    showResumeFrames: Boolean = false
 ) {
     Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (heading) CatalogHeading(title, large = false)
@@ -4406,6 +4409,8 @@ private fun DetailRow(
                                 subtitle = subtitles?.get(item.id),
                                 announceSubtitle = subtitles != null,
                                 artworkUrl = artworkUrls?.get(item.id),
+                                showArtPlaceholder = section != "chapters",
+                                showResumeFrame = showResumeFrames,
                                 artworkOverlay = if (section == "trailers") {
                                     { TrailerPlayMark() }
                                 } else if (artworkOverlays != null) {
@@ -4484,7 +4489,11 @@ internal fun CatalogCard(
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
     artworkUrl: String? = null,
     /** False draws the art alone (search while typing); the card still announces its whole name and state. */
-    showText: Boolean = true
+    showText: Boolean = true,
+    /** False skips CatalogArtwork's icon placeholder when a custom fallback tile (CAT-33 chapters) owns it. */
+    showArtPlaceholder: Boolean = true,
+    /** CAT-02c: fade in the trickplay frame at the viewer's resume point over the ordinary art. */
+    showResumeFrame: Boolean = false
 ) {
     // Read only inside drawWithContent so moving focus never recomposes the card subtree.
     val focusState = remember { mutableStateOf(false) }
@@ -4608,7 +4617,16 @@ internal fun CatalogCard(
                             }
                         }
                 ) {
-                    CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), placeholderName = !nameInArtwork, artworkUrl = artworkUrl)
+                    CatalogArtwork(
+                        item,
+                        account,
+                        wide,
+                        Modifier.fillMaxSize(),
+                        showPlaceholder = showArtPlaceholder,
+                        placeholderName = !nameInArtwork,
+                        artworkUrl = artworkUrl
+                    )
+                    if (showResumeFrame) ResumeFrameOverlay(item)
                     if (nameInArtwork) {
                         Text(
                             item.name,

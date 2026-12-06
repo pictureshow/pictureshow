@@ -100,6 +100,22 @@ class BrowseCardsVectorsTest {
                 )
             }
 
+            "resume-trickplay" -> {
+                val target = resumeTrickplayTarget(item(), input["preferredWidth"]?.jsonPrimitive?.intOrNull ?: 320)
+                if (target == null) {
+                    buildJsonObject { put("target", JsonNull) }
+                } else {
+                    buildJsonObject {
+                        put("sourceId", target.sourceId)
+                        put("width", target.tile.info.width)
+                        put("sheet", target.tile.sheet)
+                        put("column", target.tile.column)
+                        put("row", target.tile.row)
+                        put("positionMs", target.positionMs)
+                    }
+                }
+            }
+
             else -> error("Unknown operation $operation")
         }
     }

@@ -534,6 +534,22 @@ internal fun Pictureshow(
     val musicBarShown = tvShowsMusicBar(musicState.visible, tvRoute)
     val syncStayShown = tvShowsSyncStay(tvRoute)
     var musicBarHeight by remember { mutableIntStateOf(0) }
+    val cardFrameHttp: io.ktor.client.HttpClient = koinInject()
+    val cardFrameIdentities: DeviceIdentityStore = koinInject()
+    val cardFrameContext = LocalContext.current
+    val activeAccount = state.snapshot.currentAccount?.takeIf { !it.expired }
+    val cardFrames = remember(activeAccount?.key, activeAccount?.accessToken) {
+        activeAccount?.let { account ->
+            CardFrames(cardFrameHttp, account) {
+                ClientIdentity(
+                    deviceDisplayName(cardFrameContext),
+                    account.deviceId?.takeIf(String::isNotBlank) ?: cardFrameIdentities.getOrCreate(),
+                    BuildConfig.VERSION_NAME
+                )
+            }
+        }
+    }
+    DisposableEffect(cardFrames) { onDispose { cardFrames?.close() } }
     NavHost(
         navController = nav,
         startDestination = "waiting",
@@ -1061,46 +1077,48 @@ internal fun Pictureshow(
                     val watchDownloads = rememberHomeDownloadsOffer(screen, account.key) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) }
                     val seerrConnected = rememberSeerrConnection(account.key) != null
                     if (editing) HomeCustomization(screen, account, catalogService, vm::customize) { editing = false }
-                    CatalogHome(
-                        screen.copy(
-                            busy = profileState.busy,
-                            error = screen.error ?: profileState.error,
-                            rows = if (destination ==
-                                "libraries"
-                            ) {
-                                listOf(app.pictureshow.core.HomeRow("libraries", "Libraries", screen.libraries, library = true))
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        CatalogHome(
+                            screen.copy(
+                                busy = profileState.busy,
+                                error = screen.error ?: profileState.error,
+                                rows = if (destination ==
+                                    "libraries"
+                                ) {
+                                    listOf(app.pictureshow.core.HomeRow("libraries", "Libraries", screen.libraries, library = true))
+                                } else {
+                                    screen.rows
+                                }
+                            ),
+                            profileState.account.copy(server = account.server),
+                            serverLabel = state.snapshot.serverDisplayName(account.server),
+                            onOpen = { nav.navigate(itemRoute(it)) },
+                            onRetry = {
+                                profile.verify()
+                                vm.reload()
+                            },
+                            onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
+                            onSignOut = profile::signOut,
+                            onSearch = { nav.navigate(searchRoute()) },
+                            onResume = vm::resumed,
+                            onSettings = { nav.navigate("settings") },
+                            onCustomize = {
+                                if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
+                                    vm.customizationOpened()
+                                    editing = true
+                                }
+                            },
+                            onLiveTv = { nav.navigate("live-tv") },
+                            onFavorites = { nav.navigate("favorites") },
+                            onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
+                            onWatchDownloads = watchDownloads,
+                            onRequests = if (seerrConnected) {
+                                { nav.navigate(SEERR_ROUTE) }
                             } else {
-                                screen.rows
+                                null
                             }
-                        ),
-                        profileState.account.copy(server = account.server),
-                        serverLabel = state.snapshot.serverDisplayName(account.server),
-                        onOpen = { nav.navigate(itemRoute(it)) },
-                        onRetry = {
-                            profile.verify()
-                            vm.reload()
-                        },
-                        onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
-                        onSignOut = profile::signOut,
-                        onSearch = { nav.navigate(searchRoute()) },
-                        onResume = vm::resumed,
-                        onSettings = { nav.navigate("settings") },
-                        onCustomize = {
-                            if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
-                                vm.customizationOpened()
-                                editing = true
-                            }
-                        },
-                        onLiveTv = { nav.navigate("live-tv") },
-                        onFavorites = { nav.navigate("favorites") },
-                        onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
-                        onWatchDownloads = watchDownloads,
-                        onRequests = if (seerrConnected) {
-                            { nav.navigate(SEERR_ROUTE) }
-                        } else {
-                            null
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -1322,19 +1340,21 @@ internal fun Pictureshow(
                         ) ||
                     item.type in listOf("CollectionFolder", "BoxSet", "Folder")
                 ) {
-                    TvLibraryPage(
-                        account,
-                        item,
-                        entry.arguments?.getString("genre"),
-                        catalog,
-                        catalogService,
-                        onOpen = { opened, screen ->
-                            val photo = opened.type == "Photo"
-                            nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
-                        },
-                        onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
-                        onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) }
-                    )
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        TvLibraryPage(
+                            account,
+                            item,
+                            entry.arguments?.getString("genre"),
+                            catalog,
+                            catalogService,
+                            onOpen = { opened, screen ->
+                                val photo = opened.type == "Photo"
+                                nav.navigate(if (photo) photoRoute(opened, screen.sortBy, screen.descending) else itemRoute(opened))
+                            },
+                            onOpenGenre = { genre -> nav.navigate(genreRoute(item, genre)) },
+                            onShufflePlay = { playable -> nav.navigate(playerRoute(playable, false)) }
+                        )
+                    }
                 } else {
                     val vm: CatalogDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                     val screen by vm.state.collectAsStateWithLifecycle()
@@ -1362,35 +1382,37 @@ internal fun Pictureshow(
                             awaitCancellation()
                         }
                     }
-                    CatalogDetail(
-                        screen,
-                        { nav.navigate(itemRoute(it)) },
-                        vm::season,
-                        vm::played,
-                        vm::favorite,
-                        vm::reload,
-                        onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
-                        onFocusRestored = { target, focused -> exitHandoff?.finish(entry.id, target, focused) },
-                        onPendingAction = { action -> exitHandoff?.accessibleSelect(entry.id, action) ?: false },
-                        onPendingFocus = { exitHandoff?.accessibleFocus(entry.id) },
-                        onPendingQueueNeeded = {
-                            if (nav.currentBackStackEntry?.id == entry.id) exitHandoff?.prepare(entry.id)
-                        },
-                        onPendingControlsReady = { exitHandoff?.live(entry.id, it) },
-                        onPendingQueueExpired = { exitHandoff?.expired(entry.id) == true },
-                        onPlayedRequest = vm::playedRequested,
-                        origin = item,
-                        recordingContext = entry.arguments?.getBoolean("liveRecording") == true,
-                        onDownload = { shown, season, seasonName ->
-                            offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
-                        },
-                        discovery = discoveryRows(screen.item ?: item, discovery),
-                        onDiscovery = { chosen -> openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) } },
-                        onSubtitleDownload = { subtitleTarget = it },
-                        onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
-                        onEpisodeShown = vm::episodeShown,
-                        chapterFrame = chapterFrames::frame
-                    )
+                    CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        CatalogDetail(
+                            screen,
+                            { nav.navigate(itemRoute(it)) },
+                            vm::season,
+                            vm::played,
+                            vm::favorite,
+                            vm::reload,
+                            onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
+                            onFocusRestored = { target, focused -> exitHandoff?.finish(entry.id, target, focused) },
+                            onPendingAction = { action -> exitHandoff?.accessibleSelect(entry.id, action) ?: false },
+                            onPendingFocus = { exitHandoff?.accessibleFocus(entry.id) },
+                            onPendingQueueNeeded = {
+                                if (nav.currentBackStackEntry?.id == entry.id) exitHandoff?.prepare(entry.id)
+                            },
+                            onPendingControlsReady = { exitHandoff?.live(entry.id, it) },
+                            onPendingQueueExpired = { exitHandoff?.expired(entry.id) == true },
+                            onPlayedRequest = vm::playedRequested,
+                            origin = item,
+                            recordingContext = entry.arguments?.getBoolean("liveRecording") == true,
+                            onDownload = { shown, season, seasonName ->
+                                offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
+                            },
+                            discovery = discoveryRows(screen.item ?: item, discovery),
+                            onDiscovery = { chosen -> openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) } },
+                            onSubtitleDownload = { subtitleTarget = it },
+                            onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
+                            onEpisodeShown = vm::episodeShown,
+                            chapterFrame = chapterFrames::frame
+                        )
+                    }
                     subtitleTarget?.let { target ->
                         TvSubtitleDownloadDialog(account, target) { subtitleTarget = null }
                     }

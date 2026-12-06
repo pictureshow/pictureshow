@@ -108,3 +108,22 @@ fun libraryTabCount(heldAny: Boolean, total: Int, settled: Boolean): Int? = if (
  * two entries; [available] is `letterJump(names, "").available`.
  */
 fun letterRailShown(sortBy: String, available: List<String>): Boolean = sortBy == "SortName" && available.size >= 2
+
+/**
+ * CAT-02c: the trickplay tile at a title's resume point, for Continue watching cards and the Season strip.
+ * Null when the title has no resume position, is watched, has no trickplay metadata, or has ambiguous
+ * multi-version trickplay without a key matching [MediaItem.id]. Executed by `browse-cards.json` (`resume-trickplay`).
+ */
+data class ResumeTrickplayTarget(val sourceId: String, val tile: TrickplayTile, val positionMs: Long)
+
+fun resumeTrickplayTarget(item: MediaItem, preferredWidth: Int = 320): ResumeTrickplayTarget? {
+    if (item.isEmptyContainer || item.isWatched) return null
+    val positionMs = item.userData.playbackPositionTicks / 10_000L
+    if (positionMs <= 0L) return null
+    val sourceId = item.trickplay.keys.firstOrNull { it == item.id }
+        ?: item.trickplay.keys.singleOrNull()
+        ?: return null
+    val info = chooseTrickplay(item, sourceId, preferredWidth) ?: return null
+    val tile = trickplayTile(info, positionMs) ?: return null
+    return ResumeTrickplayTarget(sourceId, tile, positionMs)
+}

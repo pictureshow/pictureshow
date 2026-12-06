@@ -3,6 +3,8 @@
  */
 package app.pictureshow
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -44,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,7 +62,9 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ChapterCard
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.chapterFallbackBackdrop
 import app.pictureshow.core.chooseTrickplay
+import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.trickplayTile
 import coil3.compose.AsyncImage
 import io.ktor.client.HttpClient
@@ -264,20 +271,108 @@ internal val SeasonStripCardWidth = 192.dp
 
 /**
  * CAT-33: a chapter the server has no still of shows the title's own trickplay frame a moment into the chapter (its very
- * first frame is often the fade from black), filling the card over its quiet tile once it has loaded.
+ * first frame is often the fade from black), fading in over its quiet tile once it has loaded.
  */
 @Composable
 internal fun BoxScope.ChapterFrame(title: MediaItem, chapter: ChapterCard, frame: suspend (MediaItem, Long) -> ImageBitmap?) {
     val image by produceState<ImageBitmap?>(null, title.id, chapter.startTicks) {
         value = frame(title, chapter.startTicks / 10_000 + CHAPTER_FRAME_LEAD_MS)
     }
+    val alpha by animateFloatAsState(
+        targetValue = if (image != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "chapter-frame"
+    )
     image?.let {
         Image(
             it,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            alpha = alpha,
             modifier = Modifier.matchParentSize().testTag("chapter:frame")
         )
+    }
+}
+
+/**
+ * CAT-33: quiet fallback tile for a chapter with no server still and no trickplay (and underneath while art loads).
+ * Made from the title's own backdrop (dimmed with a scrim) and the chapter's timestamp — never a folder or file glyph.
+ */
+@Composable
+internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem, chapter: ChapterCard) {
+    val backdropUrl = remember(account.server.url, title.id, title.backdropImageTags, title.parentBackdropItemId, title.parentBackdropImageTags) {
+        chapterFallbackBackdrop(title)?.let { ref -> imageRefUrl(account.server, ref, 480, quality = 80) }
+    }
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF1D2333), Color(0xFF121622))))
+            .testTag("chapter:quiet-tile"),
+        contentAlignment = Alignment.Center
+    ) {
+        if (backdropUrl != null) {
+            AsyncImage(
+                model = backdropUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.42f,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0x66101420), Color(0xB3101420))))
+            )
+        }
+        Box(
+            Modifier
+                .background(Color(0x99101420), RoundedCornerShape(6.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                chapter.start,
+                color = DetailCreditText,
+                style = MaterialTheme.typography.titleSmall.copy(shadow = DetailTextShadow),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * CAT-33: three-tier chapter card artwork: chapter image, else trickplay frame at chapter start, else quiet tile made
+ * from the title's own backdrop with the chapter's time. Never shows a folder or file glyph.
+ */
+@Composable
+internal fun BoxScope.ChapterCardArt(
+    account: Account,
+    title: MediaItem,
+    chapter: ChapterCard,
+    chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)?
+) {
+    ChapterFallbackTile(account, title, chapter)
+    val chapterUrl = remember(account.server.url, title.id, chapter.index, title.chapters) {
+        chapterArtworkUrl(account, title, chapter)
+    }
+    if (chapterUrl.isNotEmpty()) {
+        var loaded by remember(chapterUrl) { mutableStateOf(false) }
+        val alpha by animateFloatAsState(
+            targetValue = if (loaded) 1f else 0f,
+            animationSpec = tween(durationMillis = 200),
+            label = "chapter-still"
+        )
+        AsyncImage(
+            model = chapterUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alpha = alpha,
+            onSuccess = { loaded = true },
+            onError = { loaded = false },
+            modifier = Modifier.matchParentSize().testTag("chapter:still")
+        )
+    } else if (chapterFrame != null) {
+        ChapterFrame(title, chapter, chapterFrame)
     }
 }
 

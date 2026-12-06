@@ -51,6 +51,38 @@ fun trailerThumbnailUrl(url: String): String? = youTubeVideoId(url)?.let { "http
 /** A chapter card's words (CAT-33): its name ("Chapter 3" when the file has none) and where it starts ("1:02:03"). */
 data class ChapterCard(val index: Int, val name: String, val start: String, val startTicks: Long)
 
+/**
+ * CAT-33: how a chapter card gets its picture.
+ * 1. [ChapterImage] — the server's chapter still (`Chapter.imageTag`).
+ * 2. [Trickplay] — the title's trickplay frame at the chapter's start, fading in over the quiet tile.
+ * 3. [QuietTile] — a quiet tile made from the title's own backdrop with the chapter's start time; never a folder or file glyph.
+ * Executed by `detail-family.json` (`chapter-art-source`).
+ */
+enum class ChapterArtSource { ChapterImage, Trickplay, QuietTile }
+
+fun chapterArtSource(title: MediaItem, chapterIndex: Int): ChapterArtSource {
+    val chapter = title.chapters.getOrNull(chapterIndex) ?: return ChapterArtSource.QuietTile
+    if (!chapter.imageTag.isNullOrBlank()) return ChapterArtSource.ChapterImage
+    val sourceId = title.trickplay.keys.firstOrNull { it == title.id } ?: title.trickplay.keys.singleOrNull()
+    val info = sourceId?.let { chooseTrickplay(title, it, 320) }
+    if (info != null && trickplayTile(info, chapter.startMs) != null) return ChapterArtSource.Trickplay
+    return ChapterArtSource.QuietTile
+}
+
+/**
+ * CAT-33: the title's own backdrop (or parent backdrop) behind a quiet chapter fallback tile, or null when none exists.
+ * Executed by `detail-family.json` (`chapter-fallback-backdrop`).
+ */
+fun chapterFallbackBackdrop(title: MediaItem): ImageRef? {
+    title.backdropImageTags.firstOrNull()?.takeIf(String::isNotBlank)?.let {
+        return ImageRef(title.id, "Backdrop", it)
+    }
+    val parentId = title.parentBackdropItemId?.takeIf(String::isNotBlank)
+    val parentTag = title.parentBackdropImageTags.firstOrNull()?.takeIf(String::isNotBlank)
+    if (parentId != null && parentTag != null) return ImageRef(parentId, "Backdrop", parentTag)
+    return null
+}
+
 /** CAT-33: the Chapters row, in file order; empty when a title has fewer than two (one chapter is the whole title). */
 fun chapterCards(chapters: List<Chapter>): List<ChapterCard> {
     if (chapters.size < 2) return emptyList()

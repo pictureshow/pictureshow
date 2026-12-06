@@ -570,6 +570,7 @@ private fun RecommendedLibraryContent(
                                         account = account,
                                         wide = row.wide,
                                         width = if (row.wide) 224.dp else 124.dp,
+                                        showResumeFrame = row.key == "rec:resume",
                                         onClick = { onOpen(item) },
                                         modifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
                                             .testTag("recommended:${row.key}:${item.id}")
