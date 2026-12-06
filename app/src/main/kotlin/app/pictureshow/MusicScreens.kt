@@ -339,12 +339,7 @@ private fun TvRetry(message: String?, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun TvMusicCard(
-    item: MediaItem,
-    account: Account,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
+private fun TvMusicCard(item: MediaItem, account: Account, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val ring = if (focused) Modifier.border(CardRingWidth, Color.White, CardArtShape) else Modifier
     Surface(

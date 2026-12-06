@@ -61,17 +61,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** State for the top-level Favorites destination (View 26). */
-data class FavoritesState(
-    val rows: List<HomeRow> = emptyList(),
-    val loading: Boolean = true,
-    val error: String? = null
-)
+data class FavoritesState(val rows: List<HomeRow> = emptyList(), val loading: Boolean = true, val error: String? = null)
 
 /** Loads the signed-in viewer's favorite movies, shows, episodes and people, refreshing on return and mutations. */
-class FavoritesViewModel(
-    val account: Account,
-    private val session: CatalogSession
-) : ViewModel() {
+class FavoritesViewModel(val account: Account, private val session: CatalogSession) : ViewModel() {
     private val mutableState = MutableStateFlow(FavoritesState())
     val state = mutableState.asStateFlow()
     private var job: Job? = null
@@ -153,22 +146,14 @@ class FavoritesViewModel(
 
 /** View 26: Favorites destination opened from the TV navigation rail. */
 @Composable
-internal fun TvFavoritesScreen(
-    vm: FavoritesViewModel,
-    onOpen: (MediaItem) -> Unit
-) {
+internal fun TvFavoritesScreen(vm: FavoritesViewModel, onOpen: (MediaItem) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.resumed() }
     TvFavoritesContent(vm.account, state, onOpen, vm::retry)
 }
 
 @Composable
-internal fun TvFavoritesContent(
-    account: Account,
-    state: FavoritesState,
-    onOpen: (MediaItem) -> Unit,
-    onRetry: () -> Unit
-) {
+internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen: (MediaItem) -> Unit, onRetry: () -> Unit) {
     var heroCandidate by remember { mutableStateOf<MediaItem?>(null) }
     var heroItem by remember { mutableStateOf<MediaItem?>(null) }
     LaunchedEffect(heroCandidate) {
@@ -234,15 +219,15 @@ internal fun TvFavoritesContent(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(if (compactHero) 96.dp else 164.dp)
-                                .padding(horizontal = 48.dp, vertical = 8.dp),
+                                .height(if (compactHero) 88.dp else 136.dp)
+                                .padding(horizontal = 48.dp, vertical = 4.dp),
                             contentAlignment = Alignment.BottomStart
                         ) {
                             HeroTitleBlock(
                                 item = heroShown,
                                 account = account,
                                 summaryLines = if (compactHero) 0 else 2,
-                                logoHeight = if (compactHero) 44.dp else 56.dp,
+                                logoHeight = if (compactHero) 40.dp else 48.dp,
                                 subtitle = heroSubtitle(heroShown),
                                 compact = compactHero,
                                 modifier = Modifier.widthIn(max = 560.dp)
@@ -251,11 +236,11 @@ internal fun TvFavoritesContent(
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     row.title,
                                     style = MaterialTheme.typography.titleLarge,
@@ -263,7 +248,7 @@ internal fun TvFavoritesContent(
                                 )
                                 LazyRow(
                                     state = rememberLazyListState(),
-                                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+                                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
                                     itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
@@ -271,7 +256,7 @@ internal fun TvFavoritesContent(
                                             item = item,
                                             account = account,
                                             wide = row.wide,
-                                            width = if (row.wide) 240.dp else 144.dp,
+                                            width = if (row.wide) 224.dp else 124.dp,
                                             onClick = { onOpen(item) },
                                             modifier = (
                                                 if (rowIndex == 0 && itemIndex == 0) Modifier.focusRequester(firstFocus) else Modifier

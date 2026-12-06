@@ -1014,7 +1014,9 @@ fun CatalogGrid(
     /** View 07: landscape 16:9 tiles (e.g. Genres tab), four across on 1080p TV. */
     wideCards: Boolean = false,
     /** BROWSE-06 / FEEDBACK #103: Shuffle action for Movies libraries and Collections. */
-    onShuffle: (() -> Unit)? = null
+    onShuffle: (() -> Unit)? = null,
+    /** Keep focus in the caller's tab bar instead of jumping to the first card while browsing tabs. */
+    suppressInitialFocus: Boolean = false
 ) {
     var selectedId by rememberSaveable { mutableStateOf("") }
     var restored by remember { mutableStateOf(false) }
@@ -1319,11 +1321,12 @@ fun CatalogGrid(
                                         if (hasDirection) stateDescription = sortDirectionLabel(state.descending)
                                     }
                                 ) {
-                                    SortChipContent(
-                                        sortName,
-                                        if (!hasDirection) null else if (state.descending) "arrow-down" else "arrow-up",
-                                        leading = "sort"
-                                    )
+                                    val sortArrow = when {
+                                        !hasDirection -> null
+                                        state.descending -> "arrow-down"
+                                        else -> "arrow-up"
+                                    }
+                                    SortChipContent(sortName, sortArrow, leading = "sort")
                                 }
                                 if (onFilters != null) {
                                     // A funnel, and the number of filters on when there are any; the words are its spoken name.
@@ -1539,7 +1542,11 @@ fun CatalogGrid(
             restored = true
         }
     }
-    LaunchedEffect(state.items.map(MediaItem::id), state.loading, retryFocusRequest) {
+    LaunchedEffect(state.items.map(MediaItem::id), state.loading, retryFocusRequest, suppressInitialFocus) {
+        if (suppressInitialFocus) {
+            restored = true
+            return@LaunchedEffect
+        }
         if (!state.loading && !restored) {
             withFrameNanos { }
             val focused = if (state.items.isNotEmpty()) {

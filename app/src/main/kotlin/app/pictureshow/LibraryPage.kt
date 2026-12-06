@@ -115,18 +115,11 @@ class GenreGridViewModel(val account: Account, private val library: MediaItem, p
 private const val GENRE_CAP = 600
 
 /** State for the Movies / TV Shows Recommended tab (View 04 / BROWSE-08). */
-data class RecommendedLibraryState(
-    val rows: List<HomeRow> = emptyList(),
-    val loading: Boolean = true,
-    val error: String? = null
-)
+data class RecommendedLibraryState(val rows: List<HomeRow> = emptyList(), val loading: Boolean = true, val error: String? = null)
 
 /** Loads library-scoped Continue watching, Next up (for TV), Recently added, Recently released and Top rated shelves. */
-class RecommendedLibraryViewModel(
-    val account: Account,
-    private val library: MediaItem,
-    private val session: CatalogSession
-) : ViewModel() {
+class RecommendedLibraryViewModel(val account: Account, private val library: MediaItem, private val session: CatalogSession) :
+    ViewModel() {
     private val mutableState = MutableStateFlow(RecommendedLibraryState())
     val state = mutableState.asStateFlow()
     private var job: Job? = null
@@ -371,7 +364,8 @@ internal fun TabbedLibrary(
                 onRetry = recommended::retry
             )
         } else {
-            val canShuffle = tab == LibraryTab.LIBRARY && onShufflePlay != null &&
+            val canShuffle = tab == LibraryTab.LIBRARY &&
+                onShufflePlay != null &&
                 collectionPlayScope(library.type, library.collectionType) != null
             Box(Modifier.fillMaxSize().padding(top = if (tabs.isNotEmpty()) LibraryTabBarReserve else 0.dp)) {
                 CatalogGrid(
@@ -389,7 +383,8 @@ internal fun TabbedLibrary(
                     onJumpDone = { active?.jumpDone() },
                     contentKey = tab,
                     wideCards = tab == LibraryTab.GENRES,
-                    onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay!!) }) else null
+                    onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay) }) else null,
+                    suppressInitialFocus = tabBarHasFocus
                 )
             }
         }
@@ -461,8 +456,8 @@ private fun RecommendedLibraryContent(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(if (compactHero) 104.dp else 188.dp)
-                    .padding(start = 48.dp, end = 48.dp, top = 8.dp),
+                    .height(if (compactHero) 96.dp else 148.dp)
+                    .padding(start = 48.dp, end = 48.dp, top = 4.dp),
                 contentAlignment = Alignment.BottomStart
             ) {
                 if (heroShown != null) {
@@ -470,7 +465,7 @@ private fun RecommendedLibraryContent(
                         item = heroShown,
                         account = account,
                         summaryLines = if (compactHero) 0 else 2,
-                        logoHeight = if (compactHero) 48.dp else 64.dp,
+                        logoHeight = if (compactHero) 44.dp else 52.dp,
                         subtitle = heroSubtitle(heroShown),
                         compact = compactHero,
                         modifier = Modifier.widthIn(max = 560.dp)
@@ -499,11 +494,11 @@ private fun RecommendedLibraryContent(
                 }
                 else -> LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 row.title,
                                 style = MaterialTheme.typography.titleLarge,
@@ -512,7 +507,7 @@ private fun RecommendedLibraryContent(
                             val rowState = rememberLazyListState()
                             LazyRow(
                                 state = rowState,
-                                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
@@ -521,7 +516,7 @@ private fun RecommendedLibraryContent(
                                         item = item,
                                         account = account,
                                         wide = row.wide,
-                                        width = if (row.wide) 240.dp else 144.dp,
+                                        width = if (row.wide) 224.dp else 124.dp,
                                         onClick = { onOpen(item) },
                                         modifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
                                             .testTag("recommended:${row.key}:${item.id}")
@@ -568,6 +563,6 @@ private fun LibraryGrid(
         onClearFilters = { vm.filter(LibraryFilters()) },
         onJump = vm::jump,
         onJumpDone = vm::jumpDone,
-        onShuffle = if (canShuffle) ({ vm.shufflePlay(onShufflePlay!!) }) else null
+        onShuffle = if (canShuffle) ({ vm.shufflePlay(onShufflePlay) }) else null
     )
 }

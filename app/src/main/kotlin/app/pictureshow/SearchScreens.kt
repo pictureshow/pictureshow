@@ -22,13 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -303,6 +303,7 @@ fun SearchScreen(
             ) {
                 // View 15: a clean TV pill search bar with leading search icon and trailing clear action.
                 val pillShape = RoundedCornerShape(50)
+                val clearFocus = remember { FocusRequester() }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InterceptPlatformTextInput(interceptor = { request, next -> next.startInputMethod(searchInputRequest(request)) }) {
                         BasicTextField(
@@ -391,6 +392,17 @@ fun SearchScreen(
                                             true
                                         }
 
+                                        it.key == Key.DirectionRight &&
+                                            fieldValue.text.isNotEmpty() &&
+                                            (!editing || fieldValue.selection.end >= fieldValue.text.length) -> {
+                                            if (it.type == KeyEventType.KeyDown) {
+                                                editing = false
+                                                keyboard?.hide()
+                                                clearFocus.requestFocus()
+                                            }
+                                            true
+                                        }
+
                                         navigation.handle(it) { down() } -> true
 
                                         else -> false
@@ -423,7 +435,7 @@ fun SearchScreen(
                                 focusedContainerColor = Color(0xFFF1F3F8),
                                 focusedContentColor = Color(0xFF10131C)
                             ),
-                            modifier = Modifier.size(44.dp).testTag("search:clear-query").semantics {
+                            modifier = Modifier.focusRequester(clearFocus).size(44.dp).testTag("search:clear-query").semantics {
                                 contentDescription = "Clear search"
                             }
                         ) {

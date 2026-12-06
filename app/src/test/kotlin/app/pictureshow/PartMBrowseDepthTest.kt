@@ -144,14 +144,7 @@ class PartMBrowseDepthTest {
         }
         val store = accounts()
         val vm = MusicLibraryViewModel(account, MediaItem("m", "Music", "CollectionFolder", collectionType = "music"), music, store)
-        val host = MusicHost(
-            music,
-            store,
-            object : TextPersistence {
-                override suspend fun read(): String? = null
-                override suspend fun write(value: String) = Unit
-            }
-        )
+        val host = inertMusicHost(store)
         compose.setContent {
             PictureshowTheme {
                 TvMusicLibrary(vm, host) { _, _ -> }
