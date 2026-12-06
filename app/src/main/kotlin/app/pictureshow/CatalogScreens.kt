@@ -152,6 +152,7 @@ import app.pictureshow.core.gridHoldRelease
 import app.pictureshow.core.gridPositionLabel
 import app.pictureshow.core.gridStripDetail
 import app.pictureshow.core.gridVerticalMove
+import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
 import app.pictureshow.core.imageUrl
 import app.pictureshow.core.isEmptyContainer
@@ -591,7 +592,8 @@ fun CatalogHome(
                             subtitle = subtitle,
                             compact = largeType,
                             summary = homeHeroSummary(heroShown),
-                            titleMaxLines = 1
+                            titleMaxLines = 1,
+                            showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis())
                         )
                     } else {
                         CatalogHeading("Pictureshow")

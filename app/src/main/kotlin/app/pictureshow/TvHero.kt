@@ -229,7 +229,9 @@ internal fun HeroTitleBlock(
     /** The line under the facts; Home passes homeHeroSummary, which falls back to genres (HOME-28). */
     summary: String? = heroSummary(item),
     /** How many lines a title without a logo may take; Home keeps one so the summary is never pushed out. */
-    titleMaxLines: Int = 2
+    titleMaxLines: Int = 2,
+    /** False hides the facts line (Home: a bare "TV-14" with nothing else, HOME-28). */
+    showFacts: Boolean = true
 ) {
     val facts = remember(item, nowEpochMillis / 60_000) { heroFacts(item, nowEpochMillis) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,7 +240,7 @@ internal fun HeroTitleBlock(
             Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val line = heroFactsLine(facts)
-        if (line.isNotEmpty() || facts.endsAtEpochMillis != null) {
+        if (showFacts && (line.isNotEmpty() || facts.endsAtEpochMillis != null)) {
             Text(
                 listOfNotNull(line.takeIf(String::isNotEmpty), facts.endsAtEpochMillis?.let { endsAtLabel(it) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,

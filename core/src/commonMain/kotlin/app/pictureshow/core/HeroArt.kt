@@ -94,6 +94,14 @@ fun heroSummary(item: MediaItem): String? = item.overview?.let(::summaryWithoutL
  * HOME-28: TV Home's hero line under the facts. The summary when there is one; else up to three genres ("Comedy · Drama"),
  * so an item without an overview (a video channel, a fresh episode) still says what it is; else nothing.
  */
+fun homeHeroShowsFacts(item: MediaItem, nowEpochMillis: Long): Boolean = heroFacts(item, nowEpochMillis).let {
+    // HOME-28: a facts line that would be only a parental rating ("TV-14" under a channel's name) says nothing a
+    // viewer chose this for; with no summary either, the hero shows the name alone.
+    val bareRating = it.officialRating != null && it.episodeCode == null && it.year == null && it.runtime == null &&
+        it.communityRating == null && it.endsAtEpochMillis == null
+    !bareRating || homeHeroSummary(item) != null
+}
+
 fun homeHeroSummary(item: MediaItem): String? = heroSummary(item)
     ?: item.genres.map(String::trim).filter(String::isNotEmpty).distinct().take(3).joinToString(" · ").takeIf(String::isNotEmpty)
 

@@ -557,6 +557,47 @@
         }
       },
       "expected": null
+    },
+    {
+      "id": "home-hero-shows-facts-hides-a-bare-rating",
+      "operation": "home-hero-shows-facts",
+      "input": {
+        "nowEpochMillis": 0,
+        "item": {
+          "Id": "x",
+          "Type": "Folder",
+          "OfficialRating": "TV-14"
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "home-hero-shows-facts-keeps-a-rating-beside-a-summary",
+      "operation": "home-hero-shows-facts",
+      "input": {
+        "nowEpochMillis": 0,
+        "item": {
+          "Id": "x",
+          "Type": "Folder",
+          "OfficialRating": "TV-14",
+          "Overview": "Science videos."
+        }
+      },
+      "expected": true
+    },
+    {
+      "id": "home-hero-shows-facts-keeps-a-rating-with-a-year",
+      "operation": "home-hero-shows-facts",
+      "input": {
+        "nowEpochMillis": 0,
+        "item": {
+          "Id": "x",
+          "Type": "Movie",
+          "OfficialRating": "PG",
+          "ProductionYear": 2004
+        }
+      },
+      "expected": true
     }
   ]
 }

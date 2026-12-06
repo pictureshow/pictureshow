@@ -614,6 +614,24 @@ test("R3-9/12: headings follow input modality and delayed search leaves focus in
     await expect(field).toBeFocused();
 });
 
+test("#104: Search Enter before results arrive hands focus to the first result, never the page", async ({
+    page,
+}) => {
+    await fixture(page);
+    await signIn(page);
+    await expect(page.locator(".catalog-card").first()).toBeVisible();
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    await nav.getByRole("button", { name: "Search", exact: true }).click();
+    const field = page.locator("#catalog-search-field");
+    await field.fill("picture");
+    // Inside the 300 ms debounce: no result exists yet.
+    await page.keyboard.press("Enter");
+    await expect(page.locator("body")).not.toBeFocused();
+    await expect(
+        page.locator(".catalog-search .catalog-card").first(),
+    ).toBeFocused();
+});
+
 test("R3-3: More supports keyboard volume and focuses each nested tool before returning to its keyboard opener", async ({
     page,
 }) => {
