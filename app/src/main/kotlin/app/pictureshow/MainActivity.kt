@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StartupProbe.mark("activity:onCreate")
         if (BuildConfig.DEBUG) {
             detailTimingSink = { phase, fields ->
                 PlaybackDiagnostics.write("detail-timing phase=$phase uptime=${android.os.SystemClock.uptimeMillis()} $fields")
@@ -214,6 +215,7 @@ class MainActivity : ComponentActivity() {
         }
         // The starting window carried the logo mark (values-v26); from here the window behind every page is plain navy.
         window.setBackgroundDrawable(getColor(R.color.app_background).toDrawable())
+        StartupProbe.mark("activity:onCreate-end")
     }
 
     override fun onStart() {
@@ -441,6 +443,7 @@ internal fun Pictureshow(
                 (context.applicationContext as? PictureshowApplication)?.refreshWatchNext()
             }
         }
+    if (!state.loading) StartupProbe.first("accounts:loaded")
     if (state.loading) {
         Page("Pictureshow") { Text("Loading saved accounts…") }
         return
@@ -471,7 +474,9 @@ internal fun Pictureshow(
         installedKey = key
         installedExpired = expired
         accountInstalled = true
+        StartupProbe.first("route:start")
         val destination = offlineStartRoute(accountDestination(state.snapshot), offlineEngine, state.snapshot.currentKey, context)
+        StartupProbe.first("route:$destination")
         nav.navigate(destination) {
             popUpTo(nav.graph.id) { inclusive = true }
             launchSingleTop = true

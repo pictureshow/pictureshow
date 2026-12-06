@@ -59,6 +59,8 @@ class PictureshowApplication : Application() {
     }
     override fun onCreate() {
         super.onCreate()
+        StartupProbe.mark("app:onCreate")
+        if (StartupProbe.enabled) probeImageLoader()
         val dependencyGraph = startKoin {
             androidContext(this@PictureshowApplication)
             modules(
@@ -297,6 +299,7 @@ class PictureshowApplication : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             kotlinx.coroutines.flow.combine(lock.unlocked, lock.locks) { _, _ -> }.collect { remoteTarget.lockChanged() }
         }
+        StartupProbe.mark("app:onCreate-end")
     }
 }
 
