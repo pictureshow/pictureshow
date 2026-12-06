@@ -426,7 +426,10 @@ internal class PersistentIdentityService(
 
     override suspend fun views(account: Account) = call(account.deviceId) { it.views(account) }
     override suspend fun resume(account: Account) = call(account.deviceId) { it.resume(account) }
+    override suspend fun libraryResume(account: Account, parentId: String) = call(account.deviceId) { it.libraryResume(account, parentId) }
     override suspend fun nextUp(account: Account, seriesId: String?) = call(account.deviceId) { it.nextUp(account, seriesId) }
+    override suspend fun libraryNextUp(account: Account, parentId: String) = call(account.deviceId) { it.libraryNextUp(account, parentId) }
+    override suspend fun favoritePeople(account: Account, limit: Int) = call(account.deviceId) { it.favoritePeople(account, limit) }
     override suspend fun latest(account: Account, parentId: String) = call(account.deviceId) { it.latest(account, parentId) }
     override suspend fun items(account: Account, query: BrowseQuery) = call(account.deviceId) { it.items(account, query) }
     override suspend fun sortNames(account: Account, query: BrowseQuery) = call(account.deviceId) { it.sortNames(account, query) }
