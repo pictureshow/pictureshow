@@ -30,6 +30,10 @@ class ShellVectorsTest {
                     Json.decodeFromJsonElement<Server>(input.getValue("server")),
                     Json.decodeFromJsonElement<List<Server>>(input.getValue("all"))
                 )?.let(::JsonPrimitive) ?: JsonNull
+                "quick-connect-approval-url" -> quickConnectApprovalUrl(
+                    input.getValue("serverUrl").jsonPrimitive.content,
+                    input.getValue("code").jsonPrimitive.content
+                )?.let(::JsonPrimitive) ?: JsonNull
                 else -> error("Unhandled operation $operation in $id")
             }
             assertEquals(case.getValue("expected"), actual, id)

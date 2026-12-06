@@ -1071,18 +1071,32 @@ internal fun Pictureshow(
             LaunchedEffect(vm) { vm.start() }
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             Page("Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")) {
-                Text(androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv))
-                screen.code?.let { code -> QuickConnectCode(code) }
-                if (screen.renewed) StatusLine("The previous code is no longer valid. Enter this new code.")
-                if (screen.busy) {
-                    StatusLine("Getting a code…")
-                } else if (!screen.disabled && screen.error == null) {
-                    StatusLine("Waiting for approval. Expired codes are renewed automatically.")
+                val qrUrl = remember(server.url, screen.code) {
+                    screen.code?.let { app.pictureshow.core.quickConnectApprovalUrl(server.url, it) }
                 }
-                if (screen.disabled) StatusLine("Quick Connect is disabled on this server. Use your username and password.")
-                Message(screen.error)
-                if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                Action("Back") { nav.popBackStack() }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(40.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv))
+                        screen.code?.let { code -> QuickConnectCode(code) }
+                        if (screen.renewed) StatusLine("The previous code is no longer valid. Enter this new code.")
+                        if (screen.busy) {
+                            StatusLine("Getting a code…")
+                        } else if (!screen.disabled && screen.error == null) {
+                            StatusLine("Waiting for approval. Expired codes are renewed automatically.")
+                        }
+                        if (screen.disabled) StatusLine("Quick Connect is disabled on this server. Use your username and password.")
+                        Message(screen.error)
+                        if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
+                        Action("Back") { nav.popBackStack() }
+                    }
+                    if (qrUrl != null && !screen.disabled) {
+                        QuickConnectQrCard(qrUrl, Modifier.padding(top = 8.dp))
+                    }
+                }
             }
         }
 

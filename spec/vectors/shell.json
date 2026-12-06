@@ -278,6 +278,42 @@
         ]
       },
       "expected": "cafe"
+    },
+    {
+      "id": "quick-connect-approval-url.https-with-proxy-path",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "https://media.example.com/jellyfin/",
+        "code": "482 913"
+      },
+      "expected": "https://media.example.com/jellyfin/web/#/quickconnect?code=482913"
+    },
+    {
+      "id": "quick-connect-approval-url.http-with-port",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "http://nas.example.com:8096",
+        "code": "ab12cd"
+      },
+      "expected": "http://nas.example.com:8096/web/#/quickconnect?code=AB12CD"
+    },
+    {
+      "id": "quick-connect-approval-url.invalid-code-returns-null",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "https://media.example.com",
+        "code": "123"
+      },
+      "expected": null
+    },
+    {
+      "id": "quick-connect-approval-url.invalid-scheme-returns-null",
+      "operation": "quick-connect-approval-url",
+      "input": {
+        "serverUrl": "javascript:alert(1)",
+        "code": "482913"
+      },
+      "expected": null
     }
   ]
 }

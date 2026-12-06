@@ -38,6 +38,9 @@ class SearchPresentationVectorsTest {
                         }
                     ).map { JsonPrimitive(it) }
                 )
+                "voice-search-query" -> voiceSearchQuery(
+                    input.getValue("results").jsonArray.map { it.jsonPrimitive.content }
+                )?.let { JsonPrimitive(it) } ?: JsonNull
                 else -> error("Unknown search operation")
             }
             assertEquals(case.getValue("expected"), actual, case.getValue("id").jsonPrimitive.content)

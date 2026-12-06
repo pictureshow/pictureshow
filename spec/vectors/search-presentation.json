@@ -623,6 +623,26 @@
         "groups": []
       },
       "expected": []
+    },
+    {
+      "id": "voice-search-query.takes-first-normalized-transcript",
+      "operation": "voice-search-query",
+      "input": {
+        "results": [
+          "   ",
+          "  Adventure   Time  ",
+          "Adventure"
+        ]
+      },
+      "expected": "Adventure Time"
+    },
+    {
+      "id": "voice-search-query.empty-list-returns-null",
+      "operation": "voice-search-query",
+      "input": {
+        "results": []
+      },
+      "expected": null
     }
   ]
 }
