@@ -47,9 +47,10 @@ object TrackCarry {
         } else {
             null
         },
-        // A null subtitle default is the server's "none": the viewer saw no subtitles, the same as Off.
+        // Only -1 is a remembered Off. A null subtitle default is the server's computed "none": the viewer chose
+        // nothing there, and a client may still have shown a track of its own (system captions), so it carries nothing.
         subtitleIndex = if (rememberSubtitles) {
-            carry(source, target, MediaStreamType.Subtitle, source.defaultSubtitleStreamIndex ?: -1, targetSubtitle)
+            carry(source, target, MediaStreamType.Subtitle, source.defaultSubtitleStreamIndex, targetSubtitle)
         } else {
             null
         }

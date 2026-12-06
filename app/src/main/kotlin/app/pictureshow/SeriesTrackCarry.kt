@@ -9,6 +9,8 @@ import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.TrackCarry
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -26,7 +28,15 @@ internal suspend fun seriesTrackCarry(
     waitMs: Long = 1_000,
     log: (String) -> Unit = PlaybackDiagnostics::write
 ): TrackCarry.Choice? {
-    val items = when (val found = withTimeoutOrNull(waitMs) { recent.await() }) {
+    // A read that threw (or a cancelled read) is a failed read, never an exception in the player's command queue.
+    val found = try {
+        withTimeoutOrNull(waitMs) { recent.await() }
+    } catch (failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        log("track-carry item=$itemId source=failed kind=${failure::class.simpleName}")
+        return null
+    }
+    val items = when (found) {
         null -> {
             log("track-carry item=$itemId source=timeout")
             return null
@@ -42,7 +52,12 @@ internal suspend fun seriesTrackCarry(
         log("track-carry item=$itemId source=none")
         return null
     }
-    val settings = withTimeoutOrNull(waitMs / 4) { configuration.await() }
+    val settings = try {
+        withTimeoutOrNull(waitMs / 4) { configuration.await() }
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
     val choice = TrackCarry.choose(
         source.mediaSources.first(),
         target,

@@ -144,7 +144,7 @@ class PlaybackSessionTest {
     @Test
     fun seriesCarryPreparesAgainPinnedAndReportsOnlyTheCarriedTypeAsTheViewers() = runTest {
         val gateway = Gateway().apply {
-            outcomes += ClientResult.Success(PlayOutcome.Play(decision(subtitleIndex = 3)))
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3)))
             outcomes += ClientResult.Success(PlayOutcome.Play(decision(sessionId = "session-two", subtitleIndex = 3)))
         }
         val output = Output()
@@ -165,6 +165,8 @@ class PlaybackSessionTest {
         assertEquals(null, gateway.requests[1].audioStreamIndex)
         assertEquals(12.seconds, gateway.requests[1].startPosition)
         assertEquals(1, output.opens)
+        // Whatever the server set up for the unopened first answer is let go.
+        assertEquals(listOf("session-one"), gateway.encodes)
         assertEquals(2, session.state.value.audioIndex)
         assertEquals(-1, session.state.value.subtitleIndex)
         session.ready()
@@ -173,6 +175,42 @@ class PlaybackSessionTest {
         assertEquals(-1, gateway.starts.single().subtitleStreamIndex)
         assertEquals(null, gateway.starts.single().audioStreamIndex)
         assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun failedCarryPlaysTheFirstAnswerAndBackDuringTheLookupOpensNothing() = runTest {
+        val gateway = Gateway().apply {
+            outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3)))
+            outcomes += ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Offline"))
+        }
+        val output = Output()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en", trackCarry = { _, _, _ -> TrackCarry.Choice(subtitleIndex = -1) })
+        session.start(0)
+        runCurrent()
+        // The carried request failed: the episode plays its own first answer, and nothing became the viewer's.
+        assertEquals(2, gateway.requests.size)
+        assertEquals(1, output.opens)
+        assertEquals(null, session.state.value.error)
+        assertEquals(3, session.state.value.subtitleIndex)
+        assertTrue(gateway.encodes.isEmpty())
+        assertTrue(gateway.stops.isEmpty())
+        session.ready()
+        runCurrent()
+        assertEquals(null, gateway.starts.single().subtitleStreamIndex)
+
+        val lookup = CompletableDeferred<TrackCarry.Choice?>()
+        val closing = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode, subtitleIndex = 3))) }
+        val closingOutput = Output()
+        val leaving = PlaybackSession(closing, closingOutput, backgroundScope, "en", trackCarry = { _, _, _ -> lookup.await() })
+        leaving.start(0)
+        runCurrent()
+        leaving.close()
+        lookup.complete(TrackCarry.Choice(subtitleIndex = -1))
+        runCurrent()
+        // Back while the lookup ran: no second request, nothing opened after release, the first encode is let go.
+        assertEquals(1, closing.requests.size)
+        assertEquals(0, closingOutput.opens)
+        assertEquals("session-one", closing.encodes.first())
     }
 
     @Test

@@ -69,8 +69,11 @@ class SeriesTrackCarryTest {
         assertNull(seriesTrackCarry("e2", CompletableDeferred(), settings, target, 1, 3, waitMs = 40, log = { log += it }))
         val failed = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Offline")))
         assertNull(seriesTrackCarry("e2", failed, settings, target, 1, 3, log = { log += it }))
+        // A read that throws instead of answering must not reach the player's command queue.
+        val threw = CompletableDeferred<ClientResult<List<MediaItem>>>().apply { completeExceptionally(IllegalStateException("decode")) }
+        assertNull(seriesTrackCarry("e2", threw, settings, target, 1, 3, log = { log += it }))
         val self = CompletableDeferred<ClientResult<List<MediaItem>>>(ClientResult.Success(listOf(e1.copy(id = "e2"), e1)))
         assertNull(seriesTrackCarry("e2", self, settings, target, 1, 3, log = { log += it }))
-        assertEquals(listOf("source=timeout", "source=failed", "source=none"), log.map { it.split(' ')[2] })
+        assertEquals(listOf("source=timeout", "source=failed", "source=failed", "source=none"), log.map { it.split(' ')[2] })
     }
 }
