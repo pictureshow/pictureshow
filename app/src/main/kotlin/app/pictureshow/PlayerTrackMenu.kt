@@ -35,15 +35,20 @@ internal class PlayerTrackMenuPreparation(val sourceId: String?, val mediaStream
 
 internal const val NEEDS_CONNECTION = "needs a connection"
 
-internal fun preparePlayerTrackMenus(mediaStreams: List<MediaStream>, undownloaded: List<MediaStream> = emptyList()): PlayerTrackMenus {
+internal fun preparePlayerTrackMenus(
+    mediaStreams: List<MediaStream>,
+    undownloaded: List<MediaStream> = emptyList(),
+    preferredLanguages: List<String> = emptyList()
+): PlayerTrackMenus {
     fun menu(type: MediaStreamType): PlayerTrackMenu {
         val streams = mediaStreams.filter { it.type == type }
         val missing = undownloaded.filter { it.type == type }
         val needed = missing.map { it.index }.toSet()
         // A caption whose file never finished is listed once, as what it is.
         val local = streams.filter { it.index !in needed }
-        val labels = trackLabels(local + missing)
-        val rows = (local + missing).mapIndexed { i, stream ->
+        val ordered = app.pictureshow.core.playback.orderTrackStreams(type, local + missing, preferredLanguages)
+        val labels = trackLabels(ordered)
+        val rows = ordered.mapIndexed { i, stream ->
             stream.index to if (stream.index in needed) "${labels[i]} · $NEEDS_CONNECTION" else labels[i]
         }
         // PLAY-08: with no tracks at all there is nothing to turn off; the panel says so instead (T-10).
@@ -58,11 +63,14 @@ internal fun preparePlayerTrackMenus(mediaStreams: List<MediaStream>, undownload
 internal fun rememberPlayerTrackMenus(
     sourceId: String?,
     mediaStreams: List<MediaStream>,
-    undownloaded: List<MediaStream> = emptyList()
+    undownloaded: List<MediaStream> = emptyList(),
+    preferredLanguages: List<String> = emptyList()
 ): PlayerTrackMenuPreparation {
-    val preparation = remember(sourceId, mediaStreams) { PlayerTrackMenuPreparation(sourceId, mediaStreams) }
+    val preparation = remember(sourceId, mediaStreams, preferredLanguages) { PlayerTrackMenuPreparation(sourceId, mediaStreams) }
     LaunchedEffect(preparation) {
-        preparation.menus = withContext(Dispatchers.Default) { preparePlayerTrackMenus(mediaStreams, undownloaded) }
+        preparation.menus = withContext(Dispatchers.Default) {
+            preparePlayerTrackMenus(mediaStreams, undownloaded, preferredLanguages)
+        }
     }
     return preparation
 }

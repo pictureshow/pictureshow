@@ -530,7 +530,11 @@ internal fun ProfilePinSettings(
     val name = account.user.name
     row(
         stringResource(if (lock == null) R.string.pin_set else R.string.pin_change),
-        stringResource(if (lock == null) R.string.pin_settings_off else R.string.pin_settings_on, name),
+        if (tv) {
+            if (lock == null) "Off" else "On"
+        } else {
+            stringResource(if (lock == null) R.string.pin_settings_off else R.string.pin_settings_on, name)
+        },
         "settings:pin"
     ) { step = if (store.changeNeedsPin(account.key)) PinSettingsStep.CONFIRM_CHANGE else PinSettingsStep.SETUP }
     fun remove() = scope.launch { runCatching { store.remove(account.key) } }
@@ -538,7 +542,7 @@ internal fun ProfilePinSettings(
     if (lock != null) {
         toggle(
             stringResource(R.string.pin_ask_on_open),
-            stringResource(if (lock.askOnStart) R.string.pin_ask_on_open_on else R.string.pin_ask_on_open_off, name),
+            if (tv) "" else stringResource(if (lock.askOnStart) R.string.pin_ask_on_open_on else R.string.pin_ask_on_open_off, name),
             lock.askOnStart,
             "settings:pin-ask-on-open"
         ) { value ->
@@ -548,7 +552,7 @@ internal fun ProfilePinSettings(
                 else -> step = PinSettingsStep.CONFIRM_ASK_OFF
             }
         }
-        row(stringResource(R.string.pin_remove), stringResource(R.string.pin_note), "settings:pin-remove") {
+        row(stringResource(R.string.pin_remove), if (tv) null else stringResource(R.string.pin_note), "settings:pin-remove") {
             if (store.changeNeedsPin(account.key)) step = PinSettingsStep.CONFIRM_REMOVE else remove()
         }
     }

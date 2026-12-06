@@ -565,14 +565,15 @@ private fun <T> ChoiceRow(
     if (touch) {
         TouchChoice(title, value, values, label, supporting = supporting, optionSupporting = optionSupporting, onSelect = change)
     } else {
+        // TV follows the operator's no-captions rule (view 24): value only, uniform row heights.
         TvSettingsChoiceRow(
             title,
             value,
             values,
             label,
             modifier,
-            supportingText = supporting,
-            optionSupportingText = optionSupporting,
+            supportingText = null,
+            optionSupportingText = null,
             onSelect = change
         )
     }
@@ -591,7 +592,7 @@ private fun ToggleRow(
     if (touch) {
         TouchSwitchRow(title, supporting, value, "settings:$title", enabled = enabled) { change() }
     } else {
-        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = supporting, enabled = enabled, onToggle = {
+        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = null, enabled = enabled, onToggle = {
             change()
         })
     }
@@ -604,13 +605,6 @@ private fun SettingSupportingText(text: String, touch: Boolean) {
             text,
             style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    } else {
-        androidx.tv.material3.Text(
-            text,
-            modifier = Modifier.padding(horizontal = 16.dp),
-            style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
-            color = androidx.tv.material3.MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

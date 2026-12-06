@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -38,7 +42,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -293,5 +300,287 @@ private fun QuietPill(
         }
     }
     // Keyed on enabled too: a picker that opens while busy still takes its first focus once it is ready.
+    LaunchedEffect(initial, enabled) { if (initial && enabled) focus.requestFocus() }
+}
+
+internal class ManageProfileEntry(
+    val key: String,
+    val account: Account,
+    val name: String,
+    val subtitle: String?,
+    val removeLabel: String,
+    val initialProfile: Boolean,
+    val initialRemove: Boolean,
+    val onSelect: () -> Unit,
+    val onRemove: () -> Unit
+)
+
+internal class ManageServerEntry(
+    val identity: String,
+    val displayName: String,
+    val signInLabel: String,
+    val removeLabel: String,
+    val initialSignIn: Boolean,
+    val initialRemove: Boolean,
+    val onSignIn: () -> Unit,
+    val onRemove: () -> Unit
+)
+
+/**
+ * View 25b: Manage profiles as a structured TV layout — avatar rows with quiet Remove buttons, a separate Servers
+ * group, and Done. Initial focus always lands on the first non-destructive action (the first profile row), never Remove.
+ */
+@Composable
+internal fun ManageProfilesPage(
+    profiles: List<ManageProfileEntry>,
+    servers: List<ManageServerEntry>,
+    enabled: Boolean,
+    error: String?,
+    initialAddServer: Boolean,
+    initialDone: Boolean,
+    onAddServer: () -> Unit,
+    onDone: () -> Unit
+) {
+    val restoring = LocalRestoringConfirmationFocus.current
+    Box(
+        Modifier.fillMaxSize().background(AppBackground).testTag("accounts:manage-page"),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 48.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "Manage profiles",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                modifier = Modifier.padding(bottom = 4.dp).semantics {
+                    if (!restoring) heading() else hideFromAccessibility()
+                }
+            )
+            error?.let { Message(it) }
+            if (profiles.isNotEmpty()) {
+                ManageSectionLabel("Profiles", restoring)
+                profiles.forEach { profile ->
+                    Row(
+                        Modifier.fillMaxWidth().focusGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ManageSurfaceRow(
+                            initial = profile.initialProfile,
+                            enabled = enabled,
+                            restoring = restoring,
+                            tag = "manage:profile:${profile.key}",
+                            modifier = Modifier.weight(1f),
+                            onClick = profile.onSelect
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ProfileAvatar(profile.account.server, profile.account.user.id, profile.name, 44.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        profile.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    profile.subtitle?.takeIf(String::isNotBlank)?.let { sub ->
+                                        Text(
+                                            sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.72f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        ManageActionButton(
+                            visibleLabel = "Remove",
+                            spokenLabel = profile.removeLabel,
+                            initial = profile.initialRemove,
+                            enabled = enabled,
+                            restoring = restoring,
+                            quiet = true,
+                            tag = "manage:remove:${profile.key}",
+                            onClick = profile.onRemove
+                        )
+                    }
+                }
+            }
+            ManageSectionLabel("Servers", restoring)
+            servers.forEach { server ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF161B28), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        server.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { if (restoring) hideFromAccessibility() }
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().focusGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ManageActionButton(
+                            visibleLabel = "Sign in another user",
+                            spokenLabel = server.signInLabel,
+                            initial = server.initialSignIn,
+                            enabled = enabled,
+                            restoring = restoring,
+                            quiet = false,
+                            tag = "manage:signin:${server.identity}",
+                            onClick = server.onSignIn
+                        )
+                        ManageActionButton(
+                            visibleLabel = "Remove",
+                            spokenLabel = server.removeLabel,
+                            initial = server.initialRemove,
+                            enabled = enabled,
+                            restoring = restoring,
+                            quiet = true,
+                            tag = "manage:remove:${server.identity}",
+                            onClick = server.onRemove
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier.padding(top = 8.dp).focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ManageActionButton(
+                    visibleLabel = "Add a server",
+                    spokenLabel = "Add a server",
+                    initial = initialAddServer,
+                    enabled = enabled,
+                    restoring = restoring,
+                    quiet = false,
+                    tag = "manage:add-server",
+                    onClick = onAddServer
+                )
+                ManageActionButton(
+                    visibleLabel = "Done",
+                    spokenLabel = "Done",
+                    initial = initialDone,
+                    enabled = enabled,
+                    restoring = restoring,
+                    quiet = true,
+                    tag = "manage:done",
+                    onClick = onDone
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManageSectionLabel(title: String, restoring: Boolean) {
+    Text(
+        title,
+        color = AppAccent,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp).semantics {
+            if (!restoring) heading() else hideFromAccessibility()
+        }
+    )
+}
+
+@Composable
+private fun ManageSurfaceRow(
+    initial: Boolean,
+    enabled: Boolean,
+    restoring: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val focus = remember { FocusRequester() }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0xFF1A2030),
+            contentColor = Color.White,
+            focusedContainerColor = Color(0xFFE8EBF3),
+            focusedContentColor = AppBackground,
+            pressedContainerColor = Color(0xFFE8EBF3),
+            pressedContentColor = AppBackground
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        modifier = modifier
+            .focusRequester(focus)
+            .focusProperties { canFocus = !restoring || initial }
+            .testTag(tag)
+            .semantics { if (restoring && !initial) hideFromAccessibility() }
+    ) { content() }
+    LaunchedEffect(initial, enabled) { if (initial && enabled) focus.requestFocus() }
+}
+
+@Composable
+private fun ManageActionButton(
+    visibleLabel: String,
+    spokenLabel: String,
+    initial: Boolean,
+    enabled: Boolean,
+    restoring: Boolean,
+    quiet: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val focus = remember { FocusRequester() }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (quiet) Color(0xFF1E2433) else Color(0xFF262E42),
+            contentColor = if (quiet) Color(0xFFC3C9D6) else Color.White,
+            focusedContainerColor = Color(0xFFE8EBF3),
+            focusedContentColor = AppBackground,
+            pressedContainerColor = Color(0xFFE8EBF3),
+            pressedContentColor = AppBackground
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        modifier = Modifier
+            .focusRequester(focus)
+            .focusProperties { canFocus = !restoring || initial }
+            .testTag(tag)
+            .semantics {
+                if (restoring && !initial) {
+                    hideFromAccessibility()
+                } else {
+                    text = AnnotatedString(spokenLabel)
+                }
+            }
+    ) {
+        Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Text(visibleLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+        }
+    }
     LaunchedEffect(initial, enabled) { if (initial && enabled) focus.requestFocus() }
 }

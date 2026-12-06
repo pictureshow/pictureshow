@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -51,6 +52,8 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.homeHeroShowsFacts
+import app.pictureshow.core.homeHeroSummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -122,7 +125,7 @@ class FavoritesViewModel(val account: Account, private val session: CatalogSessi
                         add(HomeRow("fav:movies", "Movies", it))
                     }
                     (s as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
-                        add(HomeRow("fav:shows", "Shows", it))
+                        add(HomeRow("fav:shows", "TV Shows", it))
                     }
                     (e as? ClientResult.Success)?.value?.items?.takeIf { it.isNotEmpty() }?.let {
                         add(HomeRow("fav:episodes", "Episodes", it, wide = true))
@@ -182,7 +185,8 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                 Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f)
             )
         }
-        Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
+        BrowseClockOverlay()
+        Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
             Text(
                 "Favorites",
                 style = MaterialTheme.typography.headlineLarge,
@@ -219,24 +223,28 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(if (compactHero) 88.dp else 136.dp)
-                                .padding(horizontal = 48.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.BottomStart
+                                .height(if (compactHero) 96.dp else 172.dp)
+                                .padding(start = 48.dp, end = 48.dp, top = 8.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.TopStart
                         ) {
                             HeroTitleBlock(
                                 item = heroShown,
                                 account = account,
                                 summaryLines = if (compactHero) 0 else 2,
-                                logoHeight = if (compactHero) 40.dp else 48.dp,
-                                subtitle = heroSubtitle(heroShown),
+                                logoHeight = if (compactHero) 36.dp else 52.dp,
+                                subtitle = heroSubtitle(heroShown).takeUnless { compactHero },
                                 compact = compactHero,
-                                modifier = Modifier.widthIn(max = 560.dp)
+                                summary = homeHeroSummary(heroShown),
+                                titleMaxLines = 1,
+                                showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
+                                modifier = Modifier.fillMaxWidth(.56f)
                             )
                         }
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->

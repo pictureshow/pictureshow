@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -57,7 +57,12 @@ import app.pictureshow.core.HomeRow
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.cardImage
 import app.pictureshow.core.collectionPlayScope
+import app.pictureshow.core.heroBackdrop
+import app.pictureshow.core.homeHeroShowsFacts
+import app.pictureshow.core.homeHeroSummary
+import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.libraryTabs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -67,6 +72,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -79,6 +86,8 @@ internal fun genreRoute(library: MediaItem, genre: MediaItem): String =
 class GenreGridViewModel(val account: Account, private val library: MediaItem, private val session: CatalogSession) : ViewModel() {
     private val mutableState = MutableStateFlow(CatalogGridState(account, library, loading = true))
     val state = mutableState.asStateFlow()
+    private val mutableArtwork = MutableStateFlow<Map<String, String>>(emptyMap())
+    val artwork = mutableArtwork.asStateFlow()
     private var job: Job? = null
 
     init {
@@ -108,6 +117,36 @@ class GenreGridViewModel(val account: Account, private val library: MediaItem, p
             } while (genres.size < total && genres.size < GENRE_CAP)
             val shown = genres.distinctBy(MediaItem::id)
             mutableState.update { it.copy(loading = false, items = shown, total = shown.size, heldAny = it.heldAny || shown.isNotEmpty()) }
+            // View 07: load a film still from each genre's top item so tiles carry real stills behind the tinted label.
+            val itemType = if (library.collectionType == "tvshows") "Series" else "Movie"
+            val limit = Semaphore(6)
+            coroutineScope {
+                shown.forEach { genre ->
+                    launch {
+                        val url = limit.withPermit {
+                            val top = (
+                                session.call(account) {
+                                    items(
+                                        account,
+                                        BrowseQuery(
+                                            parentId = library.id,
+                                            includeItemTypes = itemType,
+                                            recursive = true,
+                                            sortBy = "CommunityRating,SortName",
+                                            descending = true,
+                                            limit = 1,
+                                            filters = LibraryFilters(genre = genre.name)
+                                        )
+                                    )
+                                } as? ClientResult.Success
+                                )?.value?.items?.firstOrNull()
+                            val ref = top?.let { heroBackdrop(it) ?: cardImage(it, wide = true) }
+                            ref?.let { imageRefUrl(account.server, it, 640, quality = 80) }
+                        }
+                        if (url != null) mutableArtwork.update { it + (genre.id to url) }
+                    }
+                }
+            }
         }
     }
 }
@@ -310,6 +349,7 @@ internal fun TabbedLibrary(
     val titlesState by titles.state.collectAsStateWithLifecycle()
     val collectionsState by collections.state.collectAsStateWithLifecycle()
     val genresState by genres.state.collectAsStateWithLifecycle()
+    val genreArtwork by genres.artwork.collectAsStateWithLifecycle()
     // A tab, once shown, stays through its own sort, filter or failed reload, so the viewer can clear or retry it there
     // (review of Round 4, finding 1).
     val tabs = libraryTabs(
@@ -367,6 +407,11 @@ internal fun TabbedLibrary(
             val canShuffle = tab == LibraryTab.LIBRARY &&
                 onShufflePlay != null &&
                 collectionPlayScope(library.type, library.collectionType) != null
+            val tabHeaderTitle = when (tab) {
+                LibraryTab.COLLECTIONS -> "Collections"
+                LibraryTab.GENRES -> "Genres"
+                else -> library.name
+            }
             Box(Modifier.fillMaxSize().padding(top = if (tabs.isNotEmpty()) LibraryTabBarReserve else 0.dp)) {
                 CatalogGrid(
                     shown,
@@ -375,6 +420,7 @@ internal fun TabbedLibrary(
                     { sortBy, descending -> active?.sort(sortBy, descending) },
                     { if (active != null) active.retry() else genres.retry() },
                     showSort = active != null,
+                    stripTitle = tabHeaderTitle,
                     headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
                     onFilters = active?.let { { filtering = true } },
                     onDisplayList = active?.let { it::displayList },
@@ -384,7 +430,9 @@ internal fun TabbedLibrary(
                     contentKey = tab,
                     wideCards = tab == LibraryTab.GENRES,
                     onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay) }) else null,
-                    suppressInitialFocus = tabBarHasFocus
+                    suppressInitialFocus = tabBarHasFocus,
+                    headerTitle = tabHeaderTitle,
+                    artworkUrls = if (tab == LibraryTab.GENRES) genreArtwork else emptyMap()
                 )
             }
         }
@@ -395,7 +443,7 @@ internal fun TabbedLibrary(
                 Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .padding(start = 42.dp, end = 48.dp, top = 16.dp)
+                    .padding(start = 42.dp, end = 160.dp, top = 16.dp)
                     .onFocusChanged { tabBarHasFocus = it.hasFocus }
             ) {
                 TvTabBar(
@@ -408,6 +456,7 @@ internal fun TabbedLibrary(
                 )
             }
         }
+        BrowseClockOverlay(scrim = tab == LibraryTab.RECOMMENDED)
     }
 }
 
@@ -456,19 +505,23 @@ private fun RecommendedLibraryContent(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(if (compactHero) 96.dp else 148.dp)
-                    .padding(start = 48.dp, end = 48.dp, top = 4.dp),
-                contentAlignment = Alignment.BottomStart
+                    .height(if (compactHero) 96.dp else 156.dp)
+                    .padding(start = 48.dp, end = 48.dp, top = 6.dp)
+                    .clipToBounds(),
+                contentAlignment = Alignment.TopStart
             ) {
                 if (heroShown != null) {
                     HeroTitleBlock(
                         item = heroShown,
                         account = account,
                         summaryLines = if (compactHero) 0 else 2,
-                        logoHeight = if (compactHero) 44.dp else 52.dp,
-                        subtitle = heroSubtitle(heroShown),
+                        logoHeight = if (compactHero) 36.dp else 48.dp,
+                        subtitle = heroSubtitle(heroShown).takeUnless { compactHero },
                         compact = compactHero,
-                        modifier = Modifier.widthIn(max = 560.dp)
+                        summary = homeHeroSummary(heroShown),
+                        titleMaxLines = 1,
+                        showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
+                        modifier = Modifier.fillMaxWidth(.56f)
                     )
                 } else {
                     Text(
@@ -552,17 +605,21 @@ private fun LibraryGrid(
     var filtering by remember { mutableStateOf(false) }
     if (filtering) LibraryFilterEditor(state, catalogService, vm::filter) { filtering = false }
     val canShuffle = onShufflePlay != null && collectionPlayScope(state.parent.type, state.parent.collectionType) != null
-    CatalogGrid(
-        state,
-        onOpen,
-        vm::nearEnd,
-        vm::sort,
-        vm::retry,
-        onFilters = { filtering = true },
-        onDisplayList = vm::displayList,
-        onClearFilters = { vm.filter(LibraryFilters()) },
-        onJump = vm::jump,
-        onJumpDone = vm::jumpDone,
-        onShuffle = if (canShuffle) ({ vm.shufflePlay(onShufflePlay) }) else null
-    )
+    Box(Modifier.fillMaxSize()) {
+        CatalogGrid(
+            state,
+            onOpen,
+            vm::nearEnd,
+            vm::sort,
+            vm::retry,
+            onFilters = { filtering = true },
+            onDisplayList = vm::displayList,
+            onClearFilters = { vm.filter(LibraryFilters()) },
+            onJump = vm::jump,
+            onJumpDone = vm::jumpDone,
+            onShuffle = if (canShuffle) ({ vm.shufflePlay(onShufflePlay) }) else null,
+            clockOffset = true
+        )
+        BrowseClockOverlay(scrim = false)
+    }
 }

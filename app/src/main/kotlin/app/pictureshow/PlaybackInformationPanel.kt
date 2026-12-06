@@ -71,12 +71,15 @@ internal fun SpeedChoices(state: PlaybackSpeedState, transcode: Boolean, onSelec
         rowDescription = { index, label ->
             state.message?.takeIf { index == (state.speed * 100).toInt() }?.let { "$label. $it" }
         },
-        footer = {
-            Text(PLAYBACK_SPEED_NOTE)
-            state.message?.let { Text(it) }
-            if (transcode) Text(PlaybackSpeeds.TRANSCODE)
+        footer = if (state.message != null || transcode) {
+            {
+                state.message?.let { Text(it) }
+                if (transcode) Text(PlaybackSpeeds.TRANSCODE)
+            }
+        } else {
+            null
         },
-        pinnedFooter = true
+        pinnedFooter = state.message != null || transcode
     )
 }
 

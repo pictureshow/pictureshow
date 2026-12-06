@@ -128,12 +128,21 @@ private fun CatalogEditor(
     ) {
         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             if (tv) {
-                TvSettingsPanel(title, close, first, scrollContent = false, footer = footer, lazyState = list, preview = status) {
+                TvSettingsPanel(
+                    title,
+                    close,
+                    first,
+                    scrollContent = false,
+                    footer = footer,
+                    lazyState = list,
+                    preview = status,
+                    footerDivider = footer != null
+                ) {
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize().testTag("catalog:editor"),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                         content = content
                     )
                 }
@@ -402,7 +411,25 @@ private fun CatalogCommand(
 ) {
     if (usesTvInterface(LocalContext.current)) {
         if (primary) {
-            androidx.tv.material3.Button(onClick = action, modifier = modifier.heightIn(min = 48.dp), enabled = enabled) {
+            androidx.tv.material3.Button(
+                onClick = action,
+                modifier = modifier.heightIn(min = 48.dp),
+                enabled = enabled,
+                colors = androidx.tv.material3.ButtonDefaults.colors(
+                    containerColor = androidx.compose.ui.graphics.Color.White,
+                    contentColor = CatalogBackground,
+                    focusedContainerColor = androidx.compose.ui.graphics.Color.White,
+                    focusedContentColor = CatalogBackground,
+                    pressedContainerColor = androidx.compose.ui.graphics.Color(0xFFE8EBF3),
+                    pressedContentColor = CatalogBackground
+                ),
+                border = androidx.tv.material3.ButtonDefaults.border(
+                    focusedBorder = androidx.tv.material3.Border(
+                        androidx.compose.foundation.BorderStroke(3.dp, SelectedSeasonOutline),
+                        inset = (-3).dp
+                    )
+                )
+            ) {
                 androidx.tv.material3.Text(title)
             }
         } else {
@@ -1105,13 +1132,23 @@ private fun CatalogYearPicker(year: Int?, years: List<Int>, select: (Int?) -> Un
     }
 }
 
+private val cachedLibraryFacets = java.util.WeakHashMap<CatalogService, MutableMap<Pair<String, String>, LibraryFacets>>()
+
+private fun getCachedFacets(service: CatalogService, key: Pair<String, String>): LibraryFacets? =
+    synchronized(cachedLibraryFacets) { cachedLibraryFacets[service]?.get(key) }
+
+private fun putCachedFacets(service: CatalogService, key: Pair<String, String>, value: LibraryFacets) =
+    synchronized(cachedLibraryFacets) { cachedLibraryFacets.getOrPut(service) { mutableMapOf() }[key] = value }
+
 @Composable
 internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogService, apply: (LibraryFilters) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
+    val cacheKey = state.account.key to state.parent.id
+    val cached = remember(service, cacheKey) { getCachedFacets(service, cacheKey) }
     var draft by remember(state.parent.id) { mutableStateOf(state.filters) }
-    var facets by remember { mutableStateOf(LibraryFacets()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var facets by remember(service, cacheKey) { mutableStateOf(cached ?: LibraryFacets()) }
+    var loading by remember(service, cacheKey) { mutableStateOf(cached == null) }
+    var error by remember(service, cacheKey) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var personLabel by remember { mutableStateOf(draft.personName ?: "Selected person") }
     LaunchedEffect(state.account.key, state.parent.id, draft.personId) {
@@ -1127,14 +1164,20 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
         }
     }
     LaunchedEffect(state.parent.id, retry) {
-        loading = true
-        facets = LibraryFacets()
-        error = null
+        val existing = getCachedFacets(service, cacheKey)
+        if (existing == null || retry > 0) {
+            loading = true
+            facets = existing ?: LibraryFacets()
+            error = null
+        }
         val result = service.facets(state.account, state.parent.id)
         currentCoroutineContext().ensureActive()
         when (result) {
-            is ClientResult.Success -> facets = result.value
-            is ClientResult.Failure -> error = result.error.message
+            is ClientResult.Success -> {
+                facets = result.value
+                putCachedFacets(service, cacheKey, result.value)
+            }
+            is ClientResult.Failure -> if (getCachedFacets(service, cacheKey) == null) error = result.error.message
         }
         loading = false
     }
@@ -1161,7 +1204,7 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
                 listOf(null) + facets.genres.distinct(),
                 { it ?: "Any" },
                 Modifier.testTag("filters:genre"),
-                enabled = !loading && error == null
+                enabled = error == null
             ) { draft = draft.copy(genre = it) }
         }
         item {
@@ -1169,7 +1212,7 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
                 "Year",
                 draft.year?.toString() ?: "Any",
                 Modifier.testTag("filters:year"),
-                enabled = !loading && error == null
+                enabled = error == null
             ) { done ->
                 CatalogYearPicker(draft.year, facets.years, { draft = draft.copy(year = it) }, done)
             }
@@ -1181,7 +1224,7 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
                 listOf(null) + facets.ratings.distinct(),
                 { it ?: "Any" },
                 Modifier.testTag("filters:rating"),
-                enabled = !loading && error == null
+                enabled = error == null
             ) { draft = draft.copy(officialRating = it) }
         }
         item {

@@ -443,6 +443,7 @@ fun SearchScreen(
                             }
                         }
                     }
+                    HomeClock(Modifier.padding(start = 8.dp))
                 }
                 state.storageError?.let { Text(it, modifier = Modifier.catalogFocusTarget(!handoff)) }
                 if (normalizeSearch(state.query).isEmpty()) {
@@ -527,12 +528,6 @@ fun SearchScreen(
                                 }
                             }
                         }
-                    } else {
-                        Text(
-                            "Type or use your keyboard’s microphone to search movies, shows and people.",
-                            color = CatalogMuted,
-                            modifier = Modifier.catalogFocusTarget(!handoff)
-                        )
                     }
                 } else if (normalizeSearch(state.query).length < 2) {
                     Text("Enter at least 2 characters.", modifier = Modifier.catalogFocusTarget(!handoff))
@@ -636,7 +631,7 @@ fun SearchScreen(
                         ) {
                             Text(
                                 row.title,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                                 modifier = Modifier.fillMaxWidth()
                                     .onSizeChanged { section.titleHeight = it.height }
                                     .catalogFocusTarget(!handoff)

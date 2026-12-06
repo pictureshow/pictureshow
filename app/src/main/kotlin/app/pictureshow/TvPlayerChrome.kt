@@ -218,7 +218,7 @@ internal fun TvChromeButton(
                 .semantics { text = AnnotatedString(label) },
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (primary) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                containerColor = if (primary) Color.White.copy(alpha = 0.22f) else Color.Transparent,
                 contentColor = Color(0xFFE6E9F0),
                 focusedContainerColor = Color.White,
                 focusedContentColor = Color(0xFF10131C),
@@ -226,6 +226,17 @@ internal fun TvChromeButton(
                 pressedContentColor = Color(0xFF10131C),
                 disabledContainerColor = Color.Transparent,
                 disabledContentColor = Color.White.copy(alpha = 0.3f)
+            ),
+            border = ClickableSurfaceDefaults.border(
+                border = if (primary) {
+                    androidx.tv.material3.Border(
+                        androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                        shape = CircleShape
+                    )
+                } else {
+                    androidx.tv.material3.Border.None
+                },
+                focusedBorder = androidx.tv.material3.Border.None
             ),
             scale = ClickableSurfaceDefaults.scale(focusedScale = if (rememberAssistiveServiceInUse()) 1f else 1.1f)
         ) {

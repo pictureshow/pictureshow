@@ -111,14 +111,14 @@ class SeekHintFocusTest {
         }
         compose.onNodeWithTag("player:surface").assertIsFocused()
         val clock = compose.onNodeWithContentDescription("Playback position").getUnclippedBoundsInRoot()
-        assertTrue(hintPixels() > 20, "Surface Right seeks; the seek hint must be visible")
+        assertEquals(0, hintPixels(), "Seek key hint is removed under the no-captions rule")
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
         compose.onNodeWithText("Pause").assertIsFocused()
-        assertEquals(0, hintPixels(), "Arrows now navigate buttons; seek hint must not be painted")
+        assertEquals(0, hintPixels(), "Arrows now navigate buttons; no seek hint painted")
         assertEquals(clock, compose.onNodeWithContentDescription("Playback position").getUnclippedBoundsInRoot())
         // Return to the playback surface while controls remain visible.
         compose.onNodeWithTag("player:surface").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
-        assertTrue(hintPixels() > 20, "The hint must return when arrows can seek again")
+        assertEquals(0, hintPixels(), "No seek hint painted when returning to surface")
         assertEquals(clock, compose.onNodeWithContentDescription("Playback position").getUnclippedBoundsInRoot())
         assertTrue(compose.onAllNodesWithText("seek", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("hold for faster", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())

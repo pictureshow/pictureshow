@@ -8,7 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,22 +52,26 @@ class NextEpisodeCopyTest {
             }
         }
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("10s")
         compose.mainClock.advanceTimeBy(1_100)
-        compose.onNodeWithText("Next episode · 9 s left").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("9s")
         compose.runOnIdle { paused = true }
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithText("Next episode · Paused · 9 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode · Paused").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("Paused")
     }
 
     @Test fun timeUntilTheEndAlsoNamesItsUnit() {
         compose.setContent {
             MaterialTheme { NextEpisodeControl(account, next, true, false, false, {}, {}, remainingMs = 9_200) }
         }
-        compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("10s")
+        compose.onNodeWithText("10 s left", substring = true).assertDoesNotExist()
     }
 
     @Test fun pausedPlaybackShowsPausedCountdownAndNeverAutoAdvancesWhilePaused() {
@@ -87,7 +93,8 @@ class NextEpisodeCopyTest {
             }
         }
         compose.mainClock.advanceTimeBy(15_000)
-        compose.onNodeWithText("Next episode · Paused · 1 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode · Paused").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("Paused")
         compose.runOnIdle { assertEquals(0, plays) }
     }
 
@@ -148,8 +155,9 @@ class NextEpisodeCopyTest {
             }
         }
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Next episode · 10 s left").assertIsDisplayed()
-        compose.onNodeWithTag("next:countdown-ring").assertIsDisplayed()
+        compose.onNodeWithText("Next episode").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertIsDisplayed().assertContentDescriptionEquals("10s")
+        compose.onNodeWithTag("next:play").assertIsFocused()
         compose.mainClock.advanceTimeBy(20_000)
         compose.runOnIdle { assertEquals(0, plays) }
     }

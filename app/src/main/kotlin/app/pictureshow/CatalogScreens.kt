@@ -75,6 +75,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -82,9 +83,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -126,7 +133,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -183,17 +189,89 @@ internal const val HOME_ACTIONS_TAG = "home:actions"
 /** HOME-20: how long focus rests on a card before the hero changes to it. */
 internal const val HOME_HERO_SETTLE_MILLIS = 140L
 
-// HOME-22/25: tall enough for the logo, facts and a two-line summary, and short enough that a poster shelf (the tallest
-// card, with a two-line title when focused) still fits under it with its heading whole. At 228 dp the list was 312 dp
-// tall, the poster card plus its lead needed about 353, and the heading went under the hero (rc42, leg 190).
-// HOME-28: tall enough for logo, subtitle, facts and two whole summary lines (rc45 cut the summary to a 15 px sliver).
-private val HOME_HERO_HEIGHT = 214.dp
+// HOME-22/25/28: tall enough for logo, episode subtitle, facts and two whole summary lines (~180 dp) while leaving
+// 352 dp for the shelves so a focused poster card plus its 46 dp heading lead fits whole with its heading on screen.
+private val HOME_HERO_HEIGHT = 188.dp
 private val HOME_HERO_LOGO_HEIGHT = 56.dp
 private val HOME_HERO_HEIGHT_LARGE_TYPE = 96.dp
 private val HOME_INSET = 24.dp
-private val HOME_SHELF_LEAD = 60.dp
+private val HOME_SHELF_LEAD = 46.dp
 private const val HOME_BACKDROP_WIDTH_FRACTION = .74f
 private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
+
+/** Holds the focused Home card outside CatalogHome's composition scope so D-pad travel doesn't recompose every shelf. */
+private class HomeHeroState {
+    var candidate by mutableStateOf<MediaItem?>(null)
+}
+
+@Composable
+private fun rememberHomeHeroShown(heroState: HomeHeroState, rows: List<app.pictureshow.core.HomeRow>, fallback: MediaItem?): MediaItem? {
+    var heroItem by remember { mutableStateOf<MediaItem?>(null) }
+    val candidate = heroState.candidate
+    LaunchedEffect(candidate) {
+        val next = candidate ?: return@LaunchedEffect
+        if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
+        heroItem = next
+    }
+    ReportDrawnWhen { heroState.candidate != null }
+    return heroItem?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+        ?: fallback
+}
+
+@Composable
+private fun BoxScope.HomeHeroBackdropLayer(
+    heroState: HomeHeroState,
+    rows: List<app.pictureshow.core.HomeRow>,
+    fallback: MediaItem?,
+    account: Account
+) {
+    val heroShown = rememberHomeHeroShown(heroState, rows, fallback)
+    HeroBackdrop(
+        heroShown,
+        account,
+        CatalogBackground,
+        Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
+            .testTag("home:backdrop")
+    )
+}
+
+@Composable
+private fun HomeHeroHeaderBlock(
+    heroState: HomeHeroState,
+    rows: List<app.pictureshow.core.HomeRow>,
+    fallback: MediaItem?,
+    account: Account,
+    handoff: Boolean
+) {
+    val heroShown = rememberHomeHeroShown(heroState, rows, fallback)
+    val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
+    Box(
+        Modifier.fillMaxWidth().height(if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT)
+            .padding(start = 24.dp, top = if (largeType) 12.dp else 14.dp, end = 48.dp)
+            // Whatever a long title or a large font adds is cut here, never drawn over the shelf below.
+            .clipToBounds()
+            .catalogFocusTarget(!handoff).testTag("home:hero"),
+        contentAlignment = Alignment.TopStart
+    ) {
+        if (heroShown != null) {
+            val subtitle = heroSubtitle(heroShown).takeUnless { largeType }
+            HeroTitleBlock(
+                heroShown,
+                account,
+                Modifier.fillMaxWidth(.56f),
+                summaryLines = if (largeType) 0 else 2,
+                logoHeight = if (largeType) 36.dp else HOME_HERO_LOGO_HEIGHT,
+                subtitle = subtitle,
+                compact = largeType,
+                summary = homeHeroSummary(heroShown),
+                titleMaxLines = 1,
+                showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis())
+            )
+        } else {
+            CatalogHeading("Pictureshow")
+        }
+    }
+}
 
 /** The hero's second line: an episode's own name under its series' logo or name. */
 internal fun heroSubtitle(item: MediaItem): String? = if (item.type == "Episode" && item.seriesName != null) item.name else null
@@ -295,21 +373,9 @@ fun CatalogHome(
         rowSelections = rowSelections + (row.key to item.id)
         rowPositions = rowPositions + (row.key to itemIndex)
     }
-    // HOME-20: the hero follows the focused card. A short settle lets a fast run of presses pass without
-    // starting a backdrop load for every card on the way; the first title shows at once.
-    var heroCandidate by remember { mutableStateOf<MediaItem?>(null) }
-    var heroItem by remember { mutableStateOf<MediaItem?>(null) }
-    LaunchedEffect(heroCandidate) {
-        val candidate = heroCandidate ?: return@LaunchedEffect
-        if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
-        heroItem = candidate
-    }
-    // The first focused card is the moment Home is usable: report it as fully drawn, so cold start to a usable Home shows
-    // in logcat ("Fully drawn") and in startup metrics on any build type.
-    ReportDrawnWhen { heroCandidate != null }
-    val heroShown = heroItem?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
-        ?: restoreItem
-        ?: rows.firstOrNull()?.items?.firstOrNull()
+    // HOME-20: the hero follows the focused card via HomeHeroState so focus moves only recompose the hero, not the shelves.
+    val heroState = remember { HomeHeroState() }
+    val heroFallback = restoreItem ?: rows.firstOrNull()?.items?.firstOrNull()
     val railHome = remember { FocusRequester() }
     val profile = remember { FocusRequester() }
     val accountFocus = remember { FocusRequester() }
@@ -422,9 +488,17 @@ fun CatalogHome(
     val shelfLead = with(LocalDensity.current) { HOME_SHELF_LEAD.toPx() }
     val homeBringIntoView = remember(platformBringIntoView, focusMargin, shelfLead) {
         object : BringIntoViewSpec {
-            // HOME-25: the focused shelf rides at the top of the list, its heading just above, under the hero.
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-                focusedCardScrollDistance(offset, size, containerSize, focusMargin, offset - shelfLead)
+            // HOME-25: keep the focused row's heading visible above its cards at the top of the list.
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val overhang = size * FOCUS_SCALE_OVERHANG + focusMargin
+                val desiredTop = maxOf(shelfLead, overhang)
+                return if (desiredTop + size + overhang <= containerSize) {
+                    offset - desiredTop
+                } else {
+                    // Prefer keeping the row's heading on screen rather than pushing it off the top.
+                    offset - shelfLead
+                }
+            }
         }
     }
     fun leaveRail() = moveRow(selectedRowIndex.coerceIn(0, rows.lastIndex.coerceAtLeast(0)))
@@ -581,45 +655,12 @@ fun CatalogHome(
             scope.launch { focusAction("header", 0, search) }
         }
         Box(Modifier.fillMaxSize().background(CatalogBackground)) {
-            HeroBackdrop(
-                heroShown,
-                account,
-                CatalogBackground,
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
-                    .testTag("home:backdrop")
-            )
-            // HOME-28: the time, top right over the hero, as every TV home screen keeps it.
-            HomeClock(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 48.dp).zIndex(1f))
+            HomeHeroBackdropLayer(heroState, rows, heroFallback, account)
+            // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
+            BrowseClockOverlay()
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth)) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
-                // At large type a shelf's card is taller, so the hero gives up its summary and some height to keep it whole.
-                val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
-                Box(
-                    Modifier.fillMaxWidth().height(if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT)
-                        .padding(start = 24.dp, top = if (largeType) 12.dp else 20.dp, end = 48.dp)
-                        // Whatever a long title or a large font adds is cut here, never drawn over the shelf below.
-                        .clipToBounds()
-                        .catalogFocusTarget(!handoff).testTag("home:hero"),
-                    contentAlignment = Alignment.TopStart
-                ) {
-                    if (heroShown != null) {
-                        val subtitle = heroSubtitle(heroShown).takeUnless { largeType }
-                        HeroTitleBlock(
-                            heroShown,
-                            account,
-                            Modifier.fillMaxWidth(.56f),
-                            summaryLines = if (largeType) 0 else 2,
-                            logoHeight = if (largeType) 36.dp else HOME_HERO_LOGO_HEIGHT,
-                            subtitle = subtitle,
-                            compact = largeType,
-                            summary = homeHeroSummary(heroShown),
-                            titleMaxLines = 1,
-                            showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis())
-                        )
-                    } else {
-                        CatalogHeading("Pictureshow")
-                    }
-                }
+                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff)
                 LazyColumn(
                     state = list,
                     modifier = reveal.fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
@@ -672,7 +713,7 @@ fun CatalogHome(
                     }
                     rows.forEachIndexed { rowIndex, row ->
                         item(key = row.key) {
-                            Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(Modifier.padding(start = HOME_INSET).catalogFocusTarget(!handoff)) {
                                     CatalogHeading(row.title, large = false)
                                 }
@@ -684,13 +725,13 @@ fun CatalogHome(
                                             // Explicit stable-ID restoration in focusRow owns shelf entry. A focusRestorer
                                             // here can intercept its request after lazy disposal and select another child.
                                             modifier = Modifier.fillMaxWidth().then(rowSemantics),
-                                            // Reserve the 1.1x focus scale and centered border inside the shelf clip; the start
+                                            // Reserve the 1.06x focus scale and border inside the shelf clip; the start
                                             // inset lines the first card up with the heading (HOME-28).
                                             contentPadding = PaddingValues(
                                                 start = HOME_INSET + 16.dp,
-                                                top = 16.dp,
+                                                top = 10.dp,
                                                 end = 48.dp,
-                                                bottom = 16.dp
+                                                bottom = 14.dp
                                             ),
                                             horizontalArrangement = Arrangement.spacedBy(18.dp)
                                         ) {
@@ -720,7 +761,7 @@ fun CatalogHome(
                                                             .staysInRow(itemIndex == 0, itemIndex == row.items.lastIndex)
                                                             .then(endModifier)
                                                             .onFocusChanged {
-                                                                if (it.isFocused) heroCandidate = item
+                                                                if (it.isFocused) heroState.candidate = item
                                                                 if (it.isFocused &&
                                                                     (restored || initialNavigation)
                                                                 ) {
@@ -1034,10 +1075,16 @@ fun CatalogGrid(
     contentKey: Any? = null,
     /** View 07: landscape 16:9 tiles (e.g. Genres tab), four across on 1080p TV. */
     wideCards: Boolean = false,
-    /** BROWSE-06 / FEEDBACK #103: Shuffle action for Movies libraries and Collections. */
+    /** BROWSE-06 / FEEDBACK #103: Shuffle action for Movies/TV libraries and Collections. */
     onShuffle: (() -> Unit)? = null,
     /** Keep focus in the caller's tab bar instead of jumping to the first card while browsing tabs. */
-    suppressInitialFocus: Boolean = false
+    suppressInitialFocus: Boolean = false,
+    /** Heading shown beside the item count (e.g. "Collections" or "Genres" on library tabs). */
+    headerTitle: String = state.parent.name,
+    /** Push the top-right position readout below the browse clock when no tab bar reserves the top row. */
+    clockOffset: Boolean = false,
+    /** Optional per-item artwork URL overrides (e.g. Genre tiles backed by their top item's still). */
+    artworkUrls: Map<String, String> = emptyMap()
 ) {
     var selectedId by rememberSaveable { mutableStateOf("") }
     var restored by remember { mutableStateOf(false) }
@@ -1290,7 +1337,7 @@ fun CatalogGrid(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             itemVerticalAlignment = Alignment.Bottom
                         ) {
-                            CatalogHeading(state.parent.name, large = tabs == null)
+                            CatalogHeading(headerTitle, large = tabs == null)
                             Text(
                                 itemCountLabel(state.total),
                                 color = CatalogMuted,
@@ -1422,6 +1469,7 @@ fun CatalogGrid(
                         wide = state.list || wideCards || item.type == "Episode",
                         width = null,
                         compact = state.list,
+                        artworkUrl = artworkUrls[item.id],
                         onClick = { onOpen(item) },
                         modifier = Modifier.focusRequester(requester).testTag("grid:${item.id}").onFocusChanged {
                             if (!it.isFocused && focusedIndex == index) cardFocused = false
@@ -1503,7 +1551,8 @@ fun CatalogGrid(
                 position,
                 color = CatalogMuted,
                 style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = ContextStripTopPadding + 8.dp, end = 48.dp)
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = ContextStripTopPadding + if (clockOffset) 40.dp else 8.dp, end = 48.dp)
                     .testTag("grid:position").semantics { hideFromAccessibility() }
             )
         }
@@ -4395,7 +4444,8 @@ internal fun CatalogCard(
     /** False draws the art alone (search while typing); the card still announces its whole name and state. */
     showText: Boolean = true
 ) {
-    var focused by remember { mutableStateOf(false) }
+    // Read only inside drawWithContent so moving focus never recomposes the card subtree.
+    val focusState = remember { mutableStateOf(false) }
     // A missing episode says so wherever its card appears (CAT-21).
     val line = subtitle ?: app.pictureshow.core.missingItemLabel(item, localToday())
     val selection = Modifier.semantics {
@@ -4445,7 +4495,7 @@ internal fun CatalogCard(
             )
             else -> CardDefaults.border()
         },
-        modifier = modifier.onFocusChanged { focused = it.isFocused }.then(selection).then(
+        modifier = modifier.onFocusChanged { focusState.value = it.isFocused }.then(selection).then(
             if (width == null) Modifier.fillMaxWidth() else Modifier.width(width)
         )
     ) {
@@ -4485,13 +4535,37 @@ internal fun CatalogCard(
                 }
             }
         } else {
-            val ring = when {
-                focused -> Modifier.border(CardRingWidth, Color.White, CardArtShape)
-                selected == true -> Modifier.border(2.dp, SelectedSeasonOutline, CardArtShape)
-                else -> Modifier
-            }
             Column(Modifier.clearAndSetSemantics {}) {
-                Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).clip(CardArtShape).then(ring)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
+                        .graphicsLayer {
+                            clip = true
+                            shape = CardArtShape
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val isFocused = focusState.value
+                            val strokeColor = when {
+                                isFocused -> Color.White
+                                selected == true -> SelectedSeasonOutline
+                                else -> null
+                            }
+                            if (strokeColor != null) {
+                                val strokePx = (if (isFocused) CardRingWidth else 2.dp).toPx()
+                                val half = strokePx / 2f
+                                val radius = 8.dp.toPx()
+                                drawRoundRect(
+                                    color = strokeColor,
+                                    topLeft = Offset(half, half),
+                                    size = Size(size.width - strokePx, size.height - strokePx),
+                                    cornerRadius = CornerRadius(radius, radius),
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
+                        }
+                ) {
                     CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), placeholderName = !nameInArtwork, artworkUrl = artworkUrl)
                     if (nameInArtwork) {
                         Text(
@@ -4553,10 +4627,9 @@ internal fun CatalogCard(
                         }
                     }
                 }
-                // Pure label tiles (Genre, MusicGenre, Studio) show their name centered on the tint with nothing
-                // repeated under the art; collections, titles, folders and playlists show art or an icon placeholder
-                // with the name once under the art (View 06 / CAT-02a).
-                val nameOnArt = !nameInArtwork && artworkUrl == null && item.type in PURE_LABEL_TILE_TYPES
+                // Pure label tiles (Genre, MusicGenre, Studio) show their name centered over the tile art/tint with
+                // nothing repeated under the tile; collections, titles, folders and playlists show the name under art.
+                val nameOnArt = !nameInArtwork && item.type in PURE_LABEL_TILE_TYPES
                 val quiet = line ?: app.pictureshow.core.cardCaption(item)
                 if (caption != null && showText) {
                     caption()
@@ -4676,32 +4749,19 @@ internal fun CatalogArtwork(
             androidx.compose.animation.core.tween(if (showPlaceholder) 200 else 0),
             label = "artwork"
         )
+        val isLabelTile = item.type in PURE_LABEL_TILE_TYPES
         // The placeholder stays under the art until the fade has finished: removing it as the load lands showed the card's
         // own grey for the length of the fade (BlurHash, grey, art on the rc42 projector, leg 190).
-        if (showPlaceholder && shown < 1f) ArtPlaceholder(item, ref, Modifier.matchParentSize())
-        if (!loaded && showPlaceholder && placeholderName && !blurred) {
-            if (item.type in PURE_LABEL_TILE_TYPES) {
-                // Genre / Studio label tiles show their name centred on the tint (View 07).
-                val narrow = maxWidth < 100.dp
-                Text(
-                    item.name,
-                    modifier = Modifier.padding(if (narrow) 4.dp else 14.dp),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = Color.White.copy(alpha = .86f),
-                    style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall
-                )
-            } else {
-                // View 06 / CAT-02a: missing or loading art shows a plain icon placeholder, never the name repeated.
-                val iconSize = (maxWidth * 0.34f).coerceIn(24.dp, 52.dp)
-                Icon(
-                    placeholderIcon(item),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.58f),
-                    modifier = Modifier.size(iconSize).testTag("card:placeholder-icon")
-                )
-            }
+        if (showPlaceholder && (shown < 1f || isLabelTile)) ArtPlaceholder(item, ref, Modifier.matchParentSize())
+        if (!loaded && showPlaceholder && placeholderName && !blurred && !isLabelTile) {
+            // View 06 / CAT-02a: missing or loading art shows a plain icon placeholder, never the name repeated.
+            val iconSize = (maxWidth * 0.34f).coerceIn(24.dp, 52.dp)
+            Icon(
+                placeholderIcon(item),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.58f),
+                modifier = Modifier.size(iconSize).testTag("card:placeholder-icon")
+            )
         }
         if (url != null) {
             AsyncImage(
@@ -4714,6 +4774,25 @@ internal fun CatalogArtwork(
                 modifier = Modifier.fillMaxSize(),
                 onSuccess = { loaded = true },
                 onError = { loaded = false }
+            )
+        }
+        if (isLabelTile && showPlaceholder && placeholderName) {
+            if (loaded) {
+                Box(Modifier.matchParentSize().alpha(0.62f).background(placeholderTint(item.id)))
+                Box(Modifier.matchParentSize().background(Color(0x4D10131C)))
+            }
+            val narrow = maxWidth < 100.dp
+            Text(
+                item.name,
+                modifier = Modifier.padding(if (narrow) 4.dp else 14.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = (if (narrow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleLarge).copy(
+                    shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 1.5f), blurRadius = 8f)
+                )
             )
         }
     }

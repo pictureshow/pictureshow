@@ -201,10 +201,8 @@ internal fun PlaybackSettingsScreen(
                     "Home ${bitrateLabel(local.bitrateMbps)} · Away ${bitrateLabel(local.tuning.remoteBitrateMbps)} · " +
                         "Metered ${bitrateLabel(local.tuning.meteredBitrateMbps)}"
                 "Subtitle appearance" ->
-                    "Size ${subtitleSizeLabel(local.subtitleSize)} · Background ${subtitleBackgroundLabel(local.subtitleBackground)}, " +
-                        "with a live preview"
-                "Subtitle conversion" -> "When the server draws subtitles into the picture"
-                "Playback" -> "After credits, next episode and resume"
+                    "Size ${subtitleSizeLabel(local.subtitleSize)} · Background ${subtitleBackgroundLabel(local.subtitleBackground)}"
+                "Subtitle conversion" -> burnLabel(local.tuning.subtitleBurnIn)
                 "Audio output" ->
                     "Passthrough: " + app.pictureshow.core.playback.PlaybackSettingsPresentation.passthroughSummary(
                         local.passthrough,
@@ -212,7 +210,7 @@ internal fun PlaybackSettingsScreen(
                         checking = acceptedAudio.startsWith("Checking"),
                         downmix = local.tuning.downmix
                     )
-                else -> "Refresh rate and HDR compatibility"
+                else -> null
             }
         ) { advanced = name }
     }
@@ -234,7 +232,6 @@ internal fun PlaybackSettingsScreen(
                 TvSettingsActionRow(
                     "Switch user",
                     Modifier.focusRequester(first).focusRequester(switchUserFocus).testTag("settings:switch-user"),
-                    supportingText = "Sign in as someone else, or pick another saved account.",
                     enabled = !signingOut,
                     navigation = true
                 ) {
@@ -257,7 +254,7 @@ internal fun PlaybackSettingsScreen(
                             title,
                             checked,
                             Modifier.testTag(tag),
-                            supportingText = supporting,
+                            supportingText = supporting.takeIf(String::isNotBlank),
                             enabled = !signingOut,
                             onToggle = onChange
                         )
@@ -266,7 +263,6 @@ internal fun PlaybackSettingsScreen(
                 TvSettingsActionRow(
                     if (signingOut) "Signing out…" else "Sign out",
                     Modifier.focusRequester(signOutFocus).testTag("settings:sign-out"),
-                    supportingText = "Signs ${account.user} out of this TV. The account stays saved here.",
                     enabled = !signingOut
                 ) { confirmSignOut = true }
                 if (account.address.isNotEmpty()) {
@@ -301,8 +297,7 @@ internal fun PlaybackSettingsScreen(
                 TvSettingsToggleRow(
                     "Separate Next up row",
                     separateNextUp,
-                    Modifier.testTag("settings:separate-next-up"),
-                    supportingText = separateNextUpSummary(separateNextUp)
+                    Modifier.testTag("settings:separate-next-up")
                 ) { value -> onSeparateNextUp(value) }
             }
             TvSettingsSectionHeader("Playback & quality")
@@ -311,8 +306,7 @@ internal fun PlaybackSettingsScreen(
             TvSettingsToggleRow(
                 "Conversion notice",
                 local.conversionNotice,
-                Modifier.testTag("settings:conversion-notice"),
-                supportingText = "Shows why a video or song needs conversion for this TV."
+                Modifier.testTag("settings:conversion-notice")
             ) { value -> onLocal { it.copy(conversionNotice = value) } }
             TvSettingsChoiceRow(
                 "Music quality",
@@ -334,7 +328,6 @@ internal fun PlaybackSettingsScreen(
                     }
                 },
                 modifier = Modifier.testTag("settings:phone-remote"),
-                supportingText = "Who can play and control things on this TV from their phone while Pictureshow is open.",
                 optionSupportingText = { if (it == "server-allowed") "Anyone this server allows" else null }
             ) { value -> onLocal { it.copy(remoteReceiver = value) } }
             TvSettingsSectionHeader("Subtitles")
@@ -346,13 +339,12 @@ internal fun PlaybackSettingsScreen(
             TvSettingsActionRow(
                 "This TV",
                 Modifier.focusRequester(thisTvFocus).testTag("settings:this-tv"),
-                supportingText = "A technical report of the video and audio formats this TV can play.",
                 navigation = true
             ) {
                 restoreEntry = "this-tv"
                 onThisTv()
             }
-            TvSettingsSectionHeader("Skip segments", supportingText = "Changes apply the next time you open the player.")
+            TvSettingsSectionHeader("Skip segments")
             SegmentType.entries.filter { it != SegmentType.Unknown }.forEach { type ->
                 TvSettingsChoiceRow(
                     segmentLabel(type).replaceFirstChar { it.uppercase() },
@@ -371,8 +363,7 @@ internal fun PlaybackSettingsScreen(
                 preferenceLanguages,
                 label = { if (configuration == null) "Loading…" else preferenceLanguageLabel(it) },
                 modifier = Modifier.testTag("settings:audio-language"),
-                enabled = enabled,
-                supportingText = "These preferences follow your account to other clients."
+                enabled = enabled
             ) { value -> onServer("AudioLanguagePreference", value) }
             TvSettingsChoiceRow(
                 "Subtitle language",
@@ -405,7 +396,7 @@ internal fun PlaybackSettingsScreen(
                 TvSettingsActionRow("Retry", supportingText = error, onClick = onRetry)
             }
             if (previews != null && previewState?.server?.admin == true) {
-                TvSettingsSectionHeader("Server", supportingText = "Changes apply for everyone on this server.")
+                TvSettingsSectionHeader("Server")
                 TvSettingsActionRow(
                     "Seek previews",
                     Modifier.focusRequester(previewsFocus).testTag("settings:seek-previews"),

@@ -7,8 +7,10 @@ package app.pictureshow
 
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
@@ -60,7 +62,8 @@ class NextEpisodeBufferingTest {
             }
         }
         compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithText("Next episode · 3 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("3s")
         compose.runOnIdle {
             assertEquals(0, plays)
             player.ready(true)
@@ -68,12 +71,12 @@ class NextEpisodeBufferingTest {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_100)
-        compose.onNodeWithText("Next episode · 2 s left").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("2s")
         compose.runOnIdle { player.ready(false) }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithText("Next episode · 2 s left").assertIsDisplayed()
+        compose.onNodeWithTag("next:countdown-ring").assertContentDescriptionEquals("2s")
         compose.runOnIdle {
             assertEquals(0, plays)
             player.ready(true)

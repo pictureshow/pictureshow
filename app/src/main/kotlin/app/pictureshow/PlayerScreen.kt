@@ -91,7 +91,6 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.activeSegment
-import app.pictureshow.core.chapterAt
 import app.pictureshow.core.chooseTrickplay
 import app.pictureshow.core.creditsStartMs
 import app.pictureshow.core.displayRuntimeMillis
@@ -226,10 +225,18 @@ internal fun PlayerItemScreen(
     var actionsTop by remember { mutableStateOf<Int?>(null) }
     var playerTop by remember { mutableIntStateOf(0) }
     val offline = LocalOfflinePlayback.current
+    val preferredLanguages = remember(host.preferredSubtitleLanguage, host.preferredAudioLanguage) {
+        listOfNotNull(
+            host.preferredSubtitleLanguage?.takeIf(String::isNotBlank),
+            host.preferredAudioLanguage?.takeIf(String::isNotBlank),
+            java.util.Locale.getDefault().language.takeIf(String::isNotBlank)
+        ).distinct()
+    }
     val trackMenus = rememberPlayerTrackMenus(
         state.decision?.mediaSourceId,
         state.decision?.mediaSource?.mediaStreams.orEmpty(),
-        offline?.undownloaded.orEmpty()
+        offline?.undownloaded.orEmpty(),
+        preferredLanguages
     )
     var chooserRequest by remember { mutableStateOf<PlayerTrackChooserRequest?>(null) }
     val chooser = chooserRequest?.type
@@ -807,12 +814,14 @@ internal fun PlayerItemScreen(
             }
             val preparingShown = state.preparing && !state.bufferingSlow && setupError == null && !switching
             // Waiting for data after the picture started (a seek, a slow stretch) shows a spinner, never a silent freeze.
+            // Hide the buffering spinner while the seek bubble is up and playback is paused (view 18).
+            val seekPaused = seekPreview != null && paused
             val rebuffering = playerRebuffering(
                 playback.buffering,
                 hasPlayer = player != null,
                 preparing = state.preparing,
                 slow = state.bufferingSlow,
-                blocked = error != null || switching || ended || exitRequested
+                blocked = error != null || switching || ended || exitRequested || seekPaused
             )
             // A start that stalls gets a spinner after 2 s; a normal start never draws one, because the animation took
             // 1-1.5 s off a CPU-rendered device's start-up (leg 194). A wait for data mid-play gets one after 500 ms.
@@ -828,7 +837,7 @@ internal fun PlayerItemScreen(
                     PlaybackStatus("Preparing playback…")
                 }
             }
-            if (rebufferSpinner) PlayerWaitIndicator(Modifier.align(Alignment.Center))
+            if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))
             if (state.bufferingSlow && error == null && !switching) {
                 Text(
                     "Still waiting for playback. You can go back and try again.",
@@ -869,11 +878,28 @@ internal fun PlayerItemScreen(
                             0.5f
                         }
                         val tile = info?.let { trickplayTile(it, previewTarget) }
-                        val chapterName = chapterAt(metadata.chapters, previewTarget)?.name?.trim()?.takeIf(String::isNotEmpty)
+                        val activeChapterIndex = metadata.chapters.indexOfLast { it.startMs <= previewTarget.coerceAtLeast(0L) }
+                        val activeChapter = metadata.chapters.getOrNull(activeChapterIndex)
+                        val chapterName = activeChapter?.name?.trim()?.takeIf(String::isNotEmpty)
+                        val chapterThumbUrl = if (tile == null) {
+                            activeChapter?.imageTag?.takeIf(String::isNotBlank)?.let { tag ->
+                                app.pictureshow.core.chapterImageUrl(account.server, item.id, activeChapterIndex, tag)
+                            }
+                        } else {
+                            null
+                        }
                         // Float the seek preview above the measured chrome block so subtitles stay in their
                         // full safe frame above the title/timeline instead of clipping at the top edge.
                         Box(Modifier.fillMaxWidth().padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, bottom = 10.dp)) {
-                            TvSeekPreviewBubble(previewFraction, previewTarget, chapterName, tiles, sourceId, tile)
+                            TvSeekPreviewBubble(
+                                previewFraction,
+                                previewTarget,
+                                chapterName,
+                                tiles,
+                                sourceId,
+                                tile,
+                                chapterImageUrl = chapterThumbUrl
+                            )
                         }
                     }
                     Column(

@@ -593,6 +593,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpen: 
                     enabled = !state.shuffling,
                     modifier = Modifier.testTag("music:shuffle-all")
                 ) { Text("Shuffle all") }
+                HomeClock(Modifier.padding(start = 16.dp))
             }
             TvNote(state.message, vm::dismissMessage)
             TvTabBar(
