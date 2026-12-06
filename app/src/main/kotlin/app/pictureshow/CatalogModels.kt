@@ -430,7 +430,9 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     .distinctBy { it.key }
                 val sourceReads = sources.associate { source ->
                     source.key to async {
-                        source.read(context).also { if (StartupProbe.enabled) StartupProbe.mark("home:source ${source.key.substringBefore(':')}") }
+                        source.read(context).also {
+                            if (StartupProbe.enabled) StartupProbe.mark("home:source ${source.key.substringBefore(':')}")
+                        }
                     }
                 }
                 val views = viewsRead.await()

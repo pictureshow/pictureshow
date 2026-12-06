@@ -240,11 +240,9 @@ private fun BoxScope.HeroScrims(background: Color) {
     }
 }
 
-private fun heroScrimLeft(background: Color) =
-    arrayOf(0f to background, .38f to background.copy(alpha = .72f), .7f to Color.Transparent)
+private fun heroScrimLeft(background: Color) = arrayOf(0f to background, .38f to background.copy(alpha = .72f), .7f to Color.Transparent)
 
-private fun heroScrimBottom(background: Color) =
-    arrayOf(.45f to Color.Transparent, .82f to background.copy(alpha = .8f), 1f to background)
+private fun heroScrimBottom(background: Color) = arrayOf(.45f to Color.Transparent, .82f to background.copy(alpha = .8f), 1f to background)
 
 private class HeroScrimBrush(private val background: Color) : ShaderBrush() {
     override fun createShader(size: Size): Shader = CompositeShader(
