@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -49,13 +50,30 @@ class DetailFamilyVectorsTest {
                     }
                 )
                 "filmography-rows" -> JsonArray(
-                    filmographyRows(json.decodeFromJsonElement<List<MediaItem>>(input.getValue("items"))).map { (title, items) ->
+                    filmographyRows(json.decodeFromJsonElement<List<MediaItem>>(input.getValue("items"))).map { (title, items, captions) ->
                         buildJsonObject {
                             put("title", title)
                             put("ids", JsonArray(items.map { JsonPrimitive(it.id) }))
+                            if (captions.isNotEmpty()) put("captions", JsonObject(captions.mapValues { JsonPrimitive(it.value) }))
+                            val art = items.mapNotNull { item -> item.imageTags["Primary"]?.let { item.id to JsonPrimitive(it) } }.toMap()
+                            if (art.isNotEmpty()) put("art", JsonObject(art))
                         }
                     }
                 )
+                "server-text" -> text(decodeServerText(input.getValue("text").jsonPrimitive.content))
+                "server-text-item" -> item().let { decoded ->
+                    buildJsonObject {
+                        put("name", decoded.name)
+                        put("overview", decoded.overview)
+                        put("taglines", JsonArray(decoded.taglines.map(::JsonPrimitive)))
+                        put("people", JsonArray(decoded.people.map { JsonPrimitive("${it.name} / ${it.role}") }))
+                    }
+                }
+                "episode-marker" -> text(episodeMarker(item()))
+                "episode-title" -> text(episodeTitle(item()))
+                "card-caption" -> text(cardCaption(item()))
+                "next-caption" -> text(nextCaption(item()))
+                "home-card-subtitle" -> text(homeCardSubtitle(item(), null, null))
                 "detail-play-label" -> {
                     val playItem = input["playItem"]?.takeUnless { it is JsonNull }?.let { json.decodeFromJsonElement<MediaItem>(it) }
                     JsonPrimitive(detailPlayLabel(item(), playItem))

@@ -9,18 +9,19 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.episodeLabel
+import app.pictureshow.core.episodeTitle
 import app.pictureshow.core.playback.PlayDecision
 
 internal fun playbackMetadata(item: MediaItem): MediaMetadata {
     val episode = item.type == "Episode"
     val subtitle = if (episode) {
-        item.seriesName?.takeIf(String::isNotBlank) ?: "Episode"
+        item.seriesName?.takeIf(String::isNotBlank)
     } else if (item.type == "Movie") {
         "Movie"
     } else {
         "Video"
     }
-    val title = if (episode) listOfNotNull(episodeLabel(item), item.name).filter(String::isNotBlank).joinToString(" · ") else item.name
+    val title = if (episode) listOfNotNull(episodeLabel(item), episodeTitle(item)).filter(String::isNotBlank).joinToString(" · ") else item.name
     return MediaMetadata.Builder().setTitle(title).setDisplayTitle(title).setArtist(subtitle).setSubtitle(subtitle).build()
 }
 

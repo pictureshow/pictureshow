@@ -70,7 +70,8 @@ internal class SearchClient(client: HttpClient, identity: ClientIdentity) : Sear
             mapOf(
                 "personIds" to personId,
                 "recursive" to "true",
-                "includeItemTypes" to "Movie,Series",
+                // CAT-17a: a guest star is credited on episodes only; filmographyRows folds them into their series.
+                "includeItemTypes" to "Movie,Series,Episode",
                 "sortBy" to "ProductionYear,SortName",
                 "sortOrder" to "Descending",
                 "startIndex" to startIndex.coerceAtLeast(0).toString(),

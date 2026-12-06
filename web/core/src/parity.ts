@@ -1034,7 +1034,7 @@ export class ParityCatalogClient {
         return this.request("Items", {
             personIds: personId,
             recursive: true,
-            includeItemTypes: "Movie,Series",
+            includeItemTypes: "Movie,Series,Episode",
             sortBy: "ProductionYear,SortName",
             sortOrder: "Descending",
             startIndex: Math.max(0, startIndex),

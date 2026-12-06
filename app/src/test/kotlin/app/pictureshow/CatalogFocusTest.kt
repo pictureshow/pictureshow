@@ -217,6 +217,7 @@ class CatalogFocusTest {
                 episodes = listOf(episode("season-2"))
             )
         )
+        val played = mutableListOf<String>()
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val nav = rememberNavController()
@@ -228,7 +229,8 @@ class CatalogFocusTest {
                             { season -> state = state.copy(selectedSeasonId = season.id, episodes = listOf(episode(season.id))) },
                             {},
                             {},
-                            {}
+                            {},
+                            onPlay = { item, _ -> played += item.id }
                         )
                     }
                     composable("episode") {
@@ -254,7 +256,11 @@ class CatalogFocusTest {
         compose.onNodeWithTag("detail:seasons:season-3").assertIsFocused().assertIsSelected()
         key(Key.DirectionDown)
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused()
+        // CAT-06b: OK on a series' episode plays it; Menu opens its page, and Back from there lands on it again.
         key(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(listOf("episode-season-3"), played) }
+        compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused()
+        key(Key.Menu)
         compose.onNodeWithTag("detail:play").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("detail:episodes:episode-season-3").assertIsFocused().assertIsDisplayed()

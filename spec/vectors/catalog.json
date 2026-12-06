@@ -1163,7 +1163,7 @@
                 "true"
               ],
               "includeItemTypes": [
-                "Movie,Series"
+                "Movie,Series,Episode"
               ],
               "sortBy": [
                 "ProductionYear,SortName"

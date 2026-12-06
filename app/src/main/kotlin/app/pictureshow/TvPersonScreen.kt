@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.core.FilmographyRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.filmographyRows
 import app.pictureshow.core.personFacts
@@ -75,7 +76,8 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
             withFrameNanos { }
             retry.requestFocus()
         } else if (rows.isNotEmpty()) {
-            val target = focusedId?.takeIf { id -> items.any { it.id == id } } ?: rows.first().second.first().id
+            val target = focusedId?.takeIf { id -> rows.any { row -> row.items.any { it.id == id } } }
+                ?: rows.first().items.first().id
             repeat(8) {
                 withFrameNanos { }
                 if (requests[target]?.requestFocus() == true) return@LaunchedEffect
@@ -104,7 +106,7 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
 @Composable
 private fun PersonList(
     state: PersonState,
-    rows: List<Pair<String, List<MediaItem>>>,
+    rows: List<FilmographyRow>,
     failure: String?,
     retry: FocusRequester,
     requests: MutableMap<String, FocusRequester>,
@@ -135,7 +137,9 @@ private fun PersonList(
                 )
             }
         }
-        rows.forEach { (title, titles) ->
+        rows.forEach { row ->
+            val title = row.title
+            val titles = row.items
             item(key = "row:$title") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -160,6 +164,8 @@ private fun PersonList(
                                 wide = false,
                                 onClick = { onOpen(title) },
                                 width = 120.dp,
+                                // CAT-17a: a guest star's episodes gather under their show, "3 episodes".
+                                subtitle = row.captions[title.id],
                                 modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")
                                     .staysInRow(index == 0, index == titles.lastIndex)
                                     .onFocusChanged { if (it.isFocused) onFocused(title.id) }

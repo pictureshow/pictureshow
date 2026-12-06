@@ -187,8 +187,12 @@ fun configuredHome(
  */
 val MediaItem.isResumable: Boolean get() = userData.playbackPositionTicks > 0
 
-/** A next episode in the merged row says so, "Next · S1 E2", so it isn't mistaken for one already started (HOME-12). */
-fun nextCaption(item: MediaItem): String = if (item.type == "Episode") "Next · ${episodeLabel(item)}" else "Next"
+/**
+ * A next episode in the merged row says so, "Next · S1 E2", so it isn't mistaken for one already started (HOME-12). A dated
+ * episode names its air date ("Next · Dec 22, 2010") and one with neither says "Next" alone ([episodeMarker]).
+ */
+fun nextCaption(item: MediaItem): String =
+    listOfNotNull("Next", episodeMarker(item).takeIf { item.type == "Episode" }).joinToString(" · ")
 
 private fun homeTitleKey(text: String?) = (text ?: "").trim().replace(Regex("\\s+"), " ").lowercase()
 
@@ -211,10 +215,12 @@ fun homeDuplicateIds(rows: List<HomeRow>): Set<String> {
 /**
  * The line under a Home card's title. An episode reads "Series · Library · S1 E2", its library only when
  * [homeDuplicateIds] flagged it and the caption standing in for "S1 E2" in the merged row ("Next · S1 E2").
+ * A dated episode shows its air date in place of the code, and one with neither shows no stand-in word ([episodeMarker]).
  * Anything else names only its library, or nothing.
  */
 fun homeCardSubtitle(item: MediaItem, caption: String?, library: String?): String? = if (item.type == "Episode") {
-    listOfNotNull(item.seriesName?.takeIf(String::isNotBlank), library, caption ?: episodeLabel(item)).joinToString(" · ")
+    listOfNotNull(item.seriesName?.takeIf(String::isNotBlank), library, caption ?: episodeMarker(item)).joinToString(" · ")
+        .ifEmpty { null }
 } else {
     listOfNotNull(caption, library).joinToString(" · ").takeIf(String::isNotEmpty)
 }

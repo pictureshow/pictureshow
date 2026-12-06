@@ -86,7 +86,7 @@ fun detailPlayLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = f
         return if (position > 0) resumeLabel(position) else "Play"
     }
     val verb = if (position > 0) "Resume" else "Play"
-    val name = playItem.name.takeIf { it.isNotBlank() && it != "Untitled" }
+    val name = episodeTitle(playItem).takeIf { it.isNotBlank() && it != "Untitled" }
     // A date-numbered episode (a video channel's) has no code worth reading: "Play · {name}" (CAT-02b).
     val code = episodeCode(playItem)
     return listOfNotNull(code?.let { "$verb $it" } ?: verb, name).joinToString(" · ")

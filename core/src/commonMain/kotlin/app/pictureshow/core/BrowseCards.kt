@@ -36,11 +36,11 @@ fun cardProgress(item: MediaItem, override: Float? = null): Float? {
 }
 
 /**
- * CAT-02a: the quiet line under a card's title when the caller has none of its own: an episode's series, number and
- * length; a movie's, show's or video's year; nothing for anything else, a collection included.
+ * CAT-02a: the quiet line under a card's title when the caller has none of its own: an episode's series, number (a dated
+ * episode's air date) and length; a movie's, show's or video's year; nothing for anything else, a collection included.
  */
 fun cardCaption(item: MediaItem): String? = when (item.type) {
-    "Episode" -> listOfNotNull(item.seriesName, episodeCode(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
+    "Episode" -> listOfNotNull(item.seriesName, episodeMarker(item), runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank))
         .joinToString(" · ")
     // A collection's year is its oldest film's, which says nothing about the collection (design review, Round 4).
     "Movie", "Series", "Video", "MusicVideo", "Trailer" -> item.productionYear?.toString()

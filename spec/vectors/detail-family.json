@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "suite": "detail-family",
-  "description": "CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and CAT-02b on the Detail family (Android leg 199 Part L): a series' years and network, an episode's air date, a person's facts line and filmography rows, trailer thumbnails, chapter cards, and Play naming a date-numbered episode without a code.",
+  "description": "CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and CAT-02b on the Detail family (Android leg 199 Part L): a series' years and network, an episode's air date, a person's facts line and filmography rows, trailer thumbnails, chapter cards, and Play naming a date-numbered episode without a code. Fix round (leg 199 F1): server text decoding (CAT-34), episode markers and dated titles (CAT-02b), filmography folding episodes into their series (CAT-17a).",
   "cases": [
     {
       "id": "series-years-ended",
@@ -448,6 +448,331 @@
       },
       "expected": "Play S21 E1071 · Romance Dawn",
       "note": "Absolute numbering past 999 (long-running anime) is a real code and stays."
+    },
+    {
+      "id": "server-text-numeric-entity",
+      "operation": "server-text",
+      "input": {
+        "text": "Marceline&#39;s Closet"
+      },
+      "expected": "Marceline's Closet",
+      "note": "Seen on the household server (Adventure Time S2)."
+    },
+    {
+      "id": "server-text-named-and-hex",
+      "operation": "server-text",
+      "input": {
+        "text": "Tom &amp; Jerry &ndash; &quot;Caf&eacute;&quot; &#x2764;"
+      },
+      "expected": "Tom & Jerry – \"Café\" ❤"
+    },
+    {
+      "id": "server-text-tags-and-breaks",
+      "operation": "server-text",
+      "input": {
+        "text": "<p><i>Finn</i> and Jake<br/>go home.</p><p>Part two</p>"
+      },
+      "expected": "Finn and Jake\ngo home.\nPart two"
+    },
+    {
+      "id": "server-text-plain-unchanged",
+      "operation": "server-text",
+      "input": {
+        "text": "x < 5 & y > 2"
+      },
+      "expected": "x < 5 & y > 2",
+      "note": "A bare < or & that isn't a tag or entity stays."
+    },
+    {
+      "id": "server-text-unknown-entity-kept",
+      "operation": "server-text",
+      "input": {
+        "text": "R&D &bogus; &#0;"
+      },
+      "expected": "R&D &bogus; &#0;"
+    },
+    {
+      "id": "server-text-model-boundary",
+      "operation": "server-text-item",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "Marceline&#39;s Closet",
+          "Overview": "Finn &amp; Jake hide.",
+          "SeriesName": "Adventure Time",
+          "Taglines": [
+            "It&#39;s here"
+          ],
+          "People": [
+            {
+              "Id": "p",
+              "Name": "Ren&eacute;e",
+              "Role": "Guest &amp; host"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "name": "Marceline's Closet",
+        "overview": "Finn & Jake hide.",
+        "taglines": [
+          "It's here"
+        ],
+        "people": [
+          "Renée / Guest & host"
+        ]
+      },
+      "note": "Decoded where the wire enters the model: Name, Overview, Taglines, SeriesName and people's names and roles."
+    },
+    {
+      "id": "episode-marker-code",
+      "operation": "episode-marker",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 3,
+          "PremiereDate": "2010-04-19T00:00:00Z"
+        }
+      },
+      "expected": "S1 E3"
+    },
+    {
+      "id": "episode-marker-dated",
+      "operation": "episode-marker",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "PremiereDate": "2010-12-22T00:00:00Z"
+        }
+      },
+      "expected": "Dec 22, 2010"
+    },
+    {
+      "id": "episode-marker-none",
+      "operation": "episode-marker",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode"
+        }
+      },
+      "expected": null,
+      "note": "No code and no date: no stand-in word."
+    },
+    {
+      "id": "episode-title-drops-own-date",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "2010-12-22 - Mario's Paradox",
+          "PremiereDate": "2010-12-22T00:00:00Z"
+        }
+      },
+      "expected": "Mario's Paradox"
+    },
+    {
+      "id": "episode-title-other-date-kept",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "2008-02-10 - Attack of the Show",
+          "PremiereDate": "2010-12-22T00:00:00Z"
+        }
+      },
+      "expected": "2008-02-10 - Attack of the Show"
+    },
+    {
+      "id": "episode-title-no-premiere-kept",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "2010-12-22 - Mario's Paradox"
+        }
+      },
+      "expected": "2010-12-22 - Mario's Paradox"
+    },
+    {
+      "id": "episode-title-movie-kept",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "m",
+          "Type": "Movie",
+          "Name": "2001-09-11: A Day",
+          "PremiereDate": "2001-09-11T00:00:00Z"
+        }
+      },
+      "expected": "2001-09-11: A Day"
+    },
+    {
+      "id": "card-caption-dated-episode-air-date",
+      "operation": "card-caption",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "SeriesName": "Vsauce",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "PremiereDate": "2010-12-22T00:00:00Z",
+          "RunTimeTicks": 4800000000
+        }
+      },
+      "expected": "Vsauce · Dec 22, 2010 · 8m"
+    },
+    {
+      "id": "next-caption-dated",
+      "operation": "next-caption",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "PremiereDate": "2010-12-22T00:00:00Z"
+        }
+      },
+      "expected": "Next · Dec 22, 2010"
+    },
+    {
+      "id": "next-caption-unnumbered-undated",
+      "operation": "next-caption",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode"
+        }
+      },
+      "expected": "Next",
+      "note": "Was 'Next · Episode' (view 01: 'Vsauce · Next · Episode')."
+    },
+    {
+      "id": "home-card-subtitle-undated-episode",
+      "operation": "home-card-subtitle",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "SeriesName": "Vsauce"
+        }
+      },
+      "expected": "Vsauce"
+    },
+    {
+      "id": "play-label-dated-title-drops-date",
+      "operation": "detail-play-label",
+      "input": {
+        "item": {
+          "Id": "s",
+          "Type": "Series"
+        },
+        "playItem": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "2010-12-22 - Mario's Paradox",
+          "ParentIndexNumber": 2010,
+          "IndexNumber": 122201,
+          "PremiereDate": "2010-12-22T00:00:00Z"
+        }
+      },
+      "expected": "Play · Mario's Paradox"
+    },
+    {
+      "id": "filmography-rows-guest-episodes-fold-into-series",
+      "operation": "filmography-rows",
+      "input": {
+        "items": [
+          {
+            "Id": "e1",
+            "Type": "Episode",
+            "Name": "It Came from the Nightosphere",
+            "SeriesId": "at",
+            "SeriesName": "Adventure Time",
+            "SeriesPrimaryImageTag": "t1",
+            "ProductionYear": 2010
+          },
+          {
+            "Id": "e2",
+            "Type": "Episode",
+            "Name": "Return to the Nightosphere",
+            "SeriesId": "at",
+            "SeriesName": "Adventure Time",
+            "ProductionYear": 2012
+          },
+          {
+            "Id": "e3",
+            "Type": "Episode",
+            "Name": "Daddy's Little Monster",
+            "SeriesId": "at",
+            "SeriesName": "Adventure Time",
+            "ProductionYear": 2012
+          },
+          {
+            "Id": "e4",
+            "Type": "Episode",
+            "Name": "One Trick Sponge",
+            "SeriesId": "sb",
+            "SeriesName": "SpongeBob SquarePants",
+            "ProductionYear": 2020
+          },
+          {
+            "Id": "e5",
+            "Type": "Episode",
+            "Name": "Loose Clip"
+          },
+          {
+            "Id": "s2",
+            "Type": "Series",
+            "Name": "Own Show",
+            "ProductionYear": 2015
+          },
+          {
+            "Id": "e6",
+            "Type": "Episode",
+            "Name": "Own Episode",
+            "SeriesId": "s2",
+            "SeriesName": "Own Show",
+            "ProductionYear": 2016
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Shows",
+          "ids": [
+            "sb",
+            "s2",
+            "at"
+          ],
+          "captions": {
+            "at": "3 episodes",
+            "sb": "1 episode",
+            "s2": "1 episode"
+          },
+          "art": {
+            "at": "t1"
+          }
+        },
+        {
+          "title": "Episodes",
+          "ids": [
+            "e5"
+          ]
+        }
+      ],
+      "note": "Martin Olson on the household server is credited only on episodes; his page was empty. Each series is one card, newest credit first."
     }
   ]
 }

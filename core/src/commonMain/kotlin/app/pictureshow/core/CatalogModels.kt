@@ -19,8 +19,8 @@ data class ItemUserData(
 @Serializable
 data class MediaPerson(
     @SerialName("Id") val id: String = "",
-    @SerialName("Name") val name: String = "Unknown person",
-    @SerialName("Role") val role: String? = null,
+    @SerialName("Name") val name: @Serializable(with = ServerTextSerializer::class) String = "Unknown person",
+    @SerialName("Role") val role: @Serializable(with = ServerTextSerializer::class) String? = null,
     @SerialName("Type") val type: String? = null,
     @SerialName("PrimaryImageTag") val primaryImageTag: String? = null
 )
@@ -32,21 +32,21 @@ data class NamedItem(@SerialName("Id") val id: String = "", @SerialName("Name") 
 @Serializable
 data class MediaItem(
     @SerialName("Id") val id: String,
-    @SerialName("Name") val name: String = "Untitled",
+    @SerialName("Name") val name: @Serializable(with = ServerTextSerializer::class) String = "Untitled",
     @SerialName("Type") val type: String = "",
     @SerialName("CollectionType") val collectionType: String? = null,
     @SerialName("IsFolder") val isFolder: Boolean = false,
     @SerialName("ChildCount") val childCount: Int? = null,
     @SerialName("RecursiveItemCount") val recursiveItemCount: Int? = null,
-    @SerialName("Overview") val overview: String? = null,
+    @SerialName("Overview") val overview: @Serializable(with = ServerTextSerializer::class) String? = null,
     /** Present on the single-item detail read; the first non-blank one is the Detail tagline (CAT-05a). */
-    @SerialName("Taglines") val taglines: List<String> = emptyList(),
+    @SerialName("Taglines") val taglines: List<@Serializable(with = ServerTextSerializer::class) String> = emptyList(),
     @SerialName("ProductionYear") val productionYear: Int? = null,
     @SerialName("OfficialRating") val officialRating: String? = null,
     @SerialName("CommunityRating") val communityRating: Double? = null,
     @SerialName("RunTimeTicks") val runTimeTicks: Long? = null,
     @SerialName("Genres") val genres: List<String> = emptyList(),
-    @SerialName("SeriesName") val seriesName: String? = null,
+    @SerialName("SeriesName") val seriesName: @Serializable(with = ServerTextSerializer::class) String? = null,
     @SerialName("SeriesId") val seriesId: String? = null,
     @SerialName("SeasonId") val seasonId: String? = null,
     @SerialName("IndexNumber") val indexNumber: Int? = null,

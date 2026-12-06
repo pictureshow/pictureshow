@@ -98,6 +98,7 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PassthroughEncoding
@@ -1313,6 +1314,18 @@ internal fun Pictureshow(
                     val discovery by discoveryVm.state.collectAsStateWithLifecycle()
                     val context = LocalContext.current
                     var subtitleTarget by remember { mutableStateOf<MediaItem?>(null) }
+                    val frameHttp: io.ktor.client.HttpClient = koinInject()
+                    val identities: DeviceIdentityStore = koinInject()
+                    val chapterFrames = remember(account.key, item.id) {
+                        ChapterFrames(frameHttp, account) {
+                            ClientIdentity(
+                                deviceDisplayName(context),
+                                account.deviceId?.takeIf(String::isNotBlank) ?: identities.getOrCreate(),
+                                BuildConfig.VERSION_NAME
+                            )
+                        }
+                    }
+                    DisposableEffect(chapterFrames) { onDispose { chapterFrames.close() } }
                     // PLAY-17: leaving this page (or opening the player from it) ends its finished line.
                     DisposableEffect(vm) { onDispose { vm.leftPage() } }
                     LaunchedEffect(entry) {
@@ -1347,7 +1360,8 @@ internal fun Pictureshow(
                         onDiscovery = { chosen -> openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) } },
                         onSubtitleDownload = { subtitleTarget = it },
                         onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
-                        onEpisodeShown = vm::episodeShown
+                        onEpisodeShown = vm::episodeShown,
+                        chapterFrame = chapterFrames::frame
                     )
                     subtitleTarget?.let { target ->
                         TvSubtitleDownloadDialog(account, target) { subtitleTarget = null }

@@ -3,14 +3,13 @@
  */
 package app.pictureshow
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,23 +18,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,15 +50,17 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.ChapterCard
+import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.chooseTrickplay
+import app.pictureshow.core.trickplayTile
 import coil3.compose.AsyncImage
+import io.ktor.client.HttpClient
 
 /** Credits over the backdrop: near-white with a soft shadow, so they hold over bright art (rc44 judgement, view 09). */
 internal val DetailCreditText = Color(0xFFE4E8F2)
@@ -79,8 +80,9 @@ internal fun chapterArtworkUrl(account: Account, title: MediaItem, chapter: Chap
 }
 
 /**
- * CAT-06b: the Season page's tabs, one per season of the series, the shown one filled. OK switches the page to that
- * season in place; Back still leaves the page.
+ * CAT-06b: the Season page's tabs, one per season of the series, the shown one marked: the shared [TvTabBar] that Library,
+ * Music and Live TV use (system fix 3), on a dark band so the names hold over a bright backdrop. OK switches the page to
+ * that season in place (focus alone doesn't: each switch reads a season); Back still leaves the page.
  */
 @Composable
 internal fun DetailSeasonTabs(
@@ -92,46 +94,28 @@ internal fun DetailSeasonTabs(
     onFocused: (Boolean) -> Unit = {}
 ) {
     val entry = seasons.firstOrNull { it.id == selectedId } ?: seasons.firstOrNull()
-    LazyRow(
-        modifier = modifier.onFocusChanged { onFocused(it.hasFocus) }.testTag("detail:season-tabs"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(vertical = 4.dp)
-    ) {
-        items(seasons, key = MediaItem::id) { season ->
-            val chosen = season.id == selectedId
-            Surface(
-                onClick = { onSelect(season) },
-                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                colors = ClickableSurfaceDefaults.colors(
-                    // A dark pill under every tab, so the names hold over a bright backdrop.
-                    containerColor = if (chosen) Color(0xCC3A4152) else Color(0x99101420),
-                    contentColor = if (chosen) Color.White else DetailCreditText,
-                    focusedContainerColor = Color.White,
-                    focusedContentColor = CatalogBackground
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    border = Border(BorderStroke(1.dp, if (chosen) Color(0x99FFFFFF) else Color(0x33FFFFFF)), shape = CircleShape)
-                ),
-                modifier = Modifier.then(
-                    if (focusRequester != null && season.id == entry?.id) Modifier.focusRequester(focusRequester) else Modifier
-                ).testTag("detail:season-tab:${season.id}").semantics {
-                    role = Role.Tab
-                    selected = chosen
-                    // The chosen tab names the page, so a reader finds the season by heading as on any Detail page.
-                    if (chosen) heading()
-                }
-            ) {
-                Text(
-                    season.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-        }
+    val tabs = remember(seasons) { seasons.map { TvTabItem(it.id, it.name, "detail:season-tab:${it.id}") } }
+    val focus = remember(tabs, entry?.id, focusRequester) {
+        tabs.associate { tab -> tab.value to (focusRequester?.takeIf { tab.value == entry?.id } ?: FocusRequester()) }
+    }
+    Box(modifier.onFocusChanged { onFocused(it.hasFocus) }, contentAlignment = Alignment.CenterStart) {
+        // The chosen season names the page, so a reader finds it by heading as on any Detail page.
+        entry?.let { chosen -> Box(Modifier.matchParentSize().semantics { heading(); contentDescription = chosen.name }) }
+        TvTabBar(
+            modifier = Modifier.background(SeasonTabsScrim, RoundedCornerShape(50)),
+            tabs = tabs,
+            selected = entry?.id.orEmpty(),
+            onSelect = { id -> seasons.firstOrNull { it.id == id }?.let(onSelect) },
+            focus = focus,
+            selectOnFocus = false,
+            rowTag = "detail:season-tabs",
+            inactiveContentColor = DetailCreditText,
+            verticalPadding = 2.dp
+        )
     }
 }
+
+private val SeasonTabsScrim = Color(0x99101420)
 
 /**
  * CAT-06b: a Season page's top line when the series has other seasons: the series' logo (its name until the logo loads, or
@@ -270,3 +254,48 @@ private val SeasonHeroHeight = 44.dp
 
 /** The Season page's episode cards: narrower than a shelf's, so the whole strip sits under the header (CAT-06b). */
 internal val SeasonStripCardWidth = 192.dp
+
+/**
+ * CAT-33: a chapter the server has no still of shows the title's own trickplay frame a moment into the chapter (its very
+ * first frame is often the fade from black), filling the card over its quiet tile once it has loaded.
+ */
+@Composable
+internal fun BoxScope.ChapterFrame(title: MediaItem, chapter: ChapterCard, frame: suspend (MediaItem, Long) -> ImageBitmap?) {
+    val image by produceState<ImageBitmap?>(null, title.id, chapter.startTicks) {
+        value = frame(title, chapter.startTicks / 10_000 + CHAPTER_FRAME_LEAD_MS)
+    }
+    image?.let {
+        Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().testTag("chapter:frame"))
+    }
+}
+
+private const val CHAPTER_FRAME_LEAD_MS = 3_000L
+
+/**
+ * The trickplay frames chapter cards show, one sheet cache per title, alive while its Detail page is. Sheets need the
+ * viewer's authorization, so they come through [TrickplayCache] rather than the image loader.
+ */
+internal class ChapterFrames(
+    private val http: HttpClient,
+    private val account: Account,
+    private val identify: suspend () -> ClientIdentity
+) {
+    private val caches = mutableMapOf<String, TrickplayCache>()
+    private var identity: ClientIdentity? = null
+
+    suspend fun frame(title: MediaItem, positionMs: Long): ImageBitmap? {
+        val sourceId = title.trickplay.keys.firstOrNull { it == title.id } ?: title.trickplay.keys.singleOrNull() ?: return null
+        val info = chooseTrickplay(title, sourceId, CHAPTER_FRAME_WIDTH) ?: return null
+        val tile = trickplayTile(info, positionMs) ?: return null
+        val viewer = identity ?: identify().also { identity = it }
+        val cache = synchronized(caches) { caches.getOrPut(title.id) { TrickplayCache(http, account, viewer, title.id) } }
+        return cache.thumbnail(sourceId, tile)?.asImageBitmap()
+    }
+
+    fun close() = synchronized(caches) {
+        caches.values.forEach(TrickplayCache::close)
+        caches.clear()
+    }
+}
+
+private const val CHAPTER_FRAME_WIDTH = 320

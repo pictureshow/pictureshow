@@ -6,6 +6,7 @@ package app.pictureshow
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -109,6 +110,31 @@ class SeasonPlayTest {
         compose.onNodeWithText("Resume S2 E3 · Episode 3").assertExists()
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
+    }
+
+    @Test fun theEpisodeLastRestedOnIsTheOneTheSeasonPageNamesAndPlays() {
+        val played = mutableListOf<Pair<String, Boolean>>()
+        compose.setContent {
+            PictureshowTheme {
+                CatalogDetail(
+                    CatalogDetailState(account, season2, loading = false, selectedSeasonId = "s2", episodes = episodes, readSucceeded = true),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    onPlay = { item, resume -> played += item.id to resume }
+                )
+            }
+        }
+        compose.onNodeWithText("Resume S2 E3 · Episode 3").assertExists()
+        // Resting on E4 in the strip, then going back up to Play: the header and Play still mean E4, not the next-up E3.
+        compose.onNodeWithTag("detail:episodes:e4").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithText("Play S2 E4 · Episode 4").assertExists()
+        compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E4 · Episode 4")
+        compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf("e4" to false), played) }
     }
 
     @Config(qualifiers = "w600dp-h3000dp-port-xhdpi")

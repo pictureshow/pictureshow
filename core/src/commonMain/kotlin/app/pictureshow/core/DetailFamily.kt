@@ -69,19 +69,42 @@ fun clockLabel(ticks: Long): String {
     return if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$rest" else "$minutes:$rest"
 }
 
+/** One row of a person's filmography: its heading, its cards and, by card id, a line under a card ("3 episodes"). */
+data class FilmographyRow(val title: String, val items: List<MediaItem>, val captions: Map<String, String> = emptyMap())
+
 /**
- * CAT-17a: a person's filmography as rows, by kind: Movies, then Shows, then Episodes (guest spots whose series isn't in
- * the library), then anything else as "More"; newest first within a row, undated last. Rows with nothing are left out.
- * Executed by `detail-family.json` (`filmography-rows`).
+ * CAT-17a: a person's filmography as rows, by kind: Movies, then Shows, then Episodes, then anything else as "More"; newest
+ * first within a row, undated last. Rows with nothing are left out. A guest star is credited on episodes, not the series,
+ * so episodes fold into their series: one Shows card per series, captioned "3 episodes" (the series' own card when the
+ * person is credited on it too). Only an episode with no series stays in Episodes. Executed by `detail-family.json`
+ * (`filmography-rows`).
  */
-fun filmographyRows(items: List<MediaItem>): List<Pair<String, List<MediaItem>>> {
-    val kinds = listOf("Movies" to setOf("Movie"), "Shows" to setOf("Series"), "Episodes" to setOf("Episode"))
-    val known = kinds.flatMap { it.second }.toSet()
-    val newestFirst = compareByDescending<MediaItem> { it.productionYear ?: it.premiereDate?.let(::dateYear) ?: Int.MIN_VALUE }
-        .thenBy { it.sortName ?: it.name }
-    return (kinds.map { (title, types) -> title to items.filter { it.type in types } } + ("More" to items.filter { it.type !in known }))
-        .map { (title, rows) -> title to rows.sortedWith(newestFirst) }
-        .filter { it.second.isNotEmpty() }
+fun filmographyRows(items: List<MediaItem>): List<FilmographyRow> {
+    val year = { item: MediaItem -> item.productionYear ?: item.premiereDate?.let(::dateYear) }
+    val newestFirst = compareByDescending<MediaItem> { year(it) ?: Int.MIN_VALUE }.thenBy { it.sortName ?: it.name }
+    val episodes = items.filter { it.type == "Episode" }
+    val bySeries = episodes.filter { !it.seriesId.isNullOrBlank() }.groupBy { it.seriesId!! }
+    val series = items.filter { it.type == "Series" }.distinctBy { it.id }
+    val seriesIds = series.map { it.id }.toSet()
+    val folded = bySeries.filterKeys { it !in seriesIds }.map { (id, credits) ->
+        val first = credits.first()
+        MediaItem(
+            id = id,
+            name = credits.firstNotNullOfOrNull { it.seriesName?.takeIf(String::isNotBlank) } ?: first.name,
+            type = "Series",
+            productionYear = credits.mapNotNull(year).maxOrNull(),
+            imageTags = credits.firstNotNullOfOrNull { it.seriesPrimaryImageTag }?.let { mapOf("Primary" to it) }.orEmpty()
+        )
+    }
+    val captions = bySeries.mapValues { (_, credits) -> if (credits.size == 1) "1 episode" else "${credits.size} episodes" }
+    val known = setOf("Movie", "Series", "Episode")
+    return listOf(
+        FilmographyRow("Movies", items.filter { it.type == "Movie" }),
+        FilmographyRow("Shows", series + folded, captions),
+        FilmographyRow("Episodes", episodes.filter { it.seriesId.isNullOrBlank() }),
+        FilmographyRow("More", items.filter { it.type !in known })
+    ).map { row -> row.copy(items = row.items.sortedWith(newestFirst), captions = row.captions.filterKeys { id -> row.items.any { it.id == id } }) }
+        .filter { it.items.isNotEmpty() }
 }
 
 private data class IsoDate(val year: Int, val month: Int, val day: Int)
@@ -107,3 +130,27 @@ private fun age(from: IsoDate, to: IsoDate): Int =
 fun airDateLabel(item: MediaItem): String? = item.premiereDate?.let(::isoDate)?.let {
     "${LONG_MONTHS[it.month - 1].take(3)} ${it.day}, ${it.year}"
 }
+
+/**
+ * CAT-02b: what tells an episode apart on a one-line caption. Its code ("S1 E2") when it has a meaningful one; a dated
+ * episode (a daily show or a channel's videos, numbered by date) its air date, "Dec 22, 2010"; null when it has neither,
+ * never a stand-in word. Executed by `detail-family.json` (`episode-marker`).
+ */
+fun episodeMarker(item: MediaItem): String? = episodeCode(item) ?: airDateLabel(item)
+
+/**
+ * CAT-02b: an episode's title as a viewer reads it. Date-numbered libraries often name a file "2010-12-22 - Mario's
+ * Paradox", repeating the air date the facts line already shows; the leading date (with its dash, colon or underscore)
+ * goes when it is the episode's own premiere date. Every other title, and anything that isn't an episode, comes back as
+ * the server named it. Executed by `detail-family.json` (`episode-title`).
+ */
+fun episodeTitle(item: MediaItem): String {
+    if (item.type != "Episode") return item.name
+    val premiere = item.premiereDate?.let(::isoDate) ?: return item.name
+    val match = DATED_TITLE.find(item.name) ?: return item.name
+    val (y, m, d) = match.destructured
+    if (y.toInt() != premiere.year || m.toInt() != premiere.month || d.toInt() != premiere.day) return item.name
+    return item.name.substring(match.range.last + 1).trim().ifBlank { item.name }
+}
+
+private val DATED_TITLE = Regex("""^\s*(\d{4})[-.](\d{2})[-.](\d{2})\s*(?:[-–—:_|]\s*)?(?=\S)""")
