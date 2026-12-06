@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "suite": "player-finish",
+  "description": "PLAY-34 sleep timer (fire, hold the next episode, wake) and PLAY-35 dialogue boost availability and compressor curve. Times are a monotonic clock in milliseconds.",
+  "cases": [
+    {
+      "id": "player-finish.sleep-30-counts-across-autoplayed-episodes",
+      "operation": "sleep-timer",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/SleepTimer.kt",
+      "note": "Thirty minutes chosen 20 minutes into episode A; A ends and B starts by itself at 25 minutes; the timer fires 10 minutes into B.",
+      "input": {
+        "steps": [
+          { "at": 1200000, "choose": "Minutes30", "item": "A" },
+          { "at": 1500000, "item": "A", "ended": true },
+          { "at": 1500000, "item": "B" },
+          { "at": 2999999, "item": "B" },
+          { "at": 3000000, "item": "B" }
+        ]
+      },
+      "expected": [
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 30 min" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 25 min" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 25 min" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 1 min" },
+        { "fired": true, "asleep": true, "allowsAutomaticNext": false, "caption": null }
+      ]
+    },
+    {
+      "id": "player-finish.sleep-end-of-episode-holds-next",
+      "operation": "sleep-timer",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/SleepTimer.kt",
+      "note": "End of episode never lets the next one start by itself and fires when the episode ends; waking leaves the next episode held for that item; a different item playing (the viewer pressed Play now) is free again.",
+      "input": {
+        "steps": [
+          { "at": 0, "choose": "EndOfEpisode", "item": "A" },
+          { "at": 1000, "item": "A" },
+          { "at": 2000, "item": "A", "ended": true },
+          { "at": 3000, "item": "A", "wake": true },
+          { "at": 4000, "item": "B" }
+        ]
+      },
+      "expected": [
+        { "fired": false, "asleep": false, "allowsAutomaticNext": false, "caption": "Sleep after this episode" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": false, "caption": "Sleep after this episode" },
+        { "fired": true, "asleep": true, "allowsAutomaticNext": false, "caption": null },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": false, "caption": null },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": null }
+      ]
+    },
+    {
+      "id": "player-finish.sleep-off-and-rechoose",
+      "operation": "sleep-timer",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/SleepTimer.kt",
+      "note": "Choosing again restarts the count from that moment; Off cancels.",
+      "input": {
+        "steps": [
+          { "at": 0, "choose": "Minutes60", "item": "A" },
+          { "at": 1800000, "choose": "Minutes90", "item": "A" },
+          { "at": 7199000, "item": "A" },
+          { "at": 7200000, "choose": "Off", "item": "A" },
+          { "at": 99999999, "item": "A" }
+        ]
+      },
+      "expected": [
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 60 min" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 90 min" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": "Sleep 1 min" },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": null },
+        { "fired": false, "asleep": false, "allowsAutomaticNext": true, "caption": null }
+      ]
+    },
+    {
+      "id": "player-finish.boost-availability",
+      "operation": "dialogue-boost-availability",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/DialogueBoost.kt",
+      "input": {
+        "cases": [
+          { "encodedAudio": false, "engineSupports": true },
+          { "encodedAudio": true, "engineSupports": true },
+          { "encodedAudio": false, "engineSupports": false },
+          { "encodedAudio": true, "engineSupports": false }
+        ]
+      },
+      "expected": ["Applies", "Passthrough", "Unsupported", "Unsupported"]
+    },
+    {
+      "id": "player-finish.boost-compressor-curve",
+      "operation": "dialogue-boost-compressor",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/DialogueBoost.kt",
+      "note": "Soft-knee gain in dB before makeup, rounded to 0.01 dB. Dialogue: threshold -26 dB, 2:1, 8 dB knee. Night: -34 dB, 4:1, 10 dB knee. Makeup: Dialogue +3 dB, Night +12 dB; the limiter ceiling is -1.5 dBTP.",
+      "input": { "levelsDb": [-60, -30, -26, -22, -10, 0] },
+      "expected": {
+        "Dialogue": { "gainDb": [0.0, 0.0, -0.5, -2.0, -8.0, -13.0], "makeupDb": 3.0 },
+        "Night": { "gainDb": [0.0, -3.04, -6.0, -9.0, -18.0, -25.5], "makeupDb": 12.0 },
+        "ceilingDbtp": -1.5
+      }
+    }
+  ]
+}

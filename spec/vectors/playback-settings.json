@@ -835,7 +835,8 @@
         "matchFrameRate": false,
         "nextEpisodeCountdownSeconds": 10,
         "stillWatching": "ThreeEpisodes",
-        "engine": "Automatic"
+        "engine": "Automatic",
+        "dialogueBoost": "Off"
       }
     },
     {
@@ -1317,7 +1318,8 @@
         "matchFrameRate": false,
         "nextEpisodeCountdownSeconds": 10,
         "stillWatching": "FiveEpisodes",
-        "engine": "Automatic"
+        "engine": "Automatic",
+        "dialogueBoost": "Off"
       }
     },
     {
@@ -1341,7 +1343,33 @@
         "matchFrameRate": false,
         "nextEpisodeCountdownSeconds": 20,
         "stillWatching": "ThreeEpisodes",
-        "engine": "Automatic"
+        "engine": "Automatic",
+        "dialogueBoost": "Off"
+      }
+    },
+    {
+      "id": "playback-settings.json.dialogue-boost-kept",
+      "operation": "tuning-json",
+      "input": {
+        "raw": "{\"dialogueBoost\":\"Night\",\"stillWatching\":\"Sometimes\"}"
+      },
+      "expected": {
+        "remoteBitrateMbps": 20,
+        "meteredBitrateMbps": 4,
+        "autoAdjustQuality": true,
+        "subtitleBurnIn": "Automatic",
+        "disabledPassthrough": [],
+        "downmix": false,
+        "hdr": "Detected",
+        "dolbyVision": "Detected",
+        "preferDolbyVision": false,
+        "rewindSeconds": 0,
+        "postCredits": "KeepScenes",
+        "matchFrameRate": false,
+        "nextEpisodeCountdownSeconds": 10,
+        "stillWatching": "ThreeEpisodes",
+        "engine": "Automatic",
+        "dialogueBoost": "Night"
       }
     }
   ]

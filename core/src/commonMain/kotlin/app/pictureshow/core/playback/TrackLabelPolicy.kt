@@ -163,9 +163,11 @@ fun trackLabelsPolicy(streams: List<MediaStream>, languageName: (String?) -> Str
 }
 
 /**
- * PLAY-08: orders tracks for a chooser. Audio keeps server/file order; subtitles put the viewer's preferred languages
- * first (in priority order: preferred subtitle language, then preferred audio language / fallback), then the remaining
- * named languages alphabetically, then tracks with no known language last. Original order breaks ties within a language.
+ * PLAY-08/PLAY-32: orders tracks for a chooser. Both types put the viewer's [preferredLanguages] first, in the order
+ * given, then the remaining named languages alphabetically, then tracks with no known language last; the original
+ * order breaks ties within a language. Callers pass, for subtitles, the preferred subtitle language, then the preferred
+ * audio language, then the device language; for audio, the preferred audio language, then the device language. The
+ * Off row (subtitles) is added by [trackMenuRowsPolicy] and always comes first.
  */
 fun orderTrackStreamsPolicy(
     type: MediaStreamType,
@@ -173,7 +175,7 @@ fun orderTrackStreamsPolicy(
     preferredLanguages: List<String>,
     languageName: (String?) -> String?
 ): List<MediaStream> {
-    if (type != MediaStreamType.Subtitle || streams.size <= 1) return streams
+    if ((type != MediaStreamType.Subtitle && type != MediaStreamType.Audio) || streams.size <= 1) return streams
     val preferred = buildList {
         preferredLanguages.forEach { raw ->
             val trimmed = raw.trim()

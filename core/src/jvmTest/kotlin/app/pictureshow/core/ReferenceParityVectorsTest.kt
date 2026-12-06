@@ -123,8 +123,10 @@ class ReferenceParityVectorsTest {
                         "detail-facts",
                         // DetailFamilyVectorsTest executes the Detail family suite (series years, person facts, trailers, chapters).
                         "detail-family",
-                        // TrackListsVectorsTest executes PLAY-08 uniform track labels and subtitle ordering.
-                        "track-lists"
+                        // TrackListsVectorsTest executes PLAY-08/PLAY-32 uniform track labels and ordering.
+                        "track-lists",
+                        // PlayerFinishVectorsTest executes PLAY-34 sleep timer and PLAY-35 dialogue boost rules.
+                        "player-finish"
                     )
             ) {
                 "Unhandled suite $suite in ${file.name}"
@@ -525,7 +527,7 @@ class ReferenceParityVectorsTest {
                     maxHeight = d.int("maxHeight"),
                     maxFrameRate = d.getValue("maxFrameRate").jsonPrimitive.double,
                     maxFrameRateAtMaxSize =
-                    d["maxFrameRateAtMaxSize"]?.jsonPrimitive?.double ?: d.getValue("maxFrameRate").jsonPrimitive.double,
+                        d["maxFrameRateAtMaxSize"]?.jsonPrimitive?.double ?: d.getValue("maxFrameRate").jsonPrimitive.double,
                     maxBitDepth = d.optionalInt("maxBitDepth") ?: 8,
                     hdrFormats = d.hdr(),
                     dolbyVisionProfiles = d["dolbyVisionProfiles"]?.jsonArray?.map { it.jsonPrimitive.int }?.toSet().orEmpty(),
@@ -569,9 +571,9 @@ class ReferenceParityVectorsTest {
             )
         )
     }
-
     private fun decisionJson(outcome: PlayOutcome): JsonElement = when (outcome) {
         is PlayOutcome.Unplayable -> obj("unplayable" to JsonPrimitive(outcome.reason.name))
+
         is PlayOutcome.Play -> outcome.decision.let { d ->
             obj(
                 "method" to JsonPrimitive(d.method.name),

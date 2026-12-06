@@ -50,13 +50,15 @@ data class PlaybackTuning(
     val nextEpisodeCountdownSeconds: Int = 10,
     val stillWatching: StillWatching = StillWatching.ThreeEpisodes,
     /** PLAY-60: which player opens streamed video. */
-    val engine: PlaybackEngineChoice = PlaybackEngineChoice.Automatic
+    val engine: PlaybackEngineChoice = PlaybackEngineChoice.Automatic,
+    /** PLAY-35: dialogue boost / night mode for decoded audio; kept per device like the other tuning. */
+    val dialogueBoost: DialogueBoostMode = DialogueBoostMode.Off
 ) {
     /** Reject malformed persisted values individually, preserving other accepted preferences. */
     fun normalized() = copy(
         remoteBitrateMbps = remoteBitrateMbps?.takeIf { it in PlaybackPreferences.BITRATES } ?: if (remoteBitrateMbps == null) null else 20,
         meteredBitrateMbps =
-        meteredBitrateMbps?.takeIf { it in PlaybackPreferences.BITRATES } ?: if (meteredBitrateMbps == null) null else 4,
+            meteredBitrateMbps?.takeIf { it in PlaybackPreferences.BITRATES } ?: if (meteredBitrateMbps == null) null else 4,
         maxAudioChannels = maxAudioChannels?.takeIf { it in listOf(2, 6, 8) },
         rewindSeconds = rewindSeconds.takeIf { it in listOf(0, 5, 10, 15, 30) } ?: 0,
         nextEpisodeCountdownSeconds = nextEpisodeCountdownSeconds.takeIf { it in NEXT_EPISODE_COUNTDOWNS } ?: 10
