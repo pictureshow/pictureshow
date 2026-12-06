@@ -104,8 +104,9 @@ internal fun DetailSeasonTabs(
                 shape = ClickableSurfaceDefaults.shape(CircleShape),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (chosen) Color(0x33FFFFFF) else Color.Transparent,
-                    contentColor = if (chosen) Color.White else CatalogMuted,
+                    // A dark pill under every tab, so the names hold over a bright backdrop.
+                    containerColor = if (chosen) Color(0xCC3A4152) else Color(0x99101420),
+                    contentColor = if (chosen) Color.White else DetailCreditText,
                     focusedContainerColor = Color.White,
                     focusedContentColor = CatalogBackground
                 ),
@@ -254,6 +255,10 @@ internal fun BoxScope.TrailerPlayMark() {
         Icon(tvIcon("play"), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
+
+/** A credit's kind as words, for a person with no role: "GuestStar" reads "Guest star". */
+internal fun personKindLabel(type: String): String =
+    type.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar(Char::uppercaseChar)
 
 internal fun initials(name: String): String {
     val words = name.split(' ').filter(String::isNotBlank).take(2)

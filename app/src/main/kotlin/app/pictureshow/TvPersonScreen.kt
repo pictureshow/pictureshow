@@ -3,7 +3,10 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +56,7 @@ import app.pictureshow.core.summaryWithoutLinks
  * few lines; then what the library has of theirs in rows by kind (Movies, Shows, Episodes, More), newest first. Back leaves
  * by the remote's own key; there is no Back button on the screen, as on every other TV page.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (Int) -> Unit, onRetry: () -> Unit) {
     val items = state.grid.items
@@ -78,9 +82,39 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
             }
         }
     }
+    // A card already whole on screen moves nothing, and one that isn't moves just enough, so the head stays above the first
+    // row; tv's default pivot would push the name and facts off the top to put the focused row at a third of the screen.
+    val platformSpec = LocalBringIntoViewSpec.current
+    val spec = remember(platformSpec) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+                size > containerSize -> platformSpec.calculateScrollDistance(offset, size, containerSize)
+                offset < 0f -> offset
+                offset + size > containerSize -> offset + size - containerSize
+                else -> 0f
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
+        PersonList(state, rows, failure, retry, requests, onOpen, onRetry) { focusedId = it }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun PersonList(
+    state: PersonState,
+    rows: List<Pair<String, List<MediaItem>>>,
+    failure: String?,
+    retry: FocusRequester,
+    requests: MutableMap<String, FocusRequester>,
+    onOpen: (MediaItem) -> Unit,
+    onRetry: () -> Unit,
+    onFocused: (String) -> Unit
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(CatalogBackground).testTag("person"),
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
+        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "head") { PersonHead(state) }
@@ -125,10 +159,10 @@ fun PersonScreen(state: PersonState, onOpen: (MediaItem) -> Unit, onNearEnd: (In
                                 state.grid.account,
                                 wide = false,
                                 onClick = { onOpen(title) },
-                                width = 132.dp,
+                                width = 120.dp,
                                 modifier = Modifier.focusRequester(requester).testTag("person:${title.id}")
                                     .staysInRow(index == 0, index == titles.lastIndex)
-                                    .onFocusChanged { if (it.isFocused) focusedId = title.id }
+                                    .onFocusChanged { if (it.isFocused) onFocused(title.id) }
                             )
                         }
                     }
@@ -158,7 +192,7 @@ private fun PersonHead(state: PersonState) {
                 Text(
                     it,
                     color = CatalogMuted,
-                    maxLines = 5,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("person:bio")
                 )
@@ -167,4 +201,4 @@ private fun PersonHead(state: PersonState) {
     }
 }
 
-private val PersonHeadshotWidth = 160.dp
+private val PersonHeadshotWidth = 128.dp

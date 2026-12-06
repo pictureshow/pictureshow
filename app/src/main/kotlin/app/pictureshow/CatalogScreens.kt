@@ -148,7 +148,6 @@ import app.pictureshow.core.UNBOUNDED_TITLE_FONT_SCALE
 import app.pictureshow.core.blurHashFor
 import app.pictureshow.core.cardImage
 import app.pictureshow.core.constraintKeys
-import app.pictureshow.core.episodeLabel
 import app.pictureshow.core.gridHoldRelease
 import app.pictureshow.core.gridPositionLabel
 import app.pictureshow.core.gridStripDetail
@@ -1778,6 +1777,12 @@ private const val FOCUS_SCALE_OVERHANG = .05f
  * [scrollToTop] is the current scroll when the focus belongs with the header: the distance back to the top if the card
  * fits there. [topInset] is what's pinned over the top of the viewport.
  */
+/** A focused card's scaled edges and [margin] lie inside the list without scrolling. */
+internal fun fitsWithFocusOverhang(offset: Float, size: Float, containerSize: Float, margin: Float): Boolean {
+    val overhang = size * FOCUS_SCALE_OVERHANG + margin
+    return offset >= overhang && offset + size + overhang <= containerSize
+}
+
 internal fun focusedCardScrollDistance(
     offset: Float,
     size: Float,
@@ -2619,8 +2624,9 @@ fun CatalogDetail(
                 val target = rowSelections[section] ?: state.selectedSeasonId.takeIf { section == "seasons" }
                     ?: playItem?.id?.takeIf { seasonPage && section == "episodes" }
                 val itemIndex = items.indexOfFirst { it.id == target }.coerceAtLeast(0)
-                // A visible shelf heading does not mean its lazy cards are attached.
-                list.jumpTo(index + 1)
+                // A visible shelf heading does not mean its lazy cards are attached. A Season page's strip sits whole under
+                // its header, which describes the episode in focus, so the page stays at its top (CAT-06b).
+                list.jumpTo(if (seasonPage && section == "episodes") 0 else index + 1)
                 val horizontal = rowStates.getValue(section)
                 if (horizontal.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) horizontal.jumpTo(itemIndex)
                 selectedSection = section
@@ -2632,6 +2638,7 @@ fun CatalogDetail(
     }
     val platformBringIntoView = LocalBringIntoViewSpec.current
     val headerFocused by rememberUpdatedState(selectedSection == "header")
+    val seasonStripFocused by rememberUpdatedState(seasonPage && selectedSection == "episodes")
     val cardFocusMargin = with(LocalDensity.current) { FocusedCardMargin.toPx() }
     val reveal = Modifier.revealFocusAfterFontChange(list)
     val detailBringIntoView = remember(platformBringIntoView, cardFocusMargin) {
@@ -2639,6 +2646,9 @@ fun CatalogDetail(
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
                 // An already-visible header action must not pivot the hero/title above the screen.
                 if (headerFocused && offset >= 0f && offset + size <= containerSize) {
+                    0f
+                } else if (seasonStripFocused && fitsWithFocusOverhang(offset, size, containerSize, cardFocusMargin)) {
+                    // A Season strip card already whole with its focus growth keeps the header on screen above it.
                     0f
                 } else if (headerFocused) {
                     platformBringIntoView.calculateScrollDistance(offset, size, containerSize)
@@ -2893,12 +2903,9 @@ fun CatalogDetail(
                                     )
                                 } else if (headerItem.type == "Episode") {
                                     Text(
-                                        listOfNotNull(
-                                            headerItem.seriesName,
-                                            episodeLabel(headerItem).takeIf {
-                                                it.isNotBlank()
-                                            }
-                                        ).joinToString(" · "),
+                                        // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
+                                        listOfNotNull(headerItem.seriesName, app.pictureshow.core.episodeCode(headerItem))
+                                            .joinToString(" · "),
                                         modifier = arrivalMetadataSemantics
                                     )
                                 }
@@ -3226,10 +3233,9 @@ fun CatalogDetail(
                                 chapters.associate { it.chapterItemId() to it.start }
                             } else if (section == "people") {
                                 cast.mapNotNull { person ->
-                                    (person.role?.takeIf(String::isNotBlank) ?: person.type?.takeIf(String::isNotBlank))?.let {
-                                        person.id to
-                                            it
-                                    }
+                                    val role = person.role?.takeIf(String::isNotBlank)
+                                        ?: person.type?.takeIf(String::isNotBlank)?.let(::personKindLabel)
+                                    role?.let { person.id to it }
                                 }.toMap()
                             } else {
                                 discoveryRow?.entries?.mapNotNull { entry -> entry.subtitle?.let { entry.card.id to it } }?.toMap()

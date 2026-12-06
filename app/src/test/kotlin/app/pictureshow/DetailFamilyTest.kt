@@ -91,7 +91,8 @@ class DetailFamilyTest {
             CatalogDetail(
                 CatalogDetailState(
                     account,
-                    season1,
+                    // Its cast makes the page taller than the screen, so focus on the strip could scroll the header away.
+                    season1.copy(people = (1..6).map { MediaPerson("p$it", "Person $it", "Role $it", "Actor", null) }),
                     loading = false,
                     seasons = seasons,
                     selectedSeasonId = "s1",
@@ -119,6 +120,9 @@ class DetailFamilyTest {
         compose.onNodeWithTag("detail:episodes:e3").assertIsFocused()
         compose.onNodeWithText("S1 E3 · Episode 3").assertIsDisplayed()
         compose.onNodeWithText("What happens in episode 3.").assertIsDisplayed()
+        // The page stays at its top: the header describing the focused episode is whole on screen above it.
+        val title = compose.onNodeWithTag("detail:episode-title").getUnclippedBoundsInRoot()
+        assertTrue(title.top >= compose.onNodeWithTag("detail").getUnclippedBoundsInRoot().top, "The header scrolled off: $title")
     }
 
     @Test fun okOnAStripEpisodePlaysItResumedAndMenuOpensItsPage() {
@@ -226,6 +230,11 @@ class DetailFamilyTest {
         compose.onNodeWithTag("detail:people:p1").assertExists()
         compose.onNodeWithText("The Lead", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("AE", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun aCreditWithNoRoleNamesItsKindInWords() {
+        assertEquals("Guest star", personKindLabel("GuestStar"))
+        assertEquals("Director", personKindLabel("Director"))
     }
 
     @Test fun anOnlineTrailerShowsItsOwnThumbnailNotTheTitlesBackdrop() {
