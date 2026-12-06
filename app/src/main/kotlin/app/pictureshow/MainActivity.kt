@@ -3,6 +3,7 @@ package app.pictureshow
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -11,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -57,6 +61,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +79,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -205,7 +212,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // The starting window carried the logo mark (values-v26); from here the window behind every page is plain navy.
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(getColor(R.color.app_background)))
+        window.setBackgroundDrawable(getColor(R.color.app_background).toDrawable())
     }
 
     override fun onStart() {
@@ -562,7 +569,7 @@ internal fun Pictureshow(
             }
         )
     ) {
-        composable("waiting") { Page("Pictureshow") { Text("Loading…") } }
+        composable("waiting") { StartupMark() }
         composable("servers") {
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
@@ -1597,3 +1604,23 @@ internal fun onServer(snapshot: app.pictureshow.core.AccountSnapshot, server: Se
 /** A server in a sentence: its display name, or "this server" (SHELL-01: the address is not a name). */
 internal fun serverPhrase(snapshot: app.pictureshow.core.AccountSnapshot, server: Server): String =
     snapshot.serverDisplayName(server) ?: "this server"
+
+/**
+ * What shows while saved sign-ins load: the same navy and centred mark as the starting window, so a cold start reads as
+ * one splash rather than a splash, then a blank page with "Loading…". The mark is an API 26 vector; older TVs get navy.
+ */
+@Composable
+private fun StartupMark() {
+    Box(
+        Modifier.fillMaxSize().background(AppBackground).semantics { contentDescription = "Pictureshow is loading" },
+        contentAlignment = Alignment.Center
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Image(
+                painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.size(160.dp).testTag("startup:mark")
+            )
+        }
+    }
+}
