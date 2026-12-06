@@ -56,6 +56,32 @@ internal fun isMachineName(name: String): Boolean = MACHINE_NAME.matches(name.lo
 
 fun AccountSnapshot.serverLabel(server: Server): String = serverLabel(server, rememberedServers)
 
+/**
+ * SHELL-01: what a viewer reads for a server on profile and account screens, which never show an address (the address
+ * lives in "About this server"). The server's own name when it has a real one; null when it has none (empty, or a
+ * container id or GUID left as the name) and it is the only server, because one server needs no name. With other
+ * servers beside it, a nameless server is called by its host (no scheme, port or path), and a name two servers share
+ * gets its host added, so each entry still says which it is.
+ */
+fun serverDisplayName(server: Server, all: List<Server>): String? {
+    val others = all.distinctBy { it.id }.filterNot { it.id == server.id }
+    val name = server.name.trim()
+    val named = name.isNotEmpty() && !isMachineName(name)
+    if (!named) return if (others.isEmpty()) null else serverHost(server.url)
+    val shared = others.any { it.name.trim().equals(name, ignoreCase = true) }
+    return if (shared) "$name · ${serverHost(server.url)}" else name
+}
+
+fun AccountSnapshot.serverDisplayName(server: Server): String? = serverDisplayName(server, rememberedServers)
+
+/** "https://media.example.com:8920/jellyfin" -> "media.example.com"; an address that isn't a URL comes back trimmed. */
+fun serverHost(url: String): String {
+    val rest = url.trim().substringAfter("://")
+    val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
+    val host = if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+    return host.ifEmpty { url.trim() }
+}
+
 /** Writes commit before publishing state, so failed persistence never pretends a sign-in was saved. */
 class AccountStore(private val persistence: TextPersistence) {
     private val mutex = Mutex()

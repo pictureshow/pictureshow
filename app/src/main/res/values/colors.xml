@@ -1,0 +1,4 @@
+<resources>
+    <!-- The one app page colour (PictureshowTheme.AppBackground): window, starting window and every page. -->
+    <color name="app_background">#10131C</color>
+</resources>

@@ -1424,6 +1424,15 @@
           "wide": true
         },
         {
+          "key": "latest:shows",
+          "title": "Latest in Shows",
+          "items": [
+            "new-episode"
+          ],
+          "library": false,
+          "wide": false
+        },
+        {
           "key": "libraries",
           "title": "Libraries",
           "items": [
@@ -1431,15 +1440,6 @@
             "shows"
           ],
           "library": true,
-          "wide": false
-        },
-        {
-          "key": "latest:shows",
-          "title": "Latest in Shows",
-          "items": [
-            "new-episode"
-          ],
-          "library": false,
           "wide": false
         }
       ]

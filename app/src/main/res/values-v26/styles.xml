@@ -1,0 +1,10 @@
+<resources>
+    <!-- Android 8 to 11 (the projector): the starting window shows the logo mark on the app navy. -->
+    <style name="Theme.Pictureshow" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@drawable/splash_window</item>
+        <item name="android:colorBackground">@color/app_background</item>
+        <item name="android:colorAccent">#B8C4FF</item>
+    </style>
+</resources>

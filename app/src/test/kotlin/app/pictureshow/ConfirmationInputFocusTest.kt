@@ -154,6 +154,9 @@ class ConfirmationInputFocusTest {
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Viewer A").fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("Who’s watching?").assertExists()
+        // AUTH-20: removal lives in Manage profiles, a page of the same chooser route.
+        compose.onNodeWithText("Manage profiles").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Manage profiles").assertExists()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()

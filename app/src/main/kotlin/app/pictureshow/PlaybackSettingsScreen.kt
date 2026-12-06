@@ -124,7 +124,11 @@ internal fun <T> nextSetting(values: List<T>, current: T): T = values[(values.in
 internal fun preferenceLanguageLabel(value: String): String = if (value.isBlank()) "No preference" else trackLanguage(value) ?: value
 
 /** Who is signed in on this TV, for the Account group at the top of Settings. */
-internal data class SettingsAccount(val user: String, val server: String)
+/**
+ * [server] is the server's display name (SHELL-01), null when it has none worth showing; [address] and [version] only
+ * show in the "About this server" row, the one place a viewer sees the address (AUTH-20).
+ */
+internal data class SettingsAccount(val user: String, val server: String?, val address: String = "", val version: String = "")
 
 /** The TV Settings groups in page order (T-9). Each group has a visible heading; nothing appears twice on the page. */
 internal val tvSettingsGroups = listOf(
@@ -151,6 +155,7 @@ internal fun PlaybackSettingsScreen(
     supportedPassthrough: Set<PassthroughEncoding> = emptySet(),
     account: SettingsAccount? = null,
     onSwitchUser: () -> Unit = {},
+    onSwitchServer: () -> Unit = {},
     onSignOut: () -> Unit = {},
     signingOut: Boolean = false,
     /** HOME-12: null hides the switch until the Home layout is read. */
@@ -211,7 +216,8 @@ internal fun PlaybackSettingsScreen(
             }
         ) { advanced = name }
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(horizontal = 36.dp, vertical = 24.dp)) {
+    // One page colour with browse (leg 199); the list's edge fades follow the page, not the raised sheet colour.
+    Column(Modifier.fillMaxSize().background(AppBackground).padding(horizontal = 36.dp, vertical = 24.dp)) {
         Text(
             "Settings",
             style = MaterialTheme.typography.headlineLarge,
@@ -219,9 +225,12 @@ internal fun PlaybackSettingsScreen(
                 heading()
             }
         )
-        TvSettingsList(Modifier.weight(1f)) {
+        TvSettingsList(Modifier.weight(1f), fill = AppBackground) {
             if (account != null) {
-                TvSettingsSectionHeader("Account", supportingText = "${account.user} on ${account.server}")
+                TvSettingsSectionHeader(
+                    "Account",
+                    supportingText = account.server?.let { "${account.user} on $it" } ?: "Signed in as ${account.user}"
+                )
                 TvSettingsActionRow(
                     "Switch user",
                     Modifier.focusRequester(first).focusRequester(switchUserFocus).testTag("settings:switch-user"),
@@ -260,6 +269,19 @@ internal fun PlaybackSettingsScreen(
                     supportingText = "Signs ${account.user} out of this TV. The account stays saved here.",
                     enabled = !signingOut
                 ) { confirmSignOut = true }
+                if (account.address.isNotEmpty()) {
+                    TvSettingsActionRow(
+                        "About this server",
+                        Modifier.testTag("settings:about-server"),
+                        supportingText = listOfNotNull(
+                            account.server,
+                            account.address,
+                            account.version.takeIf(String::isNotBlank)?.let { "Jellyfin $it" }
+                        ).joinToString(" · "),
+                        enabled = !signingOut,
+                        navigation = true
+                    ) { onSwitchServer() }
+                }
                 if (confirmSignOut) {
                     SignOutConfirmation(
                         account.user,

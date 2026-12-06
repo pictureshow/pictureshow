@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,9 +41,6 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -59,6 +57,9 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** Actual sign-in graph, Koin ViewModels, account persistence signals and delayed production home loading. */
 @RunWith(RobolectricTestRunner::class)
@@ -192,6 +193,10 @@ class SignInFocusTest {
         }
     }
 
+    private fun waitForProfile(name: String) {
+        waitFor("exactly one profile '$name'") { compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().size == 1 }
+    }
+
     private fun waitForText(text: String) {
         waitFor("exactly one text node '$text'") { compose.onAllNodesWithText(text).fetchSemanticsNodes().size == 1 }
     }
@@ -246,9 +251,9 @@ class SignInFocusTest {
         assertEquals(expected, runBlocking { AccountStore(persistence).load() }.accounts)
         key(Key.DirectionDown)
         key(Key.DirectionCenter)
-        waitForText("Sam on Renamed Cinema")
-        waitForText("Robin on Renamed Cinema")
-        compose.onNodeWithText("Add a server").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        waitForProfile("Sam on Renamed Cinema")
+        waitForProfile("Robin on Renamed Cinema")
+        compose.onNodeWithText("Switch server").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("Renamed Cinema · remembered")
     }
@@ -434,11 +439,11 @@ class SignInFocusTest {
         key(Key.DirectionDown)
         compose.onNodeWithTag("home:switch-user").assertIsFocused()
         key(Key.DirectionCenter)
-        waitForText("Robin on Screen room")
+        waitForProfile("Robin on Screen room")
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
-        compose.onNodeWithText("Robin on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Robin on Screen room").assertIsFocused()
+        compose.onNodeWithContentDescription("Robin on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithContentDescription("Robin on Screen room").assertIsFocused()
         key(Key.DirectionCenter)
         assertFirstHomeCardAfterDelayedLoad(other.user.id)
     }
@@ -457,7 +462,7 @@ class SignInFocusTest {
         waitForText("Who’s watching?")
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
-        compose.onNodeWithText("Sam on Screen room").assertIsFocused()
+        compose.onNodeWithContentDescription("Sam on Screen room").assertIsFocused()
         key(Key.DirectionCenter)
         waitFor("home after reflex OK on the current account") {
             compose.onAllNodesWithTag("home").fetchSemanticsNodes().size == 1
@@ -474,7 +479,7 @@ class SignInFocusTest {
         }
         launch()
         waitForText("Who’s watching?")
-        compose.onNodeWithText("Robin on Screen room").assertIsFocused()
+        compose.onNodeWithContentDescription("Robin on Screen room").assertIsFocused()
     }
 
     @Test
@@ -512,7 +517,7 @@ class SignInFocusTest {
         key(Key.DirectionCenter)
         waitForText("Who’s watching?")
         assertEquals(account.key, accounts.snapshots.value.currentKey)
-        compose.onNodeWithText("Sam on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.onNodeWithContentDescription("Sam on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitFor("home after choosing the already-selected account") {
             compose.onAllNodesWithTag("home").fetchSemanticsNodes().size == 1

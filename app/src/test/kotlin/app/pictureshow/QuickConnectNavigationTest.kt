@@ -41,8 +41,6 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -59,6 +57,8 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 /** Actual sign-in graph, Koin ViewModels, account persistence signals and delayed production home loading. */
 @RunWith(RobolectricTestRunner::class)
@@ -354,8 +354,8 @@ class QuickConnectNavigationTest {
         waitForText("Viewer")
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        waitForText("Sign in another user on Screen room")
-        compose.onNodeWithText("Sign in another user on Screen room").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        waitForText("Who’s watching?")
+        compose.onNodeWithContentDescription("Add user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("Sign in to Screen room")
         compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()

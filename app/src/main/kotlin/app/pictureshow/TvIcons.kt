@@ -144,6 +144,25 @@ internal fun tvIcon(kind: String): ImageVector {
                     lineTo(19f, 4.5f)
                     close()
                 }
+                "add" -> {
+                    moveTo(12f, 4.5f)
+                    lineTo(12f, 19.5f)
+                    moveTo(4.5f, 12f)
+                    lineTo(19.5f, 12f)
+                }
+                "switch-server" -> {
+                    // Two opposed arrows: change to another server.
+                    moveTo(4f, 8f)
+                    lineTo(19f, 8f)
+                    moveTo(15.5f, 4.5f)
+                    lineTo(19f, 8f)
+                    lineTo(15.5f, 11.5f)
+                    moveTo(20f, 16f)
+                    lineTo(5f, 16f)
+                    moveTo(8.5f, 12.5f)
+                    lineTo(5f, 16f)
+                    lineTo(8.5f, 19.5f)
+                }
                 "downloads" -> {
                     moveTo(12f, 3.5f)
                     lineTo(12f, 13f)

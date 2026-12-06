@@ -146,6 +146,9 @@ class ConfirmationAcknowledgementTest {
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Viewer A").fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("Who’s watching?").assertExists()
+        // AUTH-20: removal lives in Manage profiles, a page of the same chooser route.
+        compose.onNodeWithText("Manage profiles").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Manage profiles").assertExists()
         compose.mainClock.autoAdvance = false
     }
 
@@ -225,10 +228,10 @@ class ConfirmationAcknowledgementTest {
         compose.onNodeWithText(opener).assertIsFocused()
         assertOtherActionsHidden(opener)
         hidden(alternative, true)
-        hidden("Who’s watching?", true)
+        hidden("Manage profiles", true)
         acknowledge(opener)
         hidden(alternative, false)
-        hidden("Who’s watching?", false)
+        hidden("Manage profiles", false)
         assertEquals(2, accounts.snapshots.value.accounts.size)
     }
 

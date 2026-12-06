@@ -124,6 +124,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -151,6 +152,7 @@ import app.pictureshow.core.gridHoldRelease
 import app.pictureshow.core.gridPositionLabel
 import app.pictureshow.core.gridStripDetail
 import app.pictureshow.core.gridVerticalMove
+import app.pictureshow.core.homeHeroSummary
 import app.pictureshow.core.imageUrl
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
@@ -182,9 +184,11 @@ internal const val HOME_HERO_SETTLE_MILLIS = 140L
 // HOME-22/25: tall enough for the logo, facts and a two-line summary, and short enough that a poster shelf (the tallest
 // card, with a two-line title when focused) still fits under it with its heading whole. At 228 dp the list was 312 dp
 // tall, the poster card plus its lead needed about 353, and the heading went under the hero (rc42, leg 190).
-private val HOME_HERO_HEIGHT = 180.dp
-private val HOME_HERO_LOGO_HEIGHT = 64.dp
+// HOME-28: tall enough for logo, subtitle, facts and two whole summary lines (rc45 cut the summary to a 15 px sliver).
+private val HOME_HERO_HEIGHT = 214.dp
+private val HOME_HERO_LOGO_HEIGHT = 56.dp
 private val HOME_HERO_HEIGHT_LARGE_TYPE = 96.dp
+private val HOME_INSET = 24.dp
 private val HOME_SHELF_LEAD = 60.dp
 private const val HOME_BACKDROP_WIDTH_FRACTION = .74f
 private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
@@ -208,7 +212,8 @@ fun CatalogHome(
     onCustomize: (() -> Unit)? = null,
     onDownloads: (() -> Unit)? = null,
     onWatchDownloads: (() -> Unit)? = null,
-    serverLabel: String = account.server.name,
+    /** SHELL-01 display name; null hides the server line (a lone server whose name is a machine id). */
+    serverLabel: String? = account.server.name,
     onLiveTv: () -> Unit = {},
     /** Seerr's Discover and Requests; null (not connected to Seerr) hides the button. */
     onRequests: (() -> Unit)? = null
@@ -561,13 +566,15 @@ fun CatalogHome(
                 Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
                     .testTag("home:backdrop")
             )
+            // HOME-28: the time, top right over the hero, as every TV home screen keeps it.
+            HomeClock(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 48.dp).zIndex(1f))
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth)) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
                 // At large type a shelf's card is taller, so the hero gives up its summary and some height to keep it whole.
                 val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
                 Box(
                     Modifier.fillMaxWidth().height(if (largeType) HOME_HERO_HEIGHT_LARGE_TYPE else HOME_HERO_HEIGHT)
-                        .padding(start = 24.dp, top = if (largeType) 12.dp else 24.dp, end = 48.dp)
+                        .padding(start = 24.dp, top = if (largeType) 12.dp else 20.dp, end = 48.dp)
                         // Whatever a long title or a large font adds is cut here, never drawn over the shelf below.
                         .clipToBounds()
                         .catalogFocusTarget(!handoff).testTag("home:hero"),
@@ -579,14 +586,12 @@ fun CatalogHome(
                             heroShown,
                             account,
                             Modifier.fillMaxWidth(.56f),
-                            summaryLines = when {
-                                largeType -> 0
-                                subtitle != null -> 1
-                                else -> 2
-                            },
+                            summaryLines = if (largeType) 0 else 2,
                             logoHeight = if (largeType) 36.dp else HOME_HERO_LOGO_HEIGHT,
                             subtitle = subtitle,
-                            compact = largeType
+                            compact = largeType,
+                            summary = homeHeroSummary(heroShown),
+                            titleMaxLines = 1
                         )
                     } else {
                         CatalogHeading("Pictureshow")
@@ -607,12 +612,17 @@ fun CatalogHome(
                         }
                         false
                     },
-                    contentPadding = PaddingValues(start = 24.dp, end = 48.dp, top = 0.dp, bottom = 32.dp),
+                    // HOME-28: no side padding here, so a shelf clips at the rail edge and the screen edge, not 24 dp inside them;
+                    // headings and buttons carry their own inset, and a shelf's content padding lines its first card up.
+                    contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item(key = "header") {
                         // Navigation lives in the rail (HOME-24); this slot keeps loading, error and empty states above the shelves.
-                        Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            modifier = Modifier.padding(start = HOME_INSET, end = 48.dp).accessibilityGroup(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             if (state.loading) Text("Loading your home…", modifier = Modifier.catalogFocusTarget(!handoff))
                             CatalogError(
                                 if (onWatchDownloads != null) OFFLINE_UNREACHABLE_TEXT else state.error,
@@ -640,7 +650,9 @@ fun CatalogHome(
                     rows.forEachIndexed { rowIndex, row ->
                         item(key = row.key) {
                             Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Box(Modifier.catalogFocusTarget(!handoff)) { CatalogHeading(row.title, large = false) }
+                                Box(Modifier.padding(start = HOME_INSET).catalogFocusTarget(!handoff)) {
+                                    CatalogHeading(row.title, large = false)
+                                }
                                 // Only the outer vertical list changes its pivot; shelves retain platform scrolling.
                                 CompositionLocalProvider(LocalBringIntoViewSpec provides platformBringIntoView) {
                                     ShelfWithEnds(row.title, rowStates.getValue(row.key), row.items.lastIndex) { endCard, rowSemantics ->
@@ -649,8 +661,14 @@ fun CatalogHome(
                                             // Explicit stable-ID restoration in focusRow owns shelf entry. A focusRestorer
                                             // here can intercept its request after lazy disposal and select another child.
                                             modifier = Modifier.fillMaxWidth().then(rowSemantics),
-                                            // Reserve the 1.1x focus scale and centered border inside the shelf clip.
-                                            contentPadding = PaddingValues(16.dp),
+                                            // Reserve the 1.1x focus scale and centered border inside the shelf clip; the start
+                                            // inset lines the first card up with the heading (HOME-28).
+                                            contentPadding = PaddingValues(
+                                                start = HOME_INSET + 16.dp,
+                                                top = 16.dp,
+                                                end = 48.dp,
+                                                bottom = 16.dp
+                                            ),
                                             horizontalArrangement = Arrangement.spacedBy(18.dp)
                                         ) {
                                             itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
@@ -710,7 +728,7 @@ fun CatalogHome(
                         }
                     }
                     item(key = "profile") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(Modifier.padding(start = HOME_INSET), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Button(
                                 onClick = {
                                     selectedRow = "profile"
@@ -926,7 +944,7 @@ internal fun SignOutConfirmation(user: String, onCancel: () -> Unit, onConfirm: 
 @Composable
 private fun AccountMenu(
     user: String,
-    server: String,
+    server: String?,
     busy: Boolean,
     onDismiss: () -> Unit,
     onSwitchUser: () -> Unit,
@@ -941,7 +959,7 @@ private fun AccountMenu(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(user, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            Text("Signed in on $server", color = CatalogMuted)
+            server?.let { Text("Signed in on $it", color = CatalogMuted) }
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = onSwitchUser,

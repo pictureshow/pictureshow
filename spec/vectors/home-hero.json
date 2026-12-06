@@ -499,6 +499,64 @@
         "averageColor": "#979695",
         "pixels": null
       }
+    },
+    {
+      "id": "home-hero-summary-prefers-the-overview",
+      "operation": "home-hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Overview": "Five friends run a bar.",
+          "Genres": [
+            "Comedy"
+          ]
+        }
+      },
+      "expected": "Five friends run a bar."
+    },
+    {
+      "id": "home-hero-summary-falls-back-to-genres",
+      "operation": "home-hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Genres": [
+            "Comedy",
+            " Drama ",
+            "Comedy",
+            "Crime",
+            "Family"
+          ]
+        }
+      },
+      "expected": "Comedy · Drama · Crime"
+    },
+    {
+      "id": "home-hero-summary-links-only-falls-back-to-genres",
+      "operation": "home-hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Overview": "https://example.com/watch",
+          "Genres": [
+            "Science"
+          ]
+        }
+      },
+      "expected": "Science"
+    },
+    {
+      "id": "home-hero-summary-nothing-is-none",
+      "operation": "home-hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Genres": [
+            " "
+          ]
+        }
+      },
+      "expected": null
     }
   ]
 }

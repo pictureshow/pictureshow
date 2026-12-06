@@ -225,11 +225,15 @@ internal fun HeroTitleBlock(
     logoHeight: Dp = 72.dp,
     subtitle: String? = null,
     /** One line of smaller title type, for large font scales where every dp of height goes to the shelves. */
-    compact: Boolean = false
+    compact: Boolean = false,
+    /** The line under the facts; Home passes homeHeroSummary, which falls back to genres (HOME-28). */
+    summary: String? = heroSummary(item),
+    /** How many lines a title without a logo may take; Home keeps one so the summary is never pushed out. */
+    titleMaxLines: Int = 2
 ) {
     val facts = remember(item, nowEpochMillis / 60_000) { heroFacts(item, nowEpochMillis) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HeroLogoOrTitle(item, account, logoHeight, Modifier.testTag("home:hero:title"), compact = compact)
+        HeroLogoOrTitle(item, account, logoHeight, Modifier.testTag("home:hero:title"), compact = compact, maxLines = titleMaxLines)
         subtitle?.let {
             Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -245,7 +249,7 @@ internal fun HeroTitleBlock(
                 modifier = Modifier.testTag("home:hero:facts")
             )
         }
-        heroSummary(item)?.takeIf { summaryLines > 0 }?.let {
+        summary?.takeIf { summaryLines > 0 }?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
@@ -266,7 +270,8 @@ internal fun HeroLogoOrTitle(
     logoHeight: Dp,
     modifier: Modifier = Modifier,
     title: String = if (item.type == "Episode") item.seriesName ?: item.name else item.name,
-    compact: Boolean = false
+    compact: Boolean = false,
+    maxLines: Int = 2
 ) {
     val logo = heroLogo(item)
     var logoShown by remember(logo) { mutableStateOf(false) }
@@ -276,7 +281,7 @@ internal fun HeroLogoOrTitle(
             style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
-            maxLines = if (compact) 1 else 2,
+            maxLines = if (compact) 1 else maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.alpha(if (logoShown) 0f else 1f).semantics { heading() }
         )

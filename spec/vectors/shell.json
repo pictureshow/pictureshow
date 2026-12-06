@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "suite": "shell",
+  "description": "SHELL-01 (spec/features/accounts.md): what a server is called on viewer-facing screens (Who's watching, account menu, Settings). Input: the server and every saved server; expected: the display name, or null for no server line. The address itself only shows in About this server.",
+  "sources": [
+    "core/src/commonMain/kotlin/app/pictureshow/core/AccountStore.kt"
+  ],
+  "cases": [
+    {
+      "id": "server-display-name.alone-with-a-real-name-is-its-name",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "a",
+          "name": "Home",
+          "url": "https://media.example.test:8920/jellyfin",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "a",
+            "name": "Home",
+            "url": "https://media.example.test:8920/jellyfin",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "Home"
+    },
+    {
+      "id": "server-display-name.alone-with-a-container-id-has-no-name",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "b",
+          "name": "3f9a1c0be472",
+          "url": "http://nas.example.test:8096",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "b",
+            "name": "3f9a1c0be472",
+            "url": "http://nas.example.test:8096",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "server-display-name.alone-with-a-blank-name-has-no-name",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "c",
+          "name": "  ",
+          "url": "http://tv.example.test",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "c",
+            "name": "  ",
+            "url": "http://tv.example.test",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "server-display-name.nameless-beside-another-is-its-host",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "b",
+          "name": "3f9a1c0be472",
+          "url": "http://nas.example.test:8096",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "b",
+            "name": "3f9a1c0be472",
+            "url": "http://nas.example.test:8096",
+            "version": "12"
+          },
+          {
+            "id": "a",
+            "name": "Home",
+            "url": "https://media.example.test:8920/jellyfin",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "nas.example.test"
+    },
+    {
+      "id": "server-display-name.one-server-by-two-addresses-is-still-alone",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "b",
+          "name": "3f9a1c0be472",
+          "url": "http://nas.example.test:8096",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "b",
+            "name": "3f9a1c0be472",
+            "url": "http://nas.example.test:8096",
+            "version": "12"
+          },
+          {
+            "id": "b",
+            "name": "3f9a1c0be472",
+            "url": "https://jf.example.test",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "server-display-name.a-shared-name-adds-the-host",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "a",
+          "name": "Home",
+          "url": "https://media.example.test:8920/jellyfin",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "a",
+            "name": "Home",
+            "url": "https://media.example.test:8920/jellyfin",
+            "version": "12"
+          },
+          {
+            "id": "d",
+            "name": "home ",
+            "url": "http://den.example.test",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "Home · media.example.test"
+    },
+    {
+      "id": "server-display-name.the-other-of-a-shared-name",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "d",
+          "name": "home ",
+          "url": "http://den.example.test",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "a",
+            "name": "Home",
+            "url": "https://media.example.test:8920/jellyfin",
+            "version": "12"
+          },
+          {
+            "id": "d",
+            "name": "home ",
+            "url": "http://den.example.test",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "home · den.example.test"
+    },
+    {
+      "id": "server-display-name.a-guid-name-beside-another-is-its-host",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "g",
+          "name": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "url": "http://user:pw@[fd00::5]:8096/",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "g",
+            "name": "0f8fad5b-d9cb-469f-a165-70867728950e",
+            "url": "http://user:pw@[fd00::5]:8096/",
+            "version": "12"
+          },
+          {
+            "id": "a",
+            "name": "Home",
+            "url": "https://media.example.test:8920/jellyfin",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "[fd00::5]"
+    },
+    {
+      "id": "server-display-name.a-short-hex-word-stays-a-name",
+      "operation": "server-display-name",
+      "input": {
+        "server": {
+          "id": "e",
+          "name": "cafe",
+          "url": "http://cafe.example.test",
+          "version": "12"
+        },
+        "all": [
+          {
+            "id": "e",
+            "name": "cafe",
+            "url": "http://cafe.example.test",
+            "version": "12"
+          }
+        ]
+      },
+      "expected": "cafe"
+    }
+  ]
+}

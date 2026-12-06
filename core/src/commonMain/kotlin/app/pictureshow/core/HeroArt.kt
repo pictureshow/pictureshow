@@ -90,6 +90,13 @@ fun heroFacts(item: MediaItem, nowEpochMillis: Long): HeroFacts {
  */
 fun heroSummary(item: MediaItem): String? = item.overview?.let(::summaryWithoutLinks)
 
+/**
+ * HOME-28: TV Home's hero line under the facts. The summary when there is one; else up to three genres ("Comedy · Drama"),
+ * so an item without an overview (a video channel, a fresh episode) still says what it is; else nothing.
+ */
+fun homeHeroSummary(item: MediaItem): String? = heroSummary(item)
+    ?: item.genres.map(String::trim).filter(String::isNotEmpty).distinct().take(3).joinToString(" · ").takeIf(String::isNotEmpty)
+
 private val SUMMARY_LINK = Regex("(?i)\\b(?:https?://|www\\.)\\S+")
 private val SENTENCE_END = Regex("(?<=[.!?])\\s+")
 private val WHITESPACE = Regex("\\s+")

@@ -2,7 +2,8 @@
     <style name="Theme.Pictureshow" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">#10131C</item>
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:colorBackground">@color/app_background</item>
         <item name="android:colorAccent">#B8C4FF</item>
     </style>
 </resources>

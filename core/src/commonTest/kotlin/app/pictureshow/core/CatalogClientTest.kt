@@ -234,9 +234,9 @@ class CatalogClientTest {
                     "v-t" to listOf(item)
                 )
             )
-        assertEquals(listOf("resume", "nextup", "libraries", "latest:v-t", "latest:v-m"), rows.map { it.key })
+        assertEquals(listOf("resume", "nextup", "latest:v-t", "latest:v-m", "libraries"), rows.map { it.key })
         assertEquals(
-            listOf("libraries", "latest:v-m"),
+            listOf("latest:v-m", "libraries"),
             assembleHome(listOf(movies), emptyList(), emptyList(), mapOf("v-m" to listOf(item))).map {
                 it.key
             }

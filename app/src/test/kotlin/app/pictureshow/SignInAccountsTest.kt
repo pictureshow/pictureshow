@@ -46,8 +46,6 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +62,8 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Sign-in messages, arrival/return focus, account removal and real navigation stack behavior. */
 @RunWith(RobolectricTestRunner::class)
@@ -210,7 +210,13 @@ class SignInAccountsTest {
     }
 
     private fun click(text: String) {
-        compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        // Who's watching profiles (AUTH-20) are round avatars: their name is the spoken description, not text.
+        val node = if (compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription(text)
+        } else {
+            compose.onNodeWithText(text)
+        }
+        node.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
     }
 
@@ -222,6 +228,11 @@ class SignInAccountsTest {
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
         waitForText("Who’s watching?")
+    }
+
+    private fun manage() {
+        click("Manage profiles")
+        waitForText("Manage profiles")
     }
 
     private fun assertStatus(text: String) {
@@ -268,7 +279,7 @@ class SignInAccountsTest {
         val refusal = "Sign-in was refused. Check your username and password or sign in again."
         authResult = ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, refusal))
         chooser()
-        click("Sign in another user on Screen room")
+        click("Add user")
         click("Use Quick Connect")
         waitForText("123456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -295,7 +306,7 @@ class SignInAccountsTest {
     @Test
     fun quickConnectCodeGetsArrivalFocusAndWaitingStatusCanBeRead() {
         chooser()
-        click("Sign in another user on Screen room")
+        click("Add user")
         click("Use Quick Connect")
         waitForText("123456")
         compose.onNodeWithContentDescription("Quick Connect code 1 2 3 4 5 6")
@@ -333,18 +344,18 @@ class SignInAccountsTest {
     @Test
     fun backFromLoginRestoresTheEntryThatOpenedIt() {
         chooser()
-        click("Sign in another user on Screen room")
+        click("Add user")
         waitForText("Sign in to Screen room")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Who’s watching?")
-        compose.onNodeWithText("Sign in another user on Screen room").assertIsFocused()
+        compose.onNodeWithContentDescription("Add user").assertIsFocused()
     }
 
     @Test
     fun rememberedAccountsReturnsToOneChooserAndDropsStaleServerPages() {
         chooser()
         repeat(3) {
-            click("Add a server")
+            click("Switch server")
             waitForText("Find your Jellyfin server")
             key(Key.DirectionCenter)
             compose.onNodeWithContentDescription("Server address").performTextInput("bad.example.test")
@@ -356,7 +367,7 @@ class SignInAccountsTest {
         // A new Add a server is fresh, rather than a retained bad-address entry.
         compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         key(Key.DirectionCenter)
-        click("Add a server")
+        click("Switch server")
         compose.onNodeWithContentDescription("Server address").assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.EditableText,
@@ -382,6 +393,7 @@ class SignInAccountsTest {
         )
         click("Back")
         waitForText("Who’s watching?")
+        manage()
         click("Remove Viewer one on Screen room")
         click("Remove account")
         waitForText("Find your Jellyfin server")
@@ -407,6 +419,7 @@ class SignInAccountsTest {
     fun everyRemovalReturnsToItsOpenerAfterCancelAndHardwareBack() {
         runBlocking { accounts.remember(other) }
         chooser()
+        manage()
         for (opener in listOf("Remove Viewer two on Screen room", "Remove server Screen room")) {
             repeat(2) { attempt ->
                 click(opener)
@@ -426,6 +439,7 @@ class SignInAccountsTest {
     @Test
     fun removalQuestionIsPartOfTheSafeChoiceRatherThanASeparateArrivalStop() {
         chooser()
+        manage()
         click("Remove Viewer one on Screen room")
         compose.onNodeWithText("Cancel").assertIsFocused()
         compose.onNodeWithText("Cancel").assert(
@@ -447,6 +461,7 @@ class SignInAccountsTest {
         shadow.setScreenReader(true)
         try {
             chooser()
+            manage()
             compose.mainClock.autoAdvance = false
             click("Remove Viewer one on Screen room")
             compose.mainClock.advanceTimeBy(300)
@@ -501,6 +516,7 @@ class SignInAccountsTest {
     fun removeAccountRequiresConfirmationAndKeepsOtherAccounts() {
         runBlocking { accounts.remember(other) }
         chooser()
+        manage()
         click("Remove Viewer two on Screen room")
         waitForText("Remove remembered account?")
         compose.onNodeWithText("Cancel").assertIsFocused()
@@ -509,7 +525,7 @@ class SignInAccountsTest {
         assertEquals(2, accounts.snapshots.value.accounts.size)
         click("Remove Viewer two on Screen room")
         click("Remove account")
-        waitForText("Who’s watching?")
+        waitForText("Manage profiles")
         assertEquals(listOf(account), accounts.snapshots.value.accounts)
         compose.onNodeWithText("Remove Viewer two on Screen room").assertDoesNotExist()
     }
@@ -522,11 +538,12 @@ class SignInAccountsTest {
             accounts.remember(other)
         }
         chooser()
+        manage()
         click("Remove server Screen room")
         waitForText("Remove server?")
         compose.onNodeWithText("This removes Screen room and 2 remembered accounts from this TV.").assertExists()
         click("Remove server")
-        waitForText("Who’s watching?")
+        waitForText("Manage profiles")
         assertEquals(listOf(elsewhere), accounts.snapshots.value.accounts)
         assertEquals(listOf(elsewhere.server), accounts.snapshots.value.rememberedServers)
     }
@@ -537,9 +554,11 @@ class SignInAccountsTest {
         val twin = other.copy(server = server.copy(id = "twin", url = "https://twin.example.test"))
         runBlocking { accounts.remember(twin) }
         chooser(home = "Viewer one")
-        click("Remove server Screen room · https://media.example.test")
+        manage()
+        // SHELL-01: a shared name adds the host, never the whole address.
+        click("Remove server Screen room · media.example.test")
         waitForText("Remove server?")
-        compose.onNodeWithText("This removes Screen room · https://media.example.test", substring = true).assertExists()
+        compose.onNodeWithText("This removes Screen room · media.example.test", substring = true).assertExists()
     }
 
     @Test
@@ -564,6 +583,31 @@ class SignInAccountsTest {
     @Test
     fun passwordAfterExpiredSessionStillBootstrapsHome() = passwordCompletion(account, expired = true)
 
+    // AUTH-20 / SHELL-01: a lone server named by its container id has no name to show, and its address never
+    // stands in for one (rc45 repeated the URL four times on this page).
+    @Test
+    fun pickerShowsProfilesAndNeverTheServerAddress() {
+        val machine = account.copy(server = server.copy(name = "3f9a1c0be472"))
+        runBlocking { accounts.remember(machine) }
+        homeReady.complete(Unit)
+        launch()
+        waitForText("Viewer one")
+        compose.onNodeWithTag("home:switch-user").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        key(Key.DirectionCenter)
+        waitForText("Who’s watching?")
+        compose.onNodeWithContentDescription("Viewer one").assertIsFocused()
+        compose.onNodeWithContentDescription("Add user").assertExists()
+        compose.onNodeWithText("Switch server").assertExists()
+        compose.onNodeWithText("Manage profiles").assertExists()
+        compose.onNodeWithText("Remove", substring = true).assertDoesNotExist()
+        assertTrue(compose.onAllNodesWithText("example.test", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("3f9a1c0be472", substring = true).fetchSemanticsNodes().isEmpty())
+        manage()
+        compose.onNodeWithText("Remove Viewer one").assertExists()
+        compose.onNodeWithText("Remove this server").assertExists()
+        assertTrue(compose.onAllNodesWithText("example.test", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
     @Test
     fun selectingCurrentViewerReturnsToHomeWithoutChooserOnBack() {
         chooser()
@@ -582,10 +626,10 @@ class SignInAccountsTest {
         } else {
             chooser()
             if (addServer) {
-                click("Add a server")
+                click("Switch server")
                 click("Connect")
             } else {
-                click("Sign in another user on Screen room")
+                click("Add user")
             }
         }
         waitForText("Sign in to Screen room")
@@ -608,7 +652,7 @@ class SignInAccountsTest {
 
     private fun sameAccountQuickConnect(authorized: Account) {
         chooser()
-        click("Sign in another user on Screen room")
+        click("Add user")
         click("Use Quick Connect")
         waitForText("123456")
         quickAuthorized.complete(authorized)
