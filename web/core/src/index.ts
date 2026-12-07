@@ -662,7 +662,7 @@ export class Jellyfin {
                 throw new ClientError(
                     r.status === 401
                         ? "EXPIRED"
-                        : r.status === 404
+                        : r.status === 403 ? "FORBIDDEN" : r.status === 404
                           ? "NOT_FOUND"
                           : "SERVER",
                     r.status === 401

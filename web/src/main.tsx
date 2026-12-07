@@ -184,7 +184,10 @@ function App() {
             setStack(entries);
             setError("");
         },
-        () => player || !!confirmation || !!document.querySelector(".photo-viewer[open]"),
+        () =>
+            player ||
+            !!confirmation ||
+            !!document.querySelector(".photo-viewer[open]"),
         () => {
             if (confirmation && !busy) {
                 document
@@ -193,7 +196,10 @@ function App() {
                 const opener = confirmation.opener;
                 setConfirmation(undefined);
                 opener?.focus();
-            } else if(document.querySelector(".photo-viewer[open]")){document.querySelector<HTMLDialogElement>(".photo-viewer[open]")?.close();
+            } else if (document.querySelector(".photo-viewer[open]")) {
+                document
+                    .querySelector<HTMLDialogElement>(".photo-viewer[open]")
+                    ?.close();
             } else if (player) {
                 (
                     document.querySelector(".player-overlay dialog[open]") ??
@@ -321,6 +327,25 @@ function App() {
         };
     }, [account?.accessToken, verifyAttempt]);
     function navigate(next: Route) {
+        if (
+            next.kind === "detail" &&
+            next.replaceSeason &&
+            route.kind === "detail"
+        ) {
+            const replacement = [
+                ...stack.slice(0, -1),
+                {
+                    route: { kind: "detail" as const, id: next.id },
+                    root: stack.at(-1)?.root,
+                },
+            ];
+            setReturnBarrier(undefined);
+            setReturnReportRetry(undefined);
+            appHistory.publish(replacement, true);
+            setStack(replacement);
+            setError("");
+            return;
+        }
         setReturnBarrier(undefined);
         setReturnReportRetry(undefined);
         const current = document.activeElement as HTMLElement;

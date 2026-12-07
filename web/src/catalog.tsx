@@ -118,7 +118,7 @@ import { FilterDialog } from "./library-filters";
 export type CatalogRoute =
     | { kind: "home" }
     | { kind: "libraries" }
-    | { kind: "detail"; id: string }
+    | { kind: "detail"; id: string; replaceSeason?: boolean }
     | { kind: "search" };
 export type CatalogDestination =
     | CatalogRoute
@@ -788,6 +788,7 @@ type DetailData = {
     completionRead?: number;
 };
 const detailCache = new Map<string, DetailData>();
+const seasonSelections = new Map<string, string>();
 const mutations = new Map<string, number>();
 function freshBudget<T>(
     operation: Promise<T>,
@@ -906,8 +907,8 @@ export function Detail({
         [pendingMessage, setPendingMessage] = useState(""),
         [season, setSeason] = useState<string>(),
         [hasTrailer, setHasTrailer] = useState(false),
-        [episodeId, setEpisodeId] = useState<string>(),
-        episodeRef = useRef<string | undefined>(undefined),
+        [episodeId, setEpisodeId] = useState(seasonSelections.get(cacheKey)),
+        episodeRef = useRef<string | undefined>(seasonSelections.get(cacheKey)),
         [feedback, setFeedback] = useState(""),
         [focusedAction, setFocusedAction] = useState<string>(),
         [graceElapsed, setGraceElapsed] = useState(false);
@@ -1108,9 +1109,11 @@ export function Detail({
                 setData(value);
                 setHeader((old) => old ?? value.item);
                 setSeason((old) =>
-                    old && value.seasons.some((s) => s.Id === old)
-                        ? old
-                        : value.seasons[0]?.Id,
+                    value.item.Type === "Season"
+                        ? value.item.Id
+                        : old && value.seasons.some((s) => s.Id === old)
+                          ? old
+                          : value.seasons[0]?.Id,
                 );
                 const hadRetryFocus =
                     document.activeElement === retryRef.current ||
@@ -1153,6 +1156,16 @@ export function Detail({
                 setPendingMessage("");
                 const reason = errorText(error);
                 setReadError(reason);
+                if (
+                    error instanceof ClientError &&
+                    ["FORBIDDEN", "NOT_FOUND", "EXPIRED"].includes(error.kind)
+                ) {
+                    detailCache.delete(cacheKey);
+                    seasonSelections.delete(cacheKey);
+                    dataRef.current = undefined;
+                    setData(undefined);
+                    setHeader(undefined);
+                }
                 cue(
                     `Loading failed. ${reason} Retry is available.${requestExpired.current ? " The previous request expired and will not run." : ""}`,
                     "failure",
@@ -1822,7 +1835,11 @@ export function Detail({
                                 aria-current={v.Id === id ? "page" : undefined}
                                 onClick={() => {
                                     if (v.Id !== id && ready)
-                                        navigate({ kind: "detail", id: v.Id });
+                                        navigate({
+                                            kind: "detail",
+                                            id: v.Id,
+                                            replaceSeason: true,
+                                        });
                                 }}
                             >
                                 {v.Name}
@@ -1834,7 +1851,9 @@ export function Detail({
                     <div className="catalog-detail-copy">
                         <p className="catalog-eyebrow">
                             {shown.Type === "Episode"
-                                ? `${shown.SeriesName ?? ""} · ${episodeLabel(shown)}`
+                                ? [shown.SeriesName, episodeMarker(shown)]
+                                      .filter(Boolean)
+                                      .join(" · ")
                                 : shown.Type === "Season" && seriesContext
                                   ? `${seriesContext} · Season`
                                   : libraryLabel(shown)}
@@ -2176,6 +2195,16 @@ export function Detail({
                         </div>
                     </section>
                 )}
+                {shown.Type === "Series" && season && (
+                    <button
+                        data-focus="season-details"
+                        onClick={() => navigate({ kind: "detail", id: season })}
+                    >
+                        Open{" "}
+                        {data?.seasons.find((s) => s.Id === season)?.Name ??
+                            "season"}
+                    </button>
+                )}
                 {!!data?.episodes.length && (
                     <Cards
                         row={{
@@ -2194,6 +2223,7 @@ export function Detail({
                             shown.Type === "Season"
                                 ? (ep) => {
                                       if (playable(ep)) {
+                                          seasonSelections.set(cacheKey, ep.Id);
                                           episodeRef.current = ep.Id;
                                           setEpisodeId(ep.Id);
                                       }
@@ -2221,6 +2251,19 @@ export function Detail({
                 )}
                 {data?.next && (
                     <Cards
+                        onSelect={(ep) => {
+                            if (ready && playable(ep))
+                                navigate({
+                                    kind: "player",
+                                    item: ep,
+                                    start:
+                                        resumeStartMs(
+                                            ep.UserData
+                                                ?.PlaybackPositionTicks ?? 0,
+                                        ) / 1000,
+                                });
+                            else navigate({ kind: "detail", id: ep.Id });
+                        }}
                         row={{
                             key: `next:${id}`,
                             title: "Next up",

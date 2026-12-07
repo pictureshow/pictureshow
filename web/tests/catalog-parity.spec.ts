@@ -1444,3 +1444,79 @@ test("a photo opens in grid order and Escape restores the exact card", async ({
     await expect(viewer).toHaveCount(0);
     await expect(opener).toBeFocused();
 });
+
+test("search to season keeps the selected episode and returns to the title that opened it", async ({
+    page,
+}) => {
+    const series = { Id: "show", Type: "Series", Name: "Night Watch" };
+    const seasons = [1, 2].map((n) => ({
+        Id: "s" + n,
+        Type: "Season",
+        Name: "Season " + n,
+        IndexNumber: n,
+        SeriesId: "show",
+        SeriesName: series.Name,
+    }));
+    const episodes = [1, 2].map((n) => ({
+        ...movie("ep" + n, "The bell " + n),
+        Type: "Episode",
+        SeasonId: "s" + n,
+        ParentIndexNumber: n,
+        IndexNumber: 1,
+        SeriesId: series.Id,
+        SeriesName: series.Name,
+    }));
+    const all = [series, ...seasons, ...episodes];
+    await start(page, (url) => {
+        const q = url.searchParams;
+        if (q.has("searchTerm"))
+            return {
+                body: {
+                    Items:
+                        q.get("includeItemTypes") === "Series" ? [series] : [],
+                },
+            };
+        if (q.has("ids"))
+            return {
+                body: { Items: all.filter((i) => i.Id === q.get("ids")) },
+            };
+        if (url.pathname === "/Shows/show/Seasons")
+            return { body: { Items: seasons } };
+        if (url.pathname === "/Shows/show/Episodes")
+            return {
+                body: {
+                    Items: episodes.filter(
+                        (i) =>
+                            !q.has("seasonId") ||
+                            q.get("seasonId") === i.SeasonId,
+                    ),
+                },
+            };
+        const item = all.find((i) => url.pathname === "/Items/" + i.Id);
+        return item ? { body: item } : {};
+    });
+    await page
+        .getByRole("navigation", { name: "Main navigation" })
+        .getByRole("button", { name: "Search", exact: true })
+        .click();
+    const search = page.getByRole("searchbox");
+    await search.fill(series.Name);
+    await search.press("Enter");
+    const result = page.locator('[data-focus="search:SHOWS:show"]');
+    await expect(result).toBeFocused();
+    await result.press("Enter");
+    await page
+        .getByRole("button", { name: "Open Season 1", exact: true })
+        .click();
+    await page.locator('[data-focus="season-tab:s2"]').click();
+    await expect(
+        page.getByRole("heading", { name: "Season 2", exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("heading", { name: "S2 E1 · The bell 2" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-focus="season-details"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(result).toBeFocused();
+});

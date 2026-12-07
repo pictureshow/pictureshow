@@ -215,11 +215,6 @@ const pendingApplicationCases = new Map([
     ["detail-finished-line-trimmed", "detail-finished-line"],
     ["detail-finished-line-blank", "detail-finished-line"],
     ["detail-finished-line-missing", "detail-finished-line"],
-    ["detail-primary-next", "detail-play-item"],
-    ["detail-primary-unplayed", "detail-play-item"],
-    ["detail-primary-all-played", "detail-play-item"],
-    ["detail-primary-empty", "detail-play-item"],
-    ["detail-primary-container", "detail-play-item"],
     ["catalog-announcement-episode", "catalog-announcement"],
     ["catalog-announcement-season-count", "catalog-announcement"],
     ["catalog-announcement-empty", "catalog-announcement"],
@@ -552,6 +547,7 @@ for (const file of files) {
                     return;
                 }
                 switch (c.operation) {
+                    case "detail-play-item":value=family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null;break;
                     case "audio-track-index":
                         value = audioTrackIndex(
                             i.streams,
