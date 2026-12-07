@@ -16,30 +16,41 @@ extension JellyfinClient {
         }
     }
 
+    private enum HomeAnswer: Sendable {
+        case layout(HomePreferences)
+        case row(HomeRead, HomeRow, UserConfiguration, ClientError?)
+    }
+
     /// Deliver raw, ordered shelves plus the outstanding keys. The UI can apply its saved placement at every update.
     public func homeContent(account: Account, preferences: HomePreferences = .init(),
+                            loadPreferences: (@MainActor @Sendable () async throws -> HomePreferences)? = nil,
                             progress: (@MainActor @Sendable (HomeContent) async -> Void)? = nil) async throws -> HomeContent {
-        typealias Answer = (HomeRead, HomeRow, UserConfiguration, ClientError?)
+        var layout = preferences
+        var layoutReady = false
         var unavailable = Set<String>()
         var confirmed = Set<String>()
         var failures: [ClientError] = []
         var warnings: [String] = []
         var seenPins = Set<String>()
-        var ordered: [HomeRead] = [.resume, .next, .libraries] + preferences.pins.filter { seenPins.insert($0.key).inserted }.map(HomeRead.pin)
+        var ordered: [HomeRead] = [.resume, .next, .libraries]
         var answers: [String: HomeRow] = [:]
         func snapshot() -> HomeContent {
             var rows = ordered.map { answers[$0.row.id] ?? $0.row }
             if answers["libraries"] == nil {
                 // A saved Latest shelf may precede Resume. Unknown default-order libraries follow watching.
                 var seen = Set<String>()
-                let saved = preferences.order.filter { $0.hasPrefix("latest:") && seen.insert($0).inserted }
+                let saved = layout.order.filter { $0.hasPrefix("latest:") && seen.insert($0).inserted }
                 rows.insert(contentsOf: saved.map { HomeRow(id: $0, title: "", items: []) }, at: 2)
             }
             let pending = Set(rows.map(\.id)).subtracting(answers.keys)
             return HomeContent(rows: rows.filter { !$0.items.isEmpty || pending.contains($0.id) || unavailable.contains($0.id) }, warnings: warnings, pending: pending,
                                unavailable: unavailable, confirmedLibraries: confirmed.contains("libraries"))
         }
-        return try await withThrowingTaskGroup(of: Answer.self) { group in
+        return try await withThrowingTaskGroup(of: HomeAnswer.self) { group in
+            group.addTask {
+                let value = try await loadPreferences?() ?? preferences
+                return .layout(value)
+            }
             var queue = ordered[...]
             var outstanding = 0
             func submit(_ read: HomeRead) {
@@ -49,39 +60,48 @@ extension JellyfinClient {
                         if case .libraries = read {
                             async let views = self.readHomeRow(read, account: account)
                             async let configuration = self.configuration(account: account)
-                            return try await (read, views, configuration, nil)
+                            return try await .row(read, views, configuration, nil)
                         }
-                        return (read, try await self.readHomeRow(read, account: account), .init(), nil)
+                        return .row(read, try await self.readHomeRow(read, account: account), .init(), nil)
                     }
                     catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
                     catch {
                         try Task.checkCancellation()
-                        return (read, read.row, .init(), error as? ClientError ?? .invalidResponse)
+                        return .row(read, read.row, .init(), error as? ClientError ?? .invalidResponse)
                     }
                 }
             }
             for _ in 0..<min(4, queue.count) { submit(queue.removeFirst()) }
-            while let (read, row, configuration, failure) = try await group.next() {
+            while let answer = try await group.next() {
                 try Task.checkCancellation()
-                outstanding -= 1
-                answers[row.id] = row
-                if let failure {
-                    failures.append(failure)
-                    warnings.append("\(row.title): \(failure.localizedDescription)")
-                    if failure == .network { unavailable.insert(row.id) }
-                } else {
-                    confirmed.insert(row.id)
-                }
-                if case .libraries = read {
-                    answers[row.id] = HomeRow(id: row.id, title: row.title, items: configuration.homeLibraries(row.items), library: true)
-                    let latest: [HomeRead] = row.items.filter {
-                        ["movies", "tvshows"].contains($0.collectionType ?? "") && configuration.allowsLatest($0.id)
-                    }.map { .latest($0, configuration) }
-                    ordered.insert(contentsOf: latest, at: 2)
-                    queue.append(contentsOf: latest)
+                switch answer {
+                case .layout(let value):
+                    layout = value
+                    layoutReady = true
+                    let pins = value.pins.filter { seenPins.insert($0.key).inserted }.map(HomeRead.pin)
+                    ordered.append(contentsOf: pins)
+                    queue.append(contentsOf: pins)
+                case .row(let read, let row, let configuration, let failure):
+                    outstanding -= 1
+                    answers[row.id] = row
+                    if let failure {
+                        failures.append(failure)
+                        warnings.append("\(row.title): \(failure.localizedDescription)")
+                        if failure == .network { unavailable.insert(row.id) }
+                    } else {
+                        confirmed.insert(row.id)
+                    }
+                    if case .libraries = read {
+                        answers[row.id] = HomeRow(id: row.id, title: row.title, items: configuration.homeLibraries(row.items), library: true)
+                        let latest: [HomeRead] = row.items.filter {
+                            ["movies", "tvshows"].contains($0.collectionType ?? "") && configuration.allowsLatest($0.id)
+                        }.map { .latest($0, configuration) }
+                        ordered.insert(contentsOf: latest, at: 2)
+                        queue.append(contentsOf: latest)
+                    }
                 }
                 while outstanding < 4, let read = queue.popFirst() { submit(read) }
-                if let progress { await progress(snapshot()) }
+                if layoutReady, let progress { await progress(snapshot()) }
             }
             if confirmed.isEmpty, let failure = failures.first(where: { $0 != .network }) ?? failures.first { throw failure }
             return snapshot()

@@ -91,15 +91,17 @@ struct HomeView: View {
         let request = UUID()
         generation = request
         await home.load(app: app, discardFailedValue: true) { account, client in
-            await app.loadHomeLayout(account: account, client: client)
-            try Task.checkCancellation()
-            guard generation == request, app.account == account else { throw CancellationError() }
-            let layout = app.homeLayouts[account.key] ?? .init()
             let prior = home.value
             var content: HomeContent
             do {
-                content = try await client.homeContent(account: account, preferences: layout) { snapshot in
+                content = try await client.homeContent(account: account, loadPreferences: {
+                    await app.loadHomeLayout(account: account, client: client)
+                    try Task.checkCancellation()
+                    guard generation == request, app.account == account else { throw CancellationError() }
+                    return app.homeLayouts[account.key] ?? .init()
+                }) { snapshot in
                     guard generation == request, app.account == account, !Task.isCancelled else { return }
+                    let layout = app.homeLayouts[account.key] ?? .init()
                     let rows = Catalog.homeRowsSoFar(rows: snapshot.rows, pending: snapshot.pending, preferences: layout)
                     if app.homeLayouts[account.key] != nil, snapshot.confirmedLibraries {
                         layoutReady(layout, snapshot.rows.first(where: { $0.library })?.items ?? [])
@@ -123,6 +125,7 @@ struct HomeView: View {
             content = content.restoringUnavailable(from: prior)
             home.publish(content)
             firstLoadSettled = true
+            let layout = app.homeLayouts[account.key] ?? .init()
             if layout.mergeWatching && !layout.hidden.contains("watching") {
                 content.evidence = try await client.watchingEvidence(rows: content.rows, account: account)
             }
