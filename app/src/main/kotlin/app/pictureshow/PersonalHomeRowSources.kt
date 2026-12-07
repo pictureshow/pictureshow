@@ -271,9 +271,9 @@ internal suspend fun loadTopCastRow(
     key: String
 ): ClientResult<List<HomeRow>> {
     val history = collectViewerHistoryWithMetadata(account, session, parentId, isTv)
-    val (people, captions) = topCastFromHistory(history.items, limit = 16)
+    val (people, captions, heroTitles) = topCastFromHistory(history.items, limit = 16)
     return ClientResult.Success(
-        if (people.isEmpty()) emptyList() else listOf(HomeRow(key, "Cast you watch", people, captions = captions))
+        if (people.isEmpty()) emptyList() else listOf(HomeRow(key, "Cast you watch", people, captions = captions, heroItems = heroTitles))
     )
 }
 

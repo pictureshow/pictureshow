@@ -37,6 +37,7 @@ class DetailActionsVectorsTest {
                         canDownload = input.getValue("canDownload").jsonPrimitive.boolean,
                         canFindSubtitles = input.getValue("canFindSubtitles").jsonPrimitive.boolean,
                         hasTrailer = input.getValue("hasTrailer").jsonPrimitive.boolean,
+                        canShuffle = input["canShuffle"]?.jsonPrimitive?.boolean ?: false,
                         pending = input.getValue("pending").jsonPrimitive.boolean
                     ).map { slot ->
                         buildJsonObject {

@@ -79,9 +79,14 @@ class DetailFamilyVectorsTest {
                     val playItem = input["playItem"]?.takeUnless { it is JsonNull }?.let { json.decodeFromJsonElement<MediaItem>(it) }
                     JsonPrimitive(detailPlayLabel(item(), playItem))
                 }
+                "detail-primary-label" -> {
+                    val playItem = input["playItem"]?.takeUnless { it is JsonNull }?.let { json.decodeFromJsonElement<MediaItem>(it) }
+                    JsonPrimitive(detailPrimaryLabel(item(), playItem))
+                }
                 "chapter-art-source" -> JsonPrimitive(
                     chapterArtSource(item(), input.getValue("chapterIndex").jsonPrimitive.content.toInt()).name
                 )
+                "chapter-row-times-only" -> JsonPrimitive(chapterRowTimesOnly(item()))
                 "chapter-fallback-backdrop" -> chapterFallbackBackdrop(item())?.let { ref ->
                     buildJsonObject {
                         put("itemId", ref.itemId)

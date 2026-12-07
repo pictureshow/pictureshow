@@ -11,10 +11,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.Chapter
@@ -106,7 +107,7 @@ class CardFramesAndChaptersTest {
     }
 
     @Test
-    fun chapterWithoutImageOrTrickplayShowsQuietBackdropTileWithTimeNeverFolderIcon() {
+    fun chapterWithoutImageOrTrickplayShowsQuietEdgedTileWithoutCentredTimeNeverFolderIcon() {
         val title = MediaItem(
             id = "m3",
             name = "Book of Stories",
@@ -132,7 +133,8 @@ class CardFramesAndChaptersTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("chapter:quiet-tile", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("5:40", useUnmergedTree = true).assertIsDisplayed()
+        // CAT-33 (r6 item 6): a partial fallback is an edged tile; the time is the caption's, not centred on the art.
+        compose.onNode(hasText("5:40") and hasAnyAncestor(hasTestTag("chapter:quiet-tile")), useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("card:placeholder-icon", useUnmergedTree = true).assertDoesNotExist()
     }
 

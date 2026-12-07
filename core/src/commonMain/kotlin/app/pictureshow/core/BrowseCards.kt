@@ -104,10 +104,15 @@ fun libraryTabCount(heldAny: Boolean, total: Int, settled: Boolean): Int? = if (
 }
 
 /**
- * BROWSE-05: the letter rail shows only under Title sort (either direction) and only when the titles fall under at least
- * two entries; [available] is `letterJump(names, "").available`.
+ * BROWSE-05: the letter rail shows only under Title sort (either direction), only when the titles fall under at least
+ * two entries, and only when there are at least [LETTER_RAIL_MIN_TITLES] titles ([total], when known): a short grid fits
+ * on a screen or two and the rail would be 27 letters beside a dozen cards. [available] is `letterJump(names, "").available`.
  */
-fun letterRailShown(sortBy: String, available: List<String>): Boolean = sortBy == "SortName" && available.size >= 2
+fun letterRailShown(sortBy: String, available: List<String>, total: Int? = null): Boolean =
+    sortBy == "SortName" && available.size >= 2 && (total == null || total >= LETTER_RAIL_MIN_TITLES)
+
+/** BROWSE-05: below this many titles a grid has no letter rail (judgement r6 item 9). */
+const val LETTER_RAIL_MIN_TITLES = 30
 
 /**
  * CAT-02c: the trickplay tile at a title's resume point, for Continue watching cards and the Season strip.

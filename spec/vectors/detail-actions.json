@@ -4,6 +4,52 @@
   "description": "CAT-05/06: TV detail, series and season action order and presentation. One prominent primary pill leads, optional Play from start sits beside it when there is progress (or reserved during a playback return, never on missing episodes or natural-end Play again), followed by a compact row of round icon buttons with captions: Favorite, optional Download, optional Find subtitles (leaf items), optional Trailer (Movie/Series), and Mark watched last (never beside Play).",
   "cases": [
     {
+      "id": "detail-actions-series-shuffle-before-mark-watched",
+      "operation": "detail-action-slots",
+      "input": {
+        "itemType": "Series",
+        "isMissing": false,
+        "hasProgress": true,
+        "playsAgain": false,
+        "playbackReturn": false,
+        "canDownload": false,
+        "canFindSubtitles": false,
+        "hasTrailer": true,
+        "pending": false,
+        "canShuffle": true
+      },
+      "expected": [
+        { "target": "primary", "presentation": "primary" },
+        { "target": "from-start", "presentation": "secondary-pill" },
+        { "target": "favorite", "presentation": "icon" },
+        { "target": "trailer", "presentation": "icon" },
+        { "target": "shuffle", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" }
+      ],
+      "note": "Judgement r6 item 10: a Series page offers Shuffle (a random episode), as Jellyfin's and Plex's show pages do."
+    },
+    {
+      "id": "detail-actions-movie-never-shuffles",
+      "operation": "detail-action-slots",
+      "input": {
+        "itemType": "Movie",
+        "isMissing": false,
+        "hasProgress": false,
+        "playsAgain": false,
+        "playbackReturn": false,
+        "canDownload": false,
+        "canFindSubtitles": false,
+        "hasTrailer": false,
+        "pending": false,
+        "canShuffle": true
+      },
+      "expected": [
+        { "target": "primary", "presentation": "primary" },
+        { "target": "favorite", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" }
+      ]
+    },
+    {
       "id": "detail-actions-movie-no-progress",
       "operation": "detail-action-slots",
       "input": {

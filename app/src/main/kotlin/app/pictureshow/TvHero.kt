@@ -108,12 +108,16 @@ internal fun blurHashBitmap(hash: String, width: Int, height: Int): ImageBitmap?
 @Composable
 internal fun ArtPlaceholder(item: MediaItem, ref: ImageRef?, modifier: Modifier = Modifier) {
     val blur = rememberBlurHash(ref?.let { blurHashFor(item, it) })
-    Box(modifier.background(placeholderTint(item.id))) {
+    // A playlist with no picture of its own is a list, not a title arriving: a quiet neutral surface, not a random hue
+    // (judgement r6 item 9; a row of them read as arbitrary colour swatches).
+    Box(modifier.background(if (item.type == "Playlist") PlaylistSurface else placeholderTint(item.id))) {
         if (blur != null) {
             Image(blur, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
 }
+
+private val PlaylistSurface = Brush.linearGradient(listOf(Color(0xFF232A3A), Color(0xFF171C28)))
 
 /** A dim, slightly coloured gradient seeded by [seed]; dark enough that white text on it stays readable. */
 internal fun placeholderTint(seed: String): Brush {

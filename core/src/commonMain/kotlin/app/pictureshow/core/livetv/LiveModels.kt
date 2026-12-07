@@ -62,6 +62,19 @@ data class LiveInfo(
     @SerialName("Services") val services: List<JsonObject> = emptyList()
 )
 
+/**
+ * HOME-24: whether the TV rail offers Live TV. Hidden only when the server says it has nothing to tune: Live TV is
+ * off, or every service lists its tuners and none has any. Jellyfin reports its built-in service as enabled with
+ * `"Tuners": []` on a server with no tuner, so `IsEnabled` alone is not enough. An unknown answer (no reply yet, a
+ * failed read, a service that doesn't list tuners) keeps it. Executed by `shell.json` (`live-tv-offered`).
+ */
+fun liveTvOffered(info: LiveInfo?): Boolean {
+    if (info == null) return true
+    if (!info.enabled) return false
+    val tuners = info.services.map { it["Tuners"] as? kotlinx.serialization.json.JsonArray }
+    return tuners.isEmpty() || tuners.any { it == null || it.isNotEmpty() }
+}
+
 @Serializable
 data class LiveGuideInfo(@SerialName("StartDate") val startDate: String? = null, @SerialName("EndDate") val endDate: String? = null)
 

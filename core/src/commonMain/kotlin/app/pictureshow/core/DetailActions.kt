@@ -25,7 +25,8 @@ data class DetailActionSlot(val target: String, val presentation: DetailActionPr
  * saved progress (or during a playback-return handoff so pending->fresh never shifts nodes), never for missing episodes
  * (CAT-21) or after a natural-end finish (PLAY-17). The remaining actions form a compact row of round icon buttons with
  * captions in a fixed order: Favorite, optional Download, optional Find subtitles (playable leaf items only), optional
- * Trailer (Movie and Series only), and Mark watched last — never beside Play.
+ * Trailer (Movie and Series only), optional Shuffle (Series only: a random episode), and Mark watched last — never
+ * beside Play.
  */
 fun detailActionSlots(
     itemType: String,
@@ -36,7 +37,8 @@ fun detailActionSlots(
     canDownload: Boolean = false,
     canFindSubtitles: Boolean = false,
     hasTrailer: Boolean = false,
-    pending: Boolean = false
+    pending: Boolean = false,
+    canShuffle: Boolean = false
 ): List<DetailActionSlot> {
     if (itemType !in setOf("Movie", "Episode", "Video", "Series", "Season")) return emptyList()
     return buildList {
@@ -53,6 +55,9 @@ fun detailActionSlots(
         }
         if (hasTrailer && !isMissing && !pending && itemType in setOf("Movie", "Series")) {
             add(DetailActionSlot("trailer", DetailActionPresentation.ICON))
+        }
+        if (canShuffle && !isMissing && !pending && itemType == "Series") {
+            add(DetailActionSlot("shuffle", DetailActionPresentation.ICON))
         }
         // CAT-05: Mark watched alters watch/resume state, so it always sits last, away from Play.
         add(DetailActionSlot("played", DetailActionPresentation.ICON))

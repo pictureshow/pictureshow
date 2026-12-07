@@ -95,7 +95,8 @@ class BrowseCardsVectorsTest {
                     "shown",
                     letterRailShown(
                         input.getValue("sortBy").jsonPrimitive.content,
-                        input.getValue("available").jsonArray.map { it.jsonPrimitive.content }
+                        input.getValue("available").jsonArray.map { it.jsonPrimitive.content },
+                        input["total"]?.jsonPrimitive?.content?.toInt()
                     )
                 )
             }

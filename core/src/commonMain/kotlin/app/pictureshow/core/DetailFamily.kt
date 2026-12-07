@@ -70,6 +70,13 @@ fun chapterArtSource(title: MediaItem, chapterIndex: Int): ChapterArtSource {
 }
 
 /**
+ * CAT-33: true when no chapter of [title] has a picture of its own or a trickplay frame, so the Chapters row shows
+ * compact time pills instead of identical fallback tiles. Executed by `detail-family.json` (`chapter-row-times-only`).
+ */
+fun chapterRowTimesOnly(title: MediaItem): Boolean =
+    title.chapters.isNotEmpty() && title.chapters.indices.all { chapterArtSource(title, it) == ChapterArtSource.QuietTile }
+
+/**
  * CAT-33: the title's own backdrop (or parent backdrop) behind a quiet chapter fallback tile, or null when none exists.
  * Executed by `detail-family.json` (`chapter-fallback-backdrop`).
  */

@@ -148,7 +148,9 @@ data class HomeRow(
     /** Item id to the words that replace its "S1 E2" line, e.g. "Next · S1 E2" in the merged row (HOME-12). */
     val captions: Map<String, String> = emptyMap(),
     /** Item id to the library it is in, set only for titles also on Home from another library (HOME-13). */
-    val libraryNames: Map<String, String> = emptyMap()
+    val libraryNames: Map<String, String> = emptyMap(),
+    /** Item id to the title the hero shows while that card has focus: a face's "In 2046" shows 2046 (HOME-15). */
+    val heroItems: Map<String, MediaItem> = emptyMap()
 )
 
 /**

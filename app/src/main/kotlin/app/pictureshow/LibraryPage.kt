@@ -67,6 +67,7 @@ import app.pictureshow.core.libraryTabs
 import app.pictureshow.core.topCastFromHistory
 import app.pictureshow.core.topGenresFromHistory
 import app.pictureshow.core.unwatchedGenrePicks
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -207,7 +208,11 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
         val itemType = if (isTv) "Series" else "Movie"
         job = viewModelScope.launch {
             coroutineScope {
-                val historyDeferred = async { collectViewerHistoryWithMetadata(account, session, library.id, isTv) }
+                // Four history reads with People: started only after the first-screen reads (resume, next up) are
+                // issued, so those rows don't queue behind them (review-int #5).
+                val historyDeferred = async(start = CoroutineStart.LAZY) {
+                    collectViewerHistoryWithMetadata(account, session, library.id, isTv)
+                }
 
                 val slots: List<Deferred<ClientResult<List<HomeRow>>>> = buildList {
                     add(
@@ -236,6 +241,7 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                             }
                         )
                     }
+                    historyDeferred.start()
                     add(
                         async {
                             if (isTv) {
@@ -326,12 +332,12 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                     add(
                         async {
                             val history = historyDeferred.await()
-                            val (people, captions) = topCastFromHistory(history.items, limit = 16)
+                            val (people, captions, heroTitles) = topCastFromHistory(history.items, limit = 16)
                             ClientResult.Success(
                                 if (people.isEmpty()) {
                                     emptyList()
                                 } else {
-                                    listOf(HomeRow("rec:people", "Cast you watch", people, captions = captions))
+                                    listOf(HomeRow("rec:people", "Cast you watch", people, captions = captions, heroItems = heroTitles))
                                 }
                             )
                         }
@@ -646,6 +652,8 @@ private fun RecommendedLibraryContent(
         }
     }
     val compactHero = LocalDensity.current.fontScale > 1.15f
+    val list = rememberLazyListState()
+    val (listEnd, listEndPadding) = rememberShelfListEnd()
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("library:recommended")) {
         if (heroShown != null) {
             HeroBackdrop(
@@ -699,56 +707,62 @@ private fun RecommendedLibraryContent(
                 state.rows.isEmpty() -> Box(Modifier.padding(horizontal = 48.dp, vertical = 20.dp)) {
                     Text("Nothing recommended in ${library.name} yet.", color = CatalogMuted)
                 }
-                else -> LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                row.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 48.dp).semantics { heading() }
-                            )
-                            val rowState = rememberLazyListState()
-                            LazyRow(
-                                state = rowState,
-                                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
-                                    val isFirst = rowIndex == 0 && itemIndex == 0
-                                    val cardModifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
-                                        .testTag("recommended:${row.key}:${item.id}")
-                                        .onFocusChanged { if (it.isFocused) heroCandidate = item }
-                                        .onPreviewKeyEvent {
-                                            if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
-                                                onUpToTabs()
-                                                true
+                else -> ShelfPivot(list) {
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.weight(1f).fillMaxWidth().then(listEnd),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = listEndPadding),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        itemsIndexed(state.rows, key = { _, row -> row.key }) { rowIndex, row ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    row.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.padding(horizontal = 48.dp).semantics { heading() }
+                                )
+                                val rowState = rememberLazyListState()
+                                ShelfRowScrolling {
+                                    LazyRow(
+                                        state = rowState,
+                                        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                    ) {
+                                        itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
+                                            val isFirst = rowIndex == 0 && itemIndex == 0
+                                            val cardModifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
+                                                .testTag("recommended:${row.key}:${item.id}")
+                                                .onFocusChanged { if (it.isFocused) heroCandidate = row.heroItems[item.id] ?: item }
+                                                .onPreviewKeyEvent {
+                                                    if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
+                                                        onUpToTabs()
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                            if (item.type == "Person") {
+                                                DetailPersonCard(
+                                                    person = item,
+                                                    account = account,
+                                                    role = row.captions[item.id],
+                                                    onClick = { onOpen(item) },
+                                                    modifier = cardModifier
+                                                )
                                             } else {
-                                                false
+                                                CatalogCard(
+                                                    item = item,
+                                                    account = account,
+                                                    wide = row.wide,
+                                                    width = if (row.wide) 224.dp else 124.dp,
+                                                    subtitle = homeRowSubtitle(row, item),
+                                                    showResumeFrame = row.key == "rec:resume",
+                                                    shelf = true,
+                                                    onClick = { onOpen(item) },
+                                                    modifier = cardModifier
+                                                )
                                             }
                                         }
-                                    if (item.type == "Person") {
-                                        DetailPersonCard(
-                                            person = item,
-                                            account = account,
-                                            role = row.captions[item.id],
-                                            onClick = { onOpen(item) },
-                                            modifier = cardModifier
-                                        )
-                                    } else {
-                                        CatalogCard(
-                                            item = item,
-                                            account = account,
-                                            wide = row.wide,
-                                            width = if (row.wide) 224.dp else 124.dp,
-                                            subtitle = homeRowSubtitle(row, item),
-                                            showResumeFrame = row.key == "rec:resume",
-                                            onClick = { onOpen(item) },
-                                            modifier = cardModifier
-                                        )
                                     }
                                 }
                             }

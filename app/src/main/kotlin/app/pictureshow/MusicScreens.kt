@@ -680,62 +680,69 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onOpen: 
                     if (landing.recentlyReleased.isNotEmpty()) add("released" to ("Recently released" to landing.recentlyReleased))
                 }
             }
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag("music:recommended"),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                when {
-                    landing.loading && shelves.isEmpty() -> item(key = "loading") {
-                        Text("Loading music…", color = MusicMuted, modifier = Modifier.padding(horizontal = 48.dp))
-                    }
-                    landing.error != null && shelves.isEmpty() -> item(key = "error") {
-                        Box(Modifier.padding(horizontal = 48.dp)) {
-                            TvRetry(landing.error.message) { vm.ensureLandingLoaded(force = true) }
+            val shelfList = rememberLazyListState()
+            val (listEnd, listEndPadding) = rememberShelfListEnd()
+            ShelfPivot(shelfList) {
+                LazyColumn(
+                    state = shelfList,
+                    modifier = Modifier.weight(1f).fillMaxWidth().then(listEnd).testTag("music:recommended"),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = listEndPadding),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    when {
+                        landing.loading && shelves.isEmpty() -> item(key = "loading") {
+                            Text("Loading music…", color = MusicMuted, modifier = Modifier.padding(horizontal = 48.dp))
                         }
-                    }
-                    shelves.isEmpty() -> item(key = "empty") {
-                        Text("No music here yet.", color = MusicMuted, modifier = Modifier.padding(horizontal = 48.dp))
-                    }
-                    else -> shelves.forEachIndexed { rowIndex, (key, pair) ->
-                        val (title, items) = pair
-                        val isArtistsRow = key == "top-artists"
-                        item(key = "shelf:$key") {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TvHeading(title, Modifier.padding(horizontal = 48.dp))
-                                LazyRow(
-                                    state = rememberLazyListState(),
-                                    // Horizontal and vertical padding keep the 1.06x focus scale from clipping (View 27).
-                                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    itemsIndexed(items, key = { _, item -> item.id }) { _, item ->
-                                        val navMod = Modifier
-                                            .width(if (isArtistsRow) 136.dp else 148.dp)
-                                            .onPreviewKeyEvent {
-                                                if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
-                                                    tabFocus[selectedTabKey]?.requestFocus()
-                                                    true
+                        landing.error != null && shelves.isEmpty() -> item(key = "error") {
+                            Box(Modifier.padding(horizontal = 48.dp)) {
+                                TvRetry(landing.error.message) { vm.ensureLandingLoaded(force = true) }
+                            }
+                        }
+                        shelves.isEmpty() -> item(key = "empty") {
+                            Text("No music here yet.", color = MusicMuted, modifier = Modifier.padding(horizontal = 48.dp))
+                        }
+                        else -> shelves.forEachIndexed { rowIndex, (key, pair) ->
+                            val (title, items) = pair
+                            val isArtistsRow = key == "top-artists"
+                            item(key = "shelf:$key") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TvHeading(title, Modifier.padding(horizontal = 48.dp))
+                                    ShelfRowScrolling {
+                                        LazyRow(
+                                            state = rememberLazyListState(),
+                                            // Horizontal and vertical padding keep the 1.06x focus scale from clipping (View 27).
+                                            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        ) {
+                                            itemsIndexed(items, key = { _, item -> item.id }) { _, item ->
+                                                val navMod = Modifier
+                                                    .width(if (isArtistsRow) 136.dp else 148.dp)
+                                                    .onPreviewKeyEvent {
+                                                        if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
+                                                            tabFocus[selectedTabKey]?.requestFocus()
+                                                            true
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }
+                                                if (isArtistsRow) {
+                                                    TvMusicArtistCard(item = item, account = account, modifier = navMod) {
+                                                        onOpen(item, ArtistRole.ALBUM_ARTIST)
+                                                    }
                                                 } else {
-                                                    false
-                                                }
-                                            }
-                                        if (isArtistsRow) {
-                                            TvMusicArtistCard(item = item, account = account, modifier = navMod) {
-                                                onOpen(item, ArtistRole.ALBUM_ARTIST)
-                                            }
-                                        } else {
-                                            TvMusicCard(item = item, account = account, modifier = navMod) {
-                                                if (item.type == "Audio") {
-                                                    val tracks = items.filter { it.type == "Audio" }
-                                                    account.musicPlay(
-                                                        tracks,
-                                                        item,
-                                                        "recommended:$key:${state.library.id}",
-                                                        title
-                                                    )?.let(host::request)
-                                                } else {
-                                                    onOpen(item, null)
+                                                    TvMusicCard(item = item, account = account, modifier = navMod) {
+                                                        if (item.type == "Audio") {
+                                                            val tracks = items.filter { it.type == "Audio" }
+                                                            account.musicPlay(
+                                                                tracks,
+                                                                item,
+                                                                "recommended:$key:${state.library.id}",
+                                                                title
+                                                            )?.let(host::request)
+                                                        } else {
+                                                            onOpen(item, null)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

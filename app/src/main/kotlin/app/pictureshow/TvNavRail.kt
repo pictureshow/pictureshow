@@ -7,8 +7,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,26 +30,39 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -90,6 +107,7 @@ private val RailExpandedWidth = 248.dp
  * (leg 190 `rail-open2.jpg`). The account stays pinned at the top, outside the part that scrolls, so it is one press up
  * from Search however many libraries the rail lists.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
@@ -139,19 +157,136 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 pinned.forEach { RailItem(it, labelAlpha) }
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    scrolled.forEach { entry ->
-                        if (entry.groupStart) Spacer(Modifier.height(14.dp))
-                        RailItem(entry, labelAlpha)
+                val scroll = rememberScrollState()
+                val placed = remember { mutableStateMapOf<String, IntRange>() }
+                var viewport by remember { mutableIntStateOf(0) }
+                val gap = with(LocalDensity.current) { RailGap.roundToPx() }
+                val wholeItems = remember(scroll, gap) { RailScrollSpec(scroll, placed, gap) }
+                // Closing the rail brings the current place back into the strip (the top on Home), so the closed rail never
+                // keeps a half-scrolled list with icons cut under the account.
+                val selectedKey = scrolled.firstOrNull { it.selected }?.key
+                LaunchedEffect(expanded, selectedKey, viewport) {
+                    if (!expanded && viewport > 0) {
+                        val target = selectedKey?.let(placed::get)?.let { railScrollTarget(it, 0, viewport, gap, placed.values) } ?: 0
+                        if (target != scroll.value) scroll.animateScrollTo(target)
+                    }
+                }
+                // Fast presses can leave several bring-into-view requests in flight, and the strip can settle between entry
+                // edges (seen on the emulator: Home half under the account with Downloads focused). Once a scroll
+                // stops, put the top edge back on an entry that keeps the focused one whole.
+                var focusedKey by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(expanded, scroll, viewport) {
+                    if (!expanded || viewport <= 0) return@LaunchedEffect
+                    snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
+                        if (moving) return@collect
+                        val item = focusedKey?.let(placed::get) ?: return@collect
+                        val target = railSettleTarget(item, scroll.value, viewport, gap, placed.values).coerceAtMost(scroll.maxValue)
+                        if (target != scroll.value) scroll.animateScrollTo(target)
+                    }
+                }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides wholeItems) {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height }
+                            .railTopFade(scroll).verticalScroll(scroll),
+                        verticalArrangement = Arrangement.spacedBy(RailGap)
+                    ) {
+                        scrolled.forEach { entry ->
+                            if (entry.groupStart) Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier.onPlaced {
+                                    val top = it.positionInParent().y.toInt()
+                                    placed[entry.key] = top until top + it.size.height
+                                }.onFocusChanged { if (it.hasFocus) focusedKey = entry.key }
+                            ) { RailItem(entry, labelAlpha) }
+                        }
+                        // Room under the last entry so the furthest scroll also starts on an entry's top edge.
+                        val tail = railTailSpace(placed.values, viewport)
+                        if (tail > 0) Spacer(Modifier.height(with(LocalDensity.current) { tail.toDp() }))
                     }
                 }
             }
         }
     }
 }
+
+private val RailGap = 4.dp
+private val RailTopFade = 16.dp
+
+/**
+ * The scroll value that shows [item] (content pixels) whole with [gap] around it, starting from [current] in a strip
+ * [viewport] tall, with the strip's top on an item's top edge so no entry is ever cut in half at either end.
+ */
+internal fun railScrollTarget(item: IntRange, current: Int, viewport: Int, gap: Int, items: Collection<IntRange>): Int {
+    val top = item.first
+    val bottom = item.last + 1
+    val tops = items.map { it.first }.sorted()
+    return when {
+        top - gap < current -> tops.lastOrNull { it <= top } ?: 0
+        bottom + gap > current + viewport -> {
+            val least = bottom + gap - viewport
+            // The first item top at or past the least scroll keeps the top edge whole; never past the item itself.
+            (tops.firstOrNull { it >= least } ?: least).coerceAtMost(top).coerceAtLeast(0)
+        }
+        else -> current
+    }
+}
+
+/**
+ * Where a settled strip at [current] should rest so its top edge is an entry's top and [item] (the focused entry) is
+ * whole: the scroll [railScrollTarget] asks for, then the nearest entry top below it when that still shows [item],
+ * else the nearest above it.
+ */
+internal fun railSettleTarget(item: IntRange, current: Int, viewport: Int, gap: Int, items: Collection<IntRange>): Int {
+    val wanted = railScrollTarget(item, current, viewport, gap, items)
+    val tops = items.map { it.first }.sorted()
+    if (wanted == 0 || wanted in tops) return wanted
+    val below = tops.firstOrNull { it >= wanted }
+    if (below != null && below <= item.first) return below
+    return tops.lastOrNull { it <= wanted } ?: 0
+}
+
+/**
+ * Extra space after the last entry so the strip's furthest scroll ([viewport] tall) lands on an entry's top edge rather
+ * than wherever the content happens to end, which would leave the top entry cut in half under the account.
+ */
+internal fun railTailSpace(items: Collection<IntRange>, viewport: Int): Int {
+    if (items.isEmpty() || viewport <= 0) return 0
+    val end = items.maxOf { it.last + 1 }
+    val need = end - viewport
+    if (need <= 0) return 0
+    val top = items.map { it.first }.filter { it >= need }.minOrNull() ?: return 0
+    return top - need
+}
+
+/** Focus moves inside the rail scroll by whole entries ([railScrollTarget]) instead of the TV pivot's third-of-the-way. */
+private class RailScrollSpec(private val scroll: ScrollState, private val placed: Map<String, IntRange>, private val gap: Int) :
+    BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        // offset is the focused entry's top relative to the strip's visible top; content position = offset + scroll.
+        val top = (offset + scroll.value).toInt()
+        val item = placed.values.minByOrNull { kotlin.math.abs(it.first - top) } ?: (top until top + size.toInt())
+        return (railScrollTarget(item, scroll.value, containerSize.toInt(), gap, placed.values) - scroll.value).toFloat()
+    }
+}
+
+/**
+ * A 16 dp fade at the strip's top while entries sit above it, so they slide under the pinned account softly, and the
+ * same at the bottom while more entries wait below, so the last visible one reads as "more" rather than as cut.
+ */
+private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val fade = RailTopFade.toPx()
+        if (scroll.value > 0) {
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = fade), blendMode = BlendMode.DstIn)
+        }
+        if (scroll.canScrollForward) {
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fade, endY = size.height),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }
 
 private val RailPanel = Color(0xFF080A10)
 private val RailScrim = Color(0x8C000000)

@@ -8,6 +8,7 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -196,7 +197,6 @@ private val HOME_HERO_HEIGHT = 188.dp
 private val HOME_HERO_LOGO_HEIGHT = 56.dp
 private val HOME_HERO_HEIGHT_LARGE_TYPE = 96.dp
 private val HOME_INSET = 24.dp
-private val HOME_SHELF_LEAD = 46.dp
 private const val HOME_BACKDROP_WIDTH_FRACTION = .74f
 private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
 
@@ -297,6 +297,8 @@ fun CatalogHome(
     /** SHELL-01 display name; null hides the server line (a lone server whose name is a machine id). */
     serverLabel: String? = account.server.name,
     onLiveTv: () -> Unit = {},
+    /** HOME-24: false when the server has no tuner, which drops Live TV from the rail. */
+    liveTv: Boolean = true,
     /** Seerr's Discover and Requests; null (not connected to Seerr) hides the button. */
     onRequests: (() -> Unit)? = null,
     /** View 26: Favorites destination in the navigation rail. */
@@ -472,7 +474,9 @@ fun CatalogHome(
                 index in rows.indices -> focusRow(index)
 
                 index >= rows.size -> {
-                    focusAction("profile", rows.size + 1, profile)
+                    // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it
+                    // (jumping to the footer itself left the last shelf cut in half above it).
+                    focusAction("profile", if (rows.isEmpty()) rows.size + 1 else rows.size, profile)
                 }
 
                 else -> {
@@ -493,24 +497,6 @@ fun CatalogHome(
         // One physical Back can finish after the destination it reveals has attached. Absorb
         // one dispatch during arrival; another Back can still exit if loading never completes.
         if (pendingReturn) entryBackSwallowed = true else moveRow(0)
-    }
-    val platformBringIntoView = LocalBringIntoViewSpec.current
-    val focusMargin = with(LocalDensity.current) { FocusedCardMargin.toPx() }
-    val shelfLead = with(LocalDensity.current) { HOME_SHELF_LEAD.toPx() }
-    val homeBringIntoView = remember(platformBringIntoView, focusMargin, shelfLead) {
-        object : BringIntoViewSpec {
-            // HOME-25: keep the focused row's heading visible above its cards at the top of the list.
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                val overhang = size * FOCUS_SCALE_OVERHANG + focusMargin
-                val desiredTop = maxOf(shelfLead, overhang)
-                return if (desiredTop + size + overhang <= containerSize) {
-                    offset - desiredTop
-                } else {
-                    // Prefer keeping the row's heading on screen rather than pushing it off the top.
-                    offset - shelfLead
-                }
-            }
-        }
     }
     fun leaveRail() = moveRow(selectedRowIndex.coerceIn(0, rows.lastIndex.coerceAtLeast(0)))
     val libraryRowIndex = rows.indexOfFirst { it.library }
@@ -587,21 +573,23 @@ fun CatalogHome(
                 )
             )
         }
-        add(
-            RailEntry(
-                "live-tv",
-                "Live TV",
-                tvIcon("live-tv"),
-                "home:live-tv",
-                onClick = {
-                    selectedRow = "live-tv"
-                    onLiveTv()
-                },
-                groupStart = true,
-                modifier = target(Modifier, restoreAction == "live-tv").focusRequester(liveFocus)
-                    .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "live-tv" }
+        if (liveTv) {
+            add(
+                RailEntry(
+                    "live-tv",
+                    "Live TV",
+                    tvIcon("live-tv"),
+                    "home:live-tv",
+                    onClick = {
+                        selectedRow = "live-tv"
+                        onLiveTv()
+                    },
+                    groupStart = true,
+                    modifier = target(Modifier, restoreAction == "live-tv").focusRequester(liveFocus)
+                        .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "live-tv" }
+                )
             )
-        )
+        }
         if (onRequests != null) {
             add(
                 RailEntry(
@@ -613,13 +601,26 @@ fun CatalogHome(
                         selectedRow = "requests"
                         onRequests()
                     },
+                    // Without Live TV, the next entry opens the group the libraries end before.
+                    groupStart = !liveTv,
                     modifier = target(Modifier, restoreAction == "requests").focusRequester(requestsFocus)
                         .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "requests" }
                 )
             )
         }
         // Reachable with the server down: the home error never hides the way to saved media.
-        if (onDownloads != null) add(RailEntry("downloads", "Downloads", tvIcon("downloads"), "home:downloads", onClick = onDownloads))
+        if (onDownloads != null) {
+            add(
+                RailEntry(
+                    "downloads",
+                    "Downloads",
+                    tvIcon("downloads"),
+                    "home:downloads",
+                    onClick = onDownloads,
+                    groupStart = !liveTv && onRequests == null
+                )
+            )
+        }
         if (onCustomize != null) {
             add(
                 RailEntry(
@@ -658,7 +659,8 @@ fun CatalogHome(
         )
     }
     val reveal = Modifier.revealFocusAfterFontChange(list)
-    CompositionLocalProvider(LocalBringIntoViewSpec provides homeBringIntoView) {
+    val (listEnd, listEndPadding) = rememberShelfListEnd()
+    ShelfPivot(list, pivots = { it != "profile" }) {
         CatalogLoadingFocus(returning && !restored) {
             initialNavigation = true
             restored = true
@@ -677,7 +679,7 @@ fun CatalogHome(
                 HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff)
                 LazyColumn(
                     state = list,
-                    modifier = reveal.fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
+                    modifier = reveal.then(listEnd).fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
                         if (it.type == KeyEventType.KeyDown) {
                             if (BuildConfig.DEBUG && returning) {
                                 android.util.Log.d("CatalogFocus", "home-key key=${it.key} lifecycle=$homeLifecycle restored=$restored")
@@ -692,7 +694,7 @@ fun CatalogHome(
                     },
                     // HOME-28: no side padding here, so a shelf clips at the rail edge and the screen edge, not 24 dp inside them;
                     // headings and buttons carry their own inset, and a shelf's content padding lines its first card up.
-                    contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 32.dp),
+                    contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = listEndPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item(key = "header") {
@@ -732,7 +734,7 @@ fun CatalogHome(
                                     CatalogHeading(row.title, large = false)
                                 }
                                 // Only the outer vertical list changes its pivot; shelves retain platform scrolling.
-                                CompositionLocalProvider(LocalBringIntoViewSpec provides platformBringIntoView) {
+                                ShelfRowScrolling {
                                     ShelfWithEnds(row.title, rowStates.getValue(row.key), row.items.lastIndex) { endCard, rowSemantics ->
                                         LazyRow(
                                             state = rowStates.getValue(row.key),
@@ -763,7 +765,8 @@ fun CatalogHome(
                                                         .staysInRow(itemIndex == 0, itemIndex == row.items.lastIndex)
                                                         .then(endModifier)
                                                         .onFocusChanged {
-                                                            if (it.isFocused) heroState.candidate = item
+                                                            // A face keeps the hero on the title its caption names.
+                                                            if (it.isFocused) heroState.candidate = row.heroItems[item.id] ?: item
                                                             if (it.isFocused) StartupProbe.first("home:first-focus")
                                                             if (it.isFocused &&
                                                                 (restored || initialNavigation)
@@ -806,6 +809,7 @@ fun CatalogHome(
                                                             // bottom of the first screen still says what it is (T-15).
                                                             nameInArtwork = row.library,
                                                             showResumeFrame = row.key in setOf("resume", "watching"),
+                                                            shelf = true,
                                                             onClick = {
                                                                 select(rowIndex, itemIndex)
                                                                 onOpen(item)
@@ -963,7 +967,7 @@ fun CatalogHome(
                             "account" -> accountFocus
                             "favorites" -> favoritesFocus
                             "settings" -> settingsFocus
-                            "live-tv" -> liveFocus
+                            "live-tv" -> if (liveTv) liveFocus else search
                             "requests" -> requestsFocus
                             "customize" -> customizeFocus
                             else -> search
@@ -2027,7 +2031,9 @@ fun CatalogDetail(
      * CAT-33: the title's trickplay frame at a position in milliseconds, for a chapter the server has no still of; null
      * (or a null frame) leaves the chapter's quiet tile.
      */
-    chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null
+    chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null,
+    /** CAT-05: Shuffle on a Series page plays a random episode; null hides it. */
+    onShuffle: (() -> Unit)? = null
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     DisposableEffect(Unit) {
@@ -3001,6 +3007,8 @@ fun CatalogDetail(
                         Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!playbackWaiting && state.loading && item == null) Text("Loading item…")
                             if (item != null && headerItem != null) {
+                                // Whether the series logo drew; the episode line below then leaves the show's name out.
+                                var logoShown by remember(headerItem.id) { mutableStateOf(false) }
                                 if (seasonTabs.isNotEmpty()) {
                                     // CAT-06b: a Season page with siblings gives its top line to the series' logo (or name) and
                                     // the season tabs, the chosen tab naming the page, so the whole strip fits on the first screen.
@@ -3019,7 +3027,6 @@ fun CatalogDetail(
                                     // The hero is the open top of the page over the backdrop, holding the title's logo; the
                                     // name stands in until the logo loads and stays the spoken heading (CAT-05).
                                     // Actions that wrap get the room back from the hero, so the second line stays on screen (T-8).
-                                    var logoShown by remember(headerItem.id) { mutableStateOf(false) }
                                     // An episode or season wears its series' logo above its own name; a film or series is its logo.
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
                                     val logo = app.pictureshow.core.heroLogo(headerItem)
@@ -3085,12 +3092,20 @@ fun CatalogDetail(
                                         modifier = arrivalMetadataSemantics.fillMaxWidth(.72f).testTag("detail:episode-title")
                                     )
                                 } else if (headerItem.type == "Episode") {
-                                    Text(
-                                        // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
-                                        listOfNotNull(headerItem.seriesName, app.pictureshow.core.episodeCode(headerItem))
-                                            .joinToString(" · "),
-                                        modifier = arrivalMetadataSemantics
-                                    )
+                                    // A date-numbered episode (a channel's upload) has no code, and no "Episode" in its place.
+                                    val spoken = listOfNotNull(headerItem.seriesName, app.pictureshow.core.episodeCode(headerItem))
+                                        .joinToString(" · ")
+                                    // The series logo above already names the show; the line keeps it only when no logo drew.
+                                    val shown = listOfNotNull(
+                                        headerItem.seriesName.takeUnless { logoShown },
+                                        app.pictureshow.core.episodeCode(headerItem)
+                                    ).joinToString(" · ")
+                                    if (shown.isNotEmpty()) {
+                                        Text(
+                                            shown,
+                                            modifier = arrivalMetadataSemantics.semantics { contentDescription = spoken }
+                                        )
+                                    }
                                 }
                                 // CAT-21: an episode the library doesn't have says so, with its air date, and offers no Play.
                                 app.pictureshow.core.missingItemLabel(headerItem, localToday())?.let { missing ->
@@ -3251,7 +3266,8 @@ fun CatalogDetail(
                                         onSubtitles = onSubtitleDownload
                                             ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
-                                        onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } }
+                                        onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
+                                        onShuffle = onShuffle?.takeIf { item.type == "Series" && !item.isMissing }
                                     ) {
                                         if (trackSelection) selectedSection = "header"
                                     }
@@ -3409,6 +3425,11 @@ fun CatalogDetail(
                             heading = !(seasonPage && section == "episodes"),
                             cardWidth = if (seasonPage && section == "episodes") SeasonStripCardWidth else null,
                             showResumeFrames = playsEpisodes,
+                            timePills = if (section == "chapters" && item != null && app.pictureshow.core.chapterRowTimesOnly(item)) {
+                                chapters.associateBy { it.chapterItemId() }
+                            } else {
+                                null
+                            },
                             artworkOverlays = if (section == "chapters" && item != null) {
                                 { card ->
                                     chapters.firstOrNull { it.chapterItemId() == card.id }
@@ -3888,6 +3909,8 @@ private fun DetailActions(
     onSubtitles: (() -> Unit)? = null,
     /** CAT-30: open or play the title's primary trailer directly from the action bar. */
     onTrailer: (() -> Unit)? = null,
+    /** CAT-05: a random episode of this series. */
+    onShuffle: (() -> Unit)? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
     onFocus: () -> Unit
@@ -3907,7 +3930,7 @@ private fun DetailActions(
     // CAT-05b: the Resume pill shows how far in the viewer is, and a reader hears what is left.
     val resumeBar = playItem?.takeIf { resumes && pending == null }?.let { app.pictureshow.core.resumeProgress(it) }
     val labels = mapOf(
-        "primary" to (pending?.playLabel ?: app.pictureshow.core.detailPlayLabel(item, playItem, playsAgain)),
+        "primary" to (pending?.playLabel ?: app.pictureshow.core.detailPrimaryLabel(item, playItem, playsAgain)),
         "from-start" to (pending?.fromStartLabel ?: "Play from start"),
         "played" to (
             pending?.playedLabel ?: if (blocked) {
@@ -4186,7 +4209,8 @@ private fun DetailActions(
                 canDownload = onDownload != null,
                 canFindSubtitles = onSubtitles != null,
                 hasTrailer = onTrailer != null,
-                pending = pending != null
+                pending = pending != null,
+                canShuffle = onShuffle != null
             )
             val showsFromStart = slots.any { it.target == "from-start" }
             val recordHeight = Modifier.onSizeChanged { if (it.height > singleRowHeight) singleRowHeight = it.height }
@@ -4308,6 +4332,18 @@ private fun DetailActions(
                                 )
                             }
                         }
+                        "shuffle" -> {
+                            Box(recordHeight.align(Alignment.Top)) {
+                                DetailIconActionButton(
+                                    label = "Shuffle",
+                                    icon = "shuffle",
+                                    enabled = !blocked,
+                                    onClick = { if (!blocked) onShuffle?.invoke() },
+                                    modifier = Modifier.testTag("detail:shuffle").detailFocusDiagnostic("shuffle"),
+                                    labelModifier = Modifier.testTag("detail:shuffle-label")
+                                )
+                            }
+                        }
                         "played" -> {
                             Box(recordHeight.align(Alignment.Top)) {
                                 val click = pending?.onPlayed ?: onPlayed
@@ -4375,7 +4411,9 @@ private fun DetailRow(
     /** Drawn over a card's art, by card (a chapter's trickplay frame, CAT-33). */
     artworkOverlays: (@Composable BoxScope.(MediaItem) -> Unit)? = null,
     /** CAT-02c: show the trickplay frame at each in-progress episode's resume point on the strip. */
-    showResumeFrames: Boolean = false
+    showResumeFrames: Boolean = false,
+    /** CAT-33: chapters by card id, drawn as compact time pills when no chapter has a picture. */
+    timePills: Map<String, app.pictureshow.core.ChapterCard>? = null
 ) {
     Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (heading) CatalogHeading(title, large = false)
@@ -4432,7 +4470,10 @@ private fun DetailRow(
                                     }
                                 }
                             )
-                        if (section == "people") {
+                        val pill = timePills?.get(item.id)
+                        if (pill != null) {
+                            ChapterTimePill(pill, onClick = { onOpen(item) }, modifier = cardModifier)
+                        } else if (section == "people") {
                             // CAT-05c: people as round headshots with their name and role, as every TV client shows them.
                             DetailPersonCard(item, account, subtitles?.get(item.id), onClick = { onOpen(item) }, modifier = cardModifier)
                         } else {
@@ -4531,7 +4572,12 @@ internal fun CatalogCard(
     /** False skips CatalogArtwork's icon placeholder when a custom fallback tile (CAT-33 chapters) owns it. */
     showArtPlaceholder: Boolean = true,
     /** CAT-02c: fade in the trickplay frame at the viewer's resume point over the ordinary art. */
-    showResumeFrame: Boolean = false
+    showResumeFrame: Boolean = false,
+    /**
+     * A shelf card (Home, Recommended): the title on one line, scrolling in full while focused, and the line under it always
+     * held, so every card in a shelf is the same height and the year never drops below the screen.
+     */
+    shelf: Boolean = false
 ) {
     // Read only inside drawWithContent so moving focus never recomposes the card subtree.
     val focusState = remember { mutableStateOf(false) }
@@ -4737,7 +4783,9 @@ internal fun CatalogCard(
                         Modifier.padding(start = 2.dp, end = 2.dp, top = CardTitleGap),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (!nameOnArt) {
+                        if (!nameOnArt && shelf && !unbounded) {
+                            ShelfCardTitle(app.pictureshow.core.episodeTitle(item), focusState)
+                        } else if (!nameOnArt) {
                             Text(
                                 // CAT-35: "Mario's Paradox", not "2010-12-22 - Mario's Paradox" over its own air date.
                                 app.pictureshow.core.episodeTitle(item),
@@ -4753,9 +4801,9 @@ internal fun CatalogCard(
                             )
                         }
                         // The episode's length rides on the same line, so a series page says how long each one is (T-13).
-                        if (!quiet.isNullOrBlank()) {
+                        if (!quiet.isNullOrBlank() || (shelf && !unbounded)) {
                             Text(
-                                quiet,
+                                quiet.orEmpty(),
                                 maxLines = if (unbounded) Int.MAX_VALUE else 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = CatalogMuted,
@@ -4806,6 +4854,23 @@ internal fun DetailGenresAndCredits(genres: List<String>, credits: List<String>,
             )
         }
     }
+}
+
+/** A shelf card's one-line title; while its card has focus it scrolls to show the whole title (read only here). */
+@Composable
+private fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.State<Boolean>) {
+    val focused = focusState.value
+    Text(
+        title,
+        maxLines = 1,
+        overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = if (focused) {
+            Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1_600)
+        } else {
+            Modifier
+        }
+    )
 }
 
 /** CAT-02a card look (Round 4). The whole card lifts by this much on focus; the title under the art lifts with it. */

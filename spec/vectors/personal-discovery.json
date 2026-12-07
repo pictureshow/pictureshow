@@ -247,10 +247,54 @@
         ]
       },
       "expected": [
-        { "id": "p-star", "name": "Tony Leung", "caption": "2 titles", "hasImage": true },
-        { "id": "p-dir", "name": "Wong Kar-wai", "caption": "In 2046", "hasImage": true },
-        { "id": "p-writer", "name": "Writer Person", "caption": "In In the Mood for Love", "hasImage": true },
-        { "id": "p-noimg", "name": "No Photo", "caption": "In 2046", "hasImage": false }
+        { "id": "p-star", "name": "Tony Leung", "caption": "2 titles", "hasImage": true, "heroId": "m1" },
+        { "id": "p-dir", "name": "Wong Kar-wai", "caption": "In 2046", "hasImage": true, "heroId": "m1" },
+        { "id": "p-writer", "name": "Writer Person", "caption": "In In the Mood for Love", "hasImage": true, "heroId": "m2" },
+        { "id": "p-noimg", "name": "No Photo", "caption": "In 2046", "hasImage": false, "heroId": "m1" }
+      ]
+    },
+    {
+      "id": "top-cast-keeps-at-most-two-faces-per-single-title",
+      "operation": "top-cast",
+      "input": {
+        "limit": 6,
+        "history": [
+          {
+            "Id": "m1",
+            "Name": "2046",
+            "People": [
+              { "Id": "a1", "Name": "Tony Leung", "Type": "Actor", "PrimaryImageTag": "t1" },
+              { "Id": "a2", "Name": "Gong Li", "Type": "Actor", "PrimaryImageTag": "t2" },
+              { "Id": "a3", "Name": "Faye Wong", "Type": "Actor", "PrimaryImageTag": "t3" },
+              { "Id": "a4", "Name": "Takuya Kimura", "Type": "Actor", "PrimaryImageTag": "t4" }
+            ]
+          },
+          {
+            "Id": "m2",
+            "Name": "Interstellar",
+            "People": [
+              { "Id": "b1", "Name": "Matthew McConaughey", "Type": "Actor", "PrimaryImageTag": "u1" },
+              { "Id": "b2", "Name": "Anne Hathaway", "Type": "Actor", "PrimaryImageTag": "u2" },
+              { "Id": "b3", "Name": "Jessica Chastain", "Type": "Actor", "PrimaryImageTag": "u3" }
+            ]
+          },
+          {
+            "Id": "m3",
+            "Name": "Happy Together",
+            "People": [
+              { "Id": "a1", "Name": "Tony Leung", "Type": "Actor", "PrimaryImageTag": "t1" },
+              { "Id": "c1", "Name": "Leslie Cheung", "Type": "Actor", "PrimaryImageTag": "v1" }
+            ]
+          }
+        ]
+      },
+      "expected": [
+        { "id": "a1", "name": "Tony Leung", "caption": "2 titles", "hasImage": true, "heroId": "m1" },
+        { "id": "a2", "name": "Gong Li", "caption": "In 2046", "hasImage": true, "heroId": "m1" },
+        { "id": "a3", "name": "Faye Wong", "caption": "In 2046", "hasImage": true, "heroId": "m1" },
+        { "id": "b1", "name": "Matthew McConaughey", "caption": "In Interstellar", "hasImage": true, "heroId": "m2" },
+        { "id": "b2", "name": "Anne Hathaway", "caption": "In Interstellar", "hasImage": true, "heroId": "m2" },
+        { "id": "c1", "name": "Leslie Cheung", "caption": "In Happy Together", "hasImage": true, "heroId": "m3" }
       ]
     },
     {

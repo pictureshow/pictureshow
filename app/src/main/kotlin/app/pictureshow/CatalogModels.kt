@@ -548,7 +548,8 @@ data class CatalogGridState(
 /** BROWSE-05: the rail shows under Name sort while the titles fall under at least two entries. */
 internal val CatalogGridState.railLetters: List<String>
     get() = if (railIds.size == railNames.size) {
-        app.pictureshow.core.letterJump(railNames, "").available.takeIf { app.pictureshow.core.letterRailShown(sortBy, it) }.orEmpty()
+        app.pictureshow.core.letterJump(railNames, "").available
+            .takeIf { app.pictureshow.core.letterRailShown(sortBy, it, railNames.size) }.orEmpty()
     } else {
         emptyList()
     }
@@ -913,6 +914,32 @@ class CatalogDetailViewModel(
 
     /** Finishes after this serial happened while this page was open, under the player. */
     private val arrivalFinishSerial = session.finishedSerial()
+
+    private var shuffleJob: Job? = null
+
+    /** CAT-05: Shuffle on a Series page; a random playable episode of the series, handed to [onReady]. */
+    fun shufflePlay(onReady: (MediaItem) -> Unit) {
+        shuffleJob?.cancel()
+        shuffleJob = viewModelScope.launch {
+            val result = session.call(account) {
+                items(
+                    account,
+                    BrowseQuery(
+                        parentId = original.id,
+                        includeItemTypes = "Episode",
+                        recursive = true,
+                        sortBy = "Random",
+                        descending = false,
+                        startIndex = 0,
+                        limit = 24
+                    )
+                )
+            }
+            (result as? ClientResult.Success)?.value?.items
+                ?.firstOrNull { !it.isFolder && !it.isMissing && it.locationType != "Virtual" }
+                ?.let(onReady)
+        }
+    }
 
     init {
         reload(retainRows = false)

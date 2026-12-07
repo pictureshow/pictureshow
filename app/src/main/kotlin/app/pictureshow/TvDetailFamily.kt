@@ -48,7 +48,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,7 +123,10 @@ internal fun DetailSeasonTabs(
             selectOnFocus = false,
             rowTag = "detail:season-tabs",
             inactiveContentColor = DetailCreditText,
-            verticalPadding = 2.dp
+            verticalPadding = 2.dp,
+            // The capsule wraps the tabs up to the room it has; past that the end fades instead of cutting "Seas".
+            horizontalPadding = 16.dp,
+            fadeEdges = true
         )
     }
 }
@@ -296,10 +298,11 @@ internal fun BoxScope.ChapterFrame(title: MediaItem, chapter: ChapterCard, frame
 
 /**
  * CAT-33: quiet fallback tile for a chapter with no server still and no trickplay (and underneath while art loads).
- * Made from the title's own backdrop (dimmed with a scrim) and the chapter's timestamp — never a folder or file glyph.
+ * Made from the title's own backdrop, faint on a solid surface inside a hairline edge, so it never melts into the same
+ * backdrop behind the page. The caption under the card gives the chapter's time; the tile doesn't repeat it.
  */
 @Composable
-internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem, chapter: ChapterCard) {
+internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem) {
     val backdropUrl = remember(
         account.server.url,
         title.id,
@@ -313,38 +316,40 @@ internal fun BoxScope.ChapterFallbackTile(account: Account, title: MediaItem, ch
         Modifier
             .matchParentSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF1D2333), Color(0xFF121622))))
-            .testTag("chapter:quiet-tile"),
-        contentAlignment = Alignment.Center
+            .border(1.dp, Color(0x1FFFFFFF), CardArtShape)
+            .testTag("chapter:quiet-tile")
     ) {
         if (backdropUrl != null) {
             AsyncImage(
                 model = backdropUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = 0.42f,
+                alpha = 0.28f,
                 modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color(0x66101420), Color(0xB3101420))))
-            )
-        }
-        Box(
-            Modifier
-                .background(Color(0x99101420), RoundedCornerShape(6.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp)
-        ) {
-            Text(
-                chapter.start,
-                color = DetailCreditText,
-                style = MaterialTheme.typography.titleSmall.copy(shadow = DetailTextShadow),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
             )
         }
     }
 }
+
+/**
+ * CAT-33: when no chapter of a title has a picture (no still, no trickplay), the Chapters row is one compact line of
+ * time pills: four identical backdrop tiles would tell the viewer nothing. A chapter's own name rides with its time.
+ */
+@Composable
+internal fun ChapterTimePill(chapter: ChapterCard, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val named = chapter.name.trim().takeUnless { it.isEmpty() || GenericChapterName.matches(it) }
+    DetailPillButton(
+        label = listOfNotNull(chapter.start, named).joinToString(" · "),
+        icon = "play",
+        primary = false,
+        enabled = true,
+        onClick = onClick,
+        modifier = modifier,
+        maxWidth = 320.dp
+    )
+}
+
+private val GenericChapterName = Regex("""(?i)^chapter\s*\d+$""")
 
 /**
  * CAT-33: three-tier chapter card artwork: chapter image, else trickplay frame at chapter start, else quiet tile made
@@ -357,7 +362,7 @@ internal fun BoxScope.ChapterCardArt(
     chapter: ChapterCard,
     chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)?
 ) {
-    ChapterFallbackTile(account, title, chapter)
+    ChapterFallbackTile(account, title)
     val chapterUrl = remember(account.server.url, title.id, chapter.index, title.chapters) {
         chapterArtworkUrl(account, title, chapter)
     }
