@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "suite": "server-headers",
-  "description": "AUTH-21 (spec/features/accounts.md): custom HTTP headers per server (Cloudflare Zero Trust / reverse proxies): validation, origin normalization, origin-scoped dispatch, and cleanup on server removal.",
+  "description": "AUTH-21 (spec/features/accounts.md): custom HTTP headers per server (Cloudflare Zero Trust / reverse proxies): validation, origin normalization, TLS-only dispatch, sign-in origin binding, and cleanup on server removal.",
   "sources": [
     "core/src/commonMain/kotlin/app/pictureshow/core/ServerHeaders.kt"
   ],
@@ -304,6 +304,59 @@
       "expected": []
     },
     {
+      "id": "for-request.saved-http-denied",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "http://media.example.com/Items",
+        "headersByOrigin": {
+          "http://media.example.com": [
+            {
+              "name": "X-Proxy",
+              "value": "example"
+            }
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "for-request.saved-ws-denied",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "ws://media.example.com/socket",
+        "headersByOrigin": {
+          "http://media.example.com": [
+            {
+              "name": "X-Proxy",
+              "value": "example"
+            }
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "for-request.wss-matches-https",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "wss://media.example.com/socket",
+        "headersByOrigin": {
+          "https://media.example.com": [
+            {
+              "name": "X-Proxy",
+              "value": "example"
+            }
+          ]
+        }
+      },
+      "expected": [
+        {
+          "name": "X-Proxy",
+          "value": "example"
+        }
+      ]
+    },
+    {
       "id": "for-request.different-port-gets-nothing",
       "operation": "for-request",
       "input": {
@@ -353,14 +406,31 @@
       ]
     },
     {
-      "id": "pending-origins.explicit-http-allowed",
+      "id": "pending-origins.missing-typed-host",
+      "operation": "pending-origins",
+      "input": {
+        "address": "https://"
+      },
+      "expected": []
+    },
+    {
+      "id": "pending-origins.explicit-http-rejected",
       "operation": "pending-origins",
       "input": {
         "address": "http://media.example.com:8096",
         "fromDiscovery": false
       },
+      "expected": []
+    },
+    {
+      "id": "pending-origins.typed-https-keeps-explicit-port",
+      "operation": "pending-origins",
+      "input": {
+        "address": "https://media.example.com:8443/jellyfin",
+        "fromDiscovery": false
+      },
       "expected": [
-        "http://media.example.com:8096"
+        "https://media.example.com:8443"
       ]
     },
     {
@@ -380,6 +450,42 @@
         "fromDiscovery": true
       },
       "expected": []
+    },
+    {
+      "id": "sign-in-origin.same-origin-different-path",
+      "operation": "sign-in-origin",
+      "input": {
+        "origin": "https://media.example.com",
+        "serverUrl": "https://media.example.com/jellyfin"
+      },
+      "expected": true
+    },
+    {
+      "id": "sign-in-origin.different-origin",
+      "operation": "sign-in-origin",
+      "input": {
+        "origin": "https://media.example.com",
+        "serverUrl": "https://alternate.example.com"
+      },
+      "expected": false
+    },
+    {
+      "id": "sign-in-origin.different-port",
+      "operation": "sign-in-origin",
+      "input": {
+        "origin": "https://media.example.com",
+        "serverUrl": "https://media.example.com:8443"
+      },
+      "expected": false
+    },
+    {
+      "id": "sign-in-origin.cleartext",
+      "operation": "sign-in-origin",
+      "input": {
+        "origin": "https://media.example.com",
+        "serverUrl": "http://media.example.com"
+      },
+      "expected": false
     },
     {
       "id": "sanitize-saved.drops-unsendable-and-flags-reentry",

@@ -53,8 +53,7 @@ import app.pictureshow.core.TrickplayTile
 import app.pictureshow.core.trickplaySheetUrl
 import coil3.compose.AsyncImage
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.http.HttpHeaders
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -135,20 +134,21 @@ internal class TrickplayCache(
 
     private suspend fun download(url: String): Sheet? = try {
         withTimeout(8_000) {
-            val response = http.get(url) {
+            http.prepareGet(url) {
                 headers.append(HttpHeaders.Authorization, AuthorizationHeader.build(identity.forAccount(account), account.accessToken))
-            }
-            if (response.status.value != 200) return@withTimeout null
-            val bytes = response.body<ByteArray>()
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            val pixels = options.outWidth.toLong() * options.outHeight
-            if (options.outWidth <= 0 || options.outHeight <= 0 || pixels > 100_000_000) return@withTimeout null
-            options.inJustDecodeBounds = false
-            options.inSampleSize = 1
-            while (pixels / (options.inSampleSize * options.inSampleSize) > 8_000_000) options.inSampleSize *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { bitmap ->
-                Sheet(bitmap, options.inSampleSize).also { sheets.put(url, it) }
+            }.execute { response ->
+                if (response.status.value != 200) return@execute null
+                val bytes = response.boundedTrickplayBytes() ?: return@execute null
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                val pixels = options.outWidth.toLong() * options.outHeight
+                if (options.outWidth <= 0 || options.outHeight <= 0 || pixels > 100_000_000) return@execute null
+                options.inJustDecodeBounds = false
+                options.inSampleSize = 1
+                while (pixels / (options.inSampleSize * options.inSampleSize) > 8_000_000) options.inSampleSize *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { bitmap ->
+                    Sheet(bitmap, options.inSampleSize).also { sheets.put(url, it) }
+                }
             }
         }
     } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
@@ -179,50 +179,59 @@ internal fun decodeTrickplayTile(bytes: ByteArray, tile: TrickplayTile, maxTileD
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val pixels = bounds.outWidth.toLong() * bounds.outHeight
+    if (pixels > 100_000_000) return null
     val rect = Rect(tile.column * info.width, tile.row * info.height, (tile.column + 1) * info.width, (tile.row + 1) * info.height)
-    if (rect.right > bounds.outWidth || rect.bottom > bounds.outHeight) return null
+    if (rect.isEmpty || rect.left < 0 || rect.top < 0 || rect.right > bounds.outWidth || rect.bottom > bounds.outHeight) return null
     var tileSample = 1
     val largestTileSide = maxOf(info.width, info.height)
     while (maxTileDimension > 0 && largestTileSide / tileSample > maxTileDimension) tileSample *= 2
-    val region = runCatching {
-        val decoder = if (Build.VERSION.SDK_INT >= 31) {
-            BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
-        } else {
-            @Suppress("DEPRECATION")
-            BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
-        }
-        try {
-            val regionOptions = BitmapFactory.Options().apply {
-                inSampleSize = tileSample
+    return decodeTrickplayRegion(bytes, rect, tileSample)
+        ?: decodeTrickplayFallback(bytes, rect, bounds.outWidth, bounds.outHeight, tileSample)
+}
+
+private fun decodeTrickplayRegion(bytes: ByteArray, rect: Rect, sample: Int): Bitmap? = try {
+    val decoder = if (Build.VERSION.SDK_INT >= 31) {
+        BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
+    } else {
+        @Suppress("DEPRECATION")
+        BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+    }
+    try {
+        decoder?.decodeRegion(
+            rect,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            decoder?.decodeRegion(rect, regionOptions)
-        } finally {
-            decoder?.recycle()
-        }
-    }.getOrNull()
-    if (region != null) return region
-    // Region decoding unavailable: decode at most ~8 MP, crop, and drop the sheet straight away.
-    val pixels = bounds.outWidth.toLong() * bounds.outHeight
-    if (pixels > 100_000_000) return null
+        )
+    } finally {
+        decoder?.recycle()
+    }
+} catch (_: Exception) {
+    null
+}
+
+internal fun decodeTrickplayFallback(bytes: ByteArray, rect: Rect, width: Int, height: Int, tileSample: Int): Bitmap? {
+    val pixels = width.toLong() * height
     val options = BitmapFactory.Options().apply {
         inSampleSize = tileSample
         inPreferredConfig = Bitmap.Config.RGB_565
-        while (pixels / (inSampleSize.toLong() * inSampleSize.toLong()) > 8_000_000) inSampleSize *= 2
+        while (pixels / (inSampleSize.toLong() * inSampleSize) > 8_000_000) inSampleSize *= 2
     }
-    val sheet = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
     val sample = options.inSampleSize
-    val crop = runCatching {
-        Bitmap.createBitmap(
-            sheet,
-            rect.left / sample,
-            rect.top / sample,
-            (info.width / sample).coerceAtLeast(1).coerceAtMost(sheet.width - rect.left / sample),
-            (info.height / sample).coerceAtLeast(1).coerceAtMost(sheet.height - rect.top / sample)
-        )
-    }.getOrNull()
-    if (crop !== sheet) sheet.recycle()
-    return crop
+    // Whole-sheet sampling mixes source pixels across unaligned tile edges. Use the poster in that case.
+    if (rect.left % sample != 0 || rect.top % sample != 0 || rect.right % sample != 0 || rect.bottom % sample != 0) return null
+    val sheet = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    var crop: Bitmap? = null
+    try {
+        if (rect.right / sample <= sheet.width && rect.bottom / sample <= sheet.height) {
+            crop = Bitmap.createBitmap(sheet, rect.left / sample, rect.top / sample, rect.width() / sample, rect.height() / sample)
+        }
+        return crop
+    } finally {
+        if (crop !== sheet) sheet.recycle()
+    }
 }
 
 @Composable

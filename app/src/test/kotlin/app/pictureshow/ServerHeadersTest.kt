@@ -13,26 +13,28 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.edit
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.AccountStore
-import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.CustomHeader
-import app.pictureshow.core.JellyfinClient
 import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.Server
+import app.pictureshow.core.SignInHeaders
 import app.pictureshow.core.User
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import java.io.File
+import java.security.ProviderException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
@@ -43,7 +45,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
+import kotlinx.coroutines.withTimeout
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -121,10 +123,40 @@ class ServerHeadersTest {
 
         // Removing the server clears persisted and in-memory headers in one transaction.
         val emptySnapshot = AccountSnapshot(accounts = emptyList(), lastServer = null)
-        prefs.edit { retainServerHeaders(it, emptySnapshot) }
-        reloaded.syncRetained(emptySnapshot)
+        reloaded.writeAccounts(emptySnapshot, null) {}
         assertNull(prefs.data.first()[SERVER_HEADERS_PREF])
         assertTrue(reloaded.headersFor("https://media.example.com/Items").isEmpty())
+    }
+
+    @Test
+    fun savedHeadersDialogShowsRetryAndNeedsReentry() {
+        val prefs = newDataStore()
+        val originalKey = testKey()
+        val replacementKey = testKey()
+        val unavailable = AtomicBoolean(true)
+        val server = Server("s1", "Home", "https://media.example.com", "12.0.0")
+        val store = ServerHeadersStore(
+            prefs,
+            ServerHeadersCipher {
+                if (unavailable.get()) throw ProviderException("temporary outage")
+                replacementKey
+            }
+        )
+        runBlocking {
+            val original = ServerHeadersStore(prefs, ServerHeadersCipher { originalKey })
+            original.saveForServer(server.url, listOf(CustomHeader("CF-Access-Client-Secret", "secret-val")))
+            store.load()
+        }
+        compose.setContent { SavedServerHeadersDialog(store, server, serverTitle = "Home", tv = true, onDismiss = {}) }
+        compose.onNodeWithText(HeaderProblem.RETRY.message).assertIsDisplayed()
+        unavailable.set(false)
+        compose.onNodeWithText("Try again").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking {
+            withTimeout(5_000) { store.problems.first { it[server.url] == HeaderProblem.NEEDS_REENTRY } }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(HeaderProblem.NEEDS_REENTRY.message).assertIsDisplayed()
+        compose.onNodeWithText("secret-val").assertDoesNotExist()
     }
 
     @Test
@@ -141,8 +173,7 @@ class ServerHeadersTest {
             accounts = listOf(Account(kept, User("u1", "Viewer"), "tok")),
             lastServer = kept
         )
-        prefs.edit { retainServerHeaders(it, snapshot) }
-        store.syncRetained(snapshot)
+        store.writeAccounts(snapshot, null) {}
 
         assertEquals(listOf(CustomHeader("X-Keep", "k1")), store.headersFor("https://keep.example.com/System/Info"))
         assertTrue(store.headersFor("https://gone.example.com/System/Info").isEmpty())
@@ -152,10 +183,13 @@ class ServerHeadersTest {
     fun interceptorSendsHeadersOnlyToMatchingOriginAndNeverAcrossRedirects() {
         val targetServer = MockWebServer()
         val otherServer = MockWebServer()
+        val tls = HeaderTestTls()
+        tls.secure(targetServer)
+        tls.secure(otherServer)
         targetServer.start()
         otherServer.start()
         try {
-            val targetOrigin = "http://${targetServer.hostName}:${targetServer.port}"
+            val targetOrigin = "https://${targetServer.hostName}:${targetServer.port}"
             val lookup = ServerHeadersLookup { url ->
                 if (app.pictureshow.core.serverHeaderOrigin(url) == targetOrigin) {
                     listOf(
@@ -166,7 +200,7 @@ class ServerHeadersTest {
                     emptyList()
                 }
             }
-            val client = OkHttpClient.Builder()
+            val client = tls.okHttp()
                 .addNetworkInterceptor(ServerHeadersInterceptor(lookup))
                 .build()
 
@@ -204,7 +238,7 @@ class ServerHeadersTest {
             val opened = CountDownLatch(1)
             targetServer.enqueue(MockResponse().setResponseCode(400))
             val socket = OkHttpRemoteSocketFactory(client, lookup).open(
-                "ws://${targetServer.hostName}:${targetServer.port}/socket",
+                "wss://${targetServer.hostName}:${targetServer.port}/socket",
                 "MediaBrowser Token=\"t\"",
                 object : RemoteSocketEvents {
                     override fun opened() = opened.countDown()
@@ -257,27 +291,22 @@ class ServerHeadersTest {
 
     /** Verifies Koin's LoginViewModel and QuickConnectViewModel definitions bind encrypted staged headers to SavedState. */
     @Test
-    fun koinSignInViewModelsBindEncryptedStagedHeadersToSavedState() {
+    fun navigationAndKoinShareOneEncryptedSignInSlot() {
         val prefs = newDataStore()
         val key = testKey()
         val store = ServerHeadersStore(prefs, ServerHeadersCipher { key })
         val server = Server("s1", "Proxied", "https://proxied.example.com", "10.11.0")
-        store.stageForServer(server.url, listOf(CustomHeader("CF-Access-Client-Secret", "top-secret")))
-        val accounts = AccountStore(AccountPersistence(prefs, store))
-        val mockHttp = HttpClient(
-            MockEngine { request ->
-                respond(if (request.url.encodedPath.endsWith("Enabled")) "true" else "[]")
-            }
-        )
-        val service: JellyfinService = JellyfinClient(mockHttp, ClientIdentity("Test TV", "dev-1"))
-        stopKoin()
+        val sealed = store.sealSignInHeaders(SignInHeaders(server.url, listOf(CustomHeader("CF-Access-Client-Secret", "top-secret"))))
+        val mockHttp = HttpClient(MockEngine { respond("[]") })
+        val service =
+            PersistentIdentityService(mockHttp, DeviceIdentityStore(prefs), "Test TV") { HttpClient(MockEngine { respond("[]") }) }
         startKoin {
             modules(
                 module {
                     single { store }
-                    single { accounts }
-                    single { service }
-                    viewModel { (s: Server) -> LoginViewModel(s, get(), get(), get(), get()) }
+                    single { AccountStore(AccountPersistence(prefs, store)) }
+                    single<JellyfinService> { service }
+                    viewModel { (s: Server, saved: androidx.lifecycle.SavedStateHandle) -> LoginViewModel(s, get(), get(), get(), saved) }
                     viewModel { (s: Server, saved: androidx.lifecycle.SavedStateHandle) ->
                         QuickConnectViewModel(s, get(), get(), saved, get())
                     }
@@ -288,46 +317,45 @@ class ServerHeadersTest {
             var loginEntry: androidx.navigation.NavBackStackEntry? = null
             compose.setContent {
                 val nav = rememberNavController()
-                NavHost(navController = nav, startDestination = "login") {
-                    composable("login") { entry ->
+                NavHost(navController = nav, startDestination = "servers") {
+                    composable("servers") { entry ->
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            val connected = ConnectedServer(server, sealed)
+                            nav.navigate("other")
+                            navigateToSignIn(nav, entry, connected)
+                            assertEquals("other", nav.currentDestination?.route)
+                            assertTrue(nav.popBackStack())
+                            navigateToSignIn(nav, entry, connected)
+                        }
+                    }
+                    composable("other") {}
+                    composable("login?server={server}", listOf(navArgument("server") { type = NavType.StringType })) { entry ->
                         loginEntry = entry
-                        val loginVm: LoginViewModel = koinViewModel(parameters = { parametersOf(server) })
-                        assertEquals(server, loginVm.server)
-                        val quickVm: QuickConnectViewModel = koinViewModel(
+                        val login: LoginViewModel = koinViewModel(parameters = { parametersOf(server, entry.savedStateHandle) })
+                        assertEquals(server, login.server)
+                        val quick: QuickConnectViewModel = koinViewModel(
                             viewModelStoreOwner = entry,
                             parameters = { parametersOf(server, entry.savedStateHandle) }
                         )
-                        assertEquals(server, quickVm.server)
+                        assertEquals(server, quick.server)
                     }
                 }
             }
             compose.waitForIdle()
             val entry = assertNotNull(loginEntry)
-            // Both ViewModels' Koin-injected SavedStateHandles save through entry.savedStateRegistry for process death.
-            val provider = assertNotNull(
-                entry.savedStateRegistry.getSavedStateProvider("androidx.lifecycle.internal.SavedStateHandlesProvider")
-            )
-            val bundle = provider.saveState()
-            val origins = mutableListOf<String>()
-            val sealed = mutableListOf<String>()
-            fun collect(b: android.os.Bundle) {
-                b.getString("auth.staged_origin")?.let(origins::add)
-                b.getString("auth.staged_headers")?.let(sealed::add)
-                b.keySet().forEach { k ->
+            val provider =
+                assertNotNull(entry.savedStateRegistry.getSavedStateProvider("androidx.lifecycle.internal.SavedStateHandlesProvider"))
+            val slots = mutableListOf<String>()
+            fun collect(bundle: android.os.Bundle) {
+                bundle.getString(SIGN_IN_HEADERS)?.let(slots::add)
+                bundle.keySet().forEach { key ->
                     @Suppress("DEPRECATION")
-                    (b.get(k) as? android.os.Bundle)?.let(::collect)
+                    (bundle.get(key) as? android.os.Bundle)?.let(::collect)
                 }
             }
-            collect(bundle)
-            assertEquals(
-                listOf("https://proxied.example.com", "https://proxied.example.com"),
-                origins,
-                "both LoginViewModel and QuickConnectViewModel must persist staged origin in SavedStateRegistry: $bundle"
-            )
-            assertEquals(2, sealed.size)
-            sealed.forEach { value ->
-                assertFalse(value.contains("top-secret"), "saved state bundle must never contain plaintext")
-            }
+            collect(provider.saveState())
+            assertEquals(listOf(sealed), slots)
+            assertFalse(slots.single().contains("top-secret"))
         } finally {
             mockHttp.close()
             stopKoin()

@@ -8,7 +8,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.junit4.createComposeRule
 import app.pictureshow.core.Account
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.ItemUserData
@@ -16,6 +23,8 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.TrickplayInfo
 import app.pictureshow.core.User
+import app.pictureshow.core.resumeTrickplayTarget
+import io.ktor.client.request.prepareGet
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,17 +32,26 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,6 +67,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [30], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardFramesMemoryTest {
+    @get:Rule
+    val compose = createComposeRule()
+
     private val info = TrickplayInfo(320, 180, 10, 10, 100, 10_000)
 
     /** Each tile is painted its own colour, so a crop from the wrong place shows. */
@@ -245,4 +266,150 @@ class CardFramesMemoryTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun oversizedFixedLengthAndChunkedSheetsAreRejectedBeforeDecode() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            createApiHttpClient().use { http ->
+                val url = server.url("/sheet").toString()
+                val limit = 1024
+                server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(limit + 1))))
+                server.enqueue(MockResponse().setChunkedBody(Buffer().write(ByteArray(limit + 1)), 63))
+                server.enqueue(MockResponse().setChunkedBody(Buffer().write(ByteArray(limit) { 42 }), 63))
+                repeat(2) {
+                    assertNull(http.prepareGet(url).execute { it.boundedTrickplayBytes(limit) })
+                }
+                assertTrue(
+                    assertNotNull(
+                        http.prepareGet(url).execute {
+                            it.boundedTrickplayBytes(limit)
+                        }
+                    ).contentEquals(ByteArray(limit) { 42 })
+                )
+            }
+        }
+    }
+
+    @Test
+    fun cardAndSeekCachesRejectAnOversizedDecodableSheet() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.start()
+            val item = frameItem()
+            val target = assertNotNull(resumeTrickplayTarget(item))
+            val account = Account(Server("srv", "Home", server.url("/").toString().trimEnd('/'), "10.11.0"), User("u1", "Viewer"), "token")
+            val jpeg = sheetJpeg()
+            val oversized = jpeg.copyOf(MAX_TRICKPLAY_SHEET_BYTES + 1)
+            val identity = ClientIdentity("Test TV", "dev-1")
+            repeat(2) {
+                server.enqueue(MockResponse().setBody(Buffer().write(oversized)))
+                server.enqueue(MockResponse().setBody(Buffer().write(jpeg)))
+            }
+            createApiHttpClient().use { http ->
+                val cards = CardFrames(http, account) { identity }
+                val seeks = TrickplayCache(http, account, identity, item.id)
+                try {
+                    assertNull(cards.resumeFrame(item))
+                    assertNotNull(cards.resumeFrame(item))
+                    assertNull(seeks.thumbnail(target.sourceId, target.tile))
+                    assertNotNull(seeks.thumbnail(target.sourceId, target.tile))
+                } finally {
+                    cards.close()
+                    seeks.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sameKeyCanReplaceACancellingDeferredAndAnActiveWaiterGetsAMiss() = runBlocking {
+        val cancelling = CompletableDeferred<Unit>()
+        val finishCancellation = CompletableDeferred<Unit>()
+        val identifications = AtomicInteger()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setBody(Buffer().write(sheetJpeg())))
+            val account = Account(Server("srv", "Home", server.url("/").toString().trimEnd('/'), "10.11.0"), User("u1", "Viewer"), "token")
+            createApiHttpClient().use { http ->
+                val frames = CardFrames(http, account) {
+                    if (identifications.incrementAndGet() == 1) {
+                        currentCoroutineContext().cancel(CancellationException("download was cancelled"))
+                        withContext(NonCancellable) {
+                            cancelling.complete(Unit)
+                            finishCancellation.await()
+                        }
+                    }
+                    ClientIdentity("Test TV", "dev-1")
+                }
+                val item = frameItem()
+                val first = async { frames.resumeFrame(item) }
+                try {
+                    withTimeout(5_000) { cancelling.await() }
+                    val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { frames.resumeFrame(item) }
+                    finishCancellation.complete(Unit)
+                    assertNull(withTimeout(5_000) { first.await() })
+                    assertNotNull(withTimeout(5_000) { second.await() })
+                    frames.close()
+                    assertNull(frames.resumeFrame(item))
+                    assertEquals(1, server.requestCount)
+                } finally {
+                    finishCancellation.complete(Unit)
+                    frames.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sameCardRequestsANewFrameWhenItsPositionMovesToAnotherTile() {
+        val initial = frameItem()
+        val item = mutableStateOf(initial)
+        val requested = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565).asImageBitmap()
+        val frames = object : CardFrameSource {
+            override suspend fun resumeFrame(item: MediaItem): ImageBitmap {
+                requested.add(item.userData.playbackPositionTicks)
+                return bitmap
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalCardFrames provides frames) {
+                Box { ResumeFrameOverlay(item.value) }
+            }
+        }
+        compose.waitUntil { requested.size == 1 }
+        val moved = initial.copy(userData = initial.userData.copy(playbackPositionTicks = 30_000 * 10_000L))
+        assertTrue(resumeTrickplayTarget(initial)?.tile != resumeTrickplayTarget(moved)?.tile)
+        compose.runOnIdle { item.value = moved }
+        compose.waitForIdle()
+        assertEquals(listOf(initial.userData.playbackPositionTicks, moved.userData.playbackPositionTicks), requested.toList())
+    }
+
+    @Test
+    fun wholeSheetFallbackOnlyCropsAlignedSampleBoundaries() {
+        val odd = TrickplayInfo(640, 361, 2, 2, 4, 10_000)
+        assertNull(decodeTrickplayFallback(sheetJpeg(odd), Rect(0, 361, 640, 722), 1280, 722, 2))
+        val aligned = odd.copy(height = 360)
+        val cropped = assertNotNull(decodeTrickplayFallback(sheetJpeg(aligned), Rect(640, 360, 1280, 720), 1280, 720, 2))
+        try {
+            assertEquals(320, cropped.width)
+            assertEquals(180, cropped.height)
+            assertEquals(Bitmap.Config.RGB_565, cropped.config)
+            val middle = cropped.getPixel(160, 90)
+            val expected = tileColor(1, 1)
+            assertTrue(abs(Color.red(middle) - Color.red(expected)) < 10)
+            assertTrue(abs(Color.green(middle) - Color.green(expected)) < 10)
+        } finally {
+            cropped.recycle()
+        }
+    }
+
+    private fun frameItem() = MediaItem(
+        id = "m1",
+        name = "Film",
+        type = "Movie",
+        runTimeTicks = 72_000_000_000L,
+        userData = ItemUserData(playbackPositionTicks = 10_000 * 10_000L),
+        trickplay = mapOf("m1" to mapOf("320" to info))
+    )
 }
