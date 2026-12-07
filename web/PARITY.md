@@ -1,5 +1,11 @@
 # Web Android-parity ledger
 
+## Home, resume and the navigation rail
+
+The rc47 Home slice loads shelves independently, combines resumable titles with Next Up, and keeps responses scoped to the viewer and server. The focused title drives the hero artwork, facts and resume preview. Authorized library reads power Latest and the rail. The TV destination uses the server’s Live TV offer. The Home editor and remaining browse and playback features are tracked separately.
+
+The original shared vectors now report 1,247 passing and 3,420 pending, including 147 newly executing cases. The focused Chromium run passed 57 catalog, navigation and playback-path checks, including delayed Latest and focus return at 130%. A signed-in Jellyfin 12 pilot resumed and stopped the same film through the new Home layout on the web build. Phone and desktop captures are in the private leg evidence.
+
 ## rc47 port baseline
 
 At Android reference `9e825f67`, the web production build passes and the shared vector runner reports 1,100 passing tests and 3,567 pending. This includes 3,160 cases in 90 pending suites. A Chromium pilot against Jellyfin 12.0.0 signed in, opened a resumed movie from Home, decoded 1280×720 video at its saved position and stopped back on its detail page. This baseline uses an isolated demo account. Live TV currently opens a placeholder even when the server offers channels. The table below records the earlier rc28 qualification.
