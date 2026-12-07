@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -170,6 +171,19 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                         if (target != scroll.value) scroll.animateScrollTo(target)
                     }
                 }
+                // Fast presses can leave several bring-into-view requests in flight, and the strip can settle between entry
+                // edges (seen on the emulator: Home half under the account with Downloads focused). Once a scroll
+                // stops, put the top edge back on an entry that keeps the focused one whole.
+                var focusedKey by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(expanded, scroll, viewport) {
+                    if (!expanded || viewport <= 0) return@LaunchedEffect
+                    snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
+                        if (moving) return@collect
+                        val item = focusedKey?.let(placed::get) ?: return@collect
+                        val target = railSettleTarget(item, scroll.value, viewport, gap, placed.values).coerceAtMost(scroll.maxValue)
+                        if (target != scroll.value) scroll.animateScrollTo(target)
+                    }
+                }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides wholeItems) {
                     Column(
                         Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height }
@@ -182,7 +196,7 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                                 Modifier.onPlaced {
                                     val top = it.positionInParent().y.toInt()
                                     placed[entry.key] = top until top + it.size.height
-                                }
+                                }.onFocusChanged { if (it.hasFocus) focusedKey = entry.key }
                             ) { RailItem(entry, labelAlpha) }
                         }
                         // Room under the last entry so the furthest scroll also starts on an entry's top edge.
@@ -215,6 +229,20 @@ internal fun railScrollTarget(item: IntRange, current: Int, viewport: Int, gap: 
         }
         else -> current
     }
+}
+
+/**
+ * Where a settled strip at [current] should rest so its top edge is an entry's top and [item] (the focused entry) is
+ * whole: the scroll [railScrollTarget] asks for, then the nearest entry top below it when that still shows [item],
+ * else the nearest above it.
+ */
+internal fun railSettleTarget(item: IntRange, current: Int, viewport: Int, gap: Int, items: Collection<IntRange>): Int {
+    val wanted = railScrollTarget(item, current, viewport, gap, items)
+    val tops = items.map { it.first }.sorted()
+    if (wanted == 0 || wanted in tops) return wanted
+    val below = tops.firstOrNull { it >= wanted }
+    if (below != null && below <= item.first) return below
+    return tops.lastOrNull { it <= wanted } ?: 0
 }
 
 /**

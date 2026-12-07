@@ -43,4 +43,21 @@ class RailScrollTest {
         assertTrue("furthest scroll $furthest is not an entry top ($tops)", furthest in tops)
         assertEquals(0, railTailSpace(items, viewport = end + 10))
     }
+
+    @Test fun aStripSettledBetweenEdgesMovesOnToTheNextEntryTop() {
+        // Seen on the emulator: Downloads focused at the bottom, the top entry half under the account.
+        val current = items[1].first + 36
+        val target = railSettleTarget(items[6], current = current, viewport = 600, gap = 8, items = items)
+        assertEquals(items[2].first, target)
+        assertTrue("entry 6 is not whole at scroll $target", items[6].last + 1 <= target + 600)
+    }
+
+    @Test fun aSettleNeverHidesTheFocusedTopEntry() {
+        val current = items[2].first + 20
+        assertEquals(items[2].first, railSettleTarget(items[2], current = current, viewport = 500, gap = 8, items = items))
+    }
+
+    @Test fun anAlignedStripStaysPut() {
+        assertEquals(items[3].first, railSettleTarget(items[5], current = items[3].first, viewport = 500, gap = 8, items = items))
+    }
 }
