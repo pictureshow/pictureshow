@@ -36,13 +36,13 @@ class QuickConnectQrAndVoiceSearchTest {
     )
 
     @Test
-    fun quickConnectQrCardDisplaysScannableQrAndCaption() {
+    fun quickConnectQrCardDisplaysScannableQrWithoutCaption() {
         val url = requireNotNull(quickConnectApprovalUrl("https://media.example.test/jellyfin", "482913"))
         compose.setContent {
             QuickConnectQrCard(url)
         }
         compose.onNodeWithTag("quick-connect:qr").assertIsDisplayed()
-        compose.onNodeWithText("Scan with your phone").assertIsDisplayed()
+        compose.onNodeWithText("Scan with your phone").assertDoesNotExist()
     }
 
     @Test

@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.CustomHeader
@@ -93,16 +95,11 @@ internal fun TvServerHeadersDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                if (serverTitle.isNullOrBlank()) "Custom HTTP headers" else "Custom HTTP headers · $serverTitle",
+                if (serverTitle.isNullOrBlank()) "Custom headers" else "Custom headers · $serverTitle",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
                 modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                "Sent only to this server (API, images, streams and downloads). Values are encrypted and never shown again.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFB4BBCB)
             )
             if (savedNames.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,8 +158,30 @@ internal fun TvServerHeadersDialog(
             Message(error)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Action("Add header", modifier = Modifier.testTag("server-headers:add"), onClick = ::submit)
-                Action("Done", modifier = Modifier.testTag("server-headers:done"), onClick = onDismiss)
+                Button(
+                    onClick = ::submit,
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color(0xFFF1F3F8),
+                        contentColor = Color(0xFF10131C),
+                        focusedContainerColor = Color.White,
+                        focusedContentColor = Color(0xFF10131C),
+                        pressedContainerColor = Color.White,
+                        pressedContentColor = Color(0xFF10131C)
+                    ),
+                    modifier = Modifier.testTag("server-headers:add")
+                ) { Text("Add header") }
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color(0xFF252C3D),
+                        contentColor = Color(0xFFD8DEE9),
+                        focusedContainerColor = Color.White,
+                        focusedContentColor = Color(0xFF10131C),
+                        pressedContainerColor = Color.White,
+                        pressedContentColor = Color(0xFF10131C)
+                    ),
+                    modifier = Modifier.testTag("server-headers:done")
+                ) { Text("Done") }
             }
         }
     }
@@ -200,7 +219,7 @@ internal fun TouchServerHeadersDialog(
         onDismissRequest = onDismiss,
         title = {
             androidx.compose.material3.Text(
-                if (serverTitle.isNullOrBlank()) "Custom HTTP headers" else "Custom headers · $serverTitle"
+                if (serverTitle.isNullOrBlank()) "Custom headers" else "Custom headers · $serverTitle"
             )
         },
         text = {
@@ -208,9 +227,6 @@ internal fun TouchServerHeadersDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                androidx.compose.material3.Text(
-                    "For Cloudflare Zero Trust or reverse proxies. Values are encrypted and never shown again."
-                )
                 savedNames.forEach { savedName ->
                     Row(
                         Modifier.fillMaxWidth().testTag("touch:server-headers:item:$savedName"),

@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -611,7 +612,7 @@ internal fun Pictureshow(
             }
             if (editingHeaders) {
                 TvServerHeadersDialog(
-                    serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let(::shortServerHost),
+                    serverTitle = null,
                     savedNames = screen.draftHeaderNames,
                     onAdd = vm::addDraftHeader,
                     onRemove = vm::removeDraftHeader,
@@ -691,7 +692,7 @@ internal fun Pictureshow(
             headersForServer?.takeIf { headersStore != null }?.let { target ->
                 val origin = app.pictureshow.core.serverHeaderOrigin(target.url)
                 TvServerHeadersDialog(
-                    serverTitle = state.snapshot.serverDisplayName(target) ?: shortServerHost(target.url),
+                    serverTitle = state.snapshot.serverDisplayName(target),
                     savedNames = origin?.let { savedHeadersByOrigin[it] }.orEmpty(),
                     onAdd = { header -> headersScope.launch { headersStore!!.addHeader(target.url, header) } },
                     onRemove = { name -> headersScope.launch { headersStore!!.removeHeader(target.url, name) } },
@@ -1079,31 +1080,51 @@ internal fun Pictureshow(
             // Leaving the sign-in flow clears the owner and cancels polling.
             LaunchedEffect(vm) { vm.start() }
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
-            Page("Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")) {
-                val qrUrl = remember(server.url, screen.code) {
-                    screen.code?.let { app.pictureshow.core.quickConnectApprovalUrl(server.url, it) }
-                }
+            val title = "Quick Connect" + (state.snapshot.serverDisplayName(server)?.let { " · $it" } ?: "")
+            val qrUrl = remember(server.url, screen.code) {
+                screen.code?.let { app.pictureshow.core.quickConnectApprovalUrl(server.url, it) }
+            }
+            Box(
+                Modifier.fillMaxSize().background(AppBackground).padding(horizontal = 56.dp, vertical = 40.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(40.dp),
-                    verticalAlignment = Alignment.Top
+                    Modifier.fillMaxWidth().widthIn(max = 880.dp),
+                    horizontalArrangement = Arrangement.spacedBy(64.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(androidx.compose.ui.res.stringResource(R.string.quick_connect_where_tv))
-                        screen.code?.let { code -> QuickConnectCode(code) }
-                        if (screen.renewed) StatusLine("The previous code is no longer valid. Enter this new code.")
-                        if (screen.busy) {
-                            StatusLine("Getting a code…")
-                        } else if (!screen.disabled && screen.error == null) {
-                            StatusLine("Waiting for approval. Expired codes are renewed automatically.")
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.headlineLarge,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        screen.code?.let { code ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "Code",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFF9EA6B8),
+                                    modifier = Modifier.clearAndSetSemantics {}
+                                )
+                                QuickConnectCode(code)
+                            }
                         }
-                        if (screen.disabled) StatusLine("Quick Connect is disabled on this server. Use your username and password.")
-                        Message(screen.error)
-                        if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                        Action("Back") { nav.popBackStack() }
+                        if (screen.renewed) StatusLine("New code ready", flushStart = true)
+                        if (screen.busy) {
+                            StatusLine("Getting a code…", flushStart = true)
+                        } else if (!screen.disabled && screen.error == null) {
+                            StatusLine("Waiting for approval", color = Color(0xFFC3C9D6), flushStart = true)
+                        }
+                        if (screen.disabled) StatusLine("Quick Connect is disabled on this server.", flushStart = true)
+                        screen.error?.let { StatusLine(it, color = Color(0xFFFFCCB8), flushStart = true) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
+                            Action("Back") { nav.popBackStack() }
+                        }
                     }
                     if (qrUrl != null && !screen.disabled) {
-                        QuickConnectQrCard(qrUrl, Modifier.padding(top = 8.dp))
+                        QuickConnectQrCard(qrUrl)
                     }
                 }
             }
@@ -1584,10 +1605,11 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
     val label = "Quick Connect code ${code.toList().joinToString(" ")}"
     Text(
         code,
-        style = MaterialTheme.typography.displayLarge,
+        style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 6.sp),
+        color = Color.White,
         modifier = Modifier.focusRequester(focus).focusProperties { this.canFocus = canFocus && !accessible }.then(
             if (published) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-        ).readableFocus().semantics { contentDescription = label }
+        ).focusable().semantics { contentDescription = label }
     )
     LaunchedEffect(lifecycle) {
         do {
@@ -1621,7 +1643,12 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
 }
 
 @Composable
-internal fun StatusLine(message: String, color: Color = MaterialTheme.colorScheme.onSurface, announce: Boolean = true) {
+internal fun StatusLine(
+    message: String,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    announce: Boolean = true,
+    flushStart: Boolean = false
+) {
     val restoring = LocalRestoringConfirmationFocus.current
     // Focus changes must not look like content updates to a live region. Keep the text on
     // its own semantics node; the focusable container reads its non-actionable child.
@@ -1630,7 +1657,9 @@ internal fun StatusLine(message: String, color: Color = MaterialTheme.colorSchem
     Box(
         Modifier.widthIn(max = 360.dp).focusProperties { canFocus = !restoring }.then(
             if (restoring) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
-        ).readableFocus().padding(12.dp)
+        ).then(
+            if (flushStart) Modifier.focusable().padding(vertical = 4.dp) else Modifier.readableFocus().padding(12.dp)
+        )
     ) {
         Text(
             message,
@@ -1669,7 +1698,7 @@ internal fun RemoteField(
             readOnly = !editing,
             singleLine = true,
             textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
-            cursorBrush = SolidColor(Color(0xFFB8C4FF)),
+            cursorBrush = SolidColor(Color.White),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 autoCorrectEnabled = false,
@@ -1711,7 +1740,7 @@ internal fun RemoteField(
                         else -> false
                     }
                 }
-                .border(if (focused) 3.dp else 1.dp, if (focused) Color(0xFFB8C4FF) else Color(0xFF747A8E), RoundedCornerShape(8.dp))
+                .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                 .background(Color(0xFF202635), RoundedCornerShape(8.dp))
                 .padding(16.dp)
                 .semantics {

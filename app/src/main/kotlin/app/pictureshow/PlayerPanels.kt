@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -81,6 +82,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlin.coroutines.resume
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -357,7 +359,30 @@ internal fun TrackChoices(
     var initialFocusReady by remember(accessible) { mutableStateOf(!accessible) }
     val initialOffset = choices.indexOfFirst { it.first == selectedIndex }.coerceAtLeast(0)
     val initialIndex = choices.getOrNull(initialOffset)?.first
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = initialOffset)
+    // Start at index 0 so "Off" (and the top of every picker) stays visible; scroll after first layout only
+    // when the selected row is off-screen, and then by the minimum so it lands as the last visible row.
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = 0)
+    LaunchedEffect(Unit) {
+        if (initialOffset <= 0) return@LaunchedEffect
+        val visible = snapshotFlow { list.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+        val layout = list.layoutInfo
+        val viewportStart = layout.viewportStartOffset
+        val viewportEnd = layout.viewportEndOffset
+        val alreadyVisible = visible.any {
+            it.index == initialOffset && it.offset >= viewportStart && it.offset + it.size <= viewportEnd
+        }
+        if (!alreadyVisible) {
+            val rowSize = visible.first().size
+            val step = (rowSize + layout.mainAxisItemSpacing).coerceAtLeast(1)
+            val viewportHeight = (viewportEnd - viewportStart).coerceAtLeast(rowSize)
+            val desiredTop = (initialOffset * step + rowSize - viewportHeight).coerceAtLeast(0)
+            list.scrollToItem(desiredTop / step, desiredTop % step)
+            if (claimFocus) {
+                androidx.compose.runtime.withFrameNanos { }
+                entry.requestInitial(initialIndex)
+            }
+        }
+    }
     // Keep the selected row composed even in a long list. Other targets join the
     // accessibility tree once the screen reader has acknowledged this initial target.
     Column(

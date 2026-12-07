@@ -41,6 +41,10 @@ class TvPlayerChromeRound4Test {
         )
         assertEquals("A Show" to "S2 E5 · The Long Night", playerTitleLines(episode))
         assertEquals("2046" to "2004", playerTitleLines(MediaItem("m", "2046", "Movie", productionYear = 2004)))
+        assertEquals(
+            "The Book of Life" to "2014 · PG",
+            playerTitleLines(MediaItem("m2", "The Book of Life", "Movie", productionYear = 2014, officialRating = "PG"))
+        )
         assertEquals("Clip" to null, playerTitleLines(MediaItem("c", "Clip", "Video")))
     }
 

@@ -516,8 +516,7 @@ fun SearchScreen(
                     if (state.recent.isNotEmpty()) {
                         Text(
                             "Recent searches",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CatalogMuted,
+                            style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.catalogFocusTarget(!handoff).semantics { heading() }
                         )
                         LazyRow(
@@ -591,7 +590,7 @@ fun SearchScreen(
                                     shape = ClickableSurfaceDefaults.shape(pillShape),
                                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
                                     colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = Color.Transparent,
+                                        containerColor = Color(0xFF1D2333),
                                         contentColor = CatalogMuted,
                                         focusedContainerColor = Color(0xFFF1F3F8),
                                         focusedContentColor = Color(0xFF10131C)

@@ -331,16 +331,24 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     onInfo: () -> Unit,
     onWatchTogether: () -> Unit,
     onStop: () -> Unit,
-    /** PLAY-35: current mode, and why it isn't shaping the sound now (passthrough), if so. */
+    /** Sub-sheet title being returned from so focus lands on the row that opened it. */
+    returnFrom: String? = null,
+    /** PLAY-35: current mode, or "Unavailable with passthrough" when disabled on encoded audio. */
     dialogueBoost: String? = null,
-    dialogueBoostDetail: String? = null,
+    dialogueBoostEnabled: Boolean = true,
     onDialogueBoost: () -> Unit = {},
     /** PLAY-34: current choice and time left; null hides the row (a SyncPlay group shares one timeline). */
     sleepTimer: String? = null,
     sleepTimerDetail: String? = null,
     onSleepTimer: () -> Unit = {}
 ) {
-    val first = remember { FocusRequester() }
+    val speedFocus = remember { FocusRequester() }
+    val qualityFocus = remember { FocusRequester() }
+    val dialogueBoostFocus = remember { FocusRequester() }
+    val sleepTimerFocus = remember { FocusRequester() }
+    val infoFocus = remember { FocusRequester() }
+    val watchTogetherFocus = remember { FocusRequester() }
+    val stopFocus = remember { FocusRequester() }
     Column(
         Modifier.tvSheetSurface(TV_SHEET_WIDTH)
             .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup(),
@@ -351,11 +359,11 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(start = 12.dp, bottom = 12.dp).clearAndSetSemantics { }
         )
-        TvSheetLinkRow("Speed", onSpeed, Modifier.focusRequester(first).testTag("player:speed"), value = speed, indent = false)
+        TvSheetLinkRow("Speed", onSpeed, Modifier.focusRequester(speedFocus).testTag("player:speed"), value = speed, indent = false)
         TvSheetLinkRow(
             "Quality",
             onQuality,
-            Modifier.testTag("player:quality"),
+            Modifier.focusRequester(qualityFocus).testTag("player:quality"),
             value = quality,
             detail = qualityDetail,
             enabled = qualityEnabled,
@@ -365,29 +373,43 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             TvSheetLinkRow(
                 "Dialogue boost",
                 onDialogueBoost,
-                Modifier.testTag("player:dialogue-boost"),
+                Modifier.focusRequester(dialogueBoostFocus).testTag("player:dialogue-boost"),
                 value = it,
-                detail = dialogueBoostDetail,
-                indent = false
+                enabled = dialogueBoostEnabled,
+                indent = false,
+                chevron = dialogueBoostEnabled
             )
         }
         sleepTimer?.let {
             TvSheetLinkRow(
                 "Sleep timer",
                 onSleepTimer,
-                Modifier.testTag("player:sleep-timer"),
+                Modifier.focusRequester(sleepTimerFocus).testTag("player:sleep-timer"),
                 value = it,
                 detail = sleepTimerDetail,
                 indent = false
             )
         }
-        TvSheetLinkRow("Playback info", onInfo, Modifier.testTag("player:info"), indent = false)
-        TvSheetLinkRow(watchTogether, onWatchTogether, Modifier.testTag("player:syncplay"), indent = false)
-        TvSheetLinkRow("Stop playback", onStop, Modifier.testTag("player:stop"), indent = false, chevron = false)
+        TvSheetLinkRow("Playback info", onInfo, Modifier.focusRequester(infoFocus).testTag("player:info"), indent = false)
+        TvSheetLinkRow(
+            watchTogether,
+            onWatchTogether,
+            Modifier.focusRequester(watchTogetherFocus).testTag("player:syncplay"),
+            indent = false
+        )
+        TvSheetLinkRow("Stop playback", onStop, Modifier.focusRequester(stopFocus).testTag("player:stop"), indent = false, chevron = false)
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(returnFrom) {
         withFrameNanos { }
-        first.requestFocus()
+        val target = when (returnFrom) {
+            "Playback speed" -> speedFocus
+            "Quality" -> if (qualityEnabled) qualityFocus else speedFocus
+            "Dialogue boost" -> if (dialogueBoost != null && dialogueBoostEnabled) dialogueBoostFocus else speedFocus
+            "Sleep timer" -> if (sleepTimer != null) sleepTimerFocus else speedFocus
+            "Playback info" -> infoFocus
+            else -> speedFocus
+        }
+        runCatching { target.requestFocus() }.onFailure { speedFocus.requestFocus() }
     }
 }
 

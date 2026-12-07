@@ -315,8 +315,8 @@ class SignInAccountsTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
             .assertIsFocused()
         key(Key.DirectionDown)
-        compose.onNodeWithText("Waiting for approval. Expired codes are renewed automatically.").onParent().assertIsFocused()
-        assertStatus("Waiting for approval. Expired codes are renewed automatically.")
+        compose.onNodeWithText("Waiting for approval").onParent().assertIsFocused()
+        assertStatus("Waiting for approval")
     }
 
     @Test

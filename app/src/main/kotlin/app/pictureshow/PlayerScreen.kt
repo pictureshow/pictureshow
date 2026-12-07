@@ -220,6 +220,8 @@ internal fun PlayerItemScreen(
     val player by host::player
     val speedState by output.speed.collectAsState()
     var extraPanel by remember { mutableStateOf<String?>(null) }
+    var openedFromSettings by remember { mutableStateOf(false) }
+    var settingsReturnFrom by remember { mutableStateOf<String?>(null) }
     // SUB-DL: the Download subtitles panel, opened from the Subtitles chooser.
     var subtitleDownloadOpen by remember { mutableStateOf(false) }
     // PLAY-11: Subtitle delay, its own sheet opened from the Subtitles sheet.
@@ -258,7 +260,9 @@ internal fun PlayerItemScreen(
     var focusControls by remember { mutableStateOf(false) }
     val playback = rememberPlayerPlayback(player, onPause = {
         controls = true
-        if (livePauseRequestsControlFocus(host.isLive, rootFocused)) focusControls = true
+        if (livePauseRequestsControlFocus(host.isLive, rootFocused) || (!host.isLive && rootFocused && !accessibleControls)) {
+            focusControls = true
+        }
         interaction++
     }, onResume = { interaction++ }, revealPause = host.sync?.participating != true)
     val paused = playback.paused || pauseIntent
@@ -295,12 +299,26 @@ internal fun PlayerItemScreen(
     fun openExtraPanel(title: String, opener: FocusRequester) {
         // Keep the opener stable for both key and touch activation.
         opener.requestFocus()
+        openedFromSettings = false
+        settingsReturnFrom = null
         extraPanel = title
     }
     val timelineFocus = remember { FocusRequester() }
     var seekOpen by remember { mutableStateOf(false) }
     var restoringSeekFocus by remember { mutableStateOf(false) }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    fun dismissExtraPanel(title: String?, forceClose: Boolean = false) {
+        if (!forceClose && openedFromSettings && title != null && title != "Playback settings") {
+            settingsReturnFrom = title
+            openedFromSettings = false
+            extraPanel = "Playback settings"
+        } else {
+            settingsReturnFrom = null
+            openedFromSettings = false
+            extraPanel = null
+            returnFocus = extraPanelFocus(title)
+        }
+    }
     val error = host.error
     val metadata by host::metadata
     val segments by host::segments
@@ -370,6 +388,8 @@ internal fun PlayerItemScreen(
     SideEffect {
         host.onFinishing = {
             extraPanel = null
+            openedFromSettings = false
+            settingsReturnFrom = null
             chooserRequest = null
             subtitleDelayOpen = false
         }
@@ -379,6 +399,7 @@ internal fun PlayerItemScreen(
         }
         host.onViewerPauseShown = {
             controls = true
+            if (rootFocused && !accessibleControls) focusControls = true
             interaction++
         }
         host.onStopped = { if (chooserRequest?.opened == false) chooserRequest = null }
@@ -460,10 +481,7 @@ internal fun PlayerItemScreen(
         when {
             switching -> finish(reason = "back-during-next")
 
-            extraPanel != null -> {
-                returnFocus = extraPanelFocus(extraPanel)
-                extraPanel = null
-            }
+            extraPanel != null -> dismissExtraPanel(extraPanel)
 
             subtitleDelayOpen -> {
                 subtitleDelayOpen = false
@@ -570,6 +588,8 @@ internal fun PlayerItemScreen(
             chooserRequest = null
             chaptersOpen = false
             extraPanel = null
+            openedFromSettings = false
+            settingsReturnFrom = null
             subtitleDelayOpen = false
         }
     }
@@ -587,6 +607,8 @@ internal fun PlayerItemScreen(
                 if (!ended) output.pause()
                 sleep.timer = timer.fire(item.id)
                 extraPanel = null
+                openedFromSettings = false
+                settingsReturnFrom = null
                 chooserRequest = null
                 subtitleDelayOpen = false
                 chaptersOpen = false
@@ -1734,34 +1756,47 @@ internal fun PlayerItemScreen(
         }
     }, seek = {
         extraPanel?.takeIf { error == null && !switching }?.let { title ->
-            val dismiss: () -> Unit = {
-                extraPanel = null
-                returnFocus = extraPanelFocus(title)
-            }
+            val dismiss: () -> Unit = { dismissExtraPanel(title) }
+            val closeAll: () -> Unit = { dismissExtraPanel(title, forceClose = true) }
             if (title == "Playback settings") {
-                PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
+                PlayerPanel(title, closeAll, scrollable = false, inActivityWindow = true) {
                     TvPlaybackSettingsSheet(
                         speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed),
                         quality = if (offline != null) "Download" else host.qualityLabel,
                         qualityDetail = if (offline != null) "Quality is fixed for this download." else null,
                         qualityEnabled = offline == null && !state.preparing && state.decision != null,
                         watchTogether = androidx.compose.ui.res.stringResource(R.string.sync_title),
-                        onSpeed = { extraPanel = "Playback speed" },
+                        onSpeed = {
+                            openedFromSettings = true
+                            extraPanel = "Playback speed"
+                        },
                         onQuality = {
+                            openedFromSettings = true
                             extraPanel = "Quality"
                             interaction++
                         },
-                        onInfo = { extraPanel = "Playback info" },
+                        onInfo = {
+                            openedFromSettings = true
+                            extraPanel = "Playback info"
+                        },
                         onWatchTogether = {
                             close {
-                                dismiss()
+                                closeAll()
                                 host.sync?.show()
                             }
                         },
                         onStop = { finish(reason = "stop-button") },
-                        dialogueBoost = dialogueBoostLabel(localPreferences.tuning.dialogueBoost),
-                        dialogueBoostDetail = dialogueBoostDetail(localPreferences.tuning.dialogueBoost, speedState.encodedAudio),
-                        onDialogueBoost = { extraPanel = "Dialogue boost" },
+                        returnFrom = settingsReturnFrom,
+                        dialogueBoost = if (speedState.encodedAudio) {
+                            DIALOGUE_BOOST_PASSTHROUGH
+                        } else {
+                            dialogueBoostLabel(localPreferences.tuning.dialogueBoost)
+                        },
+                        dialogueBoostEnabled = !speedState.encodedAudio,
+                        onDialogueBoost = {
+                            openedFromSettings = true
+                            extraPanel = "Dialogue boost"
+                        },
                         sleepTimer = if (host.sync?.participating == true) {
                             null
                         } else {
@@ -1770,13 +1805,15 @@ internal fun PlayerItemScreen(
                         sleepTimerDetail = sleepTimer.remainingMs(sleepNow)?.let {
                             "${((it + 59_999) / 60_000).coerceAtLeast(1)} min left"
                         },
-                        onSleepTimer = { extraPanel = "Sleep timer" }
+                        onSleepTimer = {
+                            openedFromSettings = true
+                            extraPanel = "Sleep timer"
+                        }
                     )
                 }
             } else if (title == "Dialogue boost") {
                 PlayerPanel(title, dismiss, scrollable = false, inActivityWindow = true) {
                     val modes = app.pictureshow.core.playback.DialogueBoostMode.entries
-                    val note = dialogueBoostDetail(localPreferences.tuning.dialogueBoost, speedState.encodedAudio, always = true)
                     TrackChoices(
                         modes.map { it.ordinal to dialogueBoostChoice(it) },
                         localPreferences.tuning.dialogueBoost.ordinal,
@@ -1787,10 +1824,7 @@ internal fun PlayerItemScreen(
                                 interaction++
                             }, dismiss)
                         },
-                        title = title,
-                        rowDescription = { _, label -> note?.let { "$label. $it" } },
-                        pinnedFooter = true,
-                        footer = note?.let { { Text(it) } }
+                        title = title
                     )
                 }
             } else if (title == "Sleep timer") {
@@ -1812,6 +1846,7 @@ internal fun PlayerItemScreen(
             } else if (title == "Quality") {
                 PlayerQualityMenu(host.qualityOverrideMbps, host.automaticQualityContext, host.adaptiveQualityNotice, false, {
                     if (!exitRequested && !switching && offline == null) {
+                        openedFromSettings = false
                         host.setQualityOverride(it)
                         interaction++
                     }
@@ -1863,13 +1898,16 @@ internal fun PlayerItemScreen(
     })
 }
 
-/** The player's quiet title: a series name over "S1 E2 · Episode" (CAT-02b code), or a film's name over its year. */
+/** The player's quiet title: a series name over "S1 E2 · Episode" (CAT-02b code), or a film's name over its year and rating. */
 internal fun playerTitleLines(item: MediaItem): Pair<String, String?> {
     val series = item.seriesName?.takeIf { it.isNotBlank() && item.type == "Episode" }
     if (series != null) {
         return series to listOfNotNull(episodeCode(item), item.name.takeIf(String::isNotBlank)).joinToString(" · ")
     }
-    return item.name to item.productionYear?.toString()
+    return item.name to listOfNotNull(
+        item.productionYear?.toString(),
+        item.officialRating?.trim()?.takeIf(String::isNotEmpty)
+    ).joinToString(" · ").ifEmpty { null }
 }
 
 internal fun playerTime(milliseconds: Long): String {
