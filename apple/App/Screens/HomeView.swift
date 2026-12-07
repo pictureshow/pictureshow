@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import SwiftUI
+import Combine
 import PictureshowCore
 
 /// Loads something from the viewer's server, keeping the last good value while refreshing.
@@ -9,20 +10,24 @@ import PictureshowCore
     @Published private(set) var phase: Phase = .loading
     var value: Value? { if case .loaded(let v) = phase { return v }; return nil }
 
+    private var latestLoad = UUID()
+
     func publish(_ value: Value) { phase = .loaded(value) }
 
     func load(app: AppModel, discardFailedValue: Bool = false, _ work: @escaping (Account, JellyfinClient) async throws -> Value) async {
         guard let account = app.account, let client = app.client else { return }
+        let request = UUID()
+        latestLoad = request
         if value == nil { phase = .loading }
         do {
             let result = try await work(account, client)
-            guard !Task.isCancelled, app.account == account else { return }
+            guard latestLoad == request, !Task.isCancelled, app.account == account else { return }
             phase = .loaded(result)
         } catch is CancellationError {
         } catch ClientError.invalidCredentials {
             app.expire(account)
         } catch {
-            guard !Task.isCancelled, app.account == account else { return }
+            guard latestLoad == request, !Task.isCancelled, app.account == account else { return }
             if discardFailedValue || value == nil { phase = .failed(error.localizedDescription) }
         }
     }
@@ -77,6 +82,9 @@ struct HomeView: View {
         #endif
         .task(id: app.catalogRevision) { await reload() }
         .refreshable { await reload() }
+        #if os(iOS)
+        .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
+        #endif
     }
 
     private func reload() async {
@@ -113,10 +121,13 @@ struct HomeView: View {
             }
             guard generation == request, app.account == account else { throw CancellationError() }
             content = content.restoringUnavailable(from: prior)
+            home.publish(content)
             firstLoadSettled = true
             if layout.mergeWatching && !layout.hidden.contains("watching") {
                 content.evidence = try await client.watchingEvidence(rows: content.rows, account: account)
             }
+            guard generation == request, app.account == account else { throw CancellationError() }
+            home.publish(content)
             let duplicates = Catalog.homeDuplicateIds(rows: content.rows)
             let libraries = content.rows.filter(\.library).flatMap(\.items)
             var names: [String: String] = [:]
@@ -237,6 +248,10 @@ struct HomeHero: View {
                 #endif
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
+                    #if os(tvOS)
+                    // The native collapsed sidebar shows its Home button in the top leading corner.
+                    .padding(.leading, 92)
+                    #endif
                 TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 126)
                 if shown.type == "Episode" {
                     Text([Format.episode(shown).nilIfBlank, shown.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)

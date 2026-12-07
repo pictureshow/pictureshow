@@ -110,7 +110,7 @@ public enum HomeVectorRunner {
             let page = i["page"] as! [[String: Any]], current = i["current"] as! [[String: Any]]
             return unique(((text("term").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && i["offset"] as? Int == 0 ? current : []) + page).map { $0["id"] as! String })
         case "named-picker-focus-target": return bool("editing") ? "search-field" : (!bool("hasChoices") && !bool("hasAny") ? "search" : (bool("hasAny") && (!bool("hasSelection") || !bool("hasChoices")) ? "any" : "choice"))
-        case "restore-all-series": return Set(strings("hidden")).count > 1 || strings("hidden").contains { !strings("available").contains($0) }
+        case "restore-all-series": return Catalog.offersRestoreAllSeries(hidden: strings("hidden"), available: strings("available"))
         case "next-up-series-hint": return bool("shown") ? "Shown in Next up" : "Removed from Next up"
         case "home-pin-picker-support":
             let parts = [bool("pinned") ? "On your home" : nil, (i["count"] as? Int).map { titleCount($0, exact: true) }].compactMap { $0 }; return parts.joined(separator: " · ").nilIfEmpty as Any? ?? NSNull()

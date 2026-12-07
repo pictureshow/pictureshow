@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import SwiftUI
+import Combine
 import PictureshowCore
 
 /// The Libraries tab: every library the viewer can see.
 struct LibrariesView: View {
     @EnvironmentObject private var app: AppModel
+    @State private var reachNotice: HomeNotice?
     @StateObject private var libraries = Loader<[MediaItem]>()
 
     var body: some View {
@@ -13,9 +15,23 @@ struct LibrariesView: View {
             switch libraries.phase {
             case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message):
-                MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your libraries", message: message, actionTitle: "Try again") { Task { await reload() } }
+                if let notice = reachNotice, notice.watchDownloads {
+                    VStack {
+                        MessageView(symbol: "wifi.exclamationmark", title: notice.text ?? message, actionTitle: "Watch downloads") { app.showingDownloads = true }
+                        Button("Try again") { Task { await reload() } }
+                    }
+                } else {
+                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your libraries", message: message, actionTitle: "Try again") { Task { await reload() } }
+                }
             case .loaded(let items):
                 ScrollView {
+                    if let notice = reachNotice, let text = notice.text {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(text)
+                            if notice.watchDownloads { Button("Watch downloads") { app.showingDownloads = true } }
+                            Button("Try again") { Task { await reload() } }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter)
+                    }
                     #if os(tvOS)
                     // tvOS pins a navigation title while the page scrolls under it, so the TV title is content.
                     Text("Libraries").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
@@ -36,9 +52,33 @@ struct LibrariesView: View {
         .navigationTitle("Libraries")
         #endif
         .task(id: app.catalogRevision) { await reload() }
+        .refreshable { await reload() }
+        #if os(iOS)
+        .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
+        #endif
     }
 
-    private func reload() async { await libraries.load(app: app) { account, client in try await client.views(account: account) } }
+    private func reload() async {
+        await libraries.load(app: app, discardFailedValue: true) { account, client in
+            do {
+                let fresh = try await client.views(account: account)
+                try Task.checkCancellation()
+                guard app.account == account else { throw CancellationError() }
+                reachNotice = nil
+                return fresh
+            } catch ClientError.network {
+                guard app.account == account, !Task.isCancelled else { throw CancellationError() }
+                let previous = libraries.value ?? []
+                reachNotice = HomeNotice(unreachable: true, error: ClientError.network.localizedDescription, hasContent: !previous.isEmpty,
+                                         hasDownloads: app.downloads.hasReady(account), serverName: account.server.displayName(among: app.servers))
+                if previous.isEmpty { throw ClientError.network }
+                return previous
+            } catch {
+                if app.account == account && !Task.isCancelled { reachNotice = nil }
+                throw error
+            }
+        }
+    }
 }
 
 /// A library's grid with sort and filter, paging in as the viewer scrolls.

@@ -25,6 +25,12 @@ struct HomeEditor: View {
         let all = ["watching","resume","nextup"] + latest + ["libraries"] + app.homeLayout.pins.map(\.key)
         return Catalog.editableHomeKeys(keys: all, preferences: app.homeLayout)
     }
+    private var suggestedSeries: [MediaItem] {
+        var seen = Set<String>()
+        return (rows.first { $0.id == "nextup" }?.items ?? []).filter { episode in
+            episode.seriesId.map { !$0.isEmpty && seen.insert($0).inserted } ?? false
+        }
+    }
     var body: some View {
         Form {
             if !ready {
@@ -62,6 +68,22 @@ struct HomeEditor: View {
                         } label: {
                             HStack { Text(title); Spacer(); if app.homeLayout.hidden.contains(key) { Text("Hidden").foregroundStyle(.secondary) } }
                         }
+                    }
+                }
+                Section("Next up") {
+                    if suggestedSeries.isEmpty && app.homeLayout.hiddenSeries.isEmpty { Text("No series in Next up.") }
+                    ForEach(suggestedSeries) { episode in
+                        if let id = episode.seriesId {
+                            Toggle(episode.seriesName ?? episode.name, isOn: Binding(get: {
+                                !app.homeLayout.hiddenSeries.contains(id)
+                            }, set: { show in Task { await app.editHomeLayout { layout in
+                                layout.hiddenSeries.removeAll { $0 == id }
+                                if !show { layout.hiddenSeries.append(id) }
+                            } } }))
+                        }
+                    }
+                    if Catalog.offersRestoreAllSeries(hidden: app.homeLayout.hiddenSeries, available: suggestedSeries.compactMap(\.seriesId)) {
+                        Button("Restore all removed series") { Task { await app.editHomeLayout { $0.hiddenSeries = [] } } }
                     }
                 }
                 Section("Pin a row") {

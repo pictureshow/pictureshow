@@ -211,3 +211,10 @@ extension Server {
         return named ? title + " · " + display : display
     }
 }
+
+extension Catalog {
+    public static func offersRestoreAllSeries(hidden: [String], available: [String]) -> Bool {
+        let removed = Set(hidden)
+        return removed.count > 1 || !removed.isSubset(of: available)
+    }
+}
