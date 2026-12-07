@@ -396,6 +396,12 @@ internal fun DesktopSidebar(
     together: (@Composable () -> Unit)? = null,
     compact: Boolean = false
 ) {
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 620.dp }
+    val secondary: @Composable () -> Unit = {
+        SidebarItem("Downloads", root == DESKTOP_ROOT_DOWNLOADS, "nav:downloads", onDownloads)
+        onRequests?.let { SidebarItem("Requests", root == DESKTOP_ROOT_REQUESTS, "nav:requests", it) }
+        together?.invoke()
+    }
     Column(Modifier.width(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
         DesktopAccountMenu(account, onSettings, onAccounts, onSignOut, Modifier.padding(horizontal = 12.dp))
         Spacer(Modifier.height(8.dp))
@@ -406,6 +412,7 @@ internal fun DesktopSidebar(
                 libraries.forEach { library ->
                     SidebarItem(library.name, root == desktopLibraryRoot(library.id), "nav:library:${library.id}") { onLibrary(library) }
                 }
+                if (shortWindow) secondary()
             }
             if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainer)))
@@ -415,9 +422,7 @@ internal fun DesktopSidebar(
         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         // Search and Settings stay reachable independently of the number of libraries.
         Column(Modifier.padding(horizontal = 12.dp).testTag("sidebar-footer"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SidebarItem("Downloads", root == DESKTOP_ROOT_DOWNLOADS, "nav:downloads", onDownloads)
-            onRequests?.let { SidebarItem("Requests", root == DESKTOP_ROOT_REQUESTS, "nav:requests", it) }
-            together?.invoke()
+            if (!shortWindow) secondary()
             SidebarItem("Search", root == DESKTOP_ROOT_SEARCH, "nav:search", onSearch)
             SidebarItem("Settings", root == DESKTOP_ROOT_SETTINGS, "nav:settings", onSettings)
         }
