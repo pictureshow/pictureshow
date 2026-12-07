@@ -359,8 +359,16 @@ fun CatalogHome(
         items.firstOrNull { it.id == rowSelections[restoreRow.key] }
             ?: items[(rowPositions[restoreRow.key] ?: 0).coerceIn(0, items.lastIndex)]
     }
+    var firstLiveTv by remember { mutableStateOf<Boolean?>(null) }
+    var firstRequests by remember { mutableStateOf<Boolean?>(null) }
+    val railLiveTv = firstLiveTv ?: liveTv
+    val railRequests = firstRequests ?: (onRequests != null)
     val restoreAction = when {
         state.busy && selectedRow in listOf("account", "settings", "profile") -> "search"
+        selectedRow == "favorites" && onFavorites == null -> "search"
+        selectedRow == "live-tv" && (!railLiveTv || !liveTv) -> "search"
+        selectedRow == "requests" && (!railRequests || onRequests == null) -> "search"
+        selectedRow == "customize" && (onCustomize == null || !app.pictureshow.core.canOpenHomeEditor(state.preferencesReady)) -> "search"
         selectedRow in listOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", "profile") -> selectedRow
         rows.isEmpty() && !state.loading -> if (state.error != null) "retry" else "profile"
         else -> null
@@ -443,10 +451,6 @@ fun CatalogHome(
     val libraryRowIndex = rows.indexOfFirst { it.library }
     val railLibraryItems = state.railLibraries ?: rows.getOrNull(libraryRowIndex)?.items.orEmpty()
     var firstRailLibraries by remember { mutableStateOf<List<MediaItem>?>(null) }
-    var firstLiveTv by remember { mutableStateOf<Boolean?>(null) }
-    var firstRequests by remember { mutableStateOf<Boolean?>(null) }
-    val railLiveTv = firstLiveTv ?: liveTv
-    val railRequests = firstRequests ?: (onRequests != null)
     suspend fun focusRow(
         rowIndex: Int,
         selections: Map<String, String> = rowSelections,
@@ -639,6 +643,7 @@ fun CatalogHome(
                         onLiveTv()
                     },
                     groupStart = true,
+                    enabled = liveTv,
                     modifier = target(Modifier, restoreAction == "live-tv").focusRequester(liveFocus)
                         .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "live-tv" }
                 )
@@ -657,6 +662,7 @@ fun CatalogHome(
                     },
                     // Without Live TV, the next entry opens the group the libraries end before.
                     groupStart = !railLiveTv,
+                    enabled = onRequests != null,
                     modifier = target(Modifier, restoreAction == "requests").focusRequester(requestsFocus)
                         .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "requests" }
                 )
@@ -1055,7 +1061,7 @@ fun CatalogHome(
                             "account" -> accountFocus
                             "favorites" -> favoritesFocus
                             "settings" -> settingsFocus
-                            "live-tv" -> if (railLiveTv) liveFocus else search
+                            "live-tv" -> liveFocus
                             "requests" -> requestsFocus
                             "customize" -> customizeFocus
                             else -> search

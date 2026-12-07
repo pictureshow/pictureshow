@@ -90,6 +90,39 @@ class HomeWatchingHoldTest {
         assertEquals(listOf(listOf("copy-b")), seen.distinct())
     }
 
+    @Test fun onScreenReloadHoldsCachedEvidenceUntilWatchingLeavesView() = runTest(dispatcher) {
+        val vm = CatalogHomeViewModel(account, session).also { store.put("home", it) }
+        vm.watchingInView(true)
+        vm.rowsInView(setOf("watching"))
+        runCurrent()
+        val visible = listOf("copy-b", "copy-a")
+        assertEquals(visible, vm.watching())
+
+        fake.nextItems = ClientResult.Success(ItemPage(listOf(copyB.copy(id = "copy-c"))))
+        val seen = mutableListOf<List<String>?>()
+        val observer = backgroundScope.launch { vm.state.collect { seen += vm.watching() } }
+        vm.reload()
+        runCurrent()
+        assertEquals(listOf(visible), seen.distinct(), "The settled reload must preserve the row already in view")
+        assertEquals(visible, vm.watching())
+
+        vm.watchingInView(false)
+        vm.rowsInView(emptySet())
+        assertEquals(listOf("copy-c"), vm.watching(), "Leaving the row applies the newer reload, not the original hold")
+        observer.cancel()
+
+        vm.watchingInView(true)
+        vm.rowsInView(setOf("watching"))
+        fake.resumeItems = ClientResult.Success(ItemPage())
+        fake.nextItems = ClientResult.Success(ItemPage())
+        vm.reload()
+        runCurrent()
+        assertEquals(listOf("copy-c"), vm.watching(), "An empty result also waits while the row is visible")
+        vm.watchingInView(false)
+        vm.rowsInView(emptySet())
+        assertEquals(null, vm.watching())
+    }
+
     private object NoPersistence : TextPersistence {
         override suspend fun read(): String? = null
         override suspend fun write(value: String) {}

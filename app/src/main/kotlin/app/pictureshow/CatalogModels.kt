@@ -338,7 +338,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     private var evidence = app.pictureshow.core.HomeWatchingEvidence()
     private var watchingShown = false
     private var visibleRows = emptySet<String>()
-    private var heldWatching: Pair<HomeRow, HomeRow>? = null
+    private var heldWatching: Pair<HomeRow, HomeRow?>? = null
 
     init {
         viewModelScope.launch {
@@ -362,9 +362,9 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
         visibleRows = keys
     }
 
-    private fun replaceWatching(original: HomeRow, revised: HomeRow) {
+    private fun replaceWatching(original: HomeRow, revised: HomeRow?) {
         heldWatching = null
-        mutableState.update { current -> current.copy(rows = current.rows.map { if (it == original) revised else it }) }
+        mutableState.update { current -> current.copy(rows = current.rows.mapNotNull { if (it == original) revised else it }) }
     }
 
     fun resumed() {
@@ -434,7 +434,6 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
      */
     private fun reload(pulled: Boolean) {
         job?.cancel()
-        heldWatching = null
         job = viewModelScope.launch {
             // A read that replaces a pulled one still answers that pull.
             mutableState.update {
@@ -540,11 +539,20 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
                     sourceReads.values.map { it.await() }
                 val unreachable = catalogUnreachable(failures)
+                // HOME-09: a server out of reach keeps what the page showed rather than blanking it.
+                val keepRows = unreachable && rows.none { row -> row.items.isNotEmpty() }
+                val keepLibraries = unreachable && views is ClientResult.Failure
+                val displayedWatching = state.value.rows.firstOrNull { row -> row.key == "watching" }
+                val watching = customized.firstOrNull { row -> row.key == "watching" }
+                val watchingEnabled = preferences.preferences.mergeWatching &&
+                    app.pictureshow.core.isHomeRowVisible("watching", preferences.preferences)
+                val held = if (watchingShown && watchingEnabled && displayedWatching != null && watching != displayedWatching) {
+                    displayedWatching to watching
+                } else {
+                    null
+                }
+                if (!keepRows) heldWatching = held
                 mutableState.update {
-                    // HOME-09: a server out of reach keeps what the page showed rather than blanking it, so the
-                    // viewer sees it with one line saying it is from earlier. A server that answered replaces it.
-                    val keepRows = unreachable && rows.none { row -> row.items.isNotEmpty() }
-                    val keepLibraries = unreachable && views is ClientResult.Failure
                     val published = if (!progressive || it.rows.none { row -> row.key in visibleRows }) {
                         customized
                     } else {
@@ -557,7 +565,18 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         loading = false,
                         settling = false,
                         refreshing = false,
-                        rows = if (keepRows) it.rows else published,
+                        rows = when {
+                            keepRows -> it.rows
+                            held != null -> published.toMutableList().apply {
+                                val index = indexOfFirst { row -> row.key == "watching" }
+                                if (index >= 0) {
+                                    set(index, held.first)
+                                } else {
+                                    add(it.rows.indexOf(held.first).coerceIn(0, size), held.first)
+                                }
+                            }
+                            else -> published
+                        },
                         railLibraries = if (keepRows) it.railLibraries else customized.firstOrNull { row -> row.library }?.items,
                         availableRows = if (keepRows) it.availableRows else rows,
                         libraries = if (keepLibraries) it.libraries else libraries,

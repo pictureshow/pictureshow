@@ -39,7 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
@@ -768,6 +770,34 @@ class CatalogFocusTest {
         // top (it used to scroll Home to its header first, a visible jump on every return from Settings).
         val back = compose.onNodeWithTag("home:switch-user").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertEquals(footer.top.value, back.top.value, 1f)
+    }
+
+    @Test
+    fun returningFromRequestsFocusesSearchWhenSeerrWasDisconnected() {
+        var connected by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = "home") {
+                    composable("home") {
+                        val openRequests: (() -> Unit)? = if (connected) ({ nav.navigate("requests") }) else null
+                        CatalogHome(home, account, {}, {}, {}, {}, onRequests = openRequests)
+                    }
+                    composable("requests") {
+                        Button(onClick = {
+                            connected = false
+                            nav.popBackStack()
+                        }) { Text("Disconnect") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("home:requests").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("home:requests").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.onNodeWithText("Disconnect").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("home:requests").assertDoesNotExist()
+        compose.onNodeWithTag("home:search").assertIsFocused()
     }
 
     @Test
