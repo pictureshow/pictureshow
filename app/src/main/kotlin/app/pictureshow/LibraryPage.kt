@@ -67,6 +67,7 @@ import app.pictureshow.core.libraryTabs
 import app.pictureshow.core.topCastFromHistory
 import app.pictureshow.core.topGenresFromHistory
 import app.pictureshow.core.unwatchedGenrePicks
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -207,7 +208,11 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
         val itemType = if (isTv) "Series" else "Movie"
         job = viewModelScope.launch {
             coroutineScope {
-                val historyDeferred = async { collectViewerHistoryWithMetadata(account, session, library.id, isTv) }
+                // Four history reads with People: started only after the first-screen reads (resume, next up) are
+                // issued, so those rows don't queue behind them (review-int #5).
+                val historyDeferred = async(start = CoroutineStart.LAZY) {
+                    collectViewerHistoryWithMetadata(account, session, library.id, isTv)
+                }
 
                 val slots: List<Deferred<ClientResult<List<HomeRow>>>> = buildList {
                     add(
@@ -236,6 +241,7 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                             }
                         )
                     }
+                    historyDeferred.start()
                     add(
                         async {
                             if (isTv) {
