@@ -917,8 +917,6 @@ function App() {
                         label={shortServer ?? ""}
                         navigate={navigate}
                         onError={fail}
-                        onSearch={() => navigate({ kind: "search" })}
-                        onSettings={() => navigate({ kind: "settings" })}
                         onSwitchUser={() => navigate({ kind: "accounts" })}
                         onSignOut={logout}
                     />
@@ -1068,15 +1066,13 @@ function App() {
                         onClick={() => navigate({ kind: "accounts" })}
                         title={viewerLabel}
                     >
-                        <svg
-                            className="navigation-icon"
-                            aria-hidden="true"
-                            viewBox="0 0 24 24"
-                        >
-                            <circle cx="12" cy="8" r="4" />
-                            <path d="M4 21a8 8 0 0 1 16 0" />
-                        </svg>
-                        <span>{account.user.Name}</span>
+                        <span className="rail-avatar" aria-hidden="true">
+                            {account.user.Name.trim().charAt(0).toUpperCase() ||
+                                "?"}
+                        </span>
+                        <span className="rail-account-label">
+                            {viewerLabel}
+                        </span>
                     </button>
                     {rootKinds.map((kind) => (
                         <React.Fragment key={kind}>

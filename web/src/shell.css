@@ -694,7 +694,8 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
 }
 @media (min-width: 1000px) and (min-height: 481px) {
     body:has(.root-navigation) {
-        --rail-width: clamp(9.5rem, 12vw, 13rem);
+        --rail-width: 72px;
+        --rail-expanded-width: 248px;
     }
     body:has(.root-navigation) .app-header {
         position: relative;
@@ -719,11 +720,26 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         width: var(--rail-width);
         height: 100dvh;
         box-sizing: border-box;
+        overflow: hidden;
         background: #090a0d;
         flex-direction: column;
         gap: 0.25rem;
         padding: 0.9rem 0.5rem;
-        z-index: 5;
+        z-index: 20;
+        transition: width 180ms ease;
+    }
+    body:has(.root-navigation) .root-navigation:is(:hover, :focus-within) {
+        width: var(--rail-expanded-width);
+        background: #080a10;
+        box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35);
+    }
+    body:has(.root-navigation:is(:hover, :focus-within))::after {
+        content: "";
+        position: fixed;
+        inset: 0 0 0 var(--rail-width);
+        z-index: 15;
+        background: rgba(0, 0, 0, 0.45);
+        pointer-events: none;
     }
     .root-navigation button,
     .root-navigation .rail-account {
@@ -748,6 +764,25 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         white-space: nowrap;
         text-overflow: ellipsis;
     }
+    .root-navigation button > span:not(.rail-avatar) {
+        opacity: 0;
+        transition: opacity 120ms ease;
+    }
+    .root-navigation:is(:hover, :focus-within) button > span:not(.rail-avatar) {
+        opacity: 1;
+    }
+    .root-navigation .rail-avatar {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: #5b6aa8;
+        color: white;
+        font-size: 0.75rem;
+        font-weight: 700;
+    }
     .root-navigation button[aria-current="page"] {
         background: #292a30;
     }
@@ -765,7 +800,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
     }
     .root-navigation .rail-account {
         margin-bottom: 0.65rem;
-        border-bottom: 1px solid #36363a;
+        border-bottom: 0;
         border-radius: 0;
     }
     .rail-libraries {
@@ -773,9 +808,10 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         flex: 1 1 auto;
         min-height: 0;
         flex-direction: column;
-        overflow: auto;
+        overflow-x: hidden;
+        overflow-y: auto;
         gap: 0.2rem;
-        padding: 0.4rem 0.25rem;
+        padding: 0.9rem 0 0.4rem;
         scroll-padding: 0.5rem;
         overscroll-behavior: contain;
     }
@@ -798,11 +834,46 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
             transparent
         );
     }
+    body:has(.root-navigation) .app-header.home-header {
+        display: none;
+    }
+    body:has(.root-navigation) .app-content:has(.home-page) {
+        max-width: none;
+        padding: 0 0 4rem var(--rail-width);
+    }
     .header-actions,
     .home-page .catalog-home-heading nav {
         display: none;
     }
     html:has(.root-navigation) {
         scroll-padding: 12px;
+    }
+}
+
+.home-header .wordmark {
+    display: block;
+    line-height: 1.2;
+}
+@media (max-width: 599px) {
+    .app-header.home-header {
+        position: relative;
+        top: auto;
+        box-sizing: border-box;
+        min-height: 68px;
+        padding: max(14px, env(safe-area-inset-top)) 20px 14px;
+        border-bottom: 0;
+    }
+    .app-header.home-header .wordmark {
+        font-size: 26px;
+    }
+    .app-content:has(.home-page) {
+        max-width: none;
+        padding: 0 0 100px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .root-navigation,
+    .root-navigation button > span {
+        transition: none;
     }
 }

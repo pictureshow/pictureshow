@@ -31,26 +31,28 @@ async function focusedColors(target: Locator) {
                 ...element.querySelectorAll(
                     ".catalog-muted,.catalog-card-state,.muted",
                 ),
-            ].map((child) => {
-                const color = getComputedStyle(child).color,
-                    foreground = luminance(color);
-                return {
-                    text: child.textContent,
-                    color,
-                    unobscured: (() => {
-                        const box = child.getBoundingClientRect();
-                        return element.contains(
-                            document.elementFromPoint(
-                                box.x + box.width / 2,
-                                box.y + box.height / 2,
-                            ),
-                        );
-                    })(),
-                    ratio:
-                        (Math.max(background, foreground) + 0.05) /
-                        (Math.min(background, foreground) + 0.05),
-                };
-            }),
+            ]
+                .filter((child) => child.getClientRects().length > 0)
+                .map((child) => {
+                    const color = getComputedStyle(child).color,
+                        foreground = luminance(color);
+                    return {
+                        text: child.textContent,
+                        color,
+                        unobscured: (() => {
+                            const box = child.getBoundingClientRect();
+                            return element.contains(
+                                document.elementFromPoint(
+                                    box.x + box.width / 2,
+                                    box.y + box.height / 2,
+                                ),
+                            );
+                        })(),
+                        ratio:
+                            (Math.max(background, foreground) + 0.05) /
+                            (Math.min(background, foreground) + 0.05),
+                    };
+                }),
         };
     });
 }
@@ -100,7 +102,7 @@ test("130 percent layout budget keeps phone, desktop and TV keyboard targets rea
         await page.goBack();
         await expect(
             page.locator(signedInAs, { hasText: /^Viewer · / }),
-        ).toBeVisible();
+        ).toHaveText(/^Viewer · /);
     }
 });
 
@@ -134,7 +136,7 @@ test("focused TV card metadata and selected track rows keep WCAG text contrast",
         background: "rgb(230, 225, 229)",
         color: "rgb(49, 48, 51)",
     });
-    expect(firstFrame.secondary).toHaveLength(2);
+    expect(firstFrame.secondary).toHaveLength(1);
     for (const line of firstFrame.secondary) {
         expect(line.unobscured, line.text || "secondary text").toBe(true);
         expect(

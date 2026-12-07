@@ -131,13 +131,13 @@ async function start(
     await page.goto("/");
     await expect(
         page.getByRole("heading", { name: "Home", exact: true, level: 1 }),
-    ).toBeVisible();
-    // The signed-in user is named once, in the header, not again above "Home".
-    await expect(page.locator("header .connection")).toContainText(
-        "Catalog Viewer",
+    ).toHaveCount(0);
+    await expect(page.locator(".home-hero")).toBeVisible();
+    await expect(page.locator(".app-header.home-header")).toBeHidden();
+    await expect(page.locator(".rail-account .rail-account-label")).toHaveText(
+        "Catalog Viewer · Catalog Cinema",
     );
-    // On a wide screen the account line above "Home" stays hidden.
-    await expect(page.locator(".catalog-home-account")).toBeHidden();
+    await expect(page.locator(".catalog-home-heading")).toHaveCount(0);
     await expect(
         page.locator('[data-focus="libraries:library"]'),
     ).toBeVisible();

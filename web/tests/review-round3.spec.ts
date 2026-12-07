@@ -288,14 +288,17 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
     await page.waitForTimeout(170);
     await shot(page, "home");
     const heading = await page
-            .getByRole("heading", { name: "Home", exact: true })
+            .locator(".home-page .catalog-shelf h2")
+            .first()
             .boundingBox(),
         art = await page
             .locator(".catalog-cards .catalog-art")
             .first()
             .boundingBox();
     expect.soft(Math.abs(heading!.x - art!.x)).toBeLessThanOrEqual(2);
-    await expect.soft(page.locator('[data-focus="home-search"]')).toBeHidden();
+    await expect
+        .soft(page.locator('[data-focus="home-search"]'))
+        .toHaveCount(0);
     const symbols = await page
         .locator(".catalog-library-art > span")
         .allTextContents();

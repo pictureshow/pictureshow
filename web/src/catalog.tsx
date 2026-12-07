@@ -473,28 +473,46 @@ export function Cards({
                 {(row.items as CatalogItem[]).map((raw, index) => {
                     const item = projectCompletion(client, raw);
                     // A library's own art is wide; its name says what it holds.
-                    const view = isLibraryView(item);
-                    const art = imagePath(item, 480, item.Type === "Episode"),
+                    const view = isLibraryView(item),
+                        resumeRow = ["resume", "watching", "nextup"].includes(
+                            row.key,
+                        );
+                    const art = imagePath(
+                            item,
+                            resumeRow ? 640 : 480,
+                            item.Type === "Episode" || resumeRow,
+                        ),
                         state = itemState(item);
                     const subtitle =
-                        captions?.[item.Id] ?? (home && !view ? homeSubtitle(item,home.captions?.[item.Id],item.LibraryName) || undefined : undefined) ??
-                        (view
-                            ? undefined
-                            : item.Type === "Episode"
-                              ? `${item.SeriesName ?? ""} ${episodeMarker(item) ?? ""}`.trim()
-                              : item.Type === "Person"
-                                ? (item.Role ??
-                                  (row.key.startsWith("people:")
-                                      ? ""
-                                      : "Person"))
-                                : [
-                                      item.ProductionYear ?? libraryLabel(item),
-                                      item.LibraryName,
-                                  ]
-                                      .filter(
-                                          (part) => part != null && part !== "",
-                                      )
-                                      .join(" · "));
+                        home && resumeRow && !view && item.Type !== "Episode"
+                            ? cardCaption(item)
+                            : (captions?.[item.Id] ??
+                              (home && !view
+                                  ? homeSubtitle(
+                                        item,
+                                        home.captions?.[item.Id],
+                                        item.LibraryName,
+                                    ) || undefined
+                                  : undefined) ??
+                              (view
+                                  ? undefined
+                                  : item.Type === "Episode"
+                                    ? `${item.SeriesName ?? ""} ${episodeMarker(item) ?? ""}`.trim()
+                                    : item.Type === "Person"
+                                      ? (item.Role ??
+                                        (row.key.startsWith("people:")
+                                            ? ""
+                                            : "Person"))
+                                      : [
+                                            item.ProductionYear ??
+                                                libraryLabel(item),
+                                            item.LibraryName,
+                                        ]
+                                            .filter(
+                                                (part) =>
+                                                    part != null && part !== "",
+                                            )
+                                            .join(" · ")));
                     const unavailable = missingLabel(item);
                     if (unavailable) state.push(unavailable);
                     const badge = cardBadge(item),

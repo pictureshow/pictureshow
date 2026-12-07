@@ -282,9 +282,7 @@ export async function fixture(page: Page) {
     });
     return { reports, negotiations, mediaRequests };
 }
-/** Whichever "user · server" line is on screen: the header's, or Home's on narrow screens. */
-export const signedInAs =
-    "header .connection:visible, .catalog-home-account:visible";
+export const signedInAs = ".rail-account .rail-account-label";
 export async function signIn(page: Page, quick = false) {
     await page.goto("/");
     await page.getByLabel("Server address").fill("https://jellyfin.example");
@@ -301,10 +299,9 @@ export async function signIn(page: Page, quick = false) {
         await page.keyboard.type("password");
         await page.keyboard.press("Enter");
     }
-    await expect(
-        page.locator(signedInAs, { hasText: /^Viewer · / }),
-    ).toBeVisible();
-    await expect(
-        page.getByRole("heading", { name: "Home", level: 1 }),
-    ).toBeVisible();
+    await expect(page.locator(".rail-account")).toHaveAttribute(
+        "title",
+        /^Viewer · /,
+    );
+    await expect(page.locator(".home-hero")).toBeVisible();
 }

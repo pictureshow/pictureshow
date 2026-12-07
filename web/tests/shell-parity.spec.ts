@@ -190,9 +190,7 @@ test("Settings reads the server language settings, and a failed read says so wit
     ).toHaveValue("");
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.goBack();
-    await expect(
-        page.getByRole("heading", { name: "Home", level: 1 }),
-    ).toBeVisible();
+    await expect(page.locator(".home-hero")).toBeVisible();
     let fail = true;
     await page.route("https://jellyfin.example/Users/viewer", (route) =>
         fail
