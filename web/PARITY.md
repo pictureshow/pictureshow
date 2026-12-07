@@ -1,5 +1,9 @@
 # Web Android-parity ledger
 
+## Playback and track continuity
+
+The web player carries the chosen language or Off into the next episode, can search the server for subtitles from a title or player, adopts a downloaded track, and exposes playback speed, sleep, dialogue boost and supported speaker outputs. Playback preferences include resume rewind, post-credit behavior, subtitle burn-in and automatic quality reduction for sustained shortages. The integrated build passes 1,761 shared/runner tests with 2,906 pending. Chromium and WebKit checks exercise the first next-episode start report and subtitle adoption through a real player element. Device-dependent output selection and playback on personal media still depend on the browser and server.
+
 ## Browse, Search and title pages
 
 The rc47 browse slice adds scoped library tabs, accessible card navigation, title and season actions, playlist art, photo viewing and return to the exact Search result. The signed-in Jellyfin 12 pilot opened a film from Search and returned focus to its movie result. The targeted Chromium catalog run passed 23 cases, including navigation between seasons. The combined runner reports 1,517 passing and 3,150 pending. Additional Home recommendations and external trailer playback evidence remain outstanding.

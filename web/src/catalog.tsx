@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { FindSubtitles } from "./find-subtitles";
 import React, {
     useCallback,
     useEffect,
@@ -2042,7 +2043,7 @@ export function Detail({
                                               : "Add favorite"
                                           : actionLabel("favorite", "Favorite")}
                                 </button>
-                                {/* Find subtitles belongs here for playable titles. */}
+                                {playable(shown) && <FindSubtitles client={client} item={shown} />}
                                 {slots.some((s) => s.target === "trailer") && (
                                     <button
                                         data-focus="trailer"
