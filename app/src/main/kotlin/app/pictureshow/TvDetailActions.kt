@@ -58,6 +58,7 @@ internal val DETAIL_ICON_SLOT_WIDTH = 76.dp
 internal val DETAIL_ICON_TOP_OFFSET = 2.dp
 internal val DETAIL_PRIMARY_STABLE_WIDTH = 216.dp
 internal val DETAIL_PRIMARY_WIDE_STABLE_WIDTH = 300.dp
+
 // Wide enough for "Play from start" with its icon at 1x font; 180 dp cut it to "Play from st…" (F1, series-detail-resume.jpg).
 internal val DETAIL_FROM_START_STABLE_WIDTH = 200.dp
 
