@@ -11,7 +11,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -209,12 +208,11 @@ internal fun BoxScope.ResumeFrameOverlay(item: MediaItem) {
         resumeTrickplayTarget(item)
     } ?: return
     val cached = remember(frames, item.id, target) { frames.cachedResumeFrame(item) }
-    val image by key(frames, item.id, target) {
-        produceState(cached) {
-            if (value == null) {
-                if (frames.settleMillis > 0) delay(frames.settleMillis)
-                value = frames.resumeFrame(item)
-            }
+    val image by produceState(cached, frames, item.id, target) {
+        value = cached
+        if (cached == null) {
+            if (frames.settleMillis > 0) delay(frames.settleMillis)
+            value = frames.resumeFrame(item)
         }
     }
     val alpha by animateFloatAsState(

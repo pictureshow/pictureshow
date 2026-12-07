@@ -87,6 +87,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -377,7 +378,8 @@ internal fun leaveLogin(nav: NavHostController) {
 
 internal fun serverRoute(screen: String, server: Server) = "$screen?server=${Uri.encode(Json.encodeToString(server))}"
 
-internal fun navigateToSignIn(nav: NavHostController, connected: ConnectedServer) {
+internal fun navigateToSignIn(nav: NavHostController, connectEntry: NavBackStackEntry, connected: ConnectedServer) {
+    if (nav.currentBackStackEntry != connectEntry) return
     nav.navigate(serverRoute("login", connected.server))
     connected.sealedHeaders?.let {
         checkNotNull(nav.currentBackStackEntry).savedStateHandle[SIGN_IN_HEADERS] = it
@@ -604,14 +606,15 @@ internal fun Pictureshow(
         )
     ) {
         composable("waiting") { StartupMark() }
-        composable("servers") {
+        composable("servers") { entry ->
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
             var editingHeaders by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { vm.scan() }
-            DisposableEffect(Unit) { onDispose { vm.leave() } }
+            val activity = LocalActivity.current
+            DisposableEffect(vm, activity) { onDispose { vm.leave(preserveDrafts = activity?.isChangingConfigurations == true) } }
             LaunchedEffect(screen.connected) {
-                if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, it) }
+                if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, entry, it) }
             }
             if (editingHeaders) {
                 TvServerHeadersDialog(

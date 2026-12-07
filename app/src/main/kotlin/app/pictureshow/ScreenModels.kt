@@ -217,7 +217,8 @@ class ServerViewModel(
         mutableState.update { state -> state.copy(connected = null) }
     }
 
-    fun leave() {
+    fun leave(preserveDrafts: Boolean = false) {
+        if (preserveDrafts) return
         scanJob?.cancel()
         connectJob?.cancel()
         draftHeaders.clear()

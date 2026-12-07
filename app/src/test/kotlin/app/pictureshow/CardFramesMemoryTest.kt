@@ -379,8 +379,9 @@ class CardFramesMemoryTest {
         }
         compose.waitUntil { requested.size == 1 }
         val moved = initial.copy(userData = initial.userData.copy(playbackPositionTicks = 30_000 * 10_000L))
+        assertTrue(resumeTrickplayTarget(initial)?.tile != resumeTrickplayTarget(moved)?.tile)
         compose.runOnIdle { item.value = moved }
-        compose.waitUntil { requested.size == 2 }
+        compose.waitForIdle()
         assertEquals(listOf(initial.userData.playbackPositionTicks, moved.userData.playbackPositionTicks), requested.toList())
     }
 

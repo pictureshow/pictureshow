@@ -187,6 +187,7 @@ fun secureServerHeaderOrigin(url: String): String? = serverHeaderOrigin(url)?.ta
 fun secureHeaderProbeAddress(address: String): String? {
     val typed = address.trim()
     val secureAddress = if ("://" in typed) typed else "https://$typed"
+    if (secureServerHeaderOrigin(secureAddress) == null) return null
     return secureAddress.takeIf {
         runCatching { AddressCandidates.build(it).all { candidate -> secureServerHeaderOrigin(candidate) != null } }
             .getOrDefault(false)

@@ -10,7 +10,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -46,6 +45,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -150,8 +150,11 @@ class ServerHeadersTest {
         compose.setContent { SavedServerHeadersDialog(store, server, serverTitle = "Home", tv = true, onDismiss = {}) }
         compose.onNodeWithText(HeaderProblem.RETRY.message).assertIsDisplayed()
         unavailable.set(false)
-        compose.onNodeWithText("Try again").performClick()
-        compose.waitUntil(5_000) { store.problems.value[server.url] == HeaderProblem.NEEDS_REENTRY }
+        compose.onNodeWithText("Try again").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking {
+            withTimeout(5_000) { store.problems.first { it[server.url] == HeaderProblem.NEEDS_REENTRY } }
+        }
+        compose.waitForIdle()
         compose.onNodeWithText(HeaderProblem.NEEDS_REENTRY.message).assertIsDisplayed()
         compose.onNodeWithText("secret-val").assertDoesNotExist()
     }
@@ -315,9 +318,17 @@ class ServerHeadersTest {
             compose.setContent {
                 val nav = rememberNavController()
                 NavHost(navController = nav, startDestination = "servers") {
-                    composable("servers") {
-                        androidx.compose.runtime.LaunchedEffect(Unit) { navigateToSignIn(nav, ConnectedServer(server, sealed)) }
+                    composable("servers") { entry ->
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            val connected = ConnectedServer(server, sealed)
+                            nav.navigate("other")
+                            navigateToSignIn(nav, entry, connected)
+                            assertEquals("other", nav.currentDestination?.route)
+                            assertTrue(nav.popBackStack())
+                            navigateToSignIn(nav, entry, connected)
+                        }
                     }
+                    composable("other") {}
                     composable("login?server={server}", listOf(navArgument("server") { type = NavType.StringType })) { entry ->
                         loginEntry = entry
                         val login: LoginViewModel = koinViewModel(parameters = { parametersOf(server, entry.savedStateHandle) })

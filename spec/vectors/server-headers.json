@@ -406,6 +406,14 @@
       ]
     },
     {
+      "id": "pending-origins.missing-typed-host",
+      "operation": "pending-origins",
+      "input": {
+        "address": "https://"
+      },
+      "expected": []
+    },
+    {
       "id": "pending-origins.explicit-http-rejected",
       "operation": "pending-origins",
       "input": {

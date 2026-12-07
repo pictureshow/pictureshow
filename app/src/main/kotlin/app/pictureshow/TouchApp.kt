@@ -270,14 +270,15 @@ internal fun TouchPictureshow(
             offlineTouchScreens(nav, { state.snapshot.currentAccount }, { catalog }, music::beforeVideo)
             seerrTouchScreens(nav) { state.snapshot.currentAccount?.takeUnless { it.expired } }
             composable("waiting") { TouchPage("Pictureshow") { Text("Loading…") } }
-            composable("servers") {
+            composable("servers") { entry ->
                 val vm: ServerViewModel = koinViewModel()
                 val screen by vm.state.collectAsStateWithLifecycle()
                 var editingHeaders by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { vm.scan() }
-                DisposableEffect(Unit) { onDispose { vm.leave() } }
+                val activity = LocalActivity.current
+                DisposableEffect(vm, activity) { onDispose { vm.leave(preserveDrafts = activity?.isChangingConfigurations == true) } }
                 LaunchedEffect(screen.connected) {
-                    if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, it) }
+                    if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, entry, it) }
                 }
                 if (editingHeaders) {
                     TouchServerHeadersDialog(
