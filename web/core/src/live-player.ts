@@ -109,17 +109,14 @@ export async function tuneChannel(client: Jellyfin, id: string, probe: Probe) {
         if (source.RequiresClosing !== false) owned = source.LiveStreamId;
     }
     try {
-        if (
-            Object.keys(source.RequiredHttpHeaders ?? {}).some(
-                (k) =>
-                    ![
-                        "authorization",
-                        "x-emby-token",
-                        "apikey",
-                        "api_key",
-                    ].includes(k.toLowerCase()),
-            )
-        )
+        // Jellyfin fetches M3U feeds with the provider's User-Agent. The
+        // browser only requests Jellyfin's negotiated HLS master and segments.
+        const pathPart = source.TranscodingUrl?.split("?")[0].toLowerCase();
+        const master = pathPart?.match(/^\/videos\/([a-z0-9-]+)\/master\.m3u8$/);
+        const generatedMaster = master?.[1].replaceAll("-", "") === id.toLowerCase().replaceAll("-", "");
+        const supplied = Object.keys(source.RequiredHttpHeaders ?? {}).map(name => name.toLowerCase());
+        if (supplied.some(name => !["authorization", "x-emby-token", "apikey", "api_key"].includes(name)
+            && !(generatedMaster && name === "user-agent")))
             throw new Error(
                 "This live source requires headers the browser player cannot send.",
             );
