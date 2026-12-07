@@ -58,7 +58,8 @@ internal val DETAIL_ICON_SLOT_WIDTH = 76.dp
 internal val DETAIL_ICON_TOP_OFFSET = 2.dp
 internal val DETAIL_PRIMARY_STABLE_WIDTH = 216.dp
 internal val DETAIL_PRIMARY_WIDE_STABLE_WIDTH = 300.dp
-internal val DETAIL_FROM_START_STABLE_WIDTH = 180.dp
+// Wide enough for "Play from start" with its icon at 1x font; 180 dp cut it to "Play from st…" (F1, series-detail-resume.jpg).
+internal val DETAIL_FROM_START_STABLE_WIDTH = 200.dp
 
 /**
  * CAT-05/06: prominent filled primary pill (Play / Resume / Play S1 E1) or secondary translucent glass pill

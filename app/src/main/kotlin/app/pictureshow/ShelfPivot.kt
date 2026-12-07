@@ -27,11 +27,17 @@ import androidx.compose.ui.unit.dp
  * lands at the same place whatever its cards are (posters, wide tiles, round faces). The lead from the shelf's top to
  * the card is measured from the laid-out shelf each time, never a constant.
  *
- * Shelves inside the list must re-provide [platform] for their own horizontal scrolling ([ShelfRowScrolling]).
+ * Shelves inside the list must re-provide [platform] for their own horizontal scrolling ([ShelfRowScrolling]). Items
+ * that aren't shelves ([pivots] false for their key, e.g. Home's Switch user / Sign out footer) scroll only as far as
+ * it takes to show them, so the shelf above keeps its place instead of being cut in half at the top.
  */
-internal class ShelfPivotSpec(private val list: LazyListState, private val platform: BringIntoViewSpec) : BringIntoViewSpec {
+internal class ShelfPivotSpec(
+    private val list: LazyListState,
+    private val platform: BringIntoViewSpec,
+    private val pivots: (Any) -> Boolean = { true }
+) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        shelfPivotDistance(list.layoutInfo, offset, size, containerSize)
+        shelfPivotDistance(list.layoutInfo, offset, size, containerSize, pivots)
             ?: platform.calculateScrollDistance(offset, size, containerSize)
 }
 
@@ -40,7 +46,13 @@ internal class ShelfPivotSpec(private val list: LazyListState, private val platf
  * top of the viewport, or null when no laid-out item holds it or the item is taller than the viewport (the platform
  * pivot then decides).
  */
-internal fun shelfPivotDistance(info: LazyListLayoutInfo, offset: Float, size: Float, containerSize: Float): Float? {
+internal fun shelfPivotDistance(
+    info: LazyListLayoutInfo,
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    pivots: (Any) -> Boolean = { true }
+): Float? {
     val center = offset + size / 2f
     // Item offsets count from the content start; the viewport begins viewportStartOffset (minus the top padding) before it.
     val start = info.viewportStartOffset
@@ -49,15 +61,24 @@ internal fun shelfPivotDistance(info: LazyListLayoutInfo, offset: Float, size: F
         center >= top && center < top + item.size
     } ?: return null
     if (item.size > containerSize) return null
-    return (item.offset - start).toFloat()
+    val top = (item.offset - start).toFloat()
+    if (!pivots(item.key)) {
+        val bottom = top + item.size
+        return when {
+            top < 0f -> top
+            bottom > containerSize -> bottom - containerSize
+            else -> 0f
+        }
+    }
+    return top
 }
 
 /** Provides the shelf pivot for a vertical list of shelves; see [ShelfPivotSpec]. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ShelfPivot(list: LazyListState, content: @Composable () -> Unit) {
+internal fun ShelfPivot(list: LazyListState, pivots: (Any) -> Boolean = { true }, content: @Composable () -> Unit) {
     val platform = LocalBringIntoViewSpec.current
-    val spec = remember(list, platform) { ShelfPivotSpec(list, platform) }
+    val spec = remember(list, platform) { ShelfPivotSpec(list, platform, pivots) }
     CompositionLocalProvider(LocalShelfRowBringIntoView provides platform, LocalBringIntoViewSpec provides spec, content = content)
 }
 

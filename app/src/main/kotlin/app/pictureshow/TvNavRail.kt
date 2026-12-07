@@ -185,6 +185,9 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                                 }
                             ) { RailItem(entry, labelAlpha) }
                         }
+                        // Room under the last entry so the furthest scroll also starts on an entry's top edge.
+                        val tail = railTailSpace(placed.values, viewport)
+                        if (tail > 0) Spacer(Modifier.height(with(LocalDensity.current) { tail.toDp() }))
                     }
                 }
             }
@@ -214,6 +217,19 @@ internal fun railScrollTarget(item: IntRange, current: Int, viewport: Int, gap: 
     }
 }
 
+/**
+ * Extra space after the last entry so the strip's furthest scroll ([viewport] tall) lands on an entry's top edge rather
+ * than wherever the content happens to end, which would leave the top entry cut in half under the account.
+ */
+internal fun railTailSpace(items: Collection<IntRange>, viewport: Int): Int {
+    if (items.isEmpty() || viewport <= 0) return 0
+    val end = items.maxOf { it.last + 1 }
+    val need = end - viewport
+    if (need <= 0) return 0
+    val top = items.map { it.first }.filter { it >= need }.minOrNull() ?: return 0
+    return top - need
+}
+
 /** Focus moves inside the rail scroll by whole entries ([railScrollTarget]) instead of the TV pivot's third-of-the-way. */
 private class RailScrollSpec(private val scroll: ScrollState, private val placed: Map<String, IntRange>, private val gap: Int) :
     BringIntoViewSpec {
@@ -225,13 +241,20 @@ private class RailScrollSpec(private val scroll: ScrollState, private val placed
     }
 }
 
-/** A 16 dp fade at the strip's top while entries sit above it, so they slide under the pinned account softly. */
+/**
+ * A 16 dp fade at the strip's top while entries sit above it, so they slide under the pinned account softly, and the
+ * same at the bottom while more entries wait below, so the last visible one reads as "more" rather than as cut.
+ */
 private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
+        val fade = RailTopFade.toPx()
         if (scroll.value > 0) {
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = fade), blendMode = BlendMode.DstIn)
+        }
+        if (scroll.canScrollForward) {
             drawRect(
-                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = RailTopFade.toPx()),
+                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fade, endY = size.height),
                 blendMode = BlendMode.DstIn
             )
         }

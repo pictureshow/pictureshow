@@ -76,7 +76,7 @@ fun detailPlaysAgain(item: MediaItem, finished: Boolean): Boolean = finished && 
 /**
  * CAT-06b: the TV Detail primary pill. A Season page's header already names the episode it plays, so its pill says
  * only the verb and the time left ("Resume · 6m left", "Play"); a Series page names the episode and adds the time left
- * when it is in progress ("Resume S3 E6 · Fiona · 6m left"). Every other page reads [detailPlayLabel].
+ * when it is in progress, ahead of the episode's name ("Resume S3 E6 · 6m left · Fiona"). Every other page reads [detailPlayLabel].
  */
 fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
     val base = detailPlayLabel(item, playItem, finished)
@@ -84,7 +84,12 @@ fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean 
     val left = resumeProgress(playItem)?.remaining
     return when (item.type) {
         "Season" -> listOfNotNull(if (playItem.userData.playbackPositionTicks > 0) "Resume" else "Play", left).joinToString(" · ")
-        "Series" -> listOfNotNull(base, left).joinToString(" · ")
+        // The time left goes right after the episode code: the episode's name is the part a narrow pill cuts.
+        "Series" -> if (left == null) {
+            base
+        } else {
+            listOf(base.substringBefore(" · "), left, base.substringAfter(" · ", "")).filter { it.isNotEmpty() }.joinToString(" · ")
+        }
         else -> base
     }
 }

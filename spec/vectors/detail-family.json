@@ -422,7 +422,7 @@
           "RunTimeTicks": 6600000000, "UserData": { "PlaybackPositionTicks": 3000000000 }
         }
       },
-      "expected": "Resume S3 E6 · Fiona · 6m left"
+      "expected": "Resume S3 E6 · 6m left · Fiona"
     },
     {
       "id": "primary-label-series-unstarted-names-episode",

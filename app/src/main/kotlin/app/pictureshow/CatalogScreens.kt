@@ -658,7 +658,7 @@ fun CatalogHome(
     }
     val reveal = Modifier.revealFocusAfterFontChange(list)
     val (listEnd, listEndPadding) = rememberShelfListEnd()
-    ShelfPivot(list) {
+    ShelfPivot(list, pivots = { it != "profile" }) {
         CatalogLoadingFocus(returning && !restored) {
             initialNavigation = true
             restored = true
