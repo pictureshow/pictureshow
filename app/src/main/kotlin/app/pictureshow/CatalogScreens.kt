@@ -421,6 +421,8 @@ fun CatalogHome(
     val savedRow = selectedRow
     val savedItem = selectedItem
     val savedRowIndex = selectedRowIndex
+    // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
+    val headerShown = state.loading || state.error != null || onWatchDownloads != null
     suspend fun focusRow(
         rowIndex: Int,
         selections: Map<String, String> = rowSelections,
@@ -432,8 +434,9 @@ fun CatalogHome(
             ?: (positions[row.key] ?: 0).coerceIn(0, row.items.lastIndex)
         val horizontal = rowStates.getValue(row.key)
         if (rowIndex == 0) {
-            // The header belongs with the first shelf, including when returning from a lower shelf.
-            list.jumpTo(0)
+            // A shown header belongs with the first shelf, including when returning from a lower shelf; an empty one
+            // isn't jumped to only for the pivot to scroll it away again (review-f1 #11).
+            list.jumpTo(if (headerShown) 0 else 1)
         } else if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex + 1 }) {
             list.jumpTo(rowIndex + 1)
         }
@@ -457,8 +460,8 @@ fun CatalogHome(
         if (focused) select(rowIndex, itemIndex)
         return focused
     }
-    suspend fun focusAction(key: String, index: Int, requester: FocusRequester): Boolean {
-        list.jumpTo(index)
+    suspend fun focusAction(key: String, index: Int, requester: FocusRequester, jump: Boolean = true): Boolean {
+        if (jump) list.jumpTo(index)
         return withTimeoutOrNull(1_500) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
             while (true) {
@@ -467,17 +470,31 @@ fun CatalogHome(
             }
         } == true
     }
+    // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it (jumping to the footer
+    // itself left the last shelf cut in half above it). When the last shelf fills the screen (large type, a short
+    // screen) the footer would stay below it, so it comes up from the bottom edge instead (review-f1 #3).
+    suspend fun focusFooter(requester: FocusRequester): Boolean {
+        if (rows.isEmpty()) return focusAction("profile", 1, requester)
+        list.jumpTo(rows.size)
+        withFrameNanos { }
+        if (list.layoutInfo.visibleItemsInfo.none { it.key == "profile" }) {
+            list.jumpTo(rows.size + 1)
+            withFrameNanos { }
+            val info = list.layoutInfo
+            info.visibleItemsInfo.firstOrNull { it.key == "profile" }?.let { footer ->
+                val room = info.viewportEndOffset - info.afterContentPadding - footer.offset - footer.size
+                if (room > 0) list.scrollBy(-room.toFloat())
+            }
+        }
+        return focusAction("profile", rows.size + 1, requester, jump = false)
+    }
     fun moveRow(index: Int) {
         movement?.cancel()
         movement = scope.launch {
             when {
                 index in rows.indices -> focusRow(index)
 
-                index >= rows.size -> {
-                    // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it
-                    // (jumping to the footer itself left the last shelf cut in half above it).
-                    focusAction("profile", if (rows.isEmpty()) rows.size + 1 else rows.size, profile)
-                }
+                index >= rows.size -> focusFooter(profile)
 
                 else -> {
                     focusAction("header", 0, search)
@@ -660,7 +677,8 @@ fun CatalogHome(
     }
     val reveal = Modifier.revealFocusAfterFontChange(list)
     val (listEnd, listEndPadding) = rememberShelfListEnd()
-    ShelfPivot(list, pivots = { it != "profile" }) {
+    // While the header shows a message, the first shelf sits under it rather than pivoting it off the top (review-f1 #11).
+    ShelfPivot(list, pivots = { it != "profile" && !(headerShown && it == rows.firstOrNull()?.key) }) {
         CatalogLoadingFocus(returning && !restored) {
             initialNavigation = true
             restored = true
@@ -916,7 +934,7 @@ fun CatalogHome(
                     if (opener == "account") {
                         focusAction("header", 0, accountFocus)
                     } else {
-                        focusAction("profile", rows.size + 1, signOutFocus)
+                        focusFooter(signOutFocus)
                     }
                 }
             },
@@ -976,7 +994,7 @@ fun CatalogHome(
                 }
 
                 restoreAction == "profile" -> {
-                    if (!initialNavigation) focusAction("profile", rows.size + 1, profile) else false
+                    if (!initialNavigation) focusFooter(profile) else false
                 }
 
                 rows.isNotEmpty() -> {
@@ -988,7 +1006,7 @@ fun CatalogHome(
 
                 state.error != null -> focusAction("header", 0, retry)
 
-                else -> focusAction("profile", rows.size + 1, profile)
+                else -> focusFooter(profile)
             }
             restored = focused
             if (!focused && !initialNavigation) {
@@ -1010,7 +1028,7 @@ fun CatalogHome(
             if (rows.isNotEmpty()) {
                 focusRow(savedRowIndex.coerceAtMost(rows.lastIndex), savedRowSelections, savedRowPositions)
             } else {
-                focusAction("profile", rows.size + 1, profile)
+                focusFooter(profile)
             }
         }
     }
@@ -3100,10 +3118,14 @@ fun CatalogDetail(
                                         headerItem.seriesName.takeUnless { logoShown },
                                         app.pictureshow.core.episodeCode(headerItem)
                                     ).joinToString(" · ")
-                                    if (shown.isNotEmpty()) {
+                                    // A logo arriving never takes the line away: the page below would jump up, and readers would
+                                    // lose the show's name (the logo is silent). The line keeps its place, unseen (review-f1 #12).
+                                    if (spoken.isNotEmpty()) {
                                         Text(
-                                            shown,
-                                            modifier = arrivalMetadataSemantics.semantics { contentDescription = spoken }
+                                            shown.ifEmpty { spoken },
+                                            modifier = arrivalMetadataSemantics.alpha(if (shown.isEmpty()) 0f else 1f)
+                                                .semantics { contentDescription = spoken }
+                                                .testTag("detail:episode-show")
                                         )
                                     }
                                 }
@@ -3267,7 +3289,10 @@ fun CatalogDetail(
                                             ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
                                         onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
-                                        onShuffle = onShuffle?.takeIf { item.type == "Series" && !item.isMissing }
+                                        onShuffle = onShuffle?.takeIf {
+                                            // Not offered for a show with nothing to play (review-f1 #8).
+                                            item.type == "Series" && !item.isMissing && !item.isEmptyContainer && playItem != null
+                                        }
                                     ) {
                                         if (trackSelection) selectedSection = "header"
                                     }
@@ -4078,7 +4103,9 @@ private fun DetailActions(
                         role = Role.Button
                     }
                     val currentState = when (target) {
-                        "primary" -> resumeBar?.remaining
+                        // A Season or Series pill already shows the time left in its text (CAT-05d); saying it again,
+                        // to the second, read two different times back to back (review-f1 #10).
+                        "primary" -> resumeBar?.remaining?.takeUnless { labels["primary"].orEmpty().endsWith(" left") }
                         "played" -> if (item.isWatched) "Watched" else "Unwatched"
                         "favorite" -> if (item.userData.isFavorite) "Favorite" else "Not favorite"
                         else -> null

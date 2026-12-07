@@ -32,6 +32,20 @@
       "note": "ACCESS-01: a playlist's server Primary is its generated collage of every entry, including ones this viewer may not see; the card is composed from the viewer's own read instead."
     },
     {
+      "id": "playlist-collage-withheld-entries-give-no-tile",
+      "operation": "playlist-collage",
+      "input": {
+        "item": { "Id": "pl", "Type": "Playlist" },
+        "children": [
+          { "Id": "inner", "Type": "Playlist", "ImageTags": { "Primary": "it" } },
+          { "Id": "f", "Type": "Folder", "ImageTags": { "Primary": "ft" } },
+          { "Id": "m1", "Type": "Movie", "ImageTags": { "Primary": "mt1" } }
+        ]
+      },
+      "expected": { "needsCollage": true, "tiles": ["m1/Primary/mt1"] },
+      "note": "ACCESS-01 applies inside the collage too: a nested playlist's or folder's server picture is built from entries this viewer may not see."
+    },
+    {
       "id": "playlist-collage-only-playlists",
       "operation": "playlist-collage",
       "input": { "item": { "Id": "b", "Type": "BoxSet" }, "children": [] },

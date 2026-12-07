@@ -5,12 +5,23 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,5 +48,53 @@ class TvNavRailTest {
         compose.onNodeWithTag("rail:settings").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithTag("rail:settings").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("rail:account").assertIsDisplayed()
+    }
+
+    private fun railEntries(libraries: Int, live: Boolean) = buildList {
+        add(RailEntry("account", "Viewer", null, "rail:account", {}, avatar = "V"))
+        add(RailEntry("search", "Search", null, "rail:search", {}))
+        add(RailEntry("home", "Home", null, "rail:home", {}))
+        repeat(libraries) { add(RailEntry("library$it", "Library $it", null, "rail:library$it", {}, groupStart = it == 0)) }
+        if (live) add(RailEntry("live-tv", "Live TV", null, "rail:live-tv", {}))
+        add(RailEntry("settings", "Settings", null, "rail:settings", {}, groupStart = true))
+    }
+
+    /** review-f1 #1: entries arriving above the focused one (libraries loading) leave focus on the same entry. */
+    @Test fun focusStaysOnItsEntryWhenLibrariesArriveAbove() {
+        var entries by mutableStateOf(railEntries(libraries = 0, live = true))
+        compose.setContent { PictureshowTheme { TvNavRail(entries, onExit = {}) } }
+        compose.onNodeWithTag("rail:settings").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("rail:settings").assertIsFocused()
+        entries = railEntries(libraries = 4, live = true)
+        compose.waitForIdle()
+        compose.onNodeWithTag("rail:settings").assertIsFocused().assertIsDisplayed()
+        // Live TV leaving (no tuners) moves nothing either.
+        entries = railEntries(libraries = 4, live = false)
+        compose.waitForIdle()
+        compose.onNodeWithTag("rail:settings").assertIsFocused().assertIsDisplayed()
+    }
+
+    /** review-f1 #4: reopening the rail on the account never scrolls the strip back to an entry left before. */
+    @Test fun reopeningOnTheAccountKeepsTheStripAtTheTop() {
+        val entries = railEntries(libraries = 16, live = false)
+        compose.setContent {
+            PictureshowTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.align(Alignment.CenterEnd).size(40.dp).focusable().testTag("content"))
+                    TvNavRail(entries, onExit = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("rail:settings").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("rail:settings").assertIsFocused()
+        compose.onNodeWithTag("content").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("content").assertIsFocused()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("rail:account").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNodeWithTag("rail:account").assertIsFocused()
+        compose.onNodeWithTag("rail:search").assertIsDisplayed()
+        compose.onNodeWithTag("rail:home").assertIsDisplayed()
     }
 }

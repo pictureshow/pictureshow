@@ -526,6 +526,9 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
                     // AUTH-10: the card stays as "Signed out · Sign in again"; only Remove forgets it.
                     SignOutFocus.key = account.key
                     accounts.signOutKeepingAccount(account.key)
+                    // What this viewer was allowed to see is not kept past sign-out.
+                    PlaylistCollageCache.forgetAccount(account.key)
+                    LiveTvOfferCache.clear(account.key)
                     mutableState.update { it.copy(busy = false, finished = true) }
                     // Capture queued credentials before forgetting them, just as account removal does.
                     (listOf(account) + retired).filter { it.accessToken.isNotBlank() }.forEach { credential ->

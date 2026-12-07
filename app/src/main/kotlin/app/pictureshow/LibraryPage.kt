@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -80,6 +81,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -198,9 +200,14 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
 
     fun retry() = load(silent = false)
 
+    /** True once a load has published every row; until then a refresh keeps streaming rows as they arrive. */
+    private var settled = false
+
     private fun load(silent: Boolean = false) {
         job?.cancel()
-        val progressive = !silent || state.value.rows.isEmpty()
+        // A refresh during the first load (a watch-state change while rows are still arriving) keeps showing rows as they
+        // come, rather than holding the page at the rows it had until every read finishes (review-f1 #5).
+        val progressive = !silent || state.value.rows.isEmpty() || !settled
         if (progressive) {
             mutableState.update { it.copy(loading = it.rows.isEmpty(), error = null) }
         }
@@ -241,7 +248,6 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                             }
                         )
                     }
-                    historyDeferred.start()
                     add(
                         async {
                             if (isTv) {
@@ -290,6 +296,8 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                             }
                         }
                     )
+                    // Everything the first screen shows has been asked for; the history reads go now.
+                    historyDeferred.start()
                     add(
                         async {
                             val history = historyDeferred.await()
@@ -406,11 +414,12 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                     return out
                 }
 
-                if (progressive && state.value.rows.isEmpty()) {
+                if (progressive && (state.value.rows.isEmpty() || !settled)) {
                     var remaining = slots.filterNot { it.isCompleted }
                     while (remaining.isNotEmpty()) {
                         val shown = readyPrefix()
-                        if (shown.isNotEmpty() && shown != state.value.rows) {
+                        // Never fewer rows than already shown: a restarted load fills back in under them.
+                        if (shown.isNotEmpty() && shown != state.value.rows && shown.size >= state.value.rows.size) {
                             mutableState.update { it.copy(rows = shown, loading = false, error = null) }
                         }
                         select<Unit> { remaining.forEach { slot -> slot.onAwait { } } }
@@ -423,6 +432,7 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                     .flatMap { it.value }
                     .filter { it.items.isNotEmpty() }
                 val failure = results.filterIsInstance<ClientResult.Failure>().firstOrNull()?.error?.message
+                settled = true
                 mutableState.update { current ->
                     current.copy(
                         rows = if (built.isNotEmpty() || failure == null) built else current.rows,
@@ -624,7 +634,7 @@ private val LibraryTabBarReserve = 64.dp
 
 /** Hero + horizontal shelves for the Movies / TV Shows Recommended tab (View 04). */
 @Composable
-private fun RecommendedLibraryContent(
+internal fun RecommendedLibraryContent(
     account: Account,
     library: MediaItem,
     state: RecommendedLibraryState,
@@ -654,6 +664,29 @@ private fun RecommendedLibraryContent(
     val compactHero = LocalDensity.current.fontScale > 1.15f
     val list = rememberLazyListState()
     val (listEnd, listEndPadding) = rememberShelfListEnd()
+    // The card the viewer is on. When a refresh takes it away (a finished film leaves Continue watching), focus goes to
+    // the card now in its place rather than falling out of the page (review-f1 #9).
+    var focusedCard by remember { mutableStateOf<RecommendedFocus?>(null) }
+    var recoverTo by remember { mutableStateOf<String?>(null) }
+    val recover = remember { FocusRequester() }
+    LaunchedEffect(tabBarHasFocus) { if (tabBarHasFocus) focusedCard = null }
+    LaunchedEffect(state.rows) {
+        val lost = focusedCard ?: return@LaunchedEffect
+        if (tabBarHasFocus || state.rows.isEmpty()) return@LaunchedEffect
+        if (state.rows.any { row -> row.key == lost.row && row.items.any { it.id == lost.item } }) return@LaunchedEffect
+        val rowIndex = state.rows.indexOfFirst { it.key == lost.row }.takeIf { it >= 0 } ?: lost.rowIndex.coerceAtMost(state.rows.lastIndex)
+        val row = state.rows[rowIndex]
+        val itemIndex = if (row.key == lost.row) lost.itemIndex.coerceAtMost(row.items.lastIndex) else 0
+        recoverTo = "${row.key}/${row.items[itemIndex].id}"
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
+        withTimeoutOrNull(1_000) {
+            while (true) {
+                withFrameNanos { }
+                if (runCatching { recover.requestFocus() }.getOrDefault(false)) break
+            }
+        }
+        recoverTo = null
+    }
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("library:recommended")) {
         if (heroShown != null) {
             HeroBackdrop(
@@ -731,8 +764,16 @@ private fun RecommendedLibraryContent(
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                             val isFirst = rowIndex == 0 && itemIndex == 0
                                             val cardModifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
+                                                .then(
+                                                    if (recoverTo == "${row.key}/${item.id}") Modifier.focusRequester(recover) else Modifier
+                                                )
                                                 .testTag("recommended:${row.key}:${item.id}")
-                                                .onFocusChanged { if (it.isFocused) heroCandidate = row.heroItems[item.id] ?: item }
+                                                .onFocusChanged {
+                                                    if (it.isFocused) {
+                                                        heroCandidate = row.heroItems[item.id] ?: item
+                                                        focusedCard = RecommendedFocus(row.key, item.id, rowIndex, itemIndex)
+                                                    }
+                                                }
                                                 .onPreviewKeyEvent {
                                                     if (rowIndex == 0 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
                                                         onUpToTabs()
@@ -804,3 +845,6 @@ private fun LibraryGrid(
         BrowseClockOverlay(scrim = false)
     }
 }
+
+/** Where focus was on Recommended, so a refresh that removes that card can put focus back nearby. */
+private data class RecommendedFocus(val row: String, val item: String, val rowIndex: Int, val itemIndex: Int)

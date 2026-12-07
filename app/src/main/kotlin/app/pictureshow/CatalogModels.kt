@@ -917,8 +917,11 @@ class CatalogDetailViewModel(
 
     private var shuffleJob: Job? = null
 
-    /** CAT-05: Shuffle on a Series page; a random playable episode of the series, handed to [onReady]. */
-    fun shufflePlay(onReady: (MediaItem) -> Unit) {
+    /**
+     * CAT-05: Shuffle on a Series page; a random playable episode of the series, handed to [onReady]. When the read fails
+     * or finds nothing playable, [onNothing] gets what to tell the viewer (review-f1 #8), instead of the button doing nothing.
+     */
+    fun shufflePlay(onReady: (MediaItem) -> Unit, onNothing: (String) -> Unit = {}) {
         shuffleJob?.cancel()
         shuffleJob = viewModelScope.launch {
             val result = session.call(account) {
@@ -935,9 +938,13 @@ class CatalogDetailViewModel(
                     )
                 )
             }
-            (result as? ClientResult.Success)?.value?.items
-                ?.firstOrNull { !it.isFolder && !it.isMissing && it.locationType != "Virtual" }
-                ?.let(onReady)
+            when (result) {
+                is ClientResult.Failure -> onNothing(SHUFFLE_FAILED)
+                is ClientResult.Success -> result.value.items
+                    .firstOrNull { !it.isFolder && !it.isMissing && it.locationType != "Virtual" }
+                    ?.let(onReady)
+                    ?: onNothing(SHUFFLE_NOTHING)
+            }
         }
     }
 
@@ -1260,3 +1267,6 @@ class CatalogDetailViewModel(
         }
     }
 }
+
+internal const val SHUFFLE_NOTHING = "No episodes of this show are ready to play."
+internal const val SHUFFLE_FAILED = "Couldn't reach the server to shuffle. Try again."

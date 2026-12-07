@@ -43,8 +43,10 @@ internal class ShelfPivotSpec(
 
 /**
  * The scroll that puts the list item containing the focused rect ([offset], [size], relative to the viewport) at the
- * top of the viewport, or null when no laid-out item holds it or the item is taller than the viewport (the platform
- * pivot then decides).
+ * top of the viewport, or null when no laid-out item holds it or the focused rect itself is taller than the viewport
+ * (the platform pivot then decides). A shelf a little taller than the viewport (large type, a short screen) still
+ * starts at the top, heading first, unless that would put the focused card's bottom off screen; then the card's
+ * bottom meets the viewport's and as much of the heading shows as fits (review-f1 #11).
  */
 internal fun shelfPivotDistance(
     info: LazyListLayoutInfo,
@@ -60,8 +62,13 @@ internal fun shelfPivotDistance(
         val top = (item.offset - start).toFloat()
         center >= top && center < top + item.size
     } ?: return null
-    if (item.size > containerSize) return null
+    if (size > containerSize) return null
     val top = (item.offset - start).toFloat()
+    if (item.size > containerSize && pivots(item.key)) {
+        val cardBottom = offset + size
+        return if (cardBottom - top <= containerSize) top else cardBottom - containerSize
+    }
+    if (item.size > containerSize) return null
     if (!pivots(item.key)) {
         val bottom = top + item.size
         return when {

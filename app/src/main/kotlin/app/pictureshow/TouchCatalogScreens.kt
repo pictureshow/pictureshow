@@ -1262,7 +1262,19 @@ internal fun TouchCatalogArtwork(
     wide: Boolean,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop
-) = app.pictureshow.ui.CatalogArtwork(item, account, wide, modifier, contentScale)
+) {
+    if (!app.pictureshow.core.playlistNeedsCollage(item)) {
+        app.pictureshow.ui.CatalogArtwork(item, account, wide, modifier, contentScale)
+        return
+    }
+    // BROWSE-09 on the phone too (review-f1 #7): a playlist's card is drawn from its first entries, over the neutral surface.
+    BoxWithConstraints(modifier) {
+        app.pictureshow.ui.CatalogArtwork(item, account, wide, Modifier.matchParentSize(), contentScale)
+        val collage = rememberPlaylistCollage(item, account)
+        val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
+        if (collage.isNotEmpty()) PlaylistCollage(collage, account, pixels, Modifier.matchParentSize())
+    }
+}
 
 @Composable
 internal fun TouchCatalogHeading(title: String, modifier: Modifier = Modifier, section: Boolean = false) =

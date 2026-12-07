@@ -38,7 +38,8 @@ class ShellVectorsTest {
                     app.pictureshow.core.livetv.liveTvOffered(
                         input["info"]?.takeUnless { it is JsonNull }?.let {
                             Json { ignoreUnknownKeys = true }.decodeFromJsonElement<app.pictureshow.core.livetv.LiveInfo>(it)
-                        }
+                        },
+                        input["userId"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
                     )
                 )
                 else -> error("Unhandled operation $operation in $id")

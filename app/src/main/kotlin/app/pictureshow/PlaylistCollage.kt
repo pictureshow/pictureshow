@@ -23,16 +23,41 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ImageRef
 import app.pictureshow.core.MediaItem
-import app.pictureshow.core.PLAYLIST_COLLAGE_READ
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.music.MusicService
-import app.pictureshow.core.music.musicPlaylistItemsRequest
 import app.pictureshow.core.playlistCollage
+import app.pictureshow.core.playlistCollageRequest
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.koin.compose.getKoin
 
-/** Collage art per account and playlist, so a grid scrolled back into view does not ask the server again. */
-private val collageCache = LruCache<String, List<ImageRef>>(64)
+/**
+ * Collage art per account and playlist, so a grid scrolled back into view does not ask the server again. A playlist edit
+ * forgets that playlist and sign-out forgets the account (review-f1 #6).
+ */
+internal object PlaylistCollageCache {
+    private val art = LruCache<String, List<ImageRef>>(64)
+
+    private fun key(account: String, playlist: String) = "$account/$playlist"
+
+    fun get(account: String, playlist: String): List<ImageRef>? = art.get(key(account, playlist))
+
+    fun put(account: String, playlist: String, refs: List<ImageRef>) {
+        art.put(key(account, playlist), refs)
+    }
+
+    fun forget(account: String, playlist: String) {
+        art.remove(key(account, playlist))
+    }
+
+    fun forgetAccount(account: String) {
+        art.snapshot().keys.filter { it.startsWith("$account/") }.forEach(art::remove)
+    }
+}
+
+/** A grid of playlists asks for at most this many collages at once, so a fast scroll can't stack up reads. */
+private val collageReads = Semaphore(4)
 
 /**
  * BROWSE-09: the pictures a playlist's card is drawn from, read once (as this viewer) from its first entries in playlist
@@ -40,15 +65,14 @@ private val collageCache = LruCache<String, List<ImageRef>>(64)
  */
 @Composable
 internal fun rememberPlaylistCollage(item: MediaItem, account: Account): List<ImageRef> {
-    val key = "${account.key}/${item.id}"
     val koin = getKoin()
     val music = remember(koin) { koin.getOrNull<MusicService>() }
-    val refs by produceState(collageCache.get(key) ?: emptyList(), key, music) {
-        if (collageCache.get(key) != null || music == null) return@produceState
-        val answer = music.music(account, musicPlaylistItemsRequest(item.id, 0, PLAYLIST_COLLAGE_READ))
+    val refs by produceState(PlaylistCollageCache.get(account.key, item.id) ?: emptyList(), account.key, item.id, music) {
+        if (PlaylistCollageCache.get(account.key, item.id) != null || music == null) return@produceState
+        val answer = collageReads.withPermit { music.music(account, playlistCollageRequest(item.id)) }
         val page = (answer as? ClientResult.Success)?.value ?: return@produceState
         val art = playlistCollage(page.items)
-        collageCache.put(key, art)
+        PlaylistCollageCache.put(account.key, item.id, art)
         value = art
     }
     return refs
@@ -62,6 +86,7 @@ internal fun rememberPlaylistCollage(item: MediaItem, account: Account): List<Im
 internal fun PlaylistCollage(refs: List<ImageRef>, account: Account, pixels: Int, modifier: Modifier = Modifier) {
     @Composable
     fun Tile(ref: ImageRef, width: Int, tileModifier: Modifier) {
+        // [width] is the tile's longer side: a crop-filled tile needs that many pixels across whichever way it runs.
         var loaded by remember(ref) { mutableStateOf(false) }
         val shown by androidx.compose.animation.core.animateFloatAsState(
             if (loaded) 1f else 0f,
@@ -83,11 +108,12 @@ internal fun PlaylistCollage(refs: List<ImageRef>, account: Account, pixels: Int
             0 -> Unit
             1 -> Tile(refs[0], pixels, Modifier.fillMaxSize())
             2 -> Row(Modifier.fillMaxSize()) {
-                Tile(refs[0], half, Modifier.weight(1f).fillMaxHeight())
-                Tile(refs[1], half, Modifier.weight(1f).fillMaxHeight())
+                Tile(refs[0], pixels, Modifier.weight(1f).fillMaxHeight())
+                Tile(refs[1], pixels, Modifier.weight(1f).fillMaxHeight())
             }
             3 -> Row(Modifier.fillMaxSize()) {
-                Tile(refs[0], half, Modifier.weight(1f).fillMaxHeight())
+                // The tall tile is half the card wide and the card's full height (review-f1 #7).
+                Tile(refs[0], pixels, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Tile(refs[1], half, Modifier.weight(1f).fillMaxWidth())
                     Tile(refs[2], half, Modifier.weight(1f).fillMaxWidth())

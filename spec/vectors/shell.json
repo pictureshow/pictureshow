@@ -37,6 +37,31 @@
       "expected": false
     },
     {
+      "id": "live-tv-offered.hidden-for-a-viewer-the-server-does-not-enable",
+      "operation": "live-tv-offered",
+      "input": {
+        "info": { "Services": [{ "Name": "Emby", "Status": "Ok", "Tuners": ["hdhomerun-1"] }], "IsEnabled": true, "EnabledUsers": ["aaaa1111bbbb2222cccc3333dddd4444"] },
+        "userId": "ffff1111bbbb2222cccc3333dddd4444"
+      },
+      "expected": false,
+      "note": "Jellyfin lists only users with Live TV access on a server with a tuner host; anyone else would only reach a denial."
+    },
+    {
+      "id": "live-tv-offered.shown-for-an-enabled-viewer-whatever-the-id-format",
+      "operation": "live-tv-offered",
+      "input": {
+        "info": { "Services": [{ "Name": "Emby", "Status": "Ok", "Tuners": ["hdhomerun-1"] }], "IsEnabled": true, "EnabledUsers": ["aaaa1111bbbb2222cccc3333dddd4444"] },
+        "userId": "AAAA1111-BBBB-2222-CCCC-3333DDDD4444"
+      },
+      "expected": true
+    },
+    {
+      "id": "live-tv-offered.hidden-when-there-is-no-service",
+      "operation": "live-tv-offered",
+      "input": { "info": { "Services": [], "IsEnabled": true } },
+      "expected": false
+    },
+    {
       "id": "live-tv-offered.kept-while-unknown",
       "operation": "live-tv-offered",
       "input": { "info": null },

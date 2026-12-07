@@ -179,6 +179,47 @@ class PersonalDiscoveryViewModelTest {
         assertEquals("Person", vm.state.value.rows.first { it.key == "rec:people" }.items.single().type)
     }
 
+    /** review-f1 #5: a refresh while the first load is still arriving keeps streaming rows instead of freezing the page. */
+    @Test fun aRefreshDuringTheFirstLoadKeepsShowingRowsAsTheyArrive() = runTest(dispatcher) {
+        val moviesLib = MediaItem("lib-m", "Movies", "CollectionFolder", collectionType = "movies")
+        val resumed = MediaItem("m-res", "2046", "Movie", genres = listOf("Drama"))
+        val added = MediaItem("m-add", "Happy Together", "Movie")
+        val holdRecs = CompletableDeferred<Unit>()
+        val holdRated = CompletableDeferred<Unit>()
+        val fake = CatalogModelsTest.FakeCatalog()
+        val service = object : CatalogService by fake {
+            override suspend fun libraryResume(account: Account, parentId: String) = ClientResult.Success(ItemPage(listOf(resumed)))
+
+            override suspend fun movieRecommendations(
+                account: Account,
+                parentId: String,
+                categoryLimit: Int,
+                itemLimit: Int
+            ): ClientResult<List<MovieRecommendation>> {
+                holdRecs.await()
+                return ClientResult.Success(emptyList())
+            }
+
+            override suspend fun items(account: Account, query: BrowseQuery): ClientResult<ItemPage> {
+                if (query.sortBy == "CommunityRating") holdRated.await()
+                return ClientResult.Success(ItemPage(listOf(added)))
+            }
+        }
+        val session = CatalogSession(service, AccountStore(NoPersistence))
+        val vm = RecommendedLibraryViewModel(account, moviesLib, session).also { store.put("rec-refresh", it) }
+        runCurrent()
+        assertEquals(listOf("rec:resume"), vm.state.value.rows.map { it.key })
+        // The page comes back to the front (a resume after the first) while the first load is still arriving.
+        vm.resumed()
+        vm.resumed()
+        holdRecs.complete(Unit)
+        runCurrent()
+        assertTrue("rec:added" in vm.state.value.rows.map { it.key }, "refresh streams: ${vm.state.value.rows.map { it.key }}")
+        holdRated.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("rec:rated" in vm.state.value.rows.map { it.key })
+    }
+
     @Test fun tvRecommendedShowsContinueThisSeriesAndBecauseYouWatched() = runTest(dispatcher) {
         val tvLib = MediaItem("lib-tv", "TV Shows", "CollectionFolder", collectionType = "tvshows")
         val ep = MediaItem("e1", "Ep 2", "Episode", seriesId = "s-jojo", seriesName = "JoJo")

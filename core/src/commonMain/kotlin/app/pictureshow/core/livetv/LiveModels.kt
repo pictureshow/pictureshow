@@ -59,20 +59,30 @@ data class LivePolicy(
 @Serializable
 data class LiveInfo(
     @SerialName("IsEnabled") val enabled: Boolean = false,
-    @SerialName("Services") val services: List<JsonObject> = emptyList()
+    @SerialName("Services") val services: List<JsonObject> = emptyList(),
+    /** The users the server itself would let watch Live TV: access allowed and a tuner configured (absent on old servers). */
+    @SerialName("EnabledUsers") val enabledUsers: List<String>? = null
 )
 
 /**
  * HOME-24: whether the TV rail offers Live TV. Hidden only when the server says it has nothing to tune: Live TV is
  * off, or every service lists its tuners and none has any. Jellyfin reports its built-in service as enabled with
  * `"Tuners": []` on a server with no tuner, so `IsEnabled` alone is not enough. An unknown answer (no reply yet, a
- * failed read, a service that doesn't list tuners) keeps it. Executed by `shell.json` (`live-tv-offered`).
+ * failed read, a service that doesn't list tuners) keeps it. When the server lists `EnabledUsers` (Jellyfin: users with
+ * Live TV access on a server with a tuner host), a viewer not in it is not offered Live TV, so a viewer without access
+ * never sees an entry that only opens a denial. Ids compare without dashes or case. Executed by `shell.json`
+ * (`live-tv-offered`).
  */
-fun liveTvOffered(info: LiveInfo?): Boolean {
+fun liveTvOffered(info: LiveInfo?, userId: String? = null): Boolean {
     if (info == null) return true
     if (!info.enabled) return false
+    val enabled = info.enabledUsers
+    if (enabled != null && userId != null) {
+        fun plain(id: String) = id.replace("-", "").lowercase()
+        if (enabled.none { plain(it) == plain(userId) }) return false
+    }
     val tuners = info.services.map { it["Tuners"] as? kotlinx.serialization.json.JsonArray }
-    return tuners.isEmpty() || tuners.any { it == null || it.isNotEmpty() }
+    return tuners.any { it == null || it.isNotEmpty() }
 }
 
 @Serializable

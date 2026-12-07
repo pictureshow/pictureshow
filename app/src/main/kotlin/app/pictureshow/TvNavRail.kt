@@ -31,8 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -156,7 +158,18 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                     }.focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                pinned.forEach { RailItem(it, labelAlpha) }
+                // Fast presses can leave several bring-into-view requests in flight, and the strip can settle between entry
+                // edges (seen on the emulator: Home half under the account with Downloads focused). Once a scroll that a
+                // focus move started stops, put the top edge back on an entry that keeps the focused one whole. The key is
+                // dropped when the rail closes or a pinned entry takes focus, so reopening on the account never scrolls
+                // the strip back to an entry left earlier (review-f1 #4).
+                var focusedKey by remember { mutableStateOf<String?>(null) }
+                var settlePending by remember { mutableStateOf(false) }
+                pinned.forEach { entry ->
+                    key(entry.key) {
+                        Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = null }) { RailItem(entry, labelAlpha) }
+                    }
+                }
                 val scroll = rememberScrollState()
                 val placed = remember { mutableStateMapOf<String, IntRange>() }
                 var viewport by remember { mutableIntStateOf(0) }
@@ -166,42 +179,58 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                 // keeps a half-scrolled list with icons cut under the account.
                 val selectedKey = scrolled.firstOrNull { it.selected }?.key
                 LaunchedEffect(expanded, selectedKey, viewport) {
+                    if (!expanded) {
+                        focusedKey = null
+                        settlePending = false
+                    }
                     if (!expanded && viewport > 0) {
                         val target = selectedKey?.let(placed::get)?.let { railScrollTarget(it, 0, viewport, gap, placed.values) } ?: 0
                         if (target != scroll.value) scroll.animateScrollTo(target)
                     }
                 }
-                // Fast presses can leave several bring-into-view requests in flight, and the strip can settle between entry
-                // edges (seen on the emulator: Home half under the account with Downloads focused). Once a scroll
-                // stops, put the top edge back on an entry that keeps the focused one whole.
-                var focusedKey by remember { mutableStateOf<String?>(null) }
+                // An entry that leaves the rail (Live TV once the server says no tuners, a library removed) takes its
+                // remembered focus with it, so the settle never aims at a place that no longer exists.
+                val keys = scrolled.map { it.key }.toSet()
+                LaunchedEffect(keys) { if (focusedKey != null && focusedKey !in keys) focusedKey = null }
                 LaunchedEffect(expanded, scroll, viewport) {
                     if (!expanded || viewport <= 0) return@LaunchedEffect
                     snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
-                        if (moving) return@collect
+                        // Only a scroll that a focus move started settles; a pointer or wheel scroll stays where it stops.
+                        if (moving || !settlePending) return@collect
+                        settlePending = false
                         val item = focusedKey?.let(placed::get) ?: return@collect
                         val target = railSettleTarget(item, scroll.value, viewport, gap, placed.values).coerceAtMost(scroll.maxValue)
                         if (target != scroll.value) scroll.animateScrollTo(target)
                     }
                 }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides wholeItems) {
+                    // Room under the last entry so the furthest scroll also starts on an entry's top edge. Padding, not a
+                    // spacer: a spacer would add one more RailGap and the furthest scroll would end that much past it.
+                    val tail = with(LocalDensity.current) { railTailSpace(placed.values, viewport).toDp() }
                     Column(
                         Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it.height }
-                            .railTopFade(scroll).verticalScroll(scroll),
+                            .railTopFade(scroll).verticalScroll(scroll).padding(bottom = tail),
                         verticalArrangement = Arrangement.spacedBy(RailGap)
                     ) {
                         scrolled.forEach { entry ->
-                            if (entry.groupStart) Spacer(Modifier.height(14.dp))
-                            Box(
-                                Modifier.onPlaced {
-                                    val top = it.positionInParent().y.toInt()
-                                    placed[entry.key] = top until top + it.size.height
-                                }.onFocusChanged { if (it.hasFocus) focusedKey = entry.key }
-                            ) { RailItem(entry, labelAlpha) }
+                            // Keyed by entry, so focus and place follow the entry, not its index, when libraries arrive
+                            // or Live TV leaves (review-f1 #1).
+                            key(entry.key) {
+                                if (entry.groupStart) Spacer(Modifier.height(14.dp))
+                                DisposableEffect(Unit) { onDispose { placed.remove(entry.key) } }
+                                Box(
+                                    Modifier.onPlaced {
+                                        val top = it.positionInParent().y.toInt()
+                                        placed[entry.key] = top until top + it.size.height
+                                    }.onFocusChanged {
+                                        if (it.hasFocus) {
+                                            focusedKey = entry.key
+                                            settlePending = true
+                                        }
+                                    }
+                                ) { RailItem(entry, labelAlpha) }
+                            }
                         }
-                        // Room under the last entry so the furthest scroll also starts on an entry's top edge.
-                        val tail = railTailSpace(placed.values, viewport)
-                        if (tail > 0) Spacer(Modifier.height(with(LocalDensity.current) { tail.toDp() }))
                     }
                 }
             }
@@ -274,7 +303,10 @@ private class RailScrollSpec(private val scroll: ScrollState, private val placed
  * same at the bottom while more entries wait below, so the last visible one reads as "more" rather than as cut.
  */
 private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    graphicsLayer {
+        // The fade needs an offscreen layer only while there is something to fade; a rail that fits draws straight.
+        compositingStrategy = if (scroll.value > 0 || scroll.canScrollForward) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }.drawWithContent {
         drawContent()
         val fade = RailTopFade.toPx()
         if (scroll.value > 0) {

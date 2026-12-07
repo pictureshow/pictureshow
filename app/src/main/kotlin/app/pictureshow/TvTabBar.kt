@@ -140,7 +140,10 @@ private val TabEdgeFade = 32.dp
 
 /** Masks [TabEdgeFade] at whichever end of a horizontal scroll has more content beyond it. */
 private fun Modifier.scrollEdgeFade(scroll: ScrollState): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    graphicsLayer {
+        // Offscreen only while an edge fades; tabs that fit draw without the extra layer.
+        compositingStrategy = if (scroll.canScrollForward || scroll.canScrollBackward) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }.drawWithContent {
         drawContent()
         val fade = TabEdgeFade.toPx().coerceAtMost(size.width / 2f)
         if (scroll.canScrollForward) {

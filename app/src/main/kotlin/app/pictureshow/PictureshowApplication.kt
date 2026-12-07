@@ -389,14 +389,18 @@ internal class PersistentIdentityService(
     override suspend fun renamePlaylist(account: Account, playlist: String, name: String) =
         playlistWrite(account) { it.renamePlaylist(account, playlist, name) }
 
+    // A playlist's card collage is drawn from its first entries, so any change to them redraws it (BROWSE-09).
     override suspend fun addToPlaylist(account: Account, playlist: String, items: List<String>) =
         playlistWrite(account) { it.addToPlaylist(account, playlist, items) }
+            .also { PlaylistCollageCache.forget(account.key, playlist) }
 
     override suspend fun removeFromPlaylist(account: Account, playlist: String, entries: List<String>) =
         playlistWrite(account) { it.removeFromPlaylist(account, playlist, entries) }
+            .also { PlaylistCollageCache.forget(account.key, playlist) }
 
     override suspend fun movePlaylistEntry(account: Account, playlist: String, entry: String, index: Int) =
         playlistWrite(account) { it.movePlaylistEntry(account, playlist, entry, index) }
+            .also { PlaylistCollageCache.forget(account.key, playlist) }
 
     override suspend fun probe(address: String) = call { it.probe(address) }
     override suspend fun publicUsers(server: Server) = call { it.publicUsers(server) }

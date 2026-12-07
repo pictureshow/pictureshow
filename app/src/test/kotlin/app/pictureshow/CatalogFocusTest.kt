@@ -654,4 +654,35 @@ class CatalogFocusTest {
         key(Key.DirectionUp)
         compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
     }
+
+    /** review-f1 #11: back up to the first shelf, a refresh error above it stays on screen. */
+    @Test
+    fun theRefreshErrorStaysAboveTheFirstShelfOnTheWayBackUp() {
+        compose.setContent { Harness(state = home.copy(error = "Couldn't refresh your home.")) }
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("home:nextup:film-0").assertIsFocused()
+        key(Key.DirectionDown)
+        key(Key.DirectionUp)
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
+        compose.onNodeWithText("Couldn't refresh your home.").assertIsDisplayed()
+    }
+
+    /** review-f1 #3: a poster shelf last on a short screen at large type fills the view; the footer still comes up. */
+    @Test
+    @Config(qualifiers = "w960dp-h360dp-land-xhdpi")
+    fun theFooterIsReachableWhenThePosterShelfLastFillsTheScreen() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            compose.setContent { Harness(state = home.copy(rows = home.rows.drop(2))) }
+            compose.onNodeWithTag("home:libraries:library").assertIsFocused()
+            key(Key.DirectionDown)
+            compose.onNodeWithTag("home:latest:library:film-0").assertIsFocused()
+            key(Key.DirectionDown)
+            compose.onNodeWithTag("home:switch-user").assertIsFocused().assertIsDisplayed()
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f)
+        }
+    }
 }

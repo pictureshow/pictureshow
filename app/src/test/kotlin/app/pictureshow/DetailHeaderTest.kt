@@ -180,6 +180,33 @@ class DetailHeaderTest {
         }
     }
 
+    /** review-f1 #12: a dated episode keeps its show line (and its spoken name) when the series logo arrives. */
+    @OptIn(coil3.annotation.DelicateCoilApi::class)
+    @Test
+    fun aDatedEpisodeKeepsItsShowLineWhenTheLogoLoads() {
+        val image = Bitmap.createBitmap(400, 100, Bitmap.Config.ARGB_8888)
+        val loader = ImageLoader.Builder(compose.activity).components {
+            add(Interceptor { chain -> SuccessResult(image.asImage(), chain.request) })
+        }.build()
+        SingletonImageLoader.setUnsafe(loader)
+        try {
+            val upload = MediaItem(
+                "upload", "An Invented Upload", "Episode",
+                seriesId = "channel", seriesName = "An Invented Channel",
+                parentLogoItemId = "channel", parentLogoImageTag = "logo"
+            )
+            show(CatalogDetailState(account, upload, loading = false))
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val line = compose.onNodeWithTag("detail:episode-show", useUnmergedTree = true).fetchSemanticsNode()
+            assertEquals(listOf("An Invented Channel"), line.config[SemanticsProperties.ContentDescription])
+        } finally {
+            SingletonImageLoader.reset()
+            loader.shutdown()
+            image.recycle()
+        }
+    }
+
     @Test
     fun seriesOpensAtHeaderPlaysNextUpAtResumeAndUpReturnsFromEveryRow() {
         var playedItem: MediaItem? = null

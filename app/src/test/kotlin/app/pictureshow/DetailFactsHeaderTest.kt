@@ -180,6 +180,38 @@ class DetailFactsHeaderTest {
         assertEquals("1h 5m left", play.config[SemanticsProperties.StateDescription])
     }
 
+    /** review-f1 #10: a Season pill that shows "7m left" is not read a second, second-accurate time left. */
+    @Test
+    fun seasonPillSaysItsTimeLeftOnce() {
+        val episode = MediaItem(
+            "ep", "An Invented Episode", "Episode",
+            seriesId = "series", seasonId = "season", indexNumber = 1, parentIndexNumber = 1,
+            runTimeTicks = 13_200_000_000,
+            mediaSources = listOf(source),
+            userData = ItemUserData(playbackPositionTicks = 9_120_000_000)
+        )
+        val season = MediaItem("season", "Season 1", "Season", seriesId = "series", seriesName = "An Invented Show")
+        shadowOf(compose.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        compose.setContent {
+            PictureshowTheme {
+                CatalogDetail(
+                    CatalogDetailState(account, season, loading = false, episodes = listOf(episode)),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    { _, _ -> }
+                )
+            }
+        }
+        compose.waitForIdle()
+        val play = compose.onNodeWithTag("detail:play").fetchSemanticsNode()
+        assertEquals(null, play.config.getOrElseNullable(SemanticsProperties.StateDescription) { null })
+        val pill = compose.onAllNodes(androidx.compose.ui.test.hasText("7m left", substring = true), useUnmergedTree = true)
+        assertTrue(pill.fetchSemanticsNodes().isNotEmpty(), "the pill shows the time left")
+    }
+
     private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTagCount(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 }

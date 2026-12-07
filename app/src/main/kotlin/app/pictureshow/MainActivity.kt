@@ -1494,7 +1494,12 @@ internal fun Pictureshow(
                             onSubtitleDownload = { subtitleTarget = it },
                             onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
                             onEpisodeShown = vm::episodeShown,
-                            onShuffle = { vm.shufflePlay { nav.navigate(playerRoute(it, false)) } },
+                            onShuffle = {
+                                vm.shufflePlay(
+                                    onReady = { nav.navigate(playerRoute(it, false)) },
+                                    onNothing = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                                )
+                            },
                             chapterFrame = chapterFrames::frame
                         )
                     }

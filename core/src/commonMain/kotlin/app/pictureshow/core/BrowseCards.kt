@@ -3,6 +3,8 @@
  */
 package app.pictureshow.core
 
+import app.pictureshow.core.music.MusicRequest
+
 /** CAT-02a: the one corner mark a poster carries. Executed by `browse-cards.json` (`card-badge`). */
 sealed interface CardBadge {
     /** Every episode or the title itself is played. */
@@ -144,8 +146,13 @@ fun resumeTrickplayTarget(item: MediaItem, preferredWidth: Int = 320): ResumeTri
 fun playlistCollage(children: List<MediaItem>): List<ImageRef> =
     children.asSequence().mapNotNull(::collageArt).distinct().take(PLAYLIST_COLLAGE_TILES).toList()
 
-/** An entry's poster for a collage tile: an episode shows its show's poster (its own art is a wide still). */
+/**
+ * An entry's poster for a collage tile: an episode shows its show's poster (its own art is a wide still). An entry whose
+ * own art is withheld (a nested playlist or folder, ACCESS-01) gives no tile: its server picture is built from entries
+ * this viewer may not see.
+ */
 private fun collageArt(item: MediaItem): ImageRef? {
+    if (artworkWithheld(item)) return null
     val series = item.seriesId
     val seriesTag = item.seriesPrimaryImageTag?.takeIf(String::isNotBlank)
     if (item.type == "Episode" && series != null && seriesTag != null) return ImageRef(series, "Primary", seriesTag)
@@ -156,6 +163,23 @@ private fun collageArt(item: MediaItem): ImageRef? {
 fun playlistNeedsCollage(item: MediaItem): Boolean = item.type == "Playlist" && artworkWithheld(item)
 
 const val PLAYLIST_COLLAGE_TILES = 4
+
+/**
+ * The read a playlist card's collage comes from: its first [PLAYLIST_COLLAGE_READ] entries with only what [collageArt]
+ * needs (image tags come with every item), no media sources, people or user data (review-f1 #6).
+ */
+fun playlistCollageRequest(playlist: String): MusicRequest = MusicRequest(
+    "Playlists/$playlist/Items",
+    mapOf(
+        "startIndex" to "0",
+        "limit" to PLAYLIST_COLLAGE_READ.toString(),
+        "fields" to "PrimaryImageAspectRatio",
+        "enableImageTypes" to "Primary,Backdrop,Thumb",
+        "imageTypeLimit" to "1",
+        "enableUserData" to "false",
+        "enableTotalRecordCount" to "false"
+    )
+)
 
 /** How many entries to read for a collage: enough to find four distinct pictures in a playlist of one show's episodes. */
 const val PLAYLIST_COLLAGE_READ = 24
