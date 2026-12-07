@@ -1,8 +1,39 @@
 name: CI
 on:
   workflow_dispatch:
+  # Android and shared Kotlin only. Web, Apple and desktop changes run their own workflows; the full matrix runs at release.
   push:
+    paths:
+      - app/**
+      - core/**
+      - ui-shared/**
+      - media3-ffmpeg/**
+      - spec/**
+      - build-logic/**
+      - gradle/**
+      - tools/ffmpeg/**
+      - tools/check-apk-dex.py
+      - "**/*.gradle.kts"
+      - gradle.properties
+      - gradlew
+      - gradlew.bat
+      - .github/workflows/ci.yml
   pull_request:
+    paths:
+      - app/**
+      - core/**
+      - ui-shared/**
+      - media3-ffmpeg/**
+      - spec/**
+      - build-logic/**
+      - gradle/**
+      - tools/ffmpeg/**
+      - tools/check-apk-dex.py
+      - "**/*.gradle.kts"
+      - gradle.properties
+      - gradlew
+      - gradlew.bat
+      - .github/workflows/ci.yml
 permissions:
   contents: read
 concurrency:
