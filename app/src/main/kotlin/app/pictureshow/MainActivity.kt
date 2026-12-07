@@ -604,6 +604,7 @@ internal fun Pictureshow(
             }
         )
     ) {
+        StartupProbe.first("nav:graph")
         composable("waiting") { StartupMark() }
         composable("servers") { entry ->
             val vm: ServerViewModel = koinViewModel()
@@ -1175,7 +1176,8 @@ internal fun Pictureshow(
                                     listOf(app.pictureshow.core.HomeRow("libraries", "Libraries", screen.libraries, library = true))
                                 } else {
                                     screen.rows
-                                }
+                                },
+                                railLibraries = screen.railLibraries.takeUnless { destination == "libraries" }
                             ),
                             profileState.account.copy(server = account.server),
                             serverLabel = state.snapshot.serverDisplayName(account.server),
@@ -1199,6 +1201,7 @@ internal fun Pictureshow(
                             liveTv = liveTvOffered,
                             onFavorites = { nav.navigate("favorites") },
                             onWatchingInView = vm::watchingInView,
+                            onRowsInView = vm::rowsInView,
                             onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
                             onWatchDownloads = watchDownloads,
                             onRequests = if (seerrConnected) {

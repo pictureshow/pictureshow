@@ -13,6 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -85,7 +87,8 @@ internal fun shelfPivotDistance(
 @Composable
 internal fun ShelfPivot(list: LazyListState, pivots: (Any) -> Boolean = { true }, content: @Composable () -> Unit) {
     val platform = LocalBringIntoViewSpec.current
-    val spec = remember(list, platform) { ShelfPivotSpec(list, platform, pivots) }
+    val currentPivots by rememberUpdatedState(pivots)
+    val spec = remember(list, platform) { ShelfPivotSpec(list, platform) { currentPivots(it) } }
     CompositionLocalProvider(LocalShelfRowBringIntoView provides platform, LocalBringIntoViewSpec provides spec, content = content)
 }
 
@@ -105,7 +108,9 @@ internal fun ShelfRowScrolling(content: @Composable () -> Unit) {
  */
 @Composable
 internal fun rememberShelfListEnd(shortestShelf: Dp = 160.dp, minimum: Dp = 28.dp): Pair<Modifier, Dp> {
-    var viewport by remember { mutableIntStateOf(0) }
+    // A restored near-end scroll position is clamped during the first measure if its tail starts at the minimum.
+    // Restore the previous viewport together with that scroll position, then measure again for width/font changes.
+    var viewport by rememberSaveable { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val end = with(density) { (viewport.toDp() - shortestShelf).coerceAtLeast(minimum) }
     return Modifier.onSizeChanged { viewport = it.height } to end

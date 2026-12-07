@@ -304,27 +304,35 @@ fun CatalogHome(
     /** View 26: Favorites destination in the navigation rail. */
     onFavorites: (() -> Unit)? = null,
     /** F1c: whether Continue watching is on screen with Home in front, so a late change to it can wait. */
-    onWatchingInView: (Boolean) -> Unit = {}
+    onWatchingInView: (Boolean) -> Unit = {},
+    onRowsInView: (Set<String>) -> Unit = {}
 ) {
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     // Navigation supplies this destination's lifecycle, so Back refreshes without restarting the Activity.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        StartupProbe.first("home:resumed")
+        onResume()
+    }
     val rows = state.rows.filter { it.items.isNotEmpty() }
-    if (rows.isNotEmpty()) {
-        StartupProbe.first("home:compose-rows")
-        if (StartupProbe.enabled) {
-            LaunchedEffect(Unit) {
-                withFrameNanos { }
-                StartupProbe.first("home:frame-rows")
+    if (rows.isNotEmpty()) StartupProbe.first("home:compose-rows")
+    val list = rememberLazyListState()
+    val currentRowsInView by rememberUpdatedState(onRowsInView)
+    val currentWatchingInView by rememberUpdatedState(onWatchingInView)
+    LaunchedEffect(homeLifecycle, list) {
+        if (homeLifecycle == Lifecycle.State.RESUMED) {
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }.collect { keys ->
+                currentRowsInView(keys)
+                currentWatchingInView("watching" in keys)
             }
         }
     }
-    val list = rememberLazyListState()
-    val watchingOnScreen by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "watching" } } }
-    val watchingInView = watchingOnScreen && homeLifecycle == Lifecycle.State.RESUMED
-    LaunchedEffect(watchingInView) { onWatchingInView(watchingInView) }
-    DisposableEffect(Unit) { onDispose { onWatchingInView(false) } }
+    DisposableEffect(homeLifecycle) {
+        onDispose {
+            currentRowsInView(emptySet())
+            currentWatchingInView(false)
+        }
+    }
     var selectedRow by rememberSaveable { mutableStateOf("") }
     var selectedItem by rememberSaveable { mutableStateOf("") }
     var selectedRowIndex by rememberSaveable { mutableStateOf(0) }
@@ -428,7 +436,17 @@ fun CatalogHome(
     val savedItem = selectedItem
     val savedRowIndex = selectedRowIndex
     // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
-    val headerShown = state.loading || state.error != null || onWatchDownloads != null
+    var firstCardFocused by remember { mutableStateOf(false) }
+    var firstHeaderShown by remember { mutableStateOf<Boolean?>(null) }
+    val headerShown = firstHeaderShown ?: (state.loading || state.error != null || onWatchDownloads != null)
+    val headerItems = if (headerShown || rows.isEmpty()) 1 else 0
+    val libraryRowIndex = rows.indexOfFirst { it.library }
+    val railLibraryItems = state.railLibraries ?: rows.getOrNull(libraryRowIndex)?.items.orEmpty()
+    var firstRailLibraries by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var firstLiveTv by remember { mutableStateOf<Boolean?>(null) }
+    var firstRequests by remember { mutableStateOf<Boolean?>(null) }
+    val railLiveTv = firstLiveTv ?: liveTv
+    val railRequests = firstRequests ?: (onRequests != null)
     suspend fun focusRow(
         rowIndex: Int,
         selections: Map<String, String> = rowSelections,
@@ -442,9 +460,9 @@ fun CatalogHome(
         if (rowIndex == 0) {
             // A shown header belongs with the first shelf, including when returning from a lower shelf; an empty one
             // isn't jumped to only for the pivot to scroll it away again (review-f1 #11).
-            list.jumpTo(if (headerShown) 0 else 1)
-        } else if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex + 1 }) {
-            list.jumpTo(rowIndex + 1)
+            list.jumpTo(0)
+        } else if (list.layoutInfo.visibleItemsInfo.none { it.key == row.key }) {
+            list.jumpTo(rowIndex + headerItems)
         }
         val focused = withTimeoutOrNull(1_500) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == row.key } }.first { it }
@@ -491,11 +509,12 @@ fun CatalogHome(
     // itself left the last shelf cut in half above it). When the last shelf fills the screen (large type, a short
     // screen) the footer would stay below it, so it comes up from the bottom edge instead (review-f1 #3).
     suspend fun focusFooter(requester: FocusRequester): Boolean {
-        if (rows.isEmpty()) return focusAction("profile", 1, requester)
-        list.jumpTo(rows.size)
+        val footerIndex = rows.size + headerItems
+        if (rows.isEmpty()) return focusAction("profile", footerIndex, requester)
+        list.jumpTo(footerIndex - 1)
         withFrameNanos { }
         if (list.layoutInfo.visibleItemsInfo.none { it.key == "profile" }) {
-            list.jumpTo(rows.size + 1)
+            list.jumpTo(footerIndex)
             withFrameNanos { }
             val info = list.layoutInfo
             info.visibleItemsInfo.firstOrNull { it.key == "profile" }?.let { footer ->
@@ -503,7 +522,7 @@ fun CatalogHome(
                 if (room > 0) list.scrollBy(-room.toFloat())
             }
         }
-        return focusAction("profile", rows.size + 1, requester, jump = false)
+        return focusAction("profile", footerIndex, requester, jump = false)
     }
     fun moveRow(index: Int) {
         movement?.cancel()
@@ -514,7 +533,8 @@ fun CatalogHome(
                 index >= rows.size -> focusFooter(profile)
 
                 else -> {
-                    focusAction("header", 0, search)
+                    if (headerShown) list.jumpTo(0)
+                    focusRail(search)
                 }
             }
         }
@@ -533,7 +553,6 @@ fun CatalogHome(
         if (pendingReturn) entryBackSwallowed = true else moveRow(0)
     }
     fun leaveRail() = moveRow(selectedRowIndex.coerceIn(0, rows.lastIndex.coerceAtLeast(0)))
-    val libraryRowIndex = rows.indexOfFirst { it.library }
     val railEntries = buildList {
         add(
             RailEntry(
@@ -592,7 +611,7 @@ fun CatalogHome(
                 )
             )
         }
-        rows.getOrNull(libraryRowIndex)?.items?.forEachIndexed { index, library ->
+        (firstRailLibraries ?: railLibraryItems).forEachIndexed { index, library ->
             add(
                 RailEntry(
                     "library:${library.id}",
@@ -600,14 +619,15 @@ fun CatalogHome(
                     tvIcon(libraryIconKind(library.collectionType, library.name)),
                     "home:library:${library.id}",
                     onClick = {
-                        select(libraryRowIndex, index)
+                        val cardIndex = rows.getOrNull(libraryRowIndex)?.items?.indexOfFirst { it.id == library.id } ?: -1
+                        if (cardIndex >= 0) select(libraryRowIndex, cardIndex)
                         onOpen(library)
                     },
                     groupStart = index == 0
                 )
             )
         }
-        if (liveTv) {
+        if (railLiveTv) {
             add(
                 RailEntry(
                     "live-tv",
@@ -624,7 +644,7 @@ fun CatalogHome(
                 )
             )
         }
-        if (onRequests != null) {
+        if (railRequests) {
             add(
                 RailEntry(
                     "requests",
@@ -633,10 +653,10 @@ fun CatalogHome(
                     "home:requests",
                     onClick = {
                         selectedRow = "requests"
-                        onRequests()
+                        onRequests?.invoke()
                     },
                     // Without Live TV, the next entry opens the group the libraries end before.
-                    groupStart = !liveTv,
+                    groupStart = !railLiveTv,
                     modifier = target(Modifier, restoreAction == "requests").focusRequester(requestsFocus)
                         .onFocusChanged { if (it.isFocused && (restored || initialNavigation)) selectedRow = "requests" }
                 )
@@ -651,7 +671,7 @@ fun CatalogHome(
                     tvIcon("downloads"),
                     "home:downloads",
                     onClick = onDownloads,
-                    groupStart = !liveTv && onRequests == null
+                    groupStart = !railLiveTv && !railRequests
                 )
             )
         }
@@ -700,7 +720,7 @@ fun CatalogHome(
             initialNavigation = true
             restored = true
             selectedRow = "search"
-            scope.launch { focusAction("header", 0, search) }
+            scope.launch { focusRail(search) }
         }
         // The window behind Home is this same colour (app_background), so at rest Home skips one full-screen fill a frame
         // (TV GPUs are fill-bound). It paints its own while it isn't resumed: navigation fades it over or under a page.
@@ -732,7 +752,7 @@ fun CatalogHome(
                     contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = listEndPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item(key = "header") {
+                    items(count = headerItems, key = { "header" }) {
                         // Navigation lives in the rail (HOME-24); this slot keeps loading, error and empty states above the shelves.
                         Column(
                             modifier = Modifier.padding(start = HOME_INSET, end = 48.dp).accessibilityGroup(),
@@ -801,8 +821,22 @@ fun CatalogHome(
                                                         .then(endModifier)
                                                         .onFocusChanged {
                                                             // A face keeps the hero on the title its caption names.
-                                                            if (it.isFocused) heroState.candidate = row.heroItems[item.id] ?: item
-                                                            if (it.isFocused) StartupProbe.first("home:first-focus")
+                                                            if (it.isFocused) {
+                                                                heroState.candidate = row.heroItems[item.id] ?: item
+                                                                if (!firstCardFocused) {
+                                                                    StartupProbe.first("home:first-focus")
+                                                                    firstCardFocused = true
+                                                                    val visible = list.layoutInfo.visibleItemsInfo.mapNotNull {
+                                                                        it.key as? String
+                                                                    }.toSet()
+                                                                    currentRowsInView(visible)
+                                                                    currentWatchingInView("watching" in visible)
+                                                                    if (!returning) firstHeaderShown = headerShown
+                                                                    firstRailLibraries = railLibraryItems
+                                                                    firstLiveTv = railLiveTv
+                                                                    firstRequests = railRequests
+                                                                }
+                                                            }
                                                             if (it.isFocused &&
                                                                 (restored || initialNavigation)
                                                             ) {
@@ -843,7 +877,8 @@ fun CatalogHome(
                                                             // A library's name sits inside its tile's top edge, so a row peeking at the
                                                             // bottom of the first screen still says what it is (T-15).
                                                             nameInArtwork = row.library,
-                                                            showResumeFrame = row.key in setOf("resume", "watching"),
+                                                            showResumeFrame = firstCardFocused &&
+                                                                (row.key == "resume" || row.key == "watching"),
                                                             shelf = true,
                                                             onClick = {
                                                                 select(rowIndex, itemIndex)
@@ -861,6 +896,7 @@ fun CatalogHome(
                         }
                     }
                     item(key = "profile") {
+                        if (state.settling) return@item
                         Row(Modifier.padding(start = HOME_INSET), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Button(
                                 onClick = {
@@ -962,14 +998,33 @@ fun CatalogHome(
         )
     }
     // The offer comes and goes with each load. Each return puts the remote on it, unless the viewer went to another action.
-    val offered = onWatchDownloads != null
+    val offered = onWatchDownloads != null && headerShown
     LaunchedEffect(offered) {
         if (offered && homeLifecycle == Lifecycle.State.RESUMED && selectedRow !in listOf("account", "search", "settings", "profile")) {
             focusAction("header", 0, retry)
         }
     }
+    // The first stable key owns the request. Slower shelves can append while its layout attaches.
+    val firstRow = rows.firstOrNull()
+    val firstCard = firstRow?.items?.firstOrNull()
+    val firstCardEntry = !returning && !initialNavigation && !restored && savedRow.isEmpty() && firstCard != null
+    LaunchedEffect(homeLifecycle, firstCardEntry, firstRow?.key, firstCard?.id) {
+        if (homeLifecycle != Lifecycle.State.RESUMED || !firstCardEntry) return@LaunchedEffect
+        val horizontal = rowStates.getValue(firstRow.key)
+        snapshotFlow {
+            list.layoutInfo.visibleItemsInfo.any { it.key == firstRow.key } &&
+                horizontal.layoutInfo.visibleItemsInfo.any { it.key == firstCard.id }
+        }.first { it }
+        StartupProbe.first("home:first-row-laid-out")
+        val requester = requesters.getValue("${firstRow.key}:${firstCard.id}")
+        StartupProbe.first("home:first-focus-request")
+        while (!requester.requestFocus()) withFrameNanos { }
+        select(0, 0)
+        restored = true
+    }
     LaunchedEffect(
         homeLifecycle,
+        firstCardEntry,
         state.loading,
         state.settling,
         state.busy,
@@ -978,7 +1033,7 @@ fun CatalogHome(
     ) {
         // Navigation can draw Home while its outgoing detail still owns the resumed destination.
         // Requesting focus then produces an accessibility event that TalkBack cannot use yet.
-        if (homeLifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
+        if (homeLifecycle != Lifecycle.State.RESUMED || firstCardEntry) return@LaunchedEffect
         // HOME-14: a restored row that is still being read is waited for, not traded for the first row to arrive.
         if (!restored && restoreAction == null && state.settling && savedRow.isNotEmpty() && rows.none { it.key == savedRow }) {
             return@LaunchedEffect
@@ -1000,7 +1055,7 @@ fun CatalogHome(
                             "account" -> accountFocus
                             "favorites" -> favoritesFocus
                             "settings" -> settingsFocus
-                            "live-tv" -> if (liveTv) liveFocus else search
+                            "live-tv" -> if (railLiveTv) liveFocus else search
                             "requests" -> requestsFocus
                             "customize" -> customizeFocus
                             else -> search
