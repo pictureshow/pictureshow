@@ -106,12 +106,18 @@ export class LiveTv {
         if (!policy.EnableLiveTvAccess)
             return { state: "denied" as const, policy };
         const info = await this.get<LiveInfo>("LiveTv/Info");
-        return {
-            state: tunerOffered(info, this.user)
-                ? ("available" as const)
-                : ("no-tuner" as const),
-            policy,
-        };
+        const viewer = this.user.replaceAll("-", "").toLowerCase();
+        if (info.EnabledUsers && !info.EnabledUsers.some(id => id.replaceAll("-", "").toLowerCase() === viewer))
+            return {state: "denied" as const, policy};
+        let available = tunerOffered(info, this.user);
+        if (!available && info.IsEnabled && info.Services?.length) {
+            // Jellyfin 12's M3U service can report an empty physical tuner list
+            // while returning authorized virtual channels for this viewer.
+            const page = await this.get<Page<Channel>>("LiveTv/Channels", {startIndex:"0",limit:"1"});
+            if (!Array.isArray(page.Items)) throw new Error("The server returned an incomplete channel list.");
+            available = page.Items.length > 0;
+        }
+        return { state: available ? "available" as const : "no-tuner" as const, policy };
     }
     async channels() {
         return sortedChannels(
@@ -160,82 +166,5 @@ export class LiveTv {
     }
     private schedulePath(series: boolean) {
         return "LiveTv/" + (series ? "SeriesTimers" : "Timers");
-    }
-    async create(airing: Program, series: boolean) {
-        if (!(await this.policy()).EnableLiveTvManagement)
-            throw new Error("Your server account cannot schedule recordings.");
-        const [program, defaults, timers] = await Promise.all([
-            this.program(airing.Id),
-            this.get<Schedule>("LiveTv/Timers/Defaults", {
-                programId: airing.Id,
-            }),
-            this.schedules(series),
-        ]);
-        if (
-            program.ChannelId !== airing.ChannelId ||
-            Date.parse(program.StartDate ?? "") !==
-                Date.parse(airing.StartDate ?? "") ||
-            Date.parse(program.EndDate ?? "") !==
-                Date.parse(airing.EndDate ?? "") ||
-            Date.parse(program.EndDate ?? "") <= Date.now()
-        )
-            throw new Error(
-                "The airing changed. Refresh the guide before recording.",
-            );
-        const draft = timerDraft(defaults, program, series);
-        if (!draft)
-            throw new Error("Refresh the guide to get the airing times.");
-        const matches = (t: Schedule) =>
-            t.Status !== "Cancelled" &&
-            ((series &&
-                !!program.SeriesTimerId &&
-                t.Id === program.SeriesTimerId) ||
-                (t.ProgramId === program.Id &&
-                    t.ChannelId === program.ChannelId &&
-                    Date.parse(t.StartDate ?? "") ===
-                        Date.parse(program.StartDate ?? "") &&
-                    Date.parse(t.EndDate ?? "") ===
-                        Date.parse(program.EndDate ?? "")));
-        if (timers.some(matches)) return "This airing already has a schedule.";
-        if (series && program.SeriesTimerId)
-            throw new Error(
-                "The linked series schedule could not be read. Refresh Schedules.",
-            );
-        let uncertain = false;
-        try {
-            await this.client.request(this.schedulePath(series), draft);
-        } catch {
-            uncertain = true;
-        }
-        const after = await this.schedules(series);
-        if (after.filter(matches).length === 1) return "Recording scheduled.";
-        throw new Error(
-            uncertain
-                ? "The change may have reached the server. Check Schedules before trying again."
-                : "The server has not confirmed this schedule. Refresh Schedules.",
-        );
-    }
-    async cancel(id: string, series: boolean) {
-        if (!(await this.policy()).EnableLiveTvManagement)
-            throw new Error("Your server account cannot cancel recordings.");
-        if (
-            !(await this.schedules(series)).some(
-                (t) => t.Id === id && t.Status !== "Cancelled",
-            )
-        )
-            return;
-        await this.client.request(
-            this.schedulePath(series) + "/" + encodeURIComponent(id),
-            undefined,
-            "DELETE",
-        );
-        if (
-            (await this.schedules(series)).some(
-                (t) => t.Id === id && t.Status !== "Cancelled",
-            )
-        )
-            throw new Error(
-                "The server has not confirmed the cancellation. Refresh Schedules.",
-            );
     }
 }
