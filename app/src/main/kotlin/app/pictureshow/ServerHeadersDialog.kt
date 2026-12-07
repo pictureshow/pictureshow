@@ -81,6 +81,8 @@ internal fun TvServerHeadersDialog(
     val focusManager = LocalFocusManager.current
 
     val names = (savedNames + missingNames).distinctBy(String::lowercase)
+    LaunchedEffect(problem, names) { error = null }
+
     fun submit() {
         val replacing = names.any { it.equals(name.trim(), ignoreCase = true) }
         when (val result = validateCustomHeader(name, value, names.size, replacing)) {
@@ -229,6 +231,8 @@ internal fun TouchServerHeadersDialog(
     val scope = rememberCoroutineScope()
 
     val names = (savedNames + missingNames).distinctBy(String::lowercase)
+    LaunchedEffect(problem, names) { error = null }
+
     fun submit() {
         val replacing = names.any { it.equals(name.trim(), ignoreCase = true) }
         when (val result = validateCustomHeader(name, value, names.size, replacing)) {

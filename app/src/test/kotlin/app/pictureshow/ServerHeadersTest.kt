@@ -167,7 +167,7 @@ class ServerHeadersTest {
     }
 
     @Test
-    fun clearSavedHeadersConfirmsAndKeepsTheRememberedAccountDuringRetry() {
+    fun clearSavedHeadersConfirmsAndResetsLocalErrorWithoutForgettingTheAccount() {
         val prefs = newDataStore()
         val key = testKey()
         val account = Account(Server("s1", "Home", "https://media.example.com", "12.0.0"), User("u1", "Viewer"), "token")
@@ -181,6 +181,8 @@ class ServerHeadersTest {
             store.load()
         }
         compose.setContent { MaterialTheme { SavedServerHeadersDialog(store, account.server, "Home", tv = true) {} } }
+        compose.onNodeWithTag("server-headers:add").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Enter a header name.").assertIsDisplayed()
         fun clickClear() {
             compose.onNodeWithText("Clear saved headers").performSemanticsAction(SemanticsActions.OnClick)
         }
@@ -196,6 +198,7 @@ class ServerHeadersTest {
             assertEquals(account.key, AccountStore(AccountPersistence(prefs)).load().currentAccount?.key)
             assertTrue(store.headersFor(account.server.url).isEmpty())
         }
+        compose.onNodeWithText("Enter a header name.").assertDoesNotExist()
     }
 
     @Test

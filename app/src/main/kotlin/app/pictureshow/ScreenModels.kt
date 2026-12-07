@@ -22,6 +22,7 @@ import app.pictureshow.core.mergeCustomHeader
 import app.pictureshow.core.pendingHeaderOrigins
 import app.pictureshow.core.secureHeaderProbeAddress
 import app.pictureshow.core.secureServerHeaderOrigin
+import app.pictureshow.core.serverHeaderOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -176,7 +177,12 @@ class ServerViewModel(
             address
         } else {
             secureHeaderProbeAddress(address) ?: run {
-                mutableState.update { it.copy(error = HeaderProblem.HTTPS_REQUIRED.message) }
+                val error = if (serverHeaderOrigin(address.trim())?.startsWith("http://") == true) {
+                    HeaderProblem.HTTPS_REQUIRED.message
+                } else {
+                    "Enter a valid server address."
+                }
+                mutableState.update { it.copy(error = error) }
                 return
             }
         }
@@ -185,6 +191,7 @@ class ServerViewModel(
         connectJob = viewModelScope.launch {
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
             try {
+                withContext(Dispatchers.IO) { headersStore?.reloadIfRetryable() }
                 when (val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }) {
                     is ClientResult.Success -> {
                         val sealed = if (drafts.isEmpty()) {
@@ -262,7 +269,9 @@ class LoginViewModel(
     fun loadOptions() {
         if (optionsJob?.isActive == true) return
         optionsJob = viewModelScope.launch {
-            val attempt = loadSignInHeaders(headersStore, server, savedState, reload = state.value.retryHeaders)
+            val retry = state.value.retryHeaders
+            if (retry) mutableState.update { it.copy(error = it.error?.takeUnless { message -> message == HeaderProblem.RETRY.message }) }
+            val attempt = loadSignInHeaders(headersStore, server, savedState, reload = retry)
             if (attempt is SignInHeaderState.Blocked) {
                 mutableState.update {
                     it.copy(
@@ -324,8 +333,13 @@ class LoginViewModel(
             try {
                 val attempt = loadSignInHeaders(headersStore, server, savedState)
                 if (attempt is SignInHeaderState.Blocked) {
-                    mutableState.update { it.copy(busy = false, error = attempt.reason.message) }
+                    mutableState.update {
+                        it.copy(busy = false, error = attempt.reason.message, retryHeaders = attempt.reason == HeaderProblem.RETRY)
+                    }
                     return@launch
+                }
+                mutableState.update {
+                    it.copy(retryHeaders = false, notice = it.notice?.takeUnless { message -> message == HeaderProblem.RETRY.message })
                 }
                 val headers = (attempt as SignInHeaderState.Ready).headers
                 val result = service.withSignInHeaders(headersStore, headers) {
@@ -341,7 +355,9 @@ class LoginViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HeaderEditException) {
-                mutableState.update { it.copy(busy = false, error = e.problem.message) }
+                mutableState.update {
+                    it.copy(busy = false, error = e.problem.message, retryHeaders = e.problem == HeaderProblem.RETRY)
+                }
             } catch (_: Exception) {
                 mutableState.update { it.copy(busy = false, password = "", error = SAVE_ERROR) }
             }
@@ -469,7 +485,7 @@ private suspend fun loadSignInHeaders(
     }
     return withContext(Dispatchers.IO) {
         try {
-            if (reload) store.load()
+            if (reload) store.load() else store.reloadIfRetryable()
             store.signInHeaders(server.url, sealed)
         } catch (e: CancellationException) {
             throw e
