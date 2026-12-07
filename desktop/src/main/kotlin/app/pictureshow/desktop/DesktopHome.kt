@@ -15,10 +15,9 @@ private fun DesktopState.releaseWatching(): DesktopState {
         catalog = catalog.copy(pendingWatching = null))
 }
 
-@Synchronized
-internal fun DesktopController.homeViewport(accountKey: String, rows: Set<String>) {
+internal fun DesktopController.homeViewport(accountKey: String, rows: Set<String>) = synchronized(this) {
     val state = mutable.value
-    if (state.account?.key != accountKey || (rows.isNotEmpty() && state.route != DesktopRoute.Home)) return
+    if (state.account?.key != accountKey || (rows.isNotEmpty() && state.route != DesktopRoute.Home)) return@synchronized
     catalogSession.homeVisible = accountKey to rows
     if ("watching" !in rows) {
         updateState { s -> if (s.account?.key == accountKey) s.releaseWatching() else s }

@@ -85,6 +85,10 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(row.items, key = { it.id }) { item ->
                         fun select() { rowKey = row.key; cardId = item.id }
+                        val subtitle = homeSubtitle(row, item)
+                        val spoken = catalogAnnouncement(item)
+                        val extra = listOfNotNull(row.libraryNames[item.id], row.captions[item.id])
+                            .filterNot { spoken.contains(it, ignoreCase = true) }
                         val wide = row.wide || row.library
                         val frame = if (row.key in setOf("watching", "resume") && !artworkWithheld(item)) resumeTrickplayTarget(item) else null
                         CatalogCard(item, account, wide, { select(); c.open(item) },
@@ -92,8 +96,8 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                                 .onPointerEvent(PointerEventType.Enter) { select() }
                                 .onFocusChanged { if (it.isFocused) select() }
                                 .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
-                            announcement = catalogAnnouncement(item), tag = "card:${row.key}:${item.id}",
-                            subtitle = homeSubtitle(row, item),
+                            announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
+                            subtitle = subtitle,
                             artwork = when {
                                 frame != null -> { modifier -> DesktopResumeArt(frames, account, item, frame, wide, modifier) }
                                 row.key == "personal:people" -> { _ ->
