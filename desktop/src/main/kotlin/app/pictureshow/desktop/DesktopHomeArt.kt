@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.*
 import app.pictureshow.ui.CatalogArtwork
@@ -47,14 +48,13 @@ import javax.imageio.stream.MemoryCacheImageInputStream
 
 /** The catalog card owns focus and its announcement. This read-only preview follows keyboard and mouse. */
 @Composable
-internal fun DesktopHomeHero(account: Account, item: MediaItem) {
+internal fun DesktopHomeHero(account: Account, item: MediaItem, height: Dp) {
     val base = MaterialTheme.colorScheme.surface
     val title = if (item.type == "Episode") item.seriesName ?: item.name else item.name
     val episode = if (item.type == "Episode" && item.seriesName != null) episodeTitle(item) else null
     val logo = heroLogo(item)?.let { imageRefUrl(account.server, it, 400) }
     var logoReady by remember(logo) { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(base).semantics(mergeDescendants = true) {}) {
-        val height = if (maxWidth < 560.dp) 136.dp else 180.dp
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(base).semantics(mergeDescendants = true) {}) {
         Box(Modifier.fillMaxWidth().height(height)) {
             DesktopHomeBackdrop(account, item, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(base, base.copy(alpha = .88f), base.copy(alpha = .14f)))))
@@ -72,7 +72,7 @@ internal fun DesktopHomeHero(account: Account, item: MediaItem) {
                     facts.communityRating?.let { "★ ${"%.1f".format(it)}" },
                     facts.endsAtEpochMillis?.let { "Ends at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }).joinToString(" · ")
                 if (homeHeroShowsFacts(item, now) && line.isNotBlank()) Text(line, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                homeHeroSummary(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                if (height >= 118.dp) homeHeroSummary(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (height >= 145.dp) 2 else 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -120,26 +120,36 @@ private fun BufferedImage.toHomeBitmap(): ImageBitmap {
 
 @Composable
 internal fun DesktopResumeArt(frames: DesktopHomeFrames, account: Account, item: MediaItem, target: ResumeTrickplayTarget, wide: Boolean, modifier: Modifier) {
-    var bitmap by remember(frames, item.id, target) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(frames, item.id, target) {
-        delay(400)
-        bitmap = frames.read(item, target)
+    val key = HomeFrameKey(item.id, target.sourceId, target.tile)
+    var bitmap by remember(frames, key) { mutableStateOf(frames.cached(key)) }
+    LaunchedEffect(frames, key) {
+        if (bitmap == null) {
+            delay(400)
+            bitmap = frames.read(item, target)
+        }
     }
-    val loaded = bitmap
-    if (loaded == null) CatalogArtwork(item, account, wide, modifier)
-    else Image(loaded, null, modifier, contentScale = ContentScale.Crop)
+    Box(modifier) {
+        Crossfade(bitmap, animationSpec = tween(240), label = "Resume frame") { loaded ->
+            if (loaded == null) CatalogArtwork(item, account, wide, Modifier.fillMaxSize())
+            else Image(loaded, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
 }
+
+internal data class HomeFrameKey(val itemId: String, val sourceId: String, val tile: TrickplayTile)
 
 /** Owned by one Home composition and account. The active card owns cancellation of its streaming request. */
 internal class DesktopHomeFrames(private val account: Account, private val http: HttpClient, private val identity: ClientIdentity) {
     private val permit = Semaphore(1)
-    private val cache = LinkedHashMap<Pair<String, ResumeTrickplayTarget>, ImageBitmap>(16, .75f, true)
+    private val cache = LinkedHashMap<HomeFrameKey, ImageBitmap>(16, .75f, true)
     private var cachedBytes = 0L
+
+    fun cached(key: HomeFrameKey): ImageBitmap? = synchronized(cache) { cache[key] }
 
     suspend fun read(item: MediaItem, target: ResumeTrickplayTarget): ImageBitmap? = permit.withPermit {
         if (artworkWithheld(item)) return@withPermit null
-        val key = item.id to target
-        cache[key]?.let { return@withPermit it }
+        val key = HomeFrameKey(item.id, target.sourceId, target.tile)
+        cached(key)?.let { return@withPermit it }
         val tile = target.tile
         if (tile.info.width.toLong() * tile.info.height > 1024 * 1024) return@withPermit null
         val result = try {
@@ -163,7 +173,7 @@ internal class DesktopHomeFrames(private val account: Account, private val http:
                     }
             }
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-        if (result != null) {
+        if (result != null) synchronized(cache) {
             cache[key] = result
             cachedBytes += 4L * result.width * result.height
             val entries = cache.entries.iterator()

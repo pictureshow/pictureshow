@@ -48,7 +48,8 @@ class DesktopHomeFramesTest {
             assertEquals(24, bitmap.width)
             assertEquals(20, bitmap.height)
             assertTrue(bitmap.toPixelMap()[12, 10].blue > .9f)
-            assertSame(bitmap, frames.read(item, target))
+            assertSame(bitmap, frames.cached(HomeFrameKey(item.id, target.sourceId, tile)))
+            assertSame(bitmap, frames.read(item, target.copy(positionMs = target.positionMs + 1)))
             assertEquals(1, reads)
             assertNull(frames.read(item, target.copy(tile = tile.copy(column = 2))))
         }

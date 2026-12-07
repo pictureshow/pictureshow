@@ -67,54 +67,70 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
             .collect { c.homeViewport(account.key, it) }
     }
     DisposableEffect(account.key) { onDispose { c.homeViewport(account.key, emptySet()) } }
-    Box(Modifier.fillMaxSize()) {
     CatalogTabScope(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp).catalogPage().probe("home"), state = listState, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        item(key = "home-header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HomeHeadingRow(state, c, Modifier.catalogHeadingTarget(heading).probe("home-heading"))
-                if (hero != null) DesktopHomeHero(account, hero)
-            }
-        }
-        if (!state.busy && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::home) }
-        val rows = state.homeRows
-        items(rows, key = { it.key }) { row ->
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HomeRowHeading(row, state, c)
-                CatalogLane(row.key, row.items.firstOrNull()?.id, up = heading.takeIf { row.key == rows.first().key }, modifier = Modifier.testTag("row:${row.key}")) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(row.items, key = { it.id }) { item ->
-                        fun select() { rowKey = row.key; cardId = item.id }
-                        val subtitle = homeSubtitle(row, item)
-                        val spoken = catalogAnnouncement(item)
-                        val extra = listOfNotNull(row.libraryNames[item.id], row.captions[item.id])
-                            .filterNot { spoken.contains(it, ignoreCase = true) }
-                        val wide = row.wide || row.library
-                        val frame = if (row.key in setOf("watching", "resume") && !artworkWithheld(item)) resumeTrickplayTarget(item) else null
-                        CatalogCard(item, account, wide, { select(); c.open(item) },
-                            Modifier.width(if (wide) 232.dp else 156.dp)
-                                .onPointerEvent(PointerEventType.Enter) { select() }
-                                .onFocusChanged { if (it.isFocused) select() }
-                                .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
-                            announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
-                            subtitle = subtitle,
-                            artwork = when {
-                                frame != null -> { modifier -> DesktopResumeArt(frames, account, item, frame, wide, modifier) }
-                                row.key == "personal:people" -> { _ ->
-                                    CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
-                                        .padding(8.dp).clip(androidx.compose.foundation.shape.CircleShape))
-                                }
-                                else -> null
-                            })
-
+        BoxWithConstraints(Modifier.fillMaxSize().catalogPage()) {
+            val heroHeight = (maxHeight * .26f).coerceIn(92.dp, 180.dp)
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 36.dp, top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HomeHeadingRow(state, c, Modifier.catalogHeadingTarget(heading).probe("home-heading"))
+                    if (hero != null) DesktopHomeHero(account, hero, heroHeight)
+                }
+                Box(Modifier.weight(1f)) {
+                    LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).probe("home"), state = listState,
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (!state.busy && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::home) }
+                        val rows = state.homeRows
+                        items(rows, key = { it.key }) { shelf ->
+                            DesktopHomeShelf(state, c, account, shelf, heading.takeIf { shelf.key == rows.first().key }, frames) { item ->
+                                rowKey = shelf.key
+                                cardId = item.id
+                            }
+                        }
                     }
-                }
+                    VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                 }
             }
         }
     }
-    }
-    VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun DesktopHomeShelf(
+    state: DesktopState, c: DesktopController, account: Account, row: HomeRow,
+    up: CatalogHeadingTarget?, frames: DesktopHomeFrames, onSelect: (MediaItem) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HomeRowHeading(row, state, c)
+        CatalogLane(row.key, row.items.firstOrNull()?.id, up, Modifier.testTag("row:${row.key}")) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                items(row.items, key = { it.id }) { item ->
+                    val subtitle = homeSubtitle(row, item)
+                    val spoken = catalogAnnouncement(item)
+                    val extra = listOfNotNull(row.libraryNames[item.id], row.captions[item.id])
+                        .filterNot { spoken.contains(it, ignoreCase = true) }
+                    val wide = row.wide || row.library
+                    val frame = if (row.key in setOf("watching", "resume") && !artworkWithheld(item)) resumeTrickplayTarget(item) else null
+                    CatalogCard(item, account, wide, { onSelect(item); c.open(item) },
+                        Modifier.width(if (wide) 232.dp else 156.dp)
+                            .onPointerEvent(PointerEventType.Enter) { onSelect(item) }
+                            .onFocusChanged { if (it.isFocused) onSelect(item) }
+                            .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
+                        announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
+                        subtitle = subtitle,
+                        artwork = when {
+                            frame != null -> { modifier -> DesktopResumeArt(frames, account, item, frame, wide, modifier) }
+                            row.key == "personal:people" -> { _ ->
+                                CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
+                                    .padding(8.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                            }
+                            else -> null
+                        })
+                }
+            }
+        }
     }
 }
 
