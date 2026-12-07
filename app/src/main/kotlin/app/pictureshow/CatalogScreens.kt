@@ -471,6 +471,16 @@ fun CatalogHome(
         } == true
     }
 
+    // Account, Search, Settings and the rest live in the rail, which is always composed beside the shelves. Giving one of
+    // them the remote leaves the shelves where the viewer left them (this used to jump Home to its header first, so
+    // every Back from Settings scrolled the page to the top).
+    suspend fun focusRail(requester: FocusRequester): Boolean = withTimeoutOrNull(1_500) {
+        while (true) {
+            withFrameNanos { }
+            if (withContext(Dispatchers.Main.immediate) { requester.requestFocus() }) return@withTimeoutOrNull true
+        }
+    } == true
+
     // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it (jumping to the footer
     // itself left the last shelf cut in half above it). When the last shelf fills the screen (large type, a short
     // screen) the footer would stay below it, so it comes up from the bottom edge instead (review-f1 #3).
@@ -910,7 +920,7 @@ fun CatalogHome(
             busy = state.busy,
             onDismiss = {
                 accountMenu = false
-                scope.launch { focusAction("header", 0, accountFocus) }
+                scope.launch { focusRail(accountFocus) }
             },
             onSwitchUser = {
                 accountMenu = false
@@ -933,7 +943,7 @@ fun CatalogHome(
                 confirmSignOut = null
                 scope.launch {
                     if (opener == "account") {
-                        focusAction("header", 0, accountFocus)
+                        focusRail(accountFocus)
                     } else {
                         focusFooter(signOutFocus)
                     }
@@ -979,9 +989,7 @@ fun CatalogHome(
             withFrameNanos { }
             val focused = when {
                 restoreAction in listOf("account", "search", "favorites", "settings", "customize", "live-tv", "requests") -> {
-                    focusAction(
-                        "header",
-                        0,
+                    focusRail(
                         when (restoreAction) {
                             "account" -> accountFocus
                             "favorites" -> favoritesFocus
@@ -1016,7 +1024,7 @@ fun CatalogHome(
                 selectedRow = "search"
                 initialNavigation = true
                 restored = true
-                focusAction("header", 0, search)
+                focusRail(search)
             }
         } else if (!state.loading &&
             restored &&

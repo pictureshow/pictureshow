@@ -24,6 +24,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -621,6 +622,27 @@ class CatalogFocusTest {
         val last = compose.onNodeWithTag("detail:episodes:film-2").assertIsFocused().getUnclippedBoundsInRoot()
         val stop = compose.onNodeWithContentDescription("End of Episodes").getUnclippedBoundsInRoot()
         assertEquals(last.right.value, stop.left.value, 1f)
+    }
+
+    @Test
+    fun backFromARailDestinationLeavesHomeWhereItWasScrolled() {
+        compose.setContent { Harness() }
+        repeat(8) {
+            val footer = compose.onAllNodesWithTag("home:switch-user").fetchSemanticsNodes().singleOrNull()
+            if (footer?.config?.getOrNull(SemanticsProperties.Focused) != true) key(Key.DirectionDown)
+        }
+        compose.onNodeWithTag("home:switch-user").assertIsFocused().assertIsDisplayed()
+        val footer = compose.onNodeWithTag("home:switch-user").getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("home:settings").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        key(Key.Back)
+        compose.onNodeWithTag("home:settings").assertIsFocused()
+        // The rail entry takes the remote back; the shelves stay where the viewer left them rather than jumping to the
+        // top (it used to scroll Home to its header first, a visible jump on every return from Settings).
+        val back = compose.onNodeWithTag("home:switch-user").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(footer.top.value, back.top.value, 1f)
     }
 
     @Test
