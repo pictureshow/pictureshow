@@ -38,6 +38,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -351,12 +355,27 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     val infoFocus = remember { FocusRequester() }
     val watchTogetherFocus = remember { FocusRequester() }
     val stopFocus = remember { FocusRequester() }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val window = LocalWindowInfo.current
+    val windowFocused = window.isWindowFocused
     var placed by remember { mutableStateOf(false) }
-    var restored by remember(returnFrom) { mutableStateOf(false) }
+    var drawerFocused by remember { mutableStateOf(false) }
+    var returnPending by remember(returnFrom) { mutableStateOf(true) }
     Column(
         Modifier.tvSheetSurface(TV_SHEET_WIDTH)
-            .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup().onGloballyPositioned { placed = true },
+            .padding(horizontal = 20.dp, vertical = 28.dp)
+            .onPreviewKeyEvent {
+                returnPending = false
+                false
+            }.pointerInput(returnFrom) {
+                awaitPointerEventScope {
+                    while (true) {
+                        if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) returnPending = false
+                    }
+                }
+            }.onFocusChanged {
+                if (drawerFocused && !it.hasFocus) returnPending = false
+                drawerFocused = it.hasFocus
+            }.focusGroup().onGloballyPositioned { placed = true },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
@@ -404,8 +423,8 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         )
         TvSheetLinkRow("Stop playback", onStop, Modifier.focusRequester(stopFocus).testTag("player:stop"), indent = false, chevron = false)
     }
-    LaunchedEffect(returnFrom, windowFocused, placed, qualityEnabled, dialogueBoostEnabled, sleepTimer != null) {
-        if (!placed || !windowFocused || restored) return@LaunchedEffect
+    LaunchedEffect(returnFrom, windowFocused, placed, returnPending, qualityEnabled, dialogueBoostEnabled, sleepTimer != null) {
+        if (!placed || !windowFocused || !returnPending) return@LaunchedEffect
         val target = when (returnFrom) {
             "Playback speed" -> speedFocus
             "Quality" -> if (qualityEnabled) qualityFocus else speedFocus
@@ -417,12 +436,14 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         // A dialog can release native focus a layout before Compose will accept the request.
         repeat(2) {
             withFrameNanos { }
+            if (!returnPending || !window.isWindowFocused) return@LaunchedEffect
             if (target.requestIfAttached()) {
-                restored = true
+                returnPending = false
                 return@LaunchedEffect
             }
         }
-        restored = target != speedFocus && speedFocus.requestIfAttached()
+        if (returnPending && window.isWindowFocused && target != speedFocus) speedFocus.requestIfAttached()
+        returnPending = false
     }
 }
 
