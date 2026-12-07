@@ -65,3 +65,127 @@
         gap: 0.4rem;
     }
 }
+.live-guide-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+    margin-top: 0.6rem;
+    isolation: isolate;
+    scroll-padding-inline-start: var(--channel-width);
+}
+.guide-grid-row {
+    display: grid;
+    grid-template-columns: var(--channel-width) var(--timeline-width);
+    width: max-content;
+    border-bottom: 1px solid #454650;
+}
+.guide-channel {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    background: var(--bg, #18191e);
+    box-shadow: 1px 0 #56565e;
+    padding: 0 0.3rem;
+    overflow: hidden;
+}
+.guide-channel button {
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    text-align: start;
+}
+.guide-track {
+    position: relative;
+    min-width: 0;
+    background: repeating-linear-gradient(
+        90deg,
+        transparent 0 179px,
+        #393a43 179px 180px
+    );
+}
+.guide-ruler .guide-track span,
+.guide-track > .guide-program,
+.guide-playhead {
+    position: absolute;
+}
+.guide-ruler .guide-track span {
+    bottom: 4px;
+    font-variant-numeric: tabular-nums;
+}
+.guide-program {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-align: start;
+    padding: 0;
+    background: #2d3039;
+    color: #fff;
+    border: 1px solid #636574;
+    border-radius: 0.35rem;
+    min-width: 0;
+}
+.guide-program[aria-current="time"] {
+    border-color: #b2c4f6;
+    background: #363e56;
+}
+.guide-program > span {
+    display: block;
+    box-sizing: border-box;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding-inline: 0.45rem;
+}
+.guide-program small {
+    display: block;
+    color: #c9ccd5;
+    font-variant-numeric: tabular-nums;
+}
+.guide-program:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: -3px;
+    z-index: 1;
+}
+.guide-playhead {
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    width: 2px;
+    pointer-events: none;
+    background: #f3bd79;
+}
+.guide-linear-row {
+    padding-block: 0.7rem;
+    border-bottom: 1px solid #454650;
+}
+.guide-linear-track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+}
+.guide-linear-track .guide-program {
+    min-height: 3rem;
+    max-width: 100%;
+}
+.guide-idle {
+    display: inline-block;
+    position: sticky;
+    left: var(--channel-width);
+    margin: 0.7rem;
+}
+.live-recordings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+    gap: 0.7rem;
+}
+.live-recordings button {
+    text-align: start;
+    display: grid;
+    align-content: start;
+    gap: 0.35rem;
+}
+.live-recordings progress {
+    width: 100%;
+}

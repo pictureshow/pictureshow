@@ -1544,3 +1544,163 @@ test("search to season keeps the selected episode and returns to the title that 
     await page.keyboard.press("Escape");
     await expect(result).toBeFocused();
 });
+
+test("Live guide places overlaps in separate lanes and Now returns to the selected channel", async ({
+    page,
+}) => {
+    const now = Date.parse("2026-11-10T18:12:00Z"),
+        at = (offset: number) => new Date(now + offset * 60000).toISOString();
+    await page.clock.setFixedTime(now);
+    const library = {
+            Id: "library",
+            Name: "Films",
+            Type: "CollectionFolder",
+            CollectionType: "movies",
+        },
+        live = {
+            Id: "live",
+            Name: "Live TV",
+            Type: "UserView",
+            CollectionType: "livetv",
+        };
+    const airing = (
+        Id: string,
+        Name: string,
+        ChannelId: string,
+        start: number,
+        end: number,
+    ) => ({ Id, Name, ChannelId, StartDate: at(start), EndDate: at(end) });
+    await start(page, (url) => {
+        if (url.pathname === "/Users/catalog-viewer")
+            return { body: { Policy: { EnableLiveTvAccess: true } } };
+        if (url.pathname === "/LiveTv/Info")
+            return { body: { IsEnabled: true, Services: [{ Tuners: [{}] }] } };
+        if (url.pathname === "/UserViews")
+            return { body: { Items: [library, live] } };
+        if (url.pathname === "/Items/live") return { body: live };
+        if (url.pathname === "/Items" && url.searchParams.get("ids") === "live")
+            return { body: { Items: [live] } };
+        if (url.pathname === "/LiveTv/Channels")
+            return {
+                body: {
+                    Items: [
+                        { Id: "a", Name: "Arts" },
+                        { Id: "b", Name: "Broadcast" },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/Programs")
+            return {
+                body: {
+                    Items: [
+                        airing("a1", "Matinee", "a", -12, 90),
+                        airing("b1", "News hour", "b", -12, 48),
+                        {
+                            ...airing("short", "Local report", "b", 8, 18),
+                            TimerId: "timer",
+                            SeasonNumber: 1,
+                            EpisodeNumber: 3,
+                        },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/Recordings")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "growing",
+                            Type: "Recording",
+                            Name: "Evening show",
+                            EpisodeTitle: "Streetlights",
+                            IsInProgress: true,
+                            StartDate: at(-5),
+                            EndDate: at(25),
+                            CompletionPercentage: 0,
+                        },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/Timers")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "ongoing",
+                            Name: "Orchestra",
+                            StartDate: at(-5),
+                            EndDate: at(25),
+                            Status: "InProgress",
+                        },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/SeriesTimers")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "weekday",
+                            Name: "Headlines",
+                            Days: [
+                                "Monday",
+                                "Tuesday",
+                                "Wednesday",
+                                "Thursday",
+                                "Friday",
+                            ],
+                            Priority: 1,
+                        },
+                    ],
+                },
+            };
+        return {};
+    });
+    await page.locator('[data-focus="libraries:live"]').click();
+    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    const current = page.getByRole("button", { name: /^News hour ·/ }),
+        short = page.getByRole("button", { name: /^Local report ·/ });
+    await expect(short).toBeVisible();
+    const first = await current.boundingBox(),
+        second = await short.boundingBox();
+    expect(second!.y).toBeGreaterThan(first!.y);
+    expect(second!.x).toBeGreaterThan(first!.x);
+    expect(first!.width).toBeGreaterThan(second!.width * 5);
+    await short.click();
+    await expect(page.getByRole("dialog")).toContainText("S1 E3");
+    await expect(page.getByRole("dialog")).toContainText("Recording scheduled");
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Back" })
+        .click();
+    await expect(short).toBeFocused();
+    await page.getByRole("button", { name: "Later", exact: true }).click();
+    await expect(short).toHaveCount(0);
+    await page.getByRole("button", { name: "Now", exact: true }).click();
+    await expect(current).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(
+        page.getByRole("button", { name: /^Matinee ·/ }),
+    ).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(current).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(short).toBeFocused();
+    await page.getByRole("button", { name: "List view" }).click();
+    await expect(short).toContainText("Local report");
+    await page.getByRole("button", { name: "Recordings", exact: true }).click();
+    await expect(
+        page.getByRole("button", { name: /Streetlights/ }),
+    ).toContainText("Ends");
+    await expect(
+        page.getByRole("progressbar", { name: "Recording progress" }),
+    ).toHaveAttribute("value", "0");
+    await page.getByRole("button", { name: "Schedules", exact: true }).click();
+    await expect(
+        page.getByRole("heading", { name: "Recording now" }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("heading", { name: "Series rules" }),
+    ).toBeVisible();
+    await expect(page.getByText(/Weekdays.*Priority: High/)).toBeVisible();
+});

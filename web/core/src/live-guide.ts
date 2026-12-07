@@ -8,6 +8,9 @@ export type Program = {
     EndDate?: string;
     Overview?: string;
     IsSeries?: boolean;
+    SeasonNumber?: number;
+    EpisodeNumber?: number;
+    EpisodeTitle?: string;
     TimerId?: string;
     SeriesTimerId?: string;
 };

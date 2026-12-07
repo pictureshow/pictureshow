@@ -1,12 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClientError, type Item, type Jellyfin } from "@pictureshow/core";
-import {
-    LiveTv,
-    recordingStatus,
-    type Policy,
-    type Schedule,
-} from "../core/src/live-tv";
+import { LiveTv, type Policy, type Schedule } from "../core/src/live-tv";
 import {
     onAir,
     guidePreview,
@@ -15,6 +10,30 @@ import {
     type Channel,
     type Program,
 } from "../core/src/live-guide";
+import { useLastInput } from "./last-input";
+import { GuideDay, LiveGuideGrid } from "./live-guide-grid";
+import {
+    channelIdle,
+    freshnessLabel,
+    guideClock,
+    nowEnabled,
+    guideDuration,
+    guideReference,
+    isScheduled,
+    programEpisode,
+    programLines,
+    relativeAiring,
+    recordingMetadata,
+    scheduleGroup,
+    scheduleGroups,
+    scheduleKey,
+    scheduleStatus,
+    scheduleDays,
+    schedulePriority,
+    startWindow,
+    timeRange,
+    programTimeState,
+} from "../core/src/live-presentation";
 import { LivePlayback } from "./live-playback";
 import "./live-tv.css";
 type Tab = "Channels" | "Guide" | "Recordings" | "Schedules";
@@ -31,18 +50,7 @@ const blank = (): Listing => ({
     recordings: [],
     rules: [],
 });
-const time = (stamp?: string) =>
-    stamp && Number.isFinite(Date.parse(stamp))
-        ? new Date(stamp).toLocaleTimeString(undefined, {
-              hour: "numeric",
-              minute: "2-digit",
-          })
-        : "";
-const startOfHour = () => {
-    const d = new Date();
-    d.setMinutes(0, 0, 0);
-    return +d;
-};
+const time = (stamp?: string) => guideClock(Date.parse(stamp ?? ""));
 export function LiveTelevision({
     client,
     openRecording,
@@ -52,9 +60,12 @@ export function LiveTelevision({
     openRecording: (item: Item) => void;
     onError: (e: unknown) => void;
 }) {
+    const input = useLastInput();
     const api = useMemo(() => new LiveTv(client), [client]);
     const [tab, setTab] = useState<Tab>("Channels"),
-        [hour, setHour] = useState(startOfHour),
+        [hour, setHour] = useState(() => startWindow(Date.now())),
+        [focusRequest, setFocusRequest] = useState(0),
+        [scrolledGuide, setScrolledGuide] = useState(false),
         [reload, setReload] = useState(0);
     const [policy, setPolicy] = useState<Policy>({}),
         [availability, setAvailability] = useState("loading"),
@@ -106,11 +117,7 @@ export function LiveTelevision({
                 listing.rules = [
                     ...one.map((schedule) => ({ schedule, series: false })),
                     ...series.map((schedule) => ({ schedule, series: true })),
-                ].sort((a, b) =>
-                    (a.schedule.StartDate ?? "").localeCompare(
-                        b.schedule.StartDate ?? "",
-                    ),
-                );
+                ];
             } else {
                 listing.channels = await api.channels();
                 if (current) {
@@ -120,14 +127,14 @@ export function LiveTelevision({
                     listing.programs = await api.guide(
                         listing.channels.map((c) => c.Id),
                         new Date(hour).toISOString(),
-                        new Date(hour + 2 * 3600000).toISOString(),
+                        new Date(hour + guideDuration).toISOString(),
                     );
             }
             if (current) {
                 setData(listing);
-                const receivedAt = Date.now();
-                setUpdated(receivedAt);
-                setNow(receivedAt);
+                const stamp = Date.now();
+                setNow(stamp);
+                setUpdated(stamp);
             }
         };
         void read()
@@ -181,8 +188,8 @@ export function LiveTelevision({
         setProgram(null);
         setCancel(null);
     };
-    const inspect = (p: Program) => {
-        opener.current = document.activeElement as HTMLElement;
+    const inspect = (p: Program, trigger: HTMLElement) => {
+        opener.current = trigger;
         setProgram(p);
         setNotice("");
     };
@@ -249,7 +256,18 @@ export function LiveTelevision({
         offline: !!failure,
         refreshing: reading,
     };
+    function changeWindow(next: number) {
+        if (next === hour) return;
+        setUpdated(null);
+        setFailure("");
+        setReading(true);
+        setData((d) => ({ ...d, programs: [] }));
+        setHour(next);
+        setScrolledGuide(false);
+    }
     function dest(t: Tab) {
+        if (t === "Guide" || t === "Channels") setHour(startWindow(Date.now()));
+        setReading(true);
         setTab(t);
         setData(blank());
         setUpdated(null);
@@ -335,29 +353,47 @@ export function LiveTelevision({
                                 <div className="live-tools">
                                     <button
                                         onClick={() =>
-                                            setHour((h) => h - 2 * 3600000)
+                                            changeWindow(hour - guideDuration)
                                         }
                                     >
                                         Earlier
                                     </button>
                                     <button
-                                        onClick={() => setHour(startOfHour())}
+                                        disabled={
+                                            !nowEnabled(
+                                                input !== "touch",
+                                                !reading,
+                                                hour === startWindow(now) &&
+                                                    !scrolledGuide,
+                                            )
+                                        }
+                                        onClick={() => {
+                                            changeWindow(
+                                                startWindow(Date.now()),
+                                            );
+                                            setFocusRequest((n) => n + 1);
+                                        }}
                                     >
                                         Now
                                     </button>
                                     <button
                                         onClick={() =>
-                                            setHour((h) => h + 2 * 3600000)
+                                            changeWindow(hour + guideDuration)
                                         }
                                     >
                                         Later
                                     </button>
+                                    <GuideDay
+                                        start={hour}
+                                        now={now}
+                                        change={changeWindow}
+                                    />
                                     <strong>
                                         {new Date(hour).toLocaleDateString()} ·{" "}
                                         {time(new Date(hour).toISOString())} –{" "}
                                         {time(
                                             new Date(
-                                                hour + 2 * 3600000,
+                                                hour + guideDuration,
                                             ).toISOString(),
                                         )}
                                     </strong>
@@ -370,76 +406,77 @@ export function LiveTelevision({
                                         : "Your server returned no channels for this viewer."}
                                 </p>
                             )}
-                            <div className="live-channels">
-                                {filtered.map((c) => {
-                                    const shows = data.programs.filter(
-                                        (p) => p.ChannelId === c.Id,
-                                    );
-                                    const current =
-                                        shows.find((p) => onAir(p, now)) ??
-                                        (c.CurrentProgram &&
-                                        onAir(c.CurrentProgram, now)
-                                            ? c.CurrentProgram
-                                            : undefined);
-                                    const next = shows.find(
-                                        (p) =>
-                                            Date.parse(p.StartDate ?? "") > now,
-                                    );
-                                    return (
-                                        <article key={c.Id}>
-                                            <div>
-                                                <button
-                                                    data-live-channel={c.Id}
-                                                    onClick={() => tune(c)}
-                                                    aria-label={
-                                                        "Watch " + c.Name
-                                                    }
-                                                >
-                                                    {c.ChannelNumber && (
-                                                        <small>
-                                                            {
-                                                                c.ChannelNumber
-                                                            }{" "}
-                                                        </small>
-                                                    )}
-                                                    {c.Name}
-                                                </button>
-                                            </div>
-                                            {tab === "Guide" ? (
-                                                <div className="airings">
-                                                    {shows.length ? (
-                                                        shows.map((p) => (
-                                                            <button
-                                                                key={p.Id}
-                                                                onClick={() =>
-                                                                    inspect(p)
-                                                                }
-                                                            >
-                                                                <small>
-                                                                    {time(
-                                                                        p.StartDate,
-                                                                    )}{" "}
-                                                                    –{" "}
-                                                                    {time(
-                                                                        p.EndDate,
-                                                                    )}
-                                                                </small>
-                                                                {p.Name}
-                                                            </button>
-                                                        ))
-                                                    ) : (
-                                                        <p>
-                                                            No guide listings
-                                                            for this time.
-                                                        </p>
-                                                    )}
+                            {updated != null && (
+                                <p>{freshnessLabel(updated, !!failure)}</p>
+                            )}
+                            {guideReference(updated, !!failure, now) && (
+                                <p role="status">
+                                    {guideReference(updated, !!failure, now)}{" "}
+                                    <button
+                                        onClick={() => setReload((n) => n + 1)}
+                                    >
+                                        Refresh guide
+                                    </button>
+                                </p>
+                            )}
+                            {tab === "Guide" ? (
+                                <LiveGuideGrid
+                                    channels={filtered}
+                                    programs={data.programs}
+                                    start={hour}
+                                    now={now}
+                                    unavailable={!!failure}
+                                    reading={reading}
+                                    onScrollTime={setScrolledGuide}
+                                    focusRequest={focusRequest}
+                                    tune={tune}
+                                    inspect={inspect}
+                                />
+                            ) : (
+                                <div className="live-channels">
+                                    {filtered.map((c) => {
+                                        const shows = data.programs.filter(
+                                            (p) => p.ChannelId === c.Id,
+                                        );
+                                        const current =
+                                            shows.find((p) => onAir(p, now)) ??
+                                            (c.CurrentProgram &&
+                                            onAir(c.CurrentProgram, now)
+                                                ? c.CurrentProgram
+                                                : undefined);
+                                        const next = shows.find(
+                                            (p) =>
+                                                Date.parse(p.StartDate ?? "") >
+                                                now,
+                                        );
+                                        return (
+                                            <article key={c.Id}>
+                                                <div>
+                                                    <button
+                                                        data-live-channel={c.Id}
+                                                        onClick={() => tune(c)}
+                                                        aria-label={
+                                                            "Watch " + c.Name
+                                                        }
+                                                    >
+                                                        {c.ChannelNumber && (
+                                                            <small>
+                                                                {
+                                                                    c.ChannelNumber
+                                                                }{" "}
+                                                            </small>
+                                                        )}
+                                                        {c.Name}
+                                                    </button>
                                                 </div>
-                                            ) : (
                                                 <div>
                                                     {current ? (
                                                         <button
-                                                            onClick={() =>
-                                                                inspect(current)
+                                                            onClick={(event) =>
+                                                                inspect(
+                                                                    current,
+                                                                    event.currentTarget,
+                                                                )
                                                             }
                                                         >
                                                             {guidePreview(
@@ -450,13 +487,20 @@ export function LiveTelevision({
                                                         </button>
                                                     ) : (
                                                         <p>
-                                                            No current listing
+                                                            {channelIdle(
+                                                                !!failure,
+                                                                shows.length >
+                                                                    0,
+                                                            )}
                                                         </p>
                                                     )}
                                                     {next && (
                                                         <button
-                                                            onClick={() =>
-                                                                inspect(next)
+                                                            onClick={(event) =>
+                                                                inspect(
+                                                                    next,
+                                                                    event.currentTarget,
+                                                                )
                                                             }
                                                         >
                                                             Next ·{" "}
@@ -467,11 +511,11 @@ export function LiveTelevision({
                                                         </button>
                                                     )}
                                                 </div>
-                                            )}
-                                        </article>
-                                    );
-                                })}
-                            </div>
+                                            </article>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </>
                     )}
                     {tab === "Recordings" && (
@@ -484,14 +528,35 @@ export function LiveTelevision({
                                         viewer.
                                     </p>
                                 )}
-                            {data.recordings.map((i) => (
-                                <button
-                                    key={i.Id}
-                                    onClick={() => openRecording(i)}
-                                >
-                                    {i.Name}
-                                </button>
-                            ))}
+                            <div className="live-recordings">
+                                {data.recordings.map((i) => {
+                                    const r = recordingMetadata(i, now);
+                                    return (
+                                        <button
+                                            key={i.Id}
+                                            onClick={() => openRecording(i)}
+                                        >
+                                            {i.SeriesName &&
+                                                i.SeriesName !== r.title && (
+                                                    <small>
+                                                        {i.SeriesName}
+                                                    </small>
+                                                )}
+                                            <strong>{r.title}</strong>
+                                            {r.metadata && (
+                                                <span>{r.metadata}</span>
+                                            )}
+                                            {r.progress !== null && (
+                                                <progress
+                                                    aria-label="Recording progress"
+                                                    max={1}
+                                                    value={r.progress}
+                                                />
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         </>
                     )}
                     {tab === "Schedules" && (
@@ -499,35 +564,96 @@ export function LiveTelevision({
                             {!reading && !failure && !data.rules.length && (
                                 <p>No scheduled recordings.</p>
                             )}
-                            {data.rules.map(({ schedule: s, series }) => (
-                                <article key={String(series) + s.Id}>
-                                    <h3>{s.Name || "Scheduled recording"}</h3>
-                                    <p>
-                                        {series
-                                            ? "Series recording"
-                                            : "Single recording"}{" "}
-                                        · {s.ChannelName} {time(s.StartDate)} ·{" "}
-                                        {recordingStatus(s.Status ?? "Unknown")}
-                                    </p>
-                                    {policy.EnableLiveTvManagement &&
-                                        s.Id &&
-                                        s.Status !== "Cancelled" && (
-                                            <button
-                                                onClick={() => {
-                                                    opener.current =
-                                                        document.activeElement as HTMLElement;
-                                                    setCancel({
+                            {scheduleGroups.map((group) => {
+                                const rules = data.rules.filter(
+                                    (r) =>
+                                        (r.series
+                                            ? "Series rules"
+                                            : scheduleGroup(
+                                                  r.schedule,
+                                                  now,
+                                              )) === group,
+                                );
+                                return rules.length ? (
+                                    <section key={group}>
+                                        <h3>{group}</h3>
+                                        {rules.map(
+                                            ({ schedule: s, series }) => (
+                                                <article
+                                                    key={scheduleKey({
                                                         schedule: s,
                                                         series,
-                                                    });
-                                                    setNotice("");
-                                                }}
-                                            >
-                                                Cancel recording
-                                            </button>
+                                                    })}
+                                                >
+                                                    <h4>
+                                                        {s.Name ||
+                                                            "Scheduled recording"}
+                                                    </h4>
+                                                    <p>
+                                                        {series
+                                                            ? "Series recording"
+                                                            : "Single recording"}{" "}
+                                                        ·{" "}
+                                                        {[
+                                                            s.ChannelName,
+                                                            s.StartDate &&
+                                                                timeRange(
+                                                                    s.StartDate,
+                                                                    s.EndDate,
+                                                                    now,
+                                                                ),
+                                                            scheduleStatus(
+                                                                s,
+                                                                series,
+                                                            ),
+                                                            series &&
+                                                                Array.isArray(
+                                                                    s.Days,
+                                                                ) &&
+                                                                scheduleDays(
+                                                                    s.Days,
+                                                                ),
+                                                            s.Priority !=
+                                                                null &&
+                                                                "Priority: " +
+                                                                    schedulePriority(
+                                                                        Number(
+                                                                            s.Priority,
+                                                                        ),
+                                                                    ),
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(" · ")}
+                                                    </p>
+                                                    {policy.EnableLiveTvManagement &&
+                                                        s.Id &&
+                                                        s.Status !==
+                                                            "Cancelled" && (
+                                                            <button
+                                                                onClick={(
+                                                                    event,
+                                                                ) => {
+                                                                    opener.current =
+                                                                        event.currentTarget;
+                                                                    setCancel({
+                                                                        schedule:
+                                                                            s,
+                                                                        series,
+                                                                    });
+                                                                    setNotice(
+                                                                        "",
+                                                                    );
+                                                                }}
+                                                            >
+                                                                Cancel recording
+                                                            </button>
+                                                        )}
+                                                </article>
+                                            ),
                                         )}
-                                </article>
-                            ))}
+                                    </section>
+                                ) : null;
+                            })}
                         </>
                     )}
                 </>
@@ -546,28 +672,59 @@ export function LiveTelevision({
                     </h2>
                     {program && (
                         <>
-                            <p>
-                                {time(program.StartDate)} –{" "}
-                                {time(program.EndDate)} ·{" "}
-                                {program.ChannelName ||
+                            {programLines(
+                                program.ChannelName ||
                                     data.channels.find(
                                         (c) => c.Id === program.ChannelId,
-                                    )?.Name}
-                            </p>
-                            <p>{program.Overview}</p>
-                            {onAir(program, now) && (
-                                <button
-                                    onClick={() => {
-                                        const c = data.channels.find(
-                                            (c) => c.Id === program.ChannelId,
-                                        );
-                                        if (c) tune(c);
-                                    }}
-                                >
-                                    Watch channel
-                                </button>
+                                    )?.Name,
+                                relativeAiring(
+                                    timeRange(
+                                        program.StartDate,
+                                        program.EndDate,
+                                        now,
+                                    ),
+                                    program.StartDate,
+                                    program.EndDate,
+                                    now,
+                                ),
+                                programEpisode(
+                                    program.SeasonNumber,
+                                    program.EpisodeNumber,
+                                ),
+                                program.EpisodeTitle,
+                                matchMedia(
+                                    "(pointer:coarse) and (min-width: 1000px)",
+                                ).matches,
+                            ).map((line) => (
+                                <p key={line}>{line}</p>
+                            ))}
+                            {isScheduled(program.TimerId) && (
+                                <p>Recording scheduled</p>
                             )}
+                            <p>{program.Overview}</p>
+                            {onAir(program, now) &&
+                                guideActionAllowed(
+                                    guideAge,
+                                    ids,
+                                    program,
+                                    now,
+                                ) && (
+                                    <button
+                                        onClick={() => {
+                                            const c = data.channels.find(
+                                                (c) =>
+                                                    c.Id === program.ChannelId,
+                                            );
+                                            if (c) tune(c);
+                                        }}
+                                    >
+                                        Watch channel
+                                    </button>
+                                )}
                             {policy.EnableLiveTvManagement ? (
+                                !isScheduled(program.TimerId) &&
+                                programTimeState(program.EndDate, now)
+                                    .creationAvailable &&
                                 guideActionAllowed(
                                     guideAge,
                                     ids,

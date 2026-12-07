@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { homeVectorOperations } from "./home-vector-adapter";
 import { runDvrVector } from "./live-dvr-vectors";
+import { livePresentationVectors } from "./live-presentation-vectors";
 import { livePosition } from "./live-player";
 import {
     guidePrograms,
@@ -531,6 +532,17 @@ for (const file of files) {
     if (suite.suite === "live-dvr") {
         describe("shared " + file, () => {
             for (const c of suite.cases) it(c.id, async () => expect(await runDvrVector(c)).toEqual(c.expected));
+        });
+        continue;
+    }
+    if (suite.suite === "live-presentation") {
+        describe(suite.suite, () => {
+            for (const c of suite.cases) {
+                const run = livePresentationVectors[c.operation];
+                if (run)
+                    it(c.id, () => expect(run(c.input)).toEqual(c.expected));
+                else it.todo(c.id);
+            }
         });
         continue;
     }
