@@ -172,6 +172,30 @@ fun serverHeaderOrigin(url: String): String? {
     return if (port == null || port == defaultPort) "$scheme://$host" else "$scheme://$host:$port"
 }
 
+/** Splits stored headers into sendable ones and whether any saved header had to be dropped (needs re-entry). */
+data class SanitizedHeaders(val sendable: List<CustomHeader>, val droppedAny: Boolean)
+
+fun sanitizeSavedHeaders(stored: List<CustomHeader>): SanitizedHeaders {
+    val sendable = stored.filter(::isSendableCustomHeader)
+    return SanitizedHeaders(sendable, sendable.size < stored.size)
+}
+
+/**
+ * AUTH-21: the origins a Connect attempt may send draft headers to. Draft headers are secrets entered for the typed
+ * address: a discovered server never gets them, and a scheme-less address sends them only to `https` candidates so a
+ * failed https probe never falls back to plaintext `http://` (only an address the viewer explicitly typed as `http://`
+ * sends drafts over http).
+ */
+fun pendingHeaderOrigins(address: String, fromDiscovery: Boolean = false): Set<String> {
+    if (fromDiscovery) return emptySet()
+    val trimmed = address.trim()
+    val explicitHttp = trimmed.startsWith("http://", ignoreCase = true)
+    val candidates = runCatching { AddressCandidates.build(trimmed) }.getOrElse { listOf(trimmed) }
+    return candidates.mapNotNull(::serverHeaderOrigin)
+        .filter { it.startsWith("https://") || explicitHttp }
+        .toSet()
+}
+
 /** Origin-scoped header lookup: only requests to the exact saved origin receive its headers. */
 fun customHeadersForRequest(requestUrl: String, headersByOrigin: Map<String, List<CustomHeader>>): List<CustomHeader> {
     val origin = serverHeaderOrigin(requestUrl) ?: return emptyList()

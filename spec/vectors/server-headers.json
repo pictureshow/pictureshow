@@ -339,6 +339,93 @@
       "expected": [
         "https://media.example.com"
       ]
+    },
+    {
+      "id": "pending-origins.no-scheme-https-only",
+      "operation": "pending-origins",
+      "input": {
+        "address": "media.example.com",
+        "fromDiscovery": false
+      },
+      "expected": [
+        "https://media.example.com",
+        "https://media.example.com:8920"
+      ]
+    },
+    {
+      "id": "pending-origins.explicit-http-allowed",
+      "operation": "pending-origins",
+      "input": {
+        "address": "http://media.example.com:8096",
+        "fromDiscovery": false
+      },
+      "expected": [
+        "http://media.example.com:8096"
+      ]
+    },
+    {
+      "id": "pending-origins.discovered-http-gets-nothing",
+      "operation": "pending-origins",
+      "input": {
+        "address": "http://lan.example.com:8096",
+        "fromDiscovery": true
+      },
+      "expected": []
+    },
+    {
+      "id": "pending-origins.discovered-https-gets-nothing",
+      "operation": "pending-origins",
+      "input": {
+        "address": "https://lan.example.com:8920",
+        "fromDiscovery": true
+      },
+      "expected": []
+    },
+    {
+      "id": "sanitize-saved.drops-unsendable-and-flags-reentry",
+      "operation": "sanitize-saved",
+      "input": {
+        "stored": [
+          {
+            "name": "CF-Access-Client-Id",
+            "value": "id1"
+          },
+          {
+            "name": "CF-Access-Client-Secret",
+            "value": "sec\u00a01"
+          }
+        ]
+      },
+      "expected": {
+        "sendable": [
+          {
+            "name": "CF-Access-Client-Id",
+            "value": "id1"
+          }
+        ],
+        "droppedAny": true
+      }
+    },
+    {
+      "id": "sanitize-saved.all-sendable-unchanged",
+      "operation": "sanitize-saved",
+      "input": {
+        "stored": [
+          {
+            "name": "CF-Access-Client-Id",
+            "value": "id1"
+          }
+        ]
+      },
+      "expected": {
+        "sendable": [
+          {
+            "name": "CF-Access-Client-Id",
+            "value": "id1"
+          }
+        ],
+        "droppedAny": false
+      }
     }
   ]
 }

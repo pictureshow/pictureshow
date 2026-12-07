@@ -73,9 +73,11 @@ internal class CardFrames(
     override val settleMillis: Long = SETTLE_MILLIS,
     private val identify: suspend () -> ClientIdentity
 ) : CardFrameSource {
+    private class PendingTile(val deferred: Deferred<Bitmap?>, var waiters: Int = 0)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloads = Semaphore(concurrentDownloads)
-    private val pending = mutableMapOf<String, Deferred<Bitmap?>>()
+    private val pending = mutableMapOf<String, PendingTile>()
     private val tiles = object : LruCache<String, Bitmap>(maxTileBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -95,16 +97,38 @@ internal class CardFrames(
         val target = resumeTrickplayTarget(item, RESUME_FRAME_WIDTH) ?: return null
         val key = key(item, target)
         tiles.get(key)?.let { return it.asImageBitmap() }
-        val deferred = synchronized(pending) {
-            pending[key] ?: scope.async(start = CoroutineStart.LAZY) {
-                downloads.withPermit { tiles.get(key) ?: download(item, target)?.also { tiles.put(key, it) } }
-            }.also { created ->
-                pending[key] = created
-                created.invokeOnCompletion { synchronized(pending) { pending.remove(key, created) } }
-                created.start()
+        val entry = synchronized(pending) {
+            (
+                pending[key] ?: run {
+                    val created = scope.async(start = CoroutineStart.LAZY) {
+                        downloads.withPermit { tiles.get(key) ?: download(item, target)?.also { tiles.put(key, it) } }
+                    }
+                    PendingTile(created).also { holder ->
+                        pending[key] = holder
+                        created.invokeOnCompletion { synchronized(pending) { pending.remove(key, holder) } }
+                    }
+                }
+                ).also { holder ->
+                holder.waiters++
             }
         }
-        return deferred.await()?.asImageBitmap()
+        entry.deferred.start()
+        return try {
+            entry.deferred.await()?.asImageBitmap()
+        } catch (cancelled: CancellationException) {
+            // Release the download slot and abort queued/in-flight work when the last visible card scrolls away.
+            val shouldCancel = synchronized(pending) {
+                entry.waiters--
+                if (entry.waiters <= 0 && pending[key] === entry) {
+                    pending.remove(key, entry)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldCancel) entry.deferred.cancel()
+            throw cancelled
+        }
     }
 
     private suspend fun download(item: MediaItem, target: ResumeTrickplayTarget): Bitmap? = try {

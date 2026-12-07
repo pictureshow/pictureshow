@@ -279,9 +279,9 @@ class PictureshowApplication :
                     viewModel { (account: Account, items: List<String>) -> MusicPlaylistPickerViewModel(account, items, get()) }
                     viewModel { (account: Account) -> PlaybackSettingsViewModel(account, get(), get(), get()) }
                     viewModel { ServerViewModel(get(), get(), get()) }
-                    viewModel { (server: Server) -> LoginViewModel(server, get(), get()) }
+                    viewModel { (server: Server) -> LoginViewModel(server, get(), get(), get(), get()) }
                     viewModel { (server: Server, saved: androidx.lifecycle.SavedStateHandle) ->
-                        QuickConnectViewModel(server, get(), get(), saved)
+                        QuickConnectViewModel(server, get(), get(), saved, get())
                     }
                     viewModel { AccountsViewModel(get(), get()) }
                     viewModel { (account: Account) -> HomeViewModel(account, get(), get()) }

@@ -18,6 +18,7 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.User
 import app.pictureshow.core.mergeCustomHeader
+import app.pictureshow.core.pendingHeaderOrigins
 import app.pictureshow.core.serverHeaderOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -160,17 +161,23 @@ class ServerViewModel(
 
     fun connect(address: String = state.value.address) {
         if (connectJob?.isActive == true) return
-        val staged = draftHeaders.toList()
+        val typed = state.value.address.trim()
+        val target = address.trim()
+        val fromDiscovery = state.value.discovered.any { it.address.trim().equals(target, ignoreCase = true) } &&
+            !target.equals(typed, ignoreCase = true)
+        val attachDrafts = !fromDiscovery && (typed.isEmpty() || target.equals(typed, ignoreCase = true))
+        val staged = if (attachDrafts) draftHeaders.toList() else emptyList()
+        headersStore?.clearStaged()
         connectJob = viewModelScope.launch {
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
-            if (staged.isNotEmpty()) headersStore?.setPendingForAddress(address, staged)
+            if (staged.isNotEmpty()) headersStore?.setPendingForAddress(address, staged, fromDiscovery = false)
             try {
                 when (val result = service.probe(address)) {
                     is ClientResult.Success -> {
                         if (staged.isNotEmpty()) {
                             // Memory only until signing in remembers this server (AccountPersistence writes them then),
                             // and never for a plain-http answer to an address typed without http:// (sent in clear).
-                            if (serverHeaderOrigin(result.value.url) in pendingHeaderOrigins(address)) {
+                            if (serverHeaderOrigin(result.value.url) in pendingHeaderOrigins(address, fromDiscovery = false)) {
                                 headersStore?.stageForServer(result.value.url, staged)
                             }
                             draftHeaders.clear()
@@ -217,12 +224,20 @@ data class LoginState(
     val notice: String? = null
 )
 
-class LoginViewModel(val server: Server, private val service: JellyfinService, private val accounts: AccountStore) : ViewModel() {
+class LoginViewModel(
+    val server: Server,
+    private val service: JellyfinService,
+    private val accounts: AccountStore,
+    private val headersStore: ServerHeadersStore? = null,
+    private val savedState: SavedStateHandle? = null
+) : ViewModel() {
     private val mutableState = MutableStateFlow(LoginState())
     val state = mutableState.asStateFlow()
     private var signInJob: Job? = null
 
     init {
+        // Persist staged headers encrypted in SavedStateHandle (or restore them after process death) before probing.
+        savedState?.let { headersStore?.bindSignInState(server.url, it) }
         viewModelScope.launch {
             val users = service.publicUsers(server)
             val quick = service.quickConnectEnabled(server)
@@ -265,6 +280,7 @@ class LoginViewModel(val server: Server, private val service: JellyfinService, p
                 is ClientResult.Failure -> mutableState.update { it.copy(busy = false, error = result.error.message) }
                 is ClientResult.Success -> try {
                     rememberSignedIn(accounts, service, result.value)
+                    savedState?.let { headersStore?.clearSignInState(it) }
                     mutableState.update { it.copy(busy = false, signedIn = true, password = "") }
                 } catch (e: CancellationException) {
                     throw e
@@ -281,6 +297,11 @@ class LoginViewModel(val server: Server, private val service: JellyfinService, p
         signInJob?.cancel()
         mutableState.update { it.copy(password = "", busy = false) }
     }
+
+    override fun onCleared() {
+        headersStore?.clearStagedFor(server.url)
+        savedState?.let { headersStore?.clearSignInState(it) }
+    }
 }
 
 data class QuickState(
@@ -296,15 +317,22 @@ class QuickConnectViewModel(
     val server: Server,
     private val service: JellyfinService,
     private val accounts: AccountStore,
-    private val savedState: SavedStateHandle
+    private val savedState: SavedStateHandle,
+    private val headersStore: ServerHeadersStore? = null
 ) : ViewModel() {
     @VisibleForTesting
-    constructor(server: Server, service: JellyfinService, accounts: AccountStore) : this(server, service, accounts, SavedStateHandle())
+    constructor(server: Server, service: JellyfinService, accounts: AccountStore) :
+        this(server, service, accounts, SavedStateHandle(), null)
 
     private val mutableState = MutableStateFlow(QuickState())
     val state = mutableState.asStateFlow()
     private var polling: Job? = null
     private var authorized: Account? = null
+
+    init {
+        // Restore encrypted staged headers if the process was recreated directly onto Quick Connect.
+        headersStore?.bindSignInState(server.url, savedState)
+    }
 
     private fun pending(): PendingQuickConnect? {
         val code = savedState.get<String>("quick.code") ?: return null
@@ -330,6 +358,7 @@ class QuickConnectViewModel(
         savePending(null)
         try {
             rememberSignedIn(accounts, service, account)
+            headersStore?.clearSignInState(savedState)
             authorized = null
             mutableState.update { it.copy(busy = false, signedIn = true) }
         } catch (e: CancellationException) {
@@ -341,6 +370,8 @@ class QuickConnectViewModel(
 
     fun start() {
         if (polling?.isActive == true || state.value.signedIn) return
+        // Restore encrypted staged headers if the process was recreated directly onto Quick Connect.
+        headersStore?.bindSignInState(server.url, savedState)
         mutableState.update { it.copy(busy = true, error = null, disabled = false) }
         polling = viewModelScope.launch {
             val account = authorized
@@ -369,6 +400,11 @@ class QuickConnectViewModel(
     fun stop() {
         polling?.cancel()
         polling = null
+    }
+
+    override fun onCleared() {
+        headersStore?.clearStagedFor(server.url)
+        headersStore?.clearSignInState(savedState)
     }
 }
 

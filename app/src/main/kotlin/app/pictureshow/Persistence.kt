@@ -15,10 +15,14 @@ class AccountPersistence(
 ) : TextPersistence {
     override suspend fun read(): String? = preferences.data.first()[ACCOUNTS]
 
-    override suspend fun write(value: String) {
+    override suspend fun write(value: String) = persist(value, commitStaged = false)
+
+    override suspend fun writeSignIn(value: String) = persist(value, commitStaged = true)
+
+    private suspend fun persist(value: String, commitStaged: Boolean) {
         val snapshot = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             .decodeFromString<app.pictureshow.core.AccountSnapshot>(value)
-        val stagedHeaders = headers?.stagedFor(snapshot).orEmpty()
+        val stagedHeaders = if (commitStaged) headers?.stagedFor(snapshot).orEmpty() else emptyMap()
         preferences.edit {
             retainSeerrAccounts(it, snapshot)
             mergeServerHeaders(it, stagedHeaders)

@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.pictureshow.core.Account
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.JellyfinClient
 import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.SearchService
 import app.pictureshow.core.Server
@@ -39,6 +40,12 @@ class PersistentIdentityServiceTest {
     @Test
     fun forwardsEveryServiceInterfaceMethodWithoutDefaultFallback() {
         val interfaces = allInterfaces(PersistentIdentityService::class.java)
+        val clientInterfaces = allInterfaces(JellyfinClient::class.java)
+        assertTrue(
+            interfaces.containsAll(clientInterfaces),
+            "PersistentIdentityService must implement every JellyfinClient service interface: " +
+                "missing=${(clientInterfaces - interfaces.toSet()).map(Class<*>::getSimpleName)}"
+        )
         assertTrue(
             interfaces.containsAll(
                 listOf(
@@ -51,15 +58,7 @@ class PersistentIdentityServiceTest {
             ),
             "interfaces found: ${interfaces.map(Class<*>::getSimpleName)}"
         )
-        val declared = PersistentIdentityService::class.java.declaredMethods.map { it.name to it.parameterCount }.toSet()
-        val missing = interfaces.flatMap { iface ->
-            // getMethods includes what the interface inherits from its own parents.
-            iface.methods
-                .filter { !it.isSynthetic && !Modifier.isStatic(it.modifiers) }
-                .map { "${it.declaringClass.simpleName}.${it.name}/${it.parameterCount}" to (it.name to it.parameterCount) }
-                .filterNot { (_, sig) -> sig in declared }
-                .map { it.first }
-        }.distinct()
+        val missing = unforwardedMethods(PersistentIdentityService::class.java, interfaces)
         assertEquals(emptyList(), missing, "PersistentIdentityService must declare every service interface method")
 
         // When compiled without -Xjvm-default=all, Kotlin generates a bridge in PersistentIdentityService.class that
@@ -74,6 +73,26 @@ class PersistentIdentityServiceTest {
                 "PersistentIdentityService delegates at least one ${iface.simpleName} method to $marker instead of forwarding it"
             )
         }
+    }
+
+    /** F3b finding 8: prove the guard catches a same-name, same-arity default overload (missed when matching count only). */
+    private interface OverloadedService {
+        fun fetch(id: String): Int = 0
+
+        fun fetch(id: Int): Int = 0
+    }
+
+    private class PartialOverloadForwarder : OverloadedService {
+        override fun fetch(id: String): Int = 1
+    }
+
+    @Test
+    fun guardCatchesUnforwardedSameNameSameArityOverload() {
+        val missing = unforwardedMethods(
+            PartialOverloadForwarder::class.java,
+            allInterfaces(PartialOverloadForwarder::class.java)
+        )
+        assertEquals(listOf("OverloadedService.fetch(int)"), missing)
     }
 
     @Test
@@ -112,6 +131,24 @@ class PersistentIdentityServiceTest {
             scope.cancel()
             dir.deleteRecursively()
         }
+    }
+
+    private fun unforwardedMethods(impl: Class<*>, interfaces: List<Class<*>>): List<String> {
+        val declared = impl.declaredMethods
+            .filter { !it.isSynthetic && !it.isBridge && Modifier.isPublic(it.modifiers) }
+            .map { it.name to it.parameterTypes.toList() }
+            .toSet()
+        return interfaces.flatMap { iface ->
+            // getMethods includes what the interface inherits from its own parents.
+            iface.methods
+                .filter { !it.isSynthetic && !it.isBridge && !Modifier.isStatic(it.modifiers) }
+                .map {
+                    val params = it.parameterTypes.joinToString(",") { type -> type.simpleName }
+                    "${it.declaringClass.simpleName}.${it.name}($params)" to (it.name to it.parameterTypes.toList())
+                }
+                .filterNot { (_, sig) -> sig in declared }
+                .map { it.first }
+        }.distinct()
     }
 
     /** Every interface [type] implements, directly or through other interfaces, in declaration order. */

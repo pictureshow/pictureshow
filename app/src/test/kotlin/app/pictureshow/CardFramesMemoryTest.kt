@@ -17,11 +17,17 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.TrickplayInfo
 import app.pictureshow.core.User
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -48,18 +54,18 @@ class CardFramesMemoryTest {
     /** Each tile is painted its own colour, so a crop from the wrong place shows. */
     private fun tileColor(column: Int, row: Int): Int = Color.rgb(column * 25, row * 25, 200 - column * 10)
 
-    private fun sheetJpeg(): ByteArray {
-        val sheet = Bitmap.createBitmap(info.width * info.tileWidth, info.height * info.tileHeight, Bitmap.Config.ARGB_8888)
+    private fun sheetJpeg(spec: TrickplayInfo = info): ByteArray {
+        val sheet = Bitmap.createBitmap(spec.width * spec.tileWidth, spec.height * spec.tileHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet)
         val paint = Paint()
-        for (row in 0 until info.tileHeight) {
-            for (column in 0 until info.tileWidth) {
+        for (row in 0 until spec.tileHeight) {
+            for (column in 0 until spec.tileWidth) {
                 paint.color = tileColor(column, row)
                 canvas.drawRect(
-                    (column * info.width).toFloat(),
-                    (row * info.height).toFloat(),
-                    ((column + 1) * info.width).toFloat(),
-                    ((row + 1) * info.height).toFloat(),
+                    (column * spec.width).toFloat(),
+                    (row * spec.height).toFloat(),
+                    ((column + 1) * spec.width).toFloat(),
+                    ((row + 1) * spec.height).toFloat(),
                     paint
                 )
             }
@@ -121,6 +127,119 @@ class CardFramesMemoryTest {
             assertNotNull(frames.cachedResumeFrame(items.last()))
             assertNotNull(frames.resumeFrame(items.last()))
             assertEquals(before, requests.get())
+            frames.close()
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    /** F3b finding 5: cancelling scrolled-away cards drops them from the single-slot queue so visible cards aren't starved. */
+    @Test
+    fun cancelledOffScreenCardsDoNotStarveVisibleCardsInSingleSlotQueue() = runBlocking {
+        val jpeg = sheetJpeg()
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val offScreenHits = AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.contains("/m0/")) {
+                    firstStarted.countDown()
+                    releaseFirst.await(5, TimeUnit.SECONDS)
+                } else if (path.contains("/m1/") || path.contains("/m2/") || path.contains("/m3/") || path.contains("/m4/")) {
+                    offScreenHits.incrementAndGet()
+                }
+                return MockResponse().setHeader("Content-Type", "image/jpeg").setBody(Buffer().write(jpeg))
+            }
+        }
+        server.start()
+        try {
+            val account = Account(Server("srv", "Home", server.url("/").toString().trimEnd('/'), "10.11.0"), User("u1", "Viewer"), "token")
+            val frames = CardFrames(createApiHttpClient(), account, settleMillis = 0) { ClientIdentity("Test TV", "dev-1") }
+            val items = (0 until 6).map { n ->
+                MediaItem(
+                    id = "m$n",
+                    name = "Film $n",
+                    type = "Movie",
+                    runTimeTicks = 72_000_000_000L,
+                    userData = ItemUserData(playbackPositionTicks = (n + 1) * 10_000L * 10_000L),
+                    trickplay = mapOf("m$n" to mapOf("320" to info))
+                )
+            }
+            val firstJob = launch(Dispatchers.IO) { frames.resumeFrame(items[0]) }
+            assertTrue(firstStarted.await(5, TimeUnit.SECONDS), "first download started and holds the slot")
+
+            // Queue four cards behind the first, then cancel them (simulating scrolling past them).
+            val offScreenJobs = (1..4).map { idx -> launch(Dispatchers.IO) { frames.resumeFrame(items[idx]) } }
+            delay(100)
+            offScreenJobs.forEach { it.cancel() }
+            offScreenJobs.forEach { it.join() }
+
+            // Now a visible card arrives; release the first download and verify none of the cancelled cards hit the server.
+            val visible = async(Dispatchers.IO) { frames.resumeFrame(items[5]) }
+            releaseFirst.countDown()
+            assertNotNull(visible.await(), "visible card receives its frame")
+            firstJob.join()
+            assertEquals(0, offScreenHits.get(), "cancelled off-screen cards must not consume the download slot")
+            frames.close()
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    /** F3b finding 7: non-default trickplay widths (640 px and 1080p) downsample and use RGB_565 so the 4 MB cache holds a full row. */
+    @Test
+    fun largeTrickplayTilesDownsampleAndFitInCardCacheWithoutThrashing() = runBlocking {
+        val wideInfo = TrickplayInfo(640, 360, 4, 4, 16, 10_000)
+        val wideJpeg = sheetJpeg(wideInfo)
+        val hdInfo = TrickplayInfo(1920, 1080, 1, 1, 1, 10_000)
+        val hdJpeg = sheetJpeg(hdInfo)
+        val requests = AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests.incrementAndGet()
+                val body = if (request.path.orEmpty().contains("/1920/")) hdJpeg else wideJpeg
+                return MockResponse().setHeader("Content-Type", "image/jpeg").setBody(Buffer().write(body))
+            }
+        }
+        server.start()
+        try {
+            val account = Account(Server("srv", "Home", server.url("/").toString().trimEnd('/'), "10.11.0"), User("u1", "Viewer"), "token")
+            val frames = CardFrames(createApiHttpClient(), account, settleMillis = 0) { ClientIdentity("Test TV", "dev-1") }
+            val wideItems = (0 until 12).map { n ->
+                MediaItem(
+                    id = "w$n",
+                    name = "Wide $n",
+                    type = "Movie",
+                    runTimeTicks = 72_000_000_000L,
+                    userData = ItemUserData(playbackPositionTicks = (n + 1) * 10_000L * 10_000L),
+                    trickplay = mapOf("w$n" to mapOf("640" to wideInfo))
+                )
+            }
+            wideItems.forEach { item ->
+                val bmp = assertNotNull(frames.resumeFrame(item)).asAndroidBitmap()
+                assertTrue(bmp.width <= 480, "640 px tile should be downsampled, got ${bmp.width}x${bmp.height}")
+                assertEquals(Bitmap.Config.RGB_565, bmp.config)
+            }
+            // All 12 tiles must stay cached simultaneously (before the fix, 640x360 ARGB_8888 fit only 4 tiles).
+            val before = requests.get()
+            assertNotNull(frames.cachedResumeFrame(wideItems.first()), "first 640 px card must still be cached after 12 cards")
+            assertEquals(before, requests.get())
+
+            // Even a 1920x1080 trickplay tile fits cleanly in the 4 MB cache instead of being evicted on insert.
+            val hdItem = MediaItem(
+                id = "hd1",
+                name = "HD",
+                type = "Movie",
+                runTimeTicks = 72_000_000_000L,
+                userData = ItemUserData(playbackPositionTicks = 10_000L * 10_000L),
+                trickplay = mapOf("hd1" to mapOf("1920" to hdInfo))
+            )
+            val hdBmp = assertNotNull(frames.resumeFrame(hdItem)).asAndroidBitmap()
+            assertTrue(hdBmp.width <= 480, "1920 px tile should be downsampled, got ${hdBmp.width}x${hdBmp.height}")
+            assertNotNull(frames.cachedResumeFrame(hdItem), "1920 px tile must stay cached")
             frames.close()
         } finally {
             server.shutdown()
