@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { decodeCatalog } from "./server-text";
 import { audioTrackIndex } from "./audio-track-selection";
 import type { PlaybackHttpOutcome } from "./rc26";
 export type Server = { id: string; name: string; url: string; version: string };
@@ -13,6 +14,12 @@ export type Stream = {
     Index: number;
     Codec?: string;
     DisplayTitle?: string;
+    Title?: string;
+    IsDefault?: boolean;
+    IsForced?: boolean;
+    IsHearingImpaired?: boolean;
+    IsExternalUrl?: boolean;
+    ChannelLayout?: string;
     Language?: string;
     IsExternal?: boolean;
     IsTextSubtitleStream?: boolean;
@@ -781,7 +788,7 @@ export class Jellyfin {
                 (path.includes("?") ? "&" : "?") +
                 "userId=" +
                 encode(this.account!.user.Id),
-        );
+        ).then(decodeCatalog);
     }
     async detail(id: string) {
         const d = await this.catalog<Item>("Items/" + encode(id));

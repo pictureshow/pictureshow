@@ -27,6 +27,38 @@ import {
     searchDuplicateLabels,
 } from "@pictureshow/core/parity";
 import "./catalog.css";
+import "./catalog-detail.css";
+import { missing } from "../core/src/discovery";
+import {
+    actionSlots,
+    episodeTitle,
+    episodeMarker,
+    missingLabel,
+    playItem,
+    primaryLabel,
+    timeLeft,
+    seriesYears,
+    seriesNetwork,
+    personFacts,
+    filmography,
+    credit,
+    type FamilyItem,
+} from "../core/src/detail-family";
+import {
+    searchKinds as kinds,
+    searchGroupOrder,
+    searchRequest,
+    normalizeSearch,
+    searchLibraryName,
+} from "../core/src/catalog-search";
+import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
+import { PlaylistArt } from "./playlist-art";
+import { Chapters, DiscoveryRows, PhotoViewer } from "./catalog-discovery";
+import {
+    LibrarySections,
+    SearchSuggestions,
+    SearchMicrophone,
+} from "./catalog-sections";
 import {
     cardBadge,
     cardProgress,
@@ -70,6 +102,14 @@ import {
     normalizeFilters,
     sortDirectionLabel,
     titleCountLabel,
+    gridMove,
+    sortNamesParameters,
+    sortLabels,
+    sortHasDirection,
+    defaultDescending,
+    gridPosition,
+    gridSortLabel,
+    showLetterRail,
     withoutConstraint,
     type LibraryFilters,
 } from "./library-browse";
@@ -88,7 +128,7 @@ export type CatalogDestination =
           start: number;
           queue?: { ids: string[]; index: number };
       };
-export type CatalogItem = Item & {
+export type CatalogItem = FamilyItem & {
     /** Set by Search only when another result would show the same card (CAT-14a). */
     LibraryName?: string;
     Genres?: string[];
@@ -137,7 +177,7 @@ const containers = new Set([
     "Playlist",
 ]);
 const playable = (item: Item) =>
-    ["Movie", "Episode", "Video"].includes(item.Type);
+    ["Movie", "Episode", "Video"].includes(item.Type) && !missing(item);
 const accountKey = (client: Jellyfin) =>
     `${client.server.id}:${client.account!.user.Id}`;
 const reportFailureMessage =
@@ -380,6 +420,10 @@ export function Cards({
     grid = false,
     onOpen,
     home,
+    photoOrder,
+    onSelect,
+    onCardFocus,
+    captions,
 }: Props & {
     row: Row;
     grid?: boolean;
@@ -390,7 +434,18 @@ export function Cards({
         select: (item: CatalogItem, node: HTMLElement) => void;
         openRow?: () => void;
     };
+    photoOrder?: { parentId: string; sort: string; descending: boolean };
+    onSelect?: (i: CatalogItem) => void;
+    onCardFocus?: (i: CatalogItem) => void;
+    captions?: Record<string, string>;
 }) {
+    const [photo, setPhoto] = useState<CatalogItem>();
+    const [lastFocus, setLastFocus] = useState<string>();
+    const tabId = row.items.some((i) => i.Id === lastFocus)
+        ? lastFocus
+        : row.items[0]?.Id;
+    const opener = useRef<HTMLButtonElement | null>(null);
+
     useCompletionPresentation(client);
     return (
         <section
@@ -420,20 +475,27 @@ export function Cards({
                     const view = isLibraryView(item);
                     const art = imagePath(item, 480, item.Type === "Episode"),
                         state = itemState(item);
-                    const subtitle = view
-                        ? undefined
-                        : (home &&
-                              homeSubtitle(
-                                  item,
-                                  home.captions?.[item.Id],
-                                  item.LibraryName,
-                              )) ||
-                          (item.Type === "Person"
-                              ? (item.Role ?? "Person")
-                              : [cardCaption(item), item.LibraryName]
-                                    .filter(Boolean)
-                                    .join(" · ")) ||
-                          undefined;
+                    const subtitle =
+                        captions?.[item.Id] ?? (home && !view ? homeSubtitle(item,home.captions?.[item.Id],item.LibraryName) || undefined : undefined) ??
+                        (view
+                            ? undefined
+                            : item.Type === "Episode"
+                              ? `${item.SeriesName ?? ""} ${episodeMarker(item) ?? ""}`.trim()
+                              : item.Type === "Person"
+                                ? (item.Role ??
+                                  (row.key.startsWith("people:")
+                                      ? ""
+                                      : "Person"))
+                                : [
+                                      item.ProductionYear ?? libraryLabel(item),
+                                      item.LibraryName,
+                                  ]
+                                      .filter(
+                                          (part) => part != null && part !== "",
+                                      )
+                                      .join(" · "));
+                    const unavailable = missingLabel(item);
+                    if (unavailable) state.push(unavailable);
                     const badge = cardBadge(item),
                         fraction = cardProgress(item);
                     const family =
@@ -448,14 +510,10 @@ export function Cards({
                         <li key={item.Id}>
                             <button
                                 type="button"
+                                tabIndex={grid || item.Id === tabId ? 0 : -1}
                                 className="catalog-card"
                                 data-autofocus={index === 0 || undefined}
                                 data-focus={`${family}:${item.Id}`}
-                                onFocus={
-                                    home &&
-                                    ((event) =>
-                                        home.select(item, event.currentTarget))
-                                }
                                 onPointerEnter={
                                     home &&
                                     ((event) => {
@@ -470,7 +528,7 @@ export function Cards({
                                     })
                                 }
                                 aria-label={[
-                                    [item.Name, subtitle]
+                                    [episodeTitle(item), subtitle]
                                         .filter(Boolean)
                                         .join(" "),
                                     ...state,
@@ -478,6 +536,17 @@ export function Cards({
                                     .filter(Boolean)
                                     .join(", ")}
                                 onKeyDown={(event) => {
+                                    if (
+                                        !grid &&
+                                        ((index === 0 &&
+                                            event.key === "ArrowLeft") ||
+                                            (index === row.items.length - 1 &&
+                                                event.key === "ArrowRight"))
+                                    ) {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        return;
+                                    }
                                     if (
                                         row.key.startsWith("search:") &&
                                         index === 0 &&
@@ -492,15 +561,45 @@ export function Cards({
                                             ?.focus();
                                     }
                                 }}
-                                onClick={() => {
+                                onFocus={(event) => {
+                                    home?.select(item, event.currentTarget);
+                                    setLastFocus(item.Id);
+                                    onCardFocus?.(item);
+                                }}
+                                onContextMenu={
+                                    onSelect
+                                        ? (e) => {
+                                              e.preventDefault();
+                                              navigate({
+                                                  kind: "detail",
+                                                  id: item.Id,
+                                              });
+                                          }
+                                        : undefined
+                                }
+                                onClick={(e) => {
                                     onOpen?.();
+                                    if (item.Type === "Photo") {
+                                        opener.current = e.currentTarget;
+                                        setPhoto(item);
+                                        return;
+                                    }
+                                    if (onSelect) {
+                                        onSelect(item);
+                                        return;
+                                    }
                                     navigate({ kind: "detail", id: item.Id });
                                 }}
                             >
                                 <span
                                     className={`catalog-art ${item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
                                 >
-                                    {art ? (
+                                    {item.Type === "Playlist" ? (
+                                        <PlaylistArt
+                                            client={client}
+                                            id={item.Id}
+                                        />
+                                    ) : art ? (
                                         <PrivateImage
                                             client={client}
                                             path={art}
@@ -559,7 +658,7 @@ export function Cards({
                                     )}
                                 </span>
                                 <span className="catalog-card-title">
-                                    {item.Name}
+                                    {episodeTitle(item)}
                                 </span>{" "}
                                 {subtitle != null && subtitle !== "" && (
                                     <span className="catalog-muted">
@@ -579,6 +678,20 @@ export function Cards({
                     );
                 })}
             </ul>
+            {photo && (
+                <PhotoViewer
+                    client={client}
+                    items={row.items}
+                    selected={photo}
+                    parentId={photoOrder?.parentId}
+                    sort={photoOrder?.sort ?? "SortName"}
+                    descending={photoOrder?.descending ?? false}
+                    onClose={() => {
+                        setPhoto(undefined);
+                        opener.current?.focus();
+                    }}
+                />
+            )}
         </section>
     );
 }
@@ -725,22 +838,30 @@ async function detailData(client: Jellyfin, id: string): Promise<DetailData> {
         seasons = seasonPage.Items;
         episodes = episodePage.Items;
         next = nextPage.Items.find(playable);
-    } else if (item.Type === "Season")
+    } else if (item.Type === "Season" && item.SeriesId) {
         episodes = (
             await catalog<ItemPage>(
                 client,
                 `Shows/${encode(item.SeriesId!)}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS+",Trickplay")}`,
             )
         ).Items;
+        try {
+            seasons = (
+                await catalog<ItemPage>(
+                    client,
+                    `Shows/${encode(item.SeriesId)}/Seasons?fields=${encode(CARD_FIELDS)}`,
+                )
+            ).Items;
+        } catch {
+            /* The current season remains playable. */
+        }
+    }
     return { item, seasons, episodes, next, completionRead };
 }
 function detailPlay(data: DetailData): CatalogItem | undefined {
-    if (playable(data.item)) return data.item;
-    if (!["Series", "Season"].includes(data.item.Type)) return;
     return (
-        data.next ??
-        data.episodes.find((item) => playable(item) && !watched(item)) ??
-        data.episodes.find(playable)
+        playItem(data.item, data.next ? [data.next] : [], data.episodes) ??
+        undefined
     );
 }
 type PendingAction =
@@ -784,6 +905,9 @@ export function Detail({
         [writing, setWriting] = useState(false),
         [pendingMessage, setPendingMessage] = useState(""),
         [season, setSeason] = useState<string>(),
+        [hasTrailer, setHasTrailer] = useState(false),
+        [episodeId, setEpisodeId] = useState<string>(),
+        episodeRef = useRef<string | undefined>(undefined),
         [feedback, setFeedback] = useState(""),
         [focusedAction, setFocusedAction] = useState<string>(),
         [graceElapsed, setGraceElapsed] = useState(false);
@@ -1164,7 +1288,15 @@ export function Detail({
                 setFeedback("");
                 setPendingMessage("");
                 if (action.kind === "play" || action.kind === "restart") {
-                    const target = detailPlay(current);
+                    const selected =
+                        current.item.Type === "Season"
+                            ? current.episodes.find(
+                                  (e) =>
+                                      e.Id === episodeRef.current &&
+                                      playable(e),
+                              )
+                            : undefined;
+                    const target = selected ?? detailPlay(current);
                     if (!target) {
                         setPendingMessage(
                             ["Series", "Season"].includes(current.item.Type)
@@ -1550,16 +1682,6 @@ export function Detail({
                             </button>
                         )}
                         <button
-                            data-focus="watched"
-                            aria-label={queuedActionName("watched")}
-                            {...slotState(false)}
-                            onClick={() =>
-                                offer({ kind: "watched", desired: true })
-                            }
-                        >
-                            {actionLabel("watched", "Watched")}
-                        </button>
-                        <button
                             ref={favoriteRef}
                             data-focus="favorite"
                             aria-label={queuedActionName("favorite")}
@@ -1569,6 +1691,16 @@ export function Detail({
                             }
                         >
                             {actionLabel("favorite", "Favorite")}
+                        </button>
+                        <button
+                            data-focus="watched"
+                            aria-label={queuedActionName("watched")}
+                            {...slotState(false)}
+                            onClick={() =>
+                                offer({ kind: "watched", desired: true })
+                            }
+                        >
+                            {actionLabel("watched", "Watched")}
                         </button>
                     </div>
                 </div>
@@ -1597,7 +1729,11 @@ export function Detail({
             </div>
         );
     const current = projectCompletion(client, data?.item ?? shown),
-        target = data ? detailPlay(data) : undefined,
+        target = data
+            ? ((shown.Type === "Season"
+                  ? data.episodes.find((e) => e.Id === episodeId && playable(e))
+                  : undefined) ?? detailPlay(data))
+            : undefined,
         isContainer = ["Series", "Season"].includes(shown.Type),
         isLibrary = ["CollectionFolder", "Folder", "UserView"].includes(
             shown.Type,
@@ -1607,13 +1743,21 @@ export function Detail({
             (isContainer && data && !data.episodes.length),
         canMark = shown.Type !== "Person" && !empty,
         art = imagePath(shown, 900, shown.Type === "Episode"),
-        primary = target
-            ? (target.UserData?.PlaybackPositionTicks ?? 0) > 0
-                ? resumeLabel(target.UserData!.PlaybackPositionTicks!)
-                : finished && !["Series", "Season"].includes(shown.Type)
-                  ? "▶ Play again"
-                  : "▶ Play"
-            : "Play",
+        primary =
+            (finished && !isContainer ? "▶ " : "") +
+            primaryLabel(shown, target, !!finished),
+        headerItem = shown.Type === "Season" && target ? target : shown,
+        facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
+        credits = creditsChoices(shown.People ?? [])[0],
+        slots = actionSlots({
+            itemType: shown.Type,
+            isMissing: missing(shown),
+            hasProgress: (target?.UserData?.PlaybackPositionTicks ?? 0) > 0,
+            hasTrailer,
+            canShuffle: data?.episodes.some(playable),
+            pending: !ready,
+            playsAgain: !!finished,
+        }),
         seriesContext =
             shown.SeriesName ??
             (shown.Type === "Season"
@@ -1669,6 +1813,23 @@ export function Detail({
             {reportRecovery}
             {detailStatus}
             <article aria-label={shown.Name}>
+                {shown.Type === "Season" && data && data.seasons.length > 1 && (
+                    <nav aria-label="Seasons" className="catalog-season-chips">
+                        {data.seasons.map((v) => (
+                            <button
+                                key={v.Id}
+                                data-focus={"season-tab:" + v.Id}
+                                aria-current={v.Id === id ? "page" : undefined}
+                                onClick={() => {
+                                    if (v.Id !== id && ready)
+                                        navigate({ kind: "detail", id: v.Id });
+                                }}
+                            >
+                                {v.Name}
+                            </button>
+                        ))}
+                    </nav>
+                )}
                 <section className="catalog-detail-hero">
                     <div className="catalog-detail-copy">
                         <p className="catalog-eyebrow">
@@ -1678,12 +1839,24 @@ export function Detail({
                                   ? `${seriesContext} · Season`
                                   : libraryLabel(shown)}
                         </p>
-                        <h1>{shown.Name}</h1>
+                        <h1>{episodeTitle(shown)}</h1>
+                        {shown.Type === "Season" && target && (
+                            <h2>
+                                {[episodeMarker(target), episodeTitle(target)]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </h2>
+                        )}
                         <p className="catalog-metadata">
                             {[
-                                shown.ProductionYear,
+                                shown.Type === "Person"
+                                    ? personFacts(shown)
+                                    : seriesYears(headerItem),
+                                shown.Type === "Series"
+                                    ? seriesNetwork(shown)
+                                    : undefined,
                                 shown.OfficialRating,
-                                runtimeLabel(shown.RunTimeTicks),
+                                runtimeLabel(headerItem.RunTimeTicks),
                                 typeof shown.CommunityRating === "number"
                                     ? `★ ${shown.CommunityRating.toFixed(1)}`
                                     : undefined,
@@ -1691,7 +1864,32 @@ export function Detail({
                                 .filter(Boolean)
                                 .join(" · ")}
                         </p>
-                        <p className="catalog-overview">{shown.Overview}</p>
+                        {tagline(shown) && (
+                            <p className="title-tagline">{tagline(shown)}</p>
+                        )}
+                        <p className="catalog-overview">
+                            {headerItem.Overview}
+                        </p>
+                        {credits && <p>{credits}</p>}
+                        {facts.spoken && (
+                            <div
+                                className="title-formats"
+                                aria-label={facts.spoken}
+                            >
+                                {[
+                                    ...facts.badges,
+                                    facts.audio &&
+                                        "Audio · " + facts.audio.text,
+                                    facts.subtitle &&
+                                        "Subtitles · " + facts.subtitle.text,
+                                ]
+                                    .filter(Boolean)
+                                    .map((f) => (
+                                        <span key={f}>{f}</span>
+                                    ))}
+                            </div>
+                        )}
+                        {missing(shown) && <p>{missingLabel(shown)}</p>}
                         {shown.Genres?.length ? (
                             <p className="catalog-genres">
                                 {shown.Genres.join(" · ")}
@@ -1728,9 +1926,32 @@ export function Detail({
                                         disabled={!target && !loading}
                                         onClick={() => offer({ kind: "play" })}
                                     >
-                                        {ready
-                                            ? primary
-                                            : actionLabel("play", "Play")}
+                                        {ready ? (
+                                            <>
+                                                {primary}
+                                                {target &&
+                                                    timeLeft(target) &&
+                                                    !isContainer && (
+                                                        <small>
+                                                            {timeLeft(target)}
+                                                        </small>
+                                                    )}
+                                                {target &&
+                                                    (target.UserData
+                                                        ?.PlaybackPositionTicks ??
+                                                        0) > 0 && (
+                                                        <progress
+                                                            aria-hidden="true"
+                                                            max={1}
+                                                            value={progress(
+                                                                target,
+                                                            )}
+                                                        />
+                                                    )}
+                                            </>
+                                        ) : (
+                                            actionLabel("play", "Play")
+                                        )}
                                     </button>
                                 )}
                                 {(playable(shown) || isContainer) &&
@@ -1779,6 +2000,71 @@ export function Detail({
                                         </button>
                                     )}
                                 <button
+                                    ref={favoriteRef}
+                                    data-focus="favorite"
+                                    aria-label={queuedActionName("favorite")}
+                                    aria-pressed={
+                                        ready ? acceptedFavorite : undefined
+                                    }
+                                    {...slotState(false)}
+                                    onClick={() =>
+                                        offer({
+                                            kind: "favorite",
+                                            desired: !acceptedFavorite,
+                                        })
+                                    }
+                                >
+                                    {writing &&
+                                    writePending.current?.kind === "favorite"
+                                        ? "Saving favorite…"
+                                        : ready
+                                          ? acceptedFavorite
+                                              ? "Remove favorite"
+                                              : "Add favorite"
+                                          : actionLabel("favorite", "Favorite")}
+                                </button>
+                                {/* Find subtitles belongs here for playable titles. */}
+                                {slots.some((s) => s.target === "trailer") && (
+                                    <button
+                                        data-focus="trailer"
+                                        onClick={() =>
+                                            document
+                                                .querySelector<HTMLElement>(
+                                                    "#title-trailers button,#title-trailers a",
+                                                )
+                                                ?.focus()
+                                        }
+                                    >
+                                        Trailer
+                                    </button>
+                                )}
+                                {slots.some((s) => s.target === "shuffle") &&
+                                    data && (
+                                        <button
+                                            data-focus="series-shuffle"
+                                            onClick={() => {
+                                                const es =
+                                                    data.episodes.filter(
+                                                        playable,
+                                                    );
+                                                const ep =
+                                                    es[
+                                                        Math.floor(
+                                                            Math.random() *
+                                                                es.length,
+                                                        )
+                                                    ];
+                                                navigate({
+                                                    kind: "player",
+                                                    item: ep,
+                                                    start: 0,
+                                                });
+                                            }}
+                                        >
+                                            Shuffle
+                                        </button>
+                                    )}
+                                <button
                                     data-focus="watched"
                                     aria-label={queuedActionName("watched")}
                                     aria-pressed={
@@ -1806,30 +2092,6 @@ export function Detail({
                                               ? "Mark unwatched"
                                               : "Mark watched"
                                           : actionLabel("watched", "Watched")}
-                                </button>
-                                <button
-                                    ref={favoriteRef}
-                                    data-focus="favorite"
-                                    aria-label={queuedActionName("favorite")}
-                                    aria-pressed={
-                                        ready ? acceptedFavorite : undefined
-                                    }
-                                    {...slotState(false)}
-                                    onClick={() =>
-                                        offer({
-                                            kind: "favorite",
-                                            desired: !acceptedFavorite,
-                                        })
-                                    }
-                                >
-                                    {writing &&
-                                    writePending.current?.kind === "favorite"
-                                        ? "Saving favorite…"
-                                        : ready
-                                          ? acceptedFavorite
-                                              ? "Remove favorite"
-                                              : "Add favorite"
-                                          : actionLabel("favorite", "Favorite")}
                                 </button>
                             </div>
                         )}
@@ -1879,19 +2141,7 @@ export function Detail({
                             <p>{data.item.Overview}</p>
                         </section>
                     )}
-                {data?.next && (
-                    <Cards
-                        row={{
-                            key: `next:${id}`,
-                            title: "Next up",
-                            items: [data.next],
-                        }}
-                        client={client}
-                        navigate={navigate}
-                        onError={onError}
-                    />
-                )}
-                {!!data?.seasons.length && (
+                {data && shown.Type !== "Season" && data.seasons.length > 0 && (
                     <section aria-label="Seasons">
                         <h2>Seasons</h2>
                         <div className="catalog-season-chips">
@@ -1900,13 +2150,24 @@ export function Detail({
                                     key={s.Id}
                                     data-focus={`season:${s.Id}`}
                                     aria-pressed={
-                                        ready ? season === s.Id : undefined
+                                        ready
+                                            ? (shown.Type === "Season"
+                                                  ? id
+                                                  : season) === s.Id
+                                            : undefined
                                     }
                                     aria-disabled={!ready}
                                     onKeyDown={actionKey}
                                     aria-label={`Show episodes from ${s.Name}`}
                                     onClick={() => {
-                                        if (readyRef.current) setSeason(s.Id);
+                                        if (!readyRef.current) return;
+                                        if (shown.Type === "Season") {
+                                            if (s.Id !== id)
+                                                navigate({
+                                                    kind: "detail",
+                                                    id: s.Id,
+                                                });
+                                        } else setSeason(s.Id);
                                     }}
                                 >
                                     {s.Name}
@@ -1929,17 +2190,82 @@ export function Detail({
                             })(),
                             items: episodes,
                         }}
+                        onCardFocus={
+                            shown.Type === "Season"
+                                ? (ep) => {
+                                      if (playable(ep)) {
+                                          episodeRef.current = ep.Id;
+                                          setEpisodeId(ep.Id);
+                                      }
+                                  }
+                                : undefined
+                        }
+                        onSelect={(ep) => {
+                            if (!ready || !playable(ep))
+                                navigate({ kind: "detail", id: ep.Id });
+                            else
+                                navigate({
+                                    kind: "player",
+                                    item: ep,
+                                    start:
+                                        resumeStartMs(
+                                            ep.UserData
+                                                ?.PlaybackPositionTicks ?? 0,
+                                        ) / 1000,
+                                });
+                        }}
                         client={client}
                         navigate={navigate}
                         onError={onError}
                     />
                 )}
+                {data?.next && (
+                    <Cards
+                        row={{
+                            key: `next:${id}`,
+                            title: "Next up",
+                            items: [data.next],
+                        }}
+                        client={client}
+                        navigate={navigate}
+                        onError={onError}
+                    />
+                )}
+                {shown.Type === "Season" && target && (
+                    <button
+                        data-focus="episode-details"
+                        onClick={() =>
+                            navigate({ kind: "detail", id: target.Id })
+                        }
+                    >
+                        Episode details
+                    </button>
+                )}
+                {data && (
+                    <Chapters
+                        client={client}
+                        item={shown}
+                        navigate={navigate}
+                        onError={onError}
+                        ready={ready}
+                    />
+                )}
                 {containers.has(shown.Type) && (
-                    <BrowseGrid
+                    <LibrarySections
                         client={client}
                         parent={current}
                         navigate={navigate}
                         onError={onError}
+                        renderGrid={(genre) => (
+                            <BrowseGrid
+                                key={genre ?? "library"}
+                                initialGenre={genre}
+                                client={client}
+                                parent={current}
+                                navigate={navigate}
+                                onError={onError}
+                            />
+                        )}
                     />
                 )}
                 {shown.Type === "Person" && (
@@ -1961,7 +2287,7 @@ export function Detail({
                                 Name: person.Name,
                                 Type: "Person",
                                 Overview: person.Role ?? person.Type,
-                                Role: person.Role ?? person.Type,
+                                Role: credit(person) ?? undefined,
                                 ImageTags: person.PrimaryImageTag
                                     ? { Primary: person.PrimaryImageTag }
                                     : undefined,
@@ -1972,13 +2298,23 @@ export function Detail({
                         onError={onError}
                     />
                 )}
+                {data && (
+                    <DiscoveryRows
+                        onTrailers={setHasTrailer}
+                        client={client}
+                        item={shown}
+                        navigate={navigate}
+                        onError={onError}
+                        ready={ready}
+                    />
+                )}
             </article>
         </div>
     );
 }
 
 const PAGE_SIZE = 60;
-const SORTS = ["SortName", "DateCreated", "PremiereDate"];
+const SORTS = Object.keys(sortLabels);
 type BrowseState = {
     items: CatalogItem[];
     start: number;
@@ -2170,8 +2506,14 @@ function BrowseGrid({
     navigate,
     onError,
     person = false,
-}: Props & { parent: CatalogItem; person?: boolean }) {
-    const key = `${accountKey(client)}:${parent.Id}`,
+    initialGenre,
+}: Props & { parent: CatalogItem; person?: boolean; initialGenre?: string }) {
+    const key =
+            `${accountKey(client)}:${parent.Id}` +
+            (initialGenre ? ":" + initialGenre : ""),
+        [focusedIndex, setFocusedIndex] = useState(-1),
+        moveVersion = useRef(0),
+        container = useRef<HTMLElement>(null),
         remembered = rememberedBrowse(key),
         library = !person && isLibraryView(parent),
         [sort, setSort] = useState(remembered?.sort ?? "SortName"),
@@ -2179,7 +2521,10 @@ function BrowseGrid({
             remembered?.descending ?? person,
         ),
         [filters, setFilters] = useState<LibraryFilters>(
-            library ? (remembered?.filters ?? {}) : {},
+            library
+                ? (remembered?.filters ??
+                      (initialGenre ? { genre: initialGenre } : {}))
+                : {},
         ),
         [state, setState] = useState<BrowseState>(
             remembered ?? {
@@ -2245,7 +2590,7 @@ function BrowseGrid({
                             ? {
                                   personIds: parent.Id,
                                   recursive: true,
-                                  includeItemTypes: "Movie,Series",
+                                  includeItemTypes: "Movie,Series,Episode",
                                   sortBy: "ProductionYear,SortName",
                                   sortOrder: "Descending",
                                   startIndex: previous.start,
@@ -2357,13 +2702,20 @@ function BrowseGrid({
         catalog<ItemPage>(
             client,
             "Items?" +
-                query({
-                    ...browseQuery(parent, sort, descending, filters),
-                    fields: "SortName",
-                    enableImages: false,
-                    enableUserData: false,
-                    limit: 10000,
-                }),
+                query(
+                    sortNamesParameters(
+                        parent.Id,
+                        library
+                            ? libraryBrowseScope(parent.CollectionType)
+                                  .includeItemTypes
+                            : undefined,
+                        library &&
+                            libraryBrowseScope(parent.CollectionType).recursive,
+                        sort,
+                        descending,
+                        library ? filters : {},
+                    ),
+                ),
         )
             .then((page) => {
                 if (live)
@@ -2421,7 +2773,7 @@ function BrowseGrid({
             filters: nextFilters,
         });
     }
-    const updateSort = (next: string, direction = descending) =>
+    const updateSort = (next: string, direction = defaultDescending(next)) =>
         restart(next, direction, filters);
     const updateFilters = (next: LibraryFilters) =>
         restart(sort, descending, normalizeFilters(next));
@@ -2479,11 +2831,92 @@ function BrowseGrid({
             )
             ?.focus();
     }
+    function moveInGrid(event: React.KeyboardEvent<HTMLElement>) {
+        const version = ++moveVersion.current;
+        const pressed = event.target as HTMLElement;
+        const grid = pressed.closest<HTMLElement>(".catalog-grid");
+        if (!grid || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        const cards = () =>
+            Array.from(
+                grid.querySelectorAll<HTMLButtonElement>(".catalog-card"),
+            );
+        const list = cards(),
+            index = list.indexOf(pressed as HTMLButtonElement),
+            columns =
+                getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length;
+        const down = event.key === "ArrowDown";
+        const result = gridMove(
+            index,
+            columns,
+            list.length,
+            down,
+            !stateRef.current.done && !error,
+            !!error,
+        );
+        if (
+            result.outcome === "above" &&
+            !container.current?.querySelector("[data-focus=library-sort]")
+        )
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        function land(move: ReturnType<typeof gridMove>) {
+            if (move.outcome === "card") cards()[move.index!]?.focus();
+            else if (move.outcome === "above")
+                container.current
+                    ?.querySelector<HTMLElement>("[data-focus=library-sort]")
+                    ?.focus();
+            else if (move.outcome === "page-retry")
+                container.current
+                    ?.querySelector<HTMLElement>(".catalog-error button")
+                    ?.focus();
+        }
+        if (result.outcome !== "hold") {
+            land(result);
+            return;
+        }
+        let landed = false;
+        const finish = () =>
+            requestAnimationFrame(() => {
+                if (
+                    landed ||
+                    version !== moveVersion.current ||
+                    document.activeElement !== pressed ||
+                    !grid.isConnected
+                )
+                    return;
+                landed = true;
+                land(
+                    gridMove(
+                        index,
+                        columns,
+                        cards().length,
+                        true,
+                        false,
+                        !!container.current?.querySelector(
+                            ".catalog-error button",
+                        ),
+                    ),
+                );
+            });
+        const timeout = setTimeout(finish, 1500);
+        void load().finally(() => {
+            clearTimeout(timeout);
+            finish();
+        });
+    }
     const filtered = keys.length > 0;
     const count = state.total ?? state.items.length,
         exact = state.total !== undefined || state.done;
     return (
-        <section className="catalog-browser">
+        <section
+            className="catalog-browser"
+            ref={container}
+            onKeyDown={moveInGrid}
+            onFocusCapture={() => {
+                moveVersion.current++;
+            }}
+        >
             {!person && (
                 <div className="catalog-browse-heading">
                     <div className="catalog-sort">
@@ -2496,23 +2929,27 @@ function BrowseGrid({
                             value={sort}
                             onChange={(event) => updateSort(event.target.value)}
                         >
-                            <option value="SortName">Title</option>
-                            <option value="DateCreated">Date added</option>
-                            <option value="PremiereDate">Release date</option>
+                            {SORTS.map((v) => (
+                                <option key={v} value={v}>
+                                    {sortLabels[v]}
+                                </option>
+                            ))}
                         </select>
-                        <button
-                            data-focus="library-direction"
-                            aria-label={`Sort ${descending ? "descending" : "ascending"}. Change direction`}
-                            aria-pressed={descending}
-                            onClick={() => updateSort(sort, !descending)}
-                        >
-                            <span className="sort-direction-word">
-                                {sortDirectionLabel(descending)}{" "}
-                            </span>
-                            <span aria-hidden="true">
-                                {descending ? "↓" : "↑"}
-                            </span>
-                        </button>
+                        {sortHasDirection(sort) && (
+                            <button
+                                data-focus="library-direction"
+                                aria-label={`Sort ${descending ? "descending" : "ascending"}. Change direction`}
+                                aria-pressed={descending}
+                                onClick={() => updateSort(sort, !descending)}
+                            >
+                                <span className="sort-direction-word">
+                                    {sortDirectionLabel(descending)}{" "}
+                                </span>
+                                <span aria-hidden="true">
+                                    {descending ? "↓" : "↑"}
+                                </span>
+                            </button>
+                        )}
                         {library && (
                             <button
                                 ref={filterButton}
@@ -2542,6 +2979,13 @@ function BrowseGrid({
                         />
                     )}
                 </div>
+            )}
+            {library && focusedIndex >= 0 && (
+                <p className="grid-position" aria-live="polite">
+                    {gridSortLabel(sort, descending)} ·{" "}
+                    {gridPosition(focusedIndex, count)}
+                    {exact ? "" : "+"}
+                </p>
             )}
             {filtered && (
                 <ul
@@ -2577,36 +3021,53 @@ function BrowseGrid({
                     </li>
                 </ul>
             )}
-            {railShown && available && available.length > 1 && (
-                <nav
-                    className="catalog-letter-rail"
-                    aria-label="Jump to letter"
-                    onKeyDown={railKey}
-                >
-                    {JUMP_LETTERS.map((l) => {
-                        const on = available.includes(l);
-                        return (
-                            <button
-                                key={l}
-                                data-focus={`letter:${l}`}
-                                disabled={!on}
-                                tabIndex={l === railStop ? 0 : -1}
-                                aria-label={
-                                    l === "#"
-                                        ? "Jump to titles starting with a number or symbol"
-                                        : `Jump to ${l}`
-                                }
-                                aria-current={letter === l || undefined}
-                                onFocus={() => setRailFocus(l)}
-                                onClick={() => void jump(l)}
-                            >
-                                {l}
-                            </button>
-                        );
-                    })}
-                </nav>
-            )}
-            {state.items.length > 0 && (
+            {railShown &&
+                available &&
+                showLetterRail(sort, available, names?.sortNames.length) && (
+                    <nav
+                        className="catalog-letter-rail"
+                        aria-label="Jump to letter"
+                        onKeyDown={railKey}
+                    >
+                        {JUMP_LETTERS.map((l) => {
+                            const on = available.includes(l);
+                            return (
+                                <button
+                                    key={l}
+                                    data-focus={`letter:${l}`}
+                                    disabled={!on}
+                                    tabIndex={l === railStop ? 0 : -1}
+                                    aria-label={
+                                        l === "#"
+                                            ? "Jump to titles starting with a number or symbol"
+                                            : `Jump to ${l}`
+                                    }
+                                    aria-current={letter === l || undefined}
+                                    onFocus={() => setRailFocus(l)}
+                                    onClick={() => void jump(l)}
+                                >
+                                    {l}
+                                </button>
+                            );
+                        })}
+                    </nav>
+                )}
+            {person &&
+                filmography(state.items).map((r) => (
+                    <Cards
+                        key={r.title}
+                        client={client}
+                        row={{
+                            key: "filmography:" + parent.Id + ":" + r.title,
+                            title: r.title,
+                            items: r.items,
+                        }}
+                        captions={r.captions}
+                        navigate={navigate}
+                        onError={onError}
+                    />
+                ))}
+            {!person && state.items.length > 0 && (
                 <Cards
                     row={{
                         key: `grid:${parent.Id}`,
@@ -2616,6 +3077,16 @@ function BrowseGrid({
                         items: state.items,
                     }}
                     grid
+                    onCardFocus={(i) =>
+                        setFocusedIndex(
+                            state.items.findIndex((v) => v.Id === i.Id),
+                        )
+                    }
+                    photoOrder={
+                        Object.keys(filters).length
+                            ? undefined
+                            : { parentId: parent.Id, sort, descending }
+                    }
                     client={client}
                     navigate={navigate}
                     onError={onError}
@@ -2698,18 +3169,8 @@ function BrowseGrid({
     );
 }
 
-const kinds = [
-    { kind: "MOVIES", type: "Movie", title: "Movies" },
-    { kind: "SHOWS", type: "Series", title: "Shows" },
-    { kind: "EPISODES", type: "Episode", title: "Episodes" },
-    { kind: "COLLECTIONS", type: "BoxSet", title: "Collections" },
-    { kind: "PEOPLE", type: "Person", title: "People" },
-] as const;
 type SearchState = { query: string; rows: Row[]; errors: string[] };
 const searchCache = new Map<string, SearchState>();
-function normalizeSearch(value: string) {
-    return value.trim().slice(0, 200).trimEnd();
-}
 /**
  * Two results that would show the same card get their library named (CAT-14a). Only those are looked up, through the
  * item's ancestors: the library is the CollectionFolder among them. A failed lookup leaves the card as it was.
@@ -2733,9 +3194,7 @@ async function nameLibraries(client: Jellyfin, rows: Row[]) {
                     client,
                     `Items/${encodeURIComponent(item.Id)}/Ancestors`,
                 );
-                const library = ancestors.find(
-                    (a) => a.Type === "CollectionFolder",
-                )?.Name;
+                const library = searchLibraryName(ancestors, []);
                 if (library) item.LibraryName = library;
             } catch {
                 // The card stays as it was; search itself succeeded.
@@ -2818,28 +3277,14 @@ export function Search({ client, navigate, onError }: Props) {
         const timer = window.setTimeout(async () => {
             const results = await Promise.allSettled(
                 kinds.map(async (kind) => {
-                    const path =
-                        (kind.kind === "PEOPLE" ? "Persons?" : "Items?") +
-                        query({
-                            searchTerm: queryText,
-                            limit: 24,
-                            recursive:
-                                kind.kind === "PEOPLE" ? undefined : true,
-                            includeItemTypes:
-                                kind.kind === "PEOPLE" ? undefined : kind.type,
-                            enableTotalRecordCount:
-                                kind.kind === "PEOPLE" ? undefined : true,
-                            fields:
-                                kind.kind === "PEOPLE"
-                                    ? undefined
-                                    : kind.kind === "COLLECTIONS"
-                                      ? `${SEARCH_FIELDS},Settings`
-                                      : SEARCH_FIELDS,
-                        });
+                    const request = searchRequest(kind.kind, queryText);
+                    const path = request.path + "?" + query(request.query);
                     return {
                         key: `search:${kind.kind}`,
                         title: kind.title,
-                        items: (await catalog<ItemPage>(client, path)).Items,
+                        items: unique(
+                            (await catalog<ItemPage>(client, path)).Items ?? [],
+                        ).slice(0, 24),
                     };
                 }),
             );
@@ -2856,6 +3301,22 @@ export function Search({ client, navigate, onError }: Props) {
                     notifyExpired(client, result.reason, onError);
                 }
             });
+            const order = searchGroupOrder(
+                queryText,
+                rows.map((r) => ({
+                    type: kinds.find((k) => "search:" + k.kind === r.key)!.type,
+                    names: r.items.map((i) => i.Name),
+                })),
+            );
+            rows.sort(
+                (a, b) =>
+                    order.indexOf(
+                        kinds.find((k) => "search:" + k.kind === a.key)!.type,
+                    ) -
+                    order.indexOf(
+                        kinds.find((k) => "search:" + k.kind === b.key)!.type,
+                    ),
+            );
             await nameLibraries(client, rows);
             if (!live || gen !== generation.current) return;
             const value = { query: queryText, rows, errors };
@@ -2958,6 +3419,12 @@ export function Search({ client, navigate, onError }: Props) {
                         Clear
                     </button>
                     <button type="submit">Search</button>
+                    <SearchMicrophone
+                        onQuery={(v) => {
+                            setText(v);
+                            field.current?.focus();
+                        }}
+                    />
                 </div>
             </form>
             {storageError && <p role="alert">{storageError}</p>}
@@ -2998,9 +3465,16 @@ export function Search({ client, navigate, onError }: Props) {
                 </section>
             )}
             {queryText.length < 2 ? (
-                <p className="catalog-empty">
-                    Enter at least two characters to search your library.
-                </p>
+                <>
+                    <p className="catalog-empty">
+                        Enter at least two characters to search your library.
+                    </p>
+                    <SearchSuggestions
+                        client={client}
+                        navigate={navigate}
+                        onError={onError}
+                    />
+                </>
             ) : (
                 <>
                     {busy && <p role="status">Searching…</p>}

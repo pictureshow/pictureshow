@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { encode, type Item } from "./index";
+
+export interface DiscoveryItem extends Item {
+    LocationType?: string;
+    ParentId?: string;
+    ExtraType?: string;
+    RemoteTrailers?: { Url?: string; Name?: string }[];
+}
+export const missing = (item: DiscoveryItem) =>
+    item.LocationType?.toLowerCase() === "virtual";
+export function discoveryReads(type: string) {
+    const trailers = type === "Movie" || type === "Series";
+    return {
+        trailers,
+        extras: trailers || type === "Episode",
+        similar: trailers,
+    };
+}
+export function youTubeId(url: string) {
+    try {
+        const parsed = new URL(url.trim());
+        if (!["http:", "https:"].includes(parsed.protocol)) return null;
+        const host = parsed.hostname.replace(/^www\./, "").replace(/^m\./, "");
+        const [kind, value] = parsed.pathname.split("/").filter(Boolean);
+        let id: string | null = null;
+        if (host === "youtu.be") id = kind;
+        if (
+            [
+                "youtube.com",
+                "youtube-nocookie.com",
+                "music.youtube.com",
+            ].includes(host)
+        )
+            id =
+                kind === "watch"
+                    ? parsed.searchParams.get("v")
+                    : ["embed", "shorts", "v", "live"].includes(kind)
+                      ? value
+                      : null;
+        return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    } catch {
+        return null;
+    }
+}
+export function trailerThumbnail(url: string) {
+    const id = youTubeId(url);
+    return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}
+export function trailerChoices(
+    local: DiscoveryItem[],
+    remote: NonNullable<DiscoveryItem["RemoteTrailers"]>,
+) {
+    const seen = new Set<string>();
+    const choices: {
+        key: string;
+        title: string;
+        itemId: string | null;
+        url: string | null;
+        youTubeId: string | null;
+    }[] = [];
+    let count = 0;
+    const unnamed = () => (++count === 1 ? "Trailer" : `Trailer ${count}`);
+    for (const item of local) {
+        if (missing(item) || seen.has(item.Id)) continue;
+        seen.add(item.Id);
+        choices.push({
+            key: "local:" + item.Id,
+            title:
+                item.Name?.trim() && item.Name !== "Untitled"
+                    ? item.Name
+                    : unnamed(),
+            itemId: item.Id,
+            url: null,
+            youTubeId: null,
+        });
+    }
+    seen.clear();
+    for (const entry of remote) {
+        const url = entry.Url?.trim();
+        if (!url) continue;
+        try {
+            if (!["https:", "http:"].includes(new URL(url).protocol)) continue;
+        } catch {
+            continue;
+        }
+        const id = youTubeId(url);
+        const key = "remote:" + (id ?? url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        choices.push({
+            key,
+            title: entry.Name?.trim() || unnamed(),
+            itemId: null,
+            url,
+            youTubeId: id,
+        });
+    }
+    return choices;
+}
+const extraNames: Record<string, string> = {
+    BehindTheScenes: "Behind the scenes",
+    Featurette: "Featurette",
+    Interview: "Interview",
+    DeletedScene: "Deleted scene",
+    Scene: "Scene",
+    Short: "Short",
+    Clip: "Clip",
+    Unknown: "Extra",
+};
+export const extraLabel = (kind?: string) =>
+    extraNames[kind ?? "Unknown"] ?? null;
+export function extras<T extends DiscoveryItem>(items: T[]) {
+    const seen = new Set<string>();
+    const order = Object.keys(extraNames);
+    return items
+        .filter((item) => {
+            if (missing(item) || seen.has(item.Id)) return false;
+            seen.add(item.Id);
+            return !!extraLabel(item.ExtraType);
+        })
+        .sort(
+            (a, b) =>
+                order.indexOf(a.ExtraType ?? "Unknown") -
+                order.indexOf(b.ExtraType ?? "Unknown"),
+        );
+}
+export function similarItems<T extends DiscoveryItem>(
+    self: T,
+    others: T[],
+    limit = 12,
+) {
+    const identity = (i: T) =>
+        JSON.stringify([i.Name.toLowerCase(), i.ProductionYear]);
+    const names = new Set([identity(self)]),
+        ids = new Set([self.Id]);
+    return others
+        .filter((i) => {
+            if (missing(i) || ids.has(i.Id) || names.has(identity(i)))
+                return false;
+            ids.add(i.Id);
+            names.add(identity(i));
+            return true;
+        })
+        .slice(0, Math.max(0, limit));
+}
+export function photoStep(
+    index: number,
+    count: number,
+    forward: boolean,
+    slideshow: boolean,
+) {
+    if (count < 1) return null;
+    const next = Math.max(0, Math.min(count - 1, index)) + (forward ? 1 : -1);
+    if (next >= 0 && next < count) return next;
+    return forward && slideshow && count > 1 ? 0 : null;
+}
+export function photoPath(item: Item, width: number, height: number) {
+    const tag = item.ImageTags?.Primary;
+    return tag?.trim()
+        ? `Items/${encode(item.Id)}/Images/Primary?tag=${encode(tag)}&maxWidth=${Math.max(1, width)}&maxHeight=${Math.max(1, height)}&quality=90`
+        : null;
+}
+export const catalogFields =
+    "Overview,Genres,PrimaryImageAspectRatio,ChildCount,RecursiveItemCount";
+export function discoveryRequest(
+    kind: "trailers" | "extras" | "similar",
+    id: string,
+) {
+    const path = "Items/" + encode(id) + "/";
+    if (kind === "similar")
+        return {
+            path: path + "Similar",
+            query: { limit: "16", fields: catalogFields } as Record<
+                string,
+                string
+            >,
+        };
+    return {
+        path: path + (kind === "extras" ? "SpecialFeatures" : "LocalTrailers"),
+        query: {} as Record<string, string>,
+    };
+}
+export function photoRequest(
+    parentId: string,
+    sortBy: string,
+    descending: boolean,
+) {
+    return {
+        path: "Items",
+        query: {
+            parentId,
+            includeItemTypes: "Photo",
+            sortBy,
+            sortOrder: descending ? "Descending" : "Ascending",
+            limit: "1000",
+        },
+    };
+}

@@ -184,7 +184,7 @@ function App() {
             setStack(entries);
             setError("");
         },
-        () => player || !!confirmation,
+        () => player || !!confirmation || !!document.querySelector(".photo-viewer[open]"),
         () => {
             if (confirmation && !busy) {
                 document
@@ -193,6 +193,7 @@ function App() {
                 const opener = confirmation.opener;
                 setConfirmation(undefined);
                 opener?.focus();
+            } else if(document.querySelector(".photo-viewer[open]")){document.querySelector<HTMLDialogElement>(".photo-viewer[open]")?.close();
             } else if (player) {
                 (
                     document.querySelector(".player-overlay dialog[open]") ??

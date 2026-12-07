@@ -54,6 +54,9 @@ import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
 import { controlProjection, controlSuites, runControlCase } from "./control";
 import { playerTrackLabels } from "../../src/player-track-labels";
+import { browseSliceVectors } from "./browse-slice-vectors.test-support";
+import {discoveryRequest,photoRequest} from "./discovery";
+import * as family from "./detail-family";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 const spec =
@@ -198,19 +201,10 @@ const pendingPortOperations = new Set([
 // Android leg 160 catalog reads (CAT-30..32, PHOTO-01, SAVER-01): web client port owed.
 // Exact case ID -> HTTP action, so a changed vector cannot hide behind a todo.
 const pendingReferenceHttpCases = new Map([
-    ["catalog-local-trailers", "catalog.localTrailers"],
-    ["catalog-special-features", "catalog.specialFeatures"],
-    ["catalog-similar", "catalog.similar"],
     ["catalog-screensaver-items", "catalog.screensaverItems"],
     ["catalog-parental-ratings", "catalog.parentalRatings"],
-    ["catalog-photos", "catalog.photos"],
     // BROWSE-05 letter rail sort-name read (desktop leg 172): web client port owed.
-    ["catalog-sort-names-letter-rail", "catalog.sortNames"],
     // MUS-01 music search groups (Android and Apple): web search port owed.
-    ["search-albums", "search"],
-    ["search-artists", "search"],
-    ["search-songs", "search"],
-    ["search-playlists", "search"],
 ]);
 const pendingApplicationCases = new Map([
     // PLAY-08: subtitle labels use source codec and roles before assigning a number.
@@ -392,6 +386,8 @@ const homeBrowse: Record<string, (i: any) => unknown> = {
     "collection-play-scope": (i) =>
         browse.collectionPlayScope(i.type, i.collectionType),
     "queue-limit": () => browse.QUEUE_LIMIT,
+    "missing-item-label": i=>family.missingLabel(i.item,i.today),
+    "detail-play-item":i=>family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null,
 };
 const files = readdirSync(spec + "/vectors", { recursive: true })
     .filter((p) => String(p).endsWith(".json"))
@@ -437,8 +433,9 @@ for (const file of files) {
     if (pendingPortSuites.has(suite.suite)) {
         describe("owed " + file, () => {
             for (const c of suite.cases) {
-                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) && homeVectorOperations[c.operation];
-                if (homePort) it(c.id, () => expect(homePort(c.input)).toEqual(c.expected));
+                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) ? homeVectorOperations[c.operation] : undefined;
+                const execute = browseSliceVectors[suite.suite]?.[c.operation] ?? homePort;
+                if(execute) it(c.id,()=>expect(execute(c.input)).toEqual(c.expected));
                 else it.todo(c.id);
             }
         });
@@ -1302,6 +1299,17 @@ for (const file of files) {
                                 case "catalog.latest":
                                     await client.latest(i.parentId);
                                     break;
+                                case "catalog.localTrailers":
+                                case "catalog.specialFeatures":
+                                case "catalog.similar": {
+                                    const kind = i.action==="catalog.similar"?"similar":i.action==="catalog.specialFeatures"?"extras":"trailers";
+                                    const r=discoveryRequest(kind,i.itemId);await client.request(r.path,r.query);break;
+                                }
+                                case "catalog.photos": {
+                                    const r=photoRequest(i.parentId,i.sortBy,i.descending);await client.request(r.path,r.query);break;
+                                }
+                                case "catalog.sortNames":
+                                    await client.request("Items",browse.sortNamesParameters(i.parentId,i.includeItemTypes,i.recursive,i.sortBy,i.descending,i.filters));break;
                                 case "catalog.items":
                                     await client.items(i);
                                     break;

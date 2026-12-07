@@ -269,10 +269,10 @@ test("catalog partial rows survive, library labels are friendly, paging deduplic
     ).toBeVisible();
     await expect(page.locator('[data-focus^="grid:library:"]')).toHaveCount(1);
     expect(browseQueries.at(-1)?.get("startIndex")).toBe("0");
-    await page.getByRole("button", { name: /Sort ascending/ }).click();
+    await page.getByRole("button", { name: /Sort descending/ }).click();
     await expect
         .poll(() => browseQueries.at(-1)?.get("sortOrder"))
-        .toBe("Descending");
+        .toBe("Ascending");
     await scan(page);
 });
 
@@ -600,6 +600,8 @@ test("rc28 cold detail starts plain, then announces Ready only after the same fo
     await page.keyboard.press("ArrowRight");
     await expect(page.locator('[data-focus="restart"]')).toBeFocused();
     await page.keyboard.press("ArrowRight");
+    await expect(page.locator('[data-focus="favorite"]')).toBeFocused();
+    await page.keyboard.press("ArrowRight");
     const watched = page.locator('[data-focus="watched"]');
     await expect(watched).toBeFocused();
     await expect(watched).toHaveAccessibleName("Watched");
@@ -614,9 +616,9 @@ test("rc28 cold detail starts plain, then announces Ready only after the same fo
         "Ready. Mark watched",
     );
     await captureRecovery(page, "ready");
-    await page.keyboard.press("ArrowRight");
-    await expect(page.locator("[data-detail-feedback]")).toHaveText("");
     await page.keyboard.press("ArrowLeft");
+    await expect(page.locator("[data-detail-feedback]")).toHaveText("");
+    await page.keyboard.press("ArrowRight");
     await expect(watched).toBeFocused();
     await expect(page.locator("[data-detail-feedback]")).toHaveText("");
 });
@@ -1368,4 +1370,77 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
     await expect.poll(() => queues.length).toBe(2);
     expect(queues[1].get("sortBy")).toBe("SortName");
     await expect(page.locator('[data-focus="queue-play"]')).toHaveCount(0);
+});
+
+test("a dated virtual episode keeps its facts and watched action without opening a player", async ({
+    page,
+}) => {
+    const item = {
+        ...movie("absent", "2010-12-22 - A missing episode"),
+        Type: "Episode",
+        LocationType: "Virtual",
+        PremiereDate: "2010-12-22",
+        ParentIndexNumber: 2010,
+        IndexNumber: 122201,
+    };
+    await start(page, (url) => {
+        if (url.pathname === "/Items/Latest") return { body: [item] };
+        if (url.pathname === "/Items/absent") return { body: item };
+        if (url.pathname === "/Items" && url.searchParams.has("ids"))
+            return { body: { Items: [item] } };
+        return {};
+    });
+    await page.locator('[data-focus="latest:library:absent"]').click();
+    await expect(
+        page.getByRole("heading", { name: "A missing episode", exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByText("Not in your library · Aired Dec 22, 2010", {
+            exact: true,
+        }),
+    ).toBeVisible();
+    await expect(page.locator('[data-focus="play"]')).toHaveCount(0);
+    await expect(page.locator('[data-focus="watched"]')).toBeEnabled();
+});
+test("a photo opens in grid order and Escape restores the exact card", async ({
+    page,
+}) => {
+    const library = {
+        Id: "library",
+        Name: "Pictures",
+        Type: "CollectionFolder",
+        CollectionType: "photos",
+    };
+    const photos = ["First", "Second", "Third"].map((name, index) => ({
+        Id: "photo" + index,
+        Name: name,
+        Type: "Photo",
+        ImageTags: { Primary: "t" },
+    }));
+    await start(page, (url) => {
+        if (url.pathname === "/UserViews")
+            return { body: { Items: [library] } };
+        if (url.pathname === "/Items/library") return { body: library };
+        if (url.pathname === "/Items" && url.searchParams.has("ids"))
+            return { body: { Items: [library] } };
+        if (
+            url.pathname === "/Items" &&
+            url.searchParams.get("parentId") === "library"
+        )
+            return { body: { Items: photos, TotalRecordCount: 3 } };
+        return {};
+    });
+    await page.locator('[data-focus="libraries:library"]').click();
+    const opener = page.locator('[data-focus="grid:library:photo1"]');
+    await opener.click();
+    const viewer = page.getByRole("dialog", { name: "Photo viewer" });
+    await expect(viewer.getByRole("heading")).toContainText("Second");
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer.getByRole("heading")).toContainText("Third");
+    await expect(
+        viewer.getByRole("button", { name: "Next", exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(opener).toBeFocused();
 });
