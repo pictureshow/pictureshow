@@ -795,7 +795,10 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:requests").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithTag("home:requests").assertIsFocused()
         key(Key.DirectionCenter)
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Disconnect").performSemanticsAction(SemanticsActions.OnClick)
+        // Allow the return transition to finish, before the stale requester's 1.5 s retry can time out.
+        compose.mainClock.advanceTimeBy(800)
         compose.onNodeWithTag("home:requests").assertDoesNotExist()
         compose.onNodeWithTag("home:search").assertIsFocused()
     }
