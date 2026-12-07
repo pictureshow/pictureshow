@@ -23,13 +23,9 @@ import {
     programEpisode,
     programLines,
     relativeAiring,
-    recordingMetadata,
     scheduleGroup,
     scheduleGroups,
     scheduleKey,
-    scheduleStatus,
-    scheduleDays,
-    schedulePriority,
     startWindow,
     timeRange,
     programTimeState,
@@ -39,6 +35,11 @@ import {
     type LiveTab as Tab,
     type recoveryActions,
 } from "../core/src/live-empty";
+import {
+    DvrProgramActions,
+    DvrScheduleActions,
+    DvrRecordingActions,
+} from "./live-dvr-actions";
 import { LivePlayback } from "./live-playback";
 import "./live-tv.css";
 type Rule = { schedule: Schedule; series: boolean };
@@ -80,23 +81,13 @@ export function LiveTelevision({
         [search, setSearch] = useState(""),
         [favorites, setFavorites] = useState(false);
     const [program, setProgram] = useState<Program | null>(null),
-        [channel, setChannel] = useState<Channel | null>(null),
-        [cancel, setCancel] = useState<Rule | null>(null);
-    const [busy, setBusy] = useState(false),
-        [notice, setNotice] = useState(""),
+        [channel, setChannel] = useState<Channel | null>(null);
+    const [notice, setNotice] = useState(""),
         [now, setNow] = useState(Date.now);
-    const active = useRef(true),
-        write = useRef(false),
-        errors = useRef(onError),
+    const errors = useRef(onError),
         opener = useRef<HTMLElement | null>(null),
         dialog = useRef<HTMLDialogElement>(null);
     errors.current = onError;
-    useEffect(() => {
-        active.current = true;
-        return () => {
-            active.current = false;
-        };
-    }, []);
     useEffect(() => {
         let current = true;
         setReading(true);
@@ -182,7 +173,7 @@ export function LiveTelevision({
         }, 30000);
         return () => clearInterval(id);
     }, [updated, reading, failure, tab]);
-    const dialogOpen = !!program || !!cancel;
+    const dialogOpen = !!program;
     useEffect(() => {
         if (!dialogOpen) return;
         const el = dialog.current;
@@ -194,7 +185,6 @@ export function LiveTelevision({
     }, [dialogOpen]);
     const dismiss = () => {
         setProgram(null);
-        setCancel(null);
     };
     const inspect = (p: Program, trigger: HTMLElement) => {
         opener.current = trigger;
@@ -206,29 +196,10 @@ export function LiveTelevision({
         dismiss();
         setChannel(c);
     };
-    async function mutate(op: () => Promise<string | void>) {
-        if (write.current) return;
-        write.current = true;
-        setBusy(true);
-        setNotice("");
-        try {
-            const msg = await op();
-            if (active.current) {
-                dismiss();
-                setNotice(msg || "Schedule cancelled.");
-                setReload((n) => n + 1);
-            }
-        } catch (e) {
-            if (active.current)
-                setNotice(
-                    e instanceof Error
-                        ? e.message
-                        : "Could not confirm this change. Refresh Schedules.",
-                );
-        } finally {
-            write.current = false;
-            if (active.current) setBusy(false);
-        }
+    function onDvrSaved(message: string) {
+        dismiss();
+        setNotice(message);
+        setReload((n) => n + 1);
     }
     if (channel)
         return (
@@ -543,33 +514,17 @@ export function LiveTelevision({
                     {tab === "Recordings" && (
                         <>
                             <div className="live-recordings">
-                                {data.recordings.map((i) => {
-                                    const r = recordingMetadata(i, now);
-                                    return (
-                                        <button
-                                            key={i.Id}
-                                            onClick={() => openRecording(i)}
-                                        >
-                                            {i.SeriesName &&
-                                                i.SeriesName !== r.title && (
-                                                    <small>
-                                                        {i.SeriesName}
-                                                    </small>
-                                                )}
-                                            <strong>{r.title}</strong>
-                                            {r.metadata && (
-                                                <span>{r.metadata}</span>
-                                            )}
-                                            {r.progress !== null && (
-                                                <progress
-                                                    aria-label="Recording progress"
-                                                    max={1}
-                                                    value={r.progress}
-                                                />
-                                            )}
-                                        </button>
-                                    );
-                                })}
+                                {data.recordings.map((item) => (
+                                    <DvrRecordingActions
+                                        key={item.Id}
+                                        api={api}
+                                        recording={item}
+                                        policy={policy}
+                                        now={now}
+                                        openRecording={openRecording}
+                                        onSaved={onDvrSaved}
+                                    />
+                                ))}
                             </div>
                         </>
                     )}
@@ -588,80 +543,17 @@ export function LiveTelevision({
                                 return rules.length ? (
                                     <section key={group}>
                                         <h3>{group}</h3>
-                                        {rules.map(
-                                            ({ schedule: s, series }) => (
-                                                <article
-                                                    key={scheduleKey({
-                                                        schedule: s,
-                                                        series,
-                                                    })}
-                                                >
-                                                    <h4>
-                                                        {s.Name ||
-                                                            "Scheduled recording"}
-                                                    </h4>
-                                                    <p>
-                                                        {series
-                                                            ? "Series recording"
-                                                            : "Single recording"}{" "}
-                                                        ·{" "}
-                                                        {[
-                                                            s.ChannelName,
-                                                            s.StartDate &&
-                                                                timeRange(
-                                                                    s.StartDate,
-                                                                    s.EndDate,
-                                                                    now,
-                                                                ),
-                                                            scheduleStatus(
-                                                                s,
-                                                                series,
-                                                            ),
-                                                            series &&
-                                                                Array.isArray(
-                                                                    s.Days,
-                                                                ) &&
-                                                                scheduleDays(
-                                                                    s.Days,
-                                                                ),
-                                                            s.Priority !=
-                                                                null &&
-                                                                "Priority: " +
-                                                                    schedulePriority(
-                                                                        Number(
-                                                                            s.Priority,
-                                                                        ),
-                                                                    ),
-                                                        ]
-                                                            .filter(Boolean)
-                                                            .join(" · ")}
-                                                    </p>
-                                                    {policy.EnableLiveTvManagement &&
-                                                        s.Id &&
-                                                        s.Status !==
-                                                            "Cancelled" && (
-                                                            <button
-                                                                onClick={(
-                                                                    event,
-                                                                ) => {
-                                                                    opener.current =
-                                                                        event.currentTarget;
-                                                                    setCancel({
-                                                                        schedule:
-                                                                            s,
-                                                                        series,
-                                                                    });
-                                                                    setNotice(
-                                                                        "",
-                                                                    );
-                                                                }}
-                                                            >
-                                                                Cancel recording
-                                                            </button>
-                                                        )}
-                                                </article>
-                                            ),
-                                        )}
+                                        {rules.map((rule) => (
+                                            <DvrScheduleActions
+                                                key={scheduleKey(rule)}
+                                                api={api}
+                                                schedule={rule.schedule}
+                                                series={rule.series}
+                                                policy={policy}
+                                                now={now}
+                                                onSaved={onDvrSaved}
+                                            />
+                                        ))}
                                     </section>
                                 ) : null;
                             })}
@@ -678,9 +570,7 @@ export function LiveTelevision({
                     }}
                     aria-labelledby="live-dialog-title"
                 >
-                    <h2 id="live-dialog-title">
-                        {program?.Name || "Cancel this recording?"}
-                    </h2>
+                    <h2 id="live-dialog-title">{program?.Name}</h2>
                     {program && (
                         <>
                             {programLines(
@@ -742,60 +632,15 @@ export function LiveTelevision({
                                     program,
                                     now,
                                 ) && (
-                                    <>
-                                        <button
-                                            disabled={busy}
-                                            onClick={() =>
-                                                void mutate(() =>
-                                                    api.create(program, false),
-                                                )
-                                            }
-                                        >
-                                            Record airing
-                                        </button>
-                                        {program.IsSeries && (
-                                            <button
-                                                disabled={busy}
-                                                onClick={() =>
-                                                    void mutate(() =>
-                                                        api.create(
-                                                            program,
-                                                            true,
-                                                        ),
-                                                    )
-                                                }
-                                            >
-                                                Record series
-                                            </button>
-                                        )}
-                                    </>
+                                    <DvrProgramActions
+                                        api={api}
+                                        program={program}
+                                        onSaved={onDvrSaved}
+                                    />
                                 )
                             ) : (
                                 <p>Recording is unavailable for this viewer.</p>
                             )}
-                        </>
-                    )}
-                    {cancel && (
-                        <>
-                            <p>
-                                {cancel.schedule.Name} ·{" "}
-                                {cancel.series
-                                    ? "All airings in this series"
-                                    : "This airing"}
-                            </p>
-                            <button
-                                disabled={busy}
-                                onClick={() =>
-                                    void mutate(() =>
-                                        api.cancel(
-                                            cancel.schedule.Id!,
-                                            cancel.series,
-                                        ),
-                                    )
-                                }
-                            >
-                                Confirm cancellation
-                            </button>
                         </>
                     )}
                     {notice && <p role="status">{notice}</p>}

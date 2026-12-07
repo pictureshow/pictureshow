@@ -19,35 +19,26 @@ import {
     statusTone,
 } from "../core/src/live-dvr";
 import "./live-dvr.css";
+import {
+    recordingMetadata,
+    scheduleStatus,
+    schedulePriority,
+    scheduleDays,
+    timeRange,
+    type Recording,
+} from "../core/src/live-presentation";
 import { spatialKey } from "./navigation";
 type Props = { api: LiveTv; onSaved: (message: string) => void };
 type Write = Awaited<ReturnType<ReturnType<typeof getDvr>["create"]>>;
 const words = (s: string) =>
     s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (s) => s.toUpperCase());
-function facts(s: Schedule) {
-    const start = new Date(s.StartDate ?? ""),
-        end = new Date(s.EndDate ?? "");
-    const format = (date: Date, short = false) =>
-        !Number.isFinite(+date)
-            ? null
-            : date.toLocaleString(undefined, {
-                  ...(short
-                      ? {}
-                      : {
-                            weekday: "short" as const,
-                            month: "short" as const,
-                            day: "numeric" as const,
-                        }),
-                  hour: "numeric",
-                  minute: "2-digit",
-              });
-    const interval = [
-        format(start),
-        format(end, start.toDateString() === end.toDateString()),
+function facts(s: Schedule, now = Date.now()) {
+    return [
+        s.ChannelName,
+        (s.StartDate || s.EndDate) && timeRange(s.StartDate, s.EndDate, now),
     ]
         .filter(Boolean)
-        .join(" – ");
-    return [s.ChannelName, interval].filter(Boolean).join(" · ");
+        .join(" · ");
 }
 function useWrite(onSaved: Props["onSaved"]) {
     const [busy, setBusy] = useState(false),
@@ -391,8 +382,14 @@ export function DvrScheduleActions({
     schedule: s,
     series,
     policy,
+    now,
     onSaved,
-}: Props & { schedule: Schedule; series: boolean; policy: Policy }) {
+}: Props & {
+    schedule: Schedule;
+    series: boolean;
+    now: number;
+    policy: Policy;
+}) {
     const [panel, setPanel] = useState<"edit" | "cancel" | null>(null);
     const dvr = getDvr(api),
         write = useWrite((message) => {
@@ -420,14 +417,23 @@ export function DvrScheduleActions({
         });
     return (
         <article className="dvr-schedule">
-            <h3>{s.Name || "Scheduled recording"}</h3>
+            <h4>{s.Name || "Scheduled recording"}</h4>
             <p>
                 <strong data-tone={statusTone(s.Status)}>
-                    {recordingStatus(s.Status ?? "Unknown")}
+                    {scheduleStatus(s, series)}
                 </strong>{" "}
                 · {series ? "Series recording" : "Single recording"}
             </p>
-            <p>{facts(s)}</p>
+            <p>
+                {[
+                    facts(s, now),
+                    series && Array.isArray(s.Days) && scheduleDays(s.Days),
+                    s.Priority != null &&
+                        "Priority: " + schedulePriority(Number(s.Priority)),
+                ]
+                    .filter(Boolean)
+                    .join(" · ")}
+            </p>
             {!!options.length && (
                 <details>
                     <summary>Recording policy</summary>
@@ -517,10 +523,12 @@ export function DvrRecordingActions({
     api,
     recording,
     policy,
+    now,
     openRecording,
     onSaved,
 }: Props & {
-    recording: Item & { CanDelete?: boolean; Status?: string };
+    recording: Recording & { CanDelete?: boolean };
+    now: number;
     policy: Policy;
     openRecording: (item: Item) => void;
 }) {
@@ -530,10 +538,22 @@ export function DvrRecordingActions({
             setConfirm(false);
             onSaved(msg);
         });
+    const { title, metadata, progress } = recordingMetadata(recording, now);
     return (
         <article className="dvr-recording">
             <button onClick={() => openRecording(recording)}>
-                {recording.Name}
+                {recording.SeriesName && recording.SeriesName !== title && (
+                    <small>{recording.SeriesName}</small>
+                )}
+                <strong>{title}</strong>
+                {metadata && <span>{metadata}</span>}
+                {progress !== null && (
+                    <progress
+                        aria-label="Recording progress"
+                        max={1}
+                        value={progress}
+                    />
+                )}
             </button>
             {recording.Status && (
                 <span data-tone={statusTone(recording.Status)}>
@@ -555,7 +575,7 @@ export function DvrRecordingActions({
                     title="Delete this recorded file?"
                     close={() => setConfirm(false)}
                 >
-                    <h3>{recording.Name}</h3>
+                    <h3>{title}</h3>
                     <p>
                         The file will be removed from this server for everyone.
                         Its recording schedule stays in place.
