@@ -18,6 +18,7 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.User
 import app.pictureshow.core.mergeCustomHeader
+import app.pictureshow.core.serverHeaderOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -167,7 +168,11 @@ class ServerViewModel(
                 when (val result = service.probe(address)) {
                     is ClientResult.Success -> {
                         if (staged.isNotEmpty()) {
-                            runCatching { headersStore?.saveForServer(result.value.url, staged) }
+                            // Memory only until signing in remembers this server (AccountPersistence writes them then),
+                            // and never for a plain-http answer to an address typed without http:// (sent in clear).
+                            if (serverHeaderOrigin(result.value.url) in pendingHeaderOrigins(address)) {
+                                headersStore?.stageForServer(result.value.url, staged)
+                            }
                             draftHeaders.clear()
                         }
                         mutableState.update {

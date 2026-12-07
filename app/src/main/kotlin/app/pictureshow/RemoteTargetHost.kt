@@ -53,18 +53,19 @@ internal fun interface RemoteSocketFactory {
 
 /** The token goes in the header: 12.4 refuses it in the query (measured), and URLs end up in logs. */
 internal class OkHttpRemoteSocketFactory(
-    private val client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = OkHttpClient(),
     private val serverHeaders: ServerHeadersLookup = EmptyServerHeadersLookup
 ) : RemoteSocketFactory {
+    // AUTH-21: the custom headers sit on the upgrade request itself (below), and OkHttp copies a request's headers
+    // onto any redirect it follows, dropping only Authorization. An upgrade never needs a redirect, so a 3xx (an
+    // expired Access token sent to the team's login host, say) fails the socket instead of carrying the secrets on.
+    private val client: OkHttpClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     override fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket {
         val httpUrl = url.replaceFirst("ws", "http", ignoreCase = true)
         val requestBuilder = Request.Builder().url(httpUrl).header("Authorization", authorization)
         // OkHttp skips networkInterceptors on WebSocket upgrades, so origin-scoped custom headers attach here.
-        serverHeaders.headersFor(httpUrl).forEach { header ->
-            if (!app.pictureshow.core.isReservedCustomHeader(header.name)) {
-                requestBuilder.header(header.name, header.value)
-            }
-        }
+        serverHeaders.headersFor(httpUrl).forEach(requestBuilder::safeHeader)
         val request = requestBuilder.build()
         val socket = client.newWebSocket(
             request,

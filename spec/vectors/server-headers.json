@@ -106,6 +106,49 @@
       }
     },
     {
+      "id": "validate.non-ascii-no-break-space-in-value-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "CF-Access-Client-Secret",
+        "value": "abc def",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "INVALID_VALUE"
+      }
+    },
+    {
+      "id": "validate.non-ascii-smart-quote-in-value-rejected",
+      "operation": "validate",
+      "input": {
+        "name": "X-Proxy-Auth",
+        "value": "“token”",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": false,
+        "error": "INVALID_VALUE"
+      }
+    },
+    {
+      "id": "validate.tab-and-visible-ascii-value-allowed",
+      "operation": "validate",
+      "input": {
+        "name": "X-Proxy-Auth",
+        "value": "a\tb ~!@#$%^&*()",
+        "existingCount": 0,
+        "replacingExisting": false
+      },
+      "expected": {
+        "valid": true,
+        "name": "X-Proxy-Auth",
+        "value": "a\tb ~!@#$%^&*()"
+      }
+    },
+    {
       "id": "validate.too-many-headers-rejected-unless-replacing",
       "operation": "validate",
       "input": {
@@ -181,14 +224,26 @@
         "requestUrl": "https://media.example.com/Items/123/Images/Primary",
         "headersByOrigin": {
           "https://media.example.com": [
-            { "name": "CF-Access-Client-Id", "value": "id1" },
-            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+            {
+              "name": "CF-Access-Client-Id",
+              "value": "id1"
+            },
+            {
+              "name": "CF-Access-Client-Secret",
+              "value": "sec1"
+            }
           ]
         }
       },
       "expected": [
-        { "name": "CF-Access-Client-Id", "value": "id1" },
-        { "name": "CF-Access-Client-Secret", "value": "sec1" }
+        {
+          "name": "CF-Access-Client-Id",
+          "value": "id1"
+        },
+        {
+          "name": "CF-Access-Client-Secret",
+          "value": "sec1"
+        }
       ]
     },
     {
@@ -198,11 +253,39 @@
         "requestUrl": "https://image.tmdb.org/t/p/w500/poster.jpg",
         "headersByOrigin": {
           "https://media.example.com": [
-            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+            {
+              "name": "CF-Access-Client-Secret",
+              "value": "sec1"
+            }
           ]
         }
       },
       "expected": []
+    },
+    {
+      "id": "for-request.unsendable-saved-value-dropped",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "https://media.example.com/Items",
+        "headersByOrigin": {
+          "https://media.example.com": [
+            {
+              "name": "CF-Access-Client-Id",
+              "value": "id1"
+            },
+            {
+              "name": "CF-Access-Client-Secret",
+              "value": "séc"
+            }
+          ]
+        }
+      },
+      "expected": [
+        {
+          "name": "CF-Access-Client-Id",
+          "value": "id1"
+        }
+      ]
     },
     {
       "id": "for-request.scheme-downgrade-gets-nothing",
@@ -211,7 +294,10 @@
         "requestUrl": "http://media.example.com/Items",
         "headersByOrigin": {
           "https://media.example.com": [
-            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+            {
+              "name": "CF-Access-Client-Secret",
+              "value": "sec1"
+            }
           ]
         }
       },
@@ -224,7 +310,10 @@
         "requestUrl": "https://media.example.com:8443/Items",
         "headersByOrigin": {
           "https://media.example.com": [
-            { "name": "CF-Access-Client-Secret", "value": "sec1" }
+            {
+              "name": "CF-Access-Client-Secret",
+              "value": "sec1"
+            }
           ]
         }
       },

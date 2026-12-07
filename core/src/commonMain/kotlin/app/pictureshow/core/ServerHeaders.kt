@@ -77,10 +77,11 @@ fun validateCustomHeader(name: String, value: String, existingCount: Int = 0, re
     if (cleanValue.isEmpty()) {
         return HeaderValidationResult.Invalid(HeaderValidationError.EMPTY_VALUE, "Enter a header value.")
     }
-    if (cleanValue.length > MAX_HEADER_VALUE_LENGTH || cleanValue.any(::isIllegalHeaderValueChar)) {
+    if (cleanValue.length > MAX_HEADER_VALUE_LENGTH || !isSendableHeaderValue(cleanValue)) {
         return HeaderValidationResult.Invalid(
             HeaderValidationError.INVALID_VALUE,
-            "Header values cannot contain line breaks or control characters."
+            "Header values can only use plain letters, numbers and symbols (no accents, smart quotes, " +
+                "non-breaking spaces or line breaks)."
         )
     }
     if (!replacingExisting && existingCount >= MAX_CUSTOM_HEADERS_PER_SERVER) {
@@ -92,12 +93,17 @@ fun validateCustomHeader(name: String, value: String, existingCount: Int = 0, re
     return HeaderValidationResult.Valid(CustomHeader(cleanName, cleanValue))
 }
 
-private fun isIllegalHeaderValueChar(ch: Char): Boolean {
-    val code = ch.code
-    if (ch == '\r' || ch == '\n' || ch == '\u0000') return true
-    if (code < 0x20 && ch != '\t') return true
-    return code == 0x7F
-}
+/**
+ * What HTTP clients will put on the wire: tab and visible ASCII (0x20-0x7E) only. OkHttp throws on anything else
+ * (a pasted no-break space, smart quote or accent), which would crash every request to the server.
+ */
+fun isSendableHeaderValue(value: String): Boolean = value.all { it == '\t' || it.code in 0x20..0x7E }
+
+/** A header that can be sent as-is: an RFC 9110 token name that Pictureshow doesn't manage, and a sendable value. */
+fun isSendableCustomHeader(header: CustomHeader): Boolean = header.name.isNotEmpty() &&
+    HEADER_NAME_TOKEN.matches(header.name) &&
+    !isReservedCustomHeader(header.name) &&
+    isSendableHeaderValue(header.value)
 
 /** Add or replace [incoming] by case-insensitive header name, preserving order for remaining headers. */
 fun mergeCustomHeader(existing: List<CustomHeader>, incoming: CustomHeader): List<CustomHeader> {
@@ -169,7 +175,7 @@ fun serverHeaderOrigin(url: String): String? {
 /** Origin-scoped header lookup: only requests to the exact saved origin receive its headers. */
 fun customHeadersForRequest(requestUrl: String, headersByOrigin: Map<String, List<CustomHeader>>): List<CustomHeader> {
     val origin = serverHeaderOrigin(requestUrl) ?: return emptyList()
-    return headersByOrigin[origin].orEmpty().filterNot { isReservedCustomHeader(it.name) }
+    return headersByOrigin[origin].orEmpty().filter(::isSendableCustomHeader)
 }
 
 /** Retain only saved header origins that still belong to a remembered server. */

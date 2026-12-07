@@ -919,7 +919,7 @@ export class ParityCatalogClient {
     nextUp(seriesId?: string) {
         return this.request("Shows/NextUp", {
             limit: 24,
-            fields: CARD_FIELDS,
+            fields: RESUME_CARD_FIELDS,
             seriesId,
         });
     }

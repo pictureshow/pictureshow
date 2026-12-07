@@ -197,7 +197,9 @@ internal class CatalogClient(private val client: HttpClient, private val identit
     override suspend fun nextUp(account: Account, seriesId: String?): ClientResult<ItemPage> = request(
         account,
         "Shows/NextUp",
-        mapOf("limit" to "24", "fields" to CARD_FIELDS, "seriesId" to seriesId)
+        // Trickplay: a Next up episode with a saved position joins Continue watching as a resume (HOME-12) and shows
+        // its resume frame there (CAT-02c).
+        mapOf("limit" to "24", "fields" to RESUME_CARD_FIELDS, "seriesId" to seriesId)
     )
 
     override suspend fun libraryNextUp(account: Account, parentId: String): ClientResult<ItemPage> = request(

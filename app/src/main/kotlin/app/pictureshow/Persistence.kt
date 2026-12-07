@@ -10,19 +10,22 @@ import kotlinx.coroutines.flow.first
 
 class AccountPersistence(
     private val preferences: DataStore<Preferences>,
-    private val onRetained: ((app.pictureshow.core.AccountSnapshot) -> Unit)? = null
+    /** AUTH-21: custom headers staged at Connect are written with the account that remembers their server. */
+    private val headers: ServerHeadersStore? = null
 ) : TextPersistence {
     override suspend fun read(): String? = preferences.data.first()[ACCOUNTS]
 
     override suspend fun write(value: String) {
         val snapshot = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             .decodeFromString<app.pictureshow.core.AccountSnapshot>(value)
+        val stagedHeaders = headers?.stagedFor(snapshot).orEmpty()
         preferences.edit {
             retainSeerrAccounts(it, snapshot)
+            mergeServerHeaders(it, stagedHeaders)
             retainServerHeaders(it, snapshot)
             it[ACCOUNTS] = value
         }
-        onRetained?.invoke(snapshot)
+        headers?.committed(snapshot, stagedHeaders.keys)
     }
 
     private companion object {

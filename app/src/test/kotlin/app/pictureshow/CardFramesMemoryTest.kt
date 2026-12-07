@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidBitmap
+import app.pictureshow.core.Account
+import app.pictureshow.core.ClientIdentity
+import app.pictureshow.core.ItemUserData
+import app.pictureshow.core.MediaItem
+import app.pictureshow.core.Server
+import app.pictureshow.core.TrickplayInfo
+import app.pictureshow.core.User
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Leg 203 Part F3, review finding 4: resume frames hold the cropped tiles, never the decoded sheets. Twelve resumable
+ * cards against default Jellyfin trickplay (320 px tiles, 10x10 per sheet = a 3200x1800 sheet, about 23 MB decoded)
+ * used to keep about 276 MB; now they keep twelve 320x180 tiles.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CardFramesMemoryTest {
+    private val info = TrickplayInfo(320, 180, 10, 10, 100, 10_000)
+
+    /** Each tile is painted its own colour, so a crop from the wrong place shows. */
+    private fun tileColor(column: Int, row: Int): Int = Color.rgb(column * 25, row * 25, 200 - column * 10)
+
+    private fun sheetJpeg(): ByteArray {
+        val sheet = Bitmap.createBitmap(info.width * info.tileWidth, info.height * info.tileHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        val paint = Paint()
+        for (row in 0 until info.tileHeight) {
+            for (column in 0 until info.tileWidth) {
+                paint.color = tileColor(column, row)
+                canvas.drawRect(
+                    (column * info.width).toFloat(),
+                    (row * info.height).toFloat(),
+                    ((column + 1) * info.width).toFloat(),
+                    ((row + 1) * info.height).toFloat(),
+                    paint
+                )
+            }
+        }
+        return ByteArrayOutputStream().use { out ->
+            sheet.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            out.toByteArray()
+        }.also { sheet.recycle() }
+    }
+
+    @Test
+    fun twelveResumeCardsHoldOnlyTheirTilesAndTheRightOnes() = runBlocking {
+        val jpeg = sheetJpeg()
+        val requests = AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests.incrementAndGet()
+                return MockResponse().setHeader("Content-Type", "image/jpeg").setBody(Buffer().write(jpeg))
+            }
+        }
+        server.start()
+        try {
+            val account = Account(Server("srv", "Home", server.url("/").toString().trimEnd('/'), "10.11.0"), User("u1", "Viewer"), "token")
+            val frames = CardFrames(createApiHttpClient(), account, settleMillis = 0) { ClientIdentity("Test TV", "dev-1") }
+            // Item n resumes at (n * 7 + 3) * 10 s: tile index n*7+3 of sheet 0, spread over columns and rows.
+            val items = (0 until 12).map { n ->
+                MediaItem(
+                    id = "m$n",
+                    name = "Film $n",
+                    type = "Movie",
+                    runTimeTicks = 72_000_000_000L,
+                    userData = ItemUserData(playbackPositionTicks = (n * 7 + 3) * 10_000L * 10_000L),
+                    trickplay = mapOf("m$n" to mapOf("320" to info))
+                )
+            }
+            items.forEachIndexed { n, item ->
+                val frame = assertNotNull(frames.resumeFrame(item), "frame for ${item.id}").asAndroidBitmap()
+                assertEquals(info.width, frame.width)
+                assertEquals(info.height, frame.height)
+                val index = n * 7 + 3
+                val expected = tileColor(index % info.tileWidth, index / info.tileWidth)
+                val actual = frame.getPixel(info.width / 2, info.height / 2)
+                assertTrue(
+                    abs(Color.red(actual) - Color.red(expected)) < 12 &&
+                        abs(Color.green(actual) - Color.green(expected)) < 12 &&
+                        abs(Color.blue(actual) - Color.blue(expected)) < 12,
+                    "tile $index of ${item.id}: expected #${Integer.toHexString(expected)}, got #${Integer.toHexString(actual)}"
+                )
+            }
+            val held = frames.heldBytes()
+            val tileBytes = info.width * info.height * 4
+            println("CardFrames after 12 resumable cards: held=$held bytes (${held / 1024} KiB), requests=${requests.get()}")
+            assertTrue(held <= 12 * tileBytes, "held $held bytes, more than 12 tiles of $tileBytes")
+            // A whole decoded sheet alone would be 100 tiles' worth.
+            assertTrue(held < info.width * info.tileWidth * info.height * info.tileHeight * 4)
+            // A card asked again is served from memory, with no new download.
+            val before = requests.get()
+            assertNotNull(frames.cachedResumeFrame(items.last()))
+            assertNotNull(frames.resumeFrame(items.last()))
+            assertEquals(before, requests.get())
+            frames.close()
+        } finally {
+            server.shutdown()
+        }
+    }
+}

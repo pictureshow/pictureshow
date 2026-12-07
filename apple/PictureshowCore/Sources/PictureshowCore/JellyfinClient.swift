@@ -179,7 +179,7 @@ public final class JellyfinClient: @unchecked Sendable {
         try await page(account: account, path: "UserItems/Resume", query: [URLQueryItem(name: "mediaTypes", value: "Video"), URLQueryItem(name: "limit", value: "24")], fieldList: fields + ",Trickplay").items
     }
     public func nextUp(account: Account, seriesID: String? = nil) async throws -> [MediaItem] {
-        try await page(account: account, path: "Shows/NextUp", query: [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "seriesId", value: seriesID)].filter { $0.value != nil }).items
+        try await page(account: account, path: "Shows/NextUp", query: [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "seriesId", value: seriesID)].filter { $0.value != nil }, fieldList: fields + ",Trickplay").items
     }
     public func latest(account: Account, parentID: String) async throws -> [MediaItem] {
         // Match the merged server-authoritative browse contract: Items/Latest
