@@ -1,5 +1,9 @@
 # Web Android-parity ledger
 
+## rc47 port baseline
+
+At Android reference `9e825f67`, the web production build passes and the shared vector runner reports 1,100 passing tests and 3,567 pending. This includes 3,160 cases in 90 pending suites. A Chromium pilot against Jellyfin 12.0.0 signed in, opened a resumed movie from Home, decoded 1280×720 video at its saved position and stopped back on its detail page. This baseline uses an isolated demo account. Live TV currently opens a placeholder even when the server offers channels. The table below records the earlier rc28 qualification.
+
 Reference: the 94 Android-implemented table IDs plus the rc28 prose-defined PLAY-24 in [`spec/features`](../spec/features/README.md), integrated from the pinned Android TV and additive touch snapshots. This ledger records the web implementation and its evidence; it does not promote Android’s explicitly unimplemented inventory into web scope.
 
 Status categories are disjoint:
