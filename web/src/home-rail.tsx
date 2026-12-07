@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
-import { Jellyfin, type Item } from "@pictureshow/core";
+import { ClientError, Jellyfin, type Item } from "@pictureshow/core";
 import { viewerLibraries } from "./home-data";
 import { liveTvOffered, railIcon, type LiveInfo } from "../core/src/shell";
 const paths: Record<string, string> = {
@@ -15,6 +15,24 @@ const paths: Record<string, string> = {
     "live-tv": "M3 7h18v13H3z M8 2l4 5 5-5",
     folder: "M3 6h6l2 3h10v11H3z",
 };
+const knownLiveOffer = new WeakMap<Jellyfin, boolean>();
+async function readLiveOffer(client: Jellyfin) {
+    try {
+        const info = await client.request<LiveInfo>("LiveTv/Info");
+        if (!info || !Array.isArray(info.Services))
+            return knownLiveOffer.get(client) ?? false;
+        const available = liveTvOffered(info, client.account!.user.Id);
+        knownLiveOffer.set(client, available);
+        return available;
+    } catch (error) {
+        if (
+            error instanceof ClientError &&
+            (error.status === 401 || error.status === 403)
+        )
+            knownLiveOffer.set(client, false);
+        return knownLiveOffer.get(client) ?? false;
+    }
+}
 export function RailLibraries({
     client,
     open,
@@ -25,7 +43,9 @@ export function RailLibraries({
     onLiveTv?: () => void;
 }) {
     const [libraries, setLibraries] = useState<Item[]>([]),
-        [offered, setOffered] = useState(false),
+        [offered, setOffered] = useState(
+            () => !!onLiveTv && !!knownLiveOffer.get(client),
+        ),
         [edges, setEdges] = useState({ top: false, bottom: false });
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -34,19 +54,19 @@ export function RailLibraries({
         void views.then((items) => {
             if (live) setLibraries(items);
         });
-        const tuners = client
-            .request<LiveInfo>("LiveTv/Info")
-            .catch(() => null);
-        void Promise.all([views, tuners]).then(([items, info]) => {
-            const hasView = items.some((i) => i.CollectionType === "livetv");
-            if (live)
-                setOffered(
-                    (info
-                        ? liveTvOffered(info, client.account!.user.Id)
-                        : hasView) &&
-                        (!!onLiveTv || hasView),
-                );
-        });
+        const tuners = readLiveOffer(client);
+        if (onLiveTv)
+            void tuners.then((available) => {
+                if (live) setOffered(available);
+            });
+        else
+            void Promise.all([views, tuners]).then(([items, available]) => {
+                if (live)
+                    setOffered(
+                        available &&
+                            items.some((i) => i.CollectionType === "livetv"),
+                    );
+            });
         return () => {
             live = false;
         };
