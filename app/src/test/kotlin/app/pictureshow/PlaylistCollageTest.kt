@@ -21,6 +21,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.compose.KoinIsolatedContext
+import org.koin.core.KoinApplication
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -43,9 +45,11 @@ class PlaylistCollageTest {
         playlist += MediaItem("m2", "Two", "Movie", imageTags = mapOf("Primary" to "t2"))
     }
 
+    private lateinit var koin: KoinApplication
+
     @Before fun koin() {
         PlaylistCollageCache.forgetAccount(account.key)
-        startKoin { modules(module { single<MusicService> { music } }) }
+        koin = startKoin { modules(module { single<MusicService> { music } }) }
     }
 
     @After fun stop() {
@@ -55,7 +59,10 @@ class PlaylistCollageTest {
 
     @Test fun thePhoneGridDrawsAPlaylistFromItsEntries() {
         compose.setContent {
-            PictureshowTheme { TouchCatalogArtwork(playlist, account, wide = false, modifier = Modifier.size(120.dp, 180.dp)) }
+            // Pinned to this test's container: in the full suite the composition otherwise found another test's.
+            KoinIsolatedContext(koin) {
+                PictureshowTheme { TouchCatalogArtwork(playlist, account, wide = false, modifier = Modifier.size(120.dp, 180.dp)) }
+            }
         }
         compose.waitForIdle()
         compose.onNodeWithTag("card:playlist-collage:2", useUnmergedTree = true).assertExists()

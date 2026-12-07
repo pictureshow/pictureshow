@@ -24,6 +24,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.compose.KoinIsolatedContext
+import org.koin.core.KoinApplication
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -53,7 +55,10 @@ class LiveTvOfferTest {
     private val refused = Account(Server("s", "Test", "https://example.test", "12"), User("u2", "Guest"), "fake")
     private val held = CompletableDeferred<Unit>()
 
+    private lateinit var koin: KoinApplication
+
     @Before fun koin() {
+        LiveTvOfferCache.clear()
         val fake = LiveFake()
         val service = object : LiveTvService by fake {
             override suspend fun info(account: Account): ClientResult<LiveInfo> = if (account.user.id == refused.user.id) {
@@ -63,7 +68,7 @@ class LiveTvOfferTest {
                 ClientResult.Success(tunerless)
             }
         }
-        startKoin { modules(module { single<LiveTvService> { service } }) }
+        koin = startKoin { modules(module { single<LiveTvService> { service } }) }
     }
 
     @After fun stop() {
@@ -71,14 +76,17 @@ class LiveTvOfferTest {
         LiveTvOfferCache.clear()
     }
 
-    // One composition for both cases: a second test method here didn't see the restarted Koin container (cause not traced).
+    // One composition for both cases, written before the container was pinned with KoinIsolatedContext.
     @Test fun tunerlessNeverShowsTheEntryAndARefusalHidesIt() {
         LiveTvOfferCache.put(refused.key, true)
         val tunerlessFrames = mutableListOf<Boolean>()
         val refusedFrames = mutableListOf<Boolean>()
         compose.setContent {
-            tunerlessFrames += rememberLiveTvOffered(account)
-            refusedFrames += rememberLiveTvOffered(refused)
+            // Pinned to this test's container: in the full suite the composition otherwise found another test's.
+            KoinIsolatedContext(koin) {
+                tunerlessFrames += rememberLiveTvOffered(account)
+                refusedFrames += rememberLiveTvOffered(refused)
+            }
         }
         compose.waitForIdle()
         held.complete(Unit)

@@ -3,7 +3,6 @@
  */
 package app.pictureshow
 
-import android.util.LruCache
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,22 +36,26 @@ import org.koin.compose.getKoin
  * forgets that playlist and sign-out forgets the account (review-f1 #6).
  */
 internal object PlaylistCollageCache {
-    private val art = LruCache<String, List<ImageRef>>(64)
+    // Plain Kotlin rather than android.util.LruCache: sign-out clears it, and plain JVM tests of sign-out can't load the
+    // Android stub (it threw before the token was revoked).
+    private val art = object : LinkedHashMap<String, List<ImageRef>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ImageRef>>?) = size > 64
+    }
 
     private fun key(account: String, playlist: String) = "$account/$playlist"
 
-    fun get(account: String, playlist: String): List<ImageRef>? = art.get(key(account, playlist))
+    fun get(account: String, playlist: String): List<ImageRef>? = synchronized(art) { art[key(account, playlist)] }
 
     fun put(account: String, playlist: String, refs: List<ImageRef>) {
-        art.put(key(account, playlist), refs)
+        synchronized(art) { art[key(account, playlist)] = refs }
     }
 
     fun forget(account: String, playlist: String) {
-        art.remove(key(account, playlist))
+        synchronized(art) { art.remove(key(account, playlist)) }
     }
 
     fun forgetAccount(account: String) {
-        art.snapshot().keys.filter { it.startsWith("$account/") }.forEach(art::remove)
+        synchronized(art) { art.keys.removeAll { it.startsWith("$account/") } }
     }
 }
 
