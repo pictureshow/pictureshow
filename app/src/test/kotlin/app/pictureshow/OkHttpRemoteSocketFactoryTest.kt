@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -20,7 +21,7 @@ class OkHttpRemoteSocketFactoryTest {
     @get:Rule
     val timeLimit = PerTestTimeLimit(180)
 
-    @Test fun headerAuthenticatesAndMessagesFlowBothWays() {
+    @Test fun headerAuthenticatesAndMessagesFlowBothWays() = runBlocking<Unit> {
         val server = MockWebServer()
         val fromClient = LinkedBlockingQueue<String>()
         server.enqueue(

@@ -4,6 +4,7 @@
 package app.pictureshow
 
 import android.app.Application
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -143,6 +144,7 @@ class ServerHeadersTest {
             }
         )
         runBlocking {
+            AccountStore(AccountPersistence(prefs)).remember(Account(server, User("u1", "Viewer"), "token"))
             val original = ServerHeadersStore(prefs, ServerHeadersCipher { originalKey })
             original.saveForServer(server.url, listOf(CustomHeader("CF-Access-Client-Secret", "secret-val")))
             store.load()
@@ -156,7 +158,79 @@ class ServerHeadersTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText(HeaderProblem.NEEDS_REENTRY.message).assertIsDisplayed()
+        compose.onNodeWithText("CF-Access-Client-Secret").assertIsDisplayed()
+        compose.onNodeWithText("Needs re-entry").assertIsDisplayed()
         compose.onNodeWithText("secret-val").assertDoesNotExist()
+        compose.onNodeWithTag("server-headers:remove:CF-Access-Client-Secret").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking { withTimeout(5_000) { store.problems.first { it.isEmpty() } } }
+        compose.onNodeWithText("CF-Access-Client-Secret").assertDoesNotExist()
+    }
+
+    @Test
+    fun clearSavedHeadersConfirmsAndKeepsTheRememberedAccountDuringRetry() {
+        val prefs = newDataStore()
+        val key = testKey()
+        val account = Account(Server("s1", "Home", "https://media.example.com", "12.0.0"), User("u1", "Viewer"), "token")
+        val store = ServerHeadersStore(prefs, ServerHeadersCipher { throw ProviderException("busy") })
+        runBlocking {
+            AccountStore(AccountPersistence(prefs)).remember(account)
+            ServerHeadersStore(prefs, ServerHeadersCipher { key }).saveForServer(
+                account.server.url,
+                listOf(CustomHeader("X-Access", "secret-val"))
+            )
+            store.load()
+        }
+        compose.setContent { MaterialTheme { SavedServerHeadersDialog(store, account.server, "Home", tv = true) {} } }
+        fun clickClear() {
+            compose.onNodeWithText("Clear saved headers").performSemanticsAction(SemanticsActions.OnClick)
+        }
+        clickClear()
+        compose.onNodeWithText("Clear saved headers?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking { assertNotNull(prefs.data.first()[SERVER_HEADERS_PREF]) }
+        clickClear()
+        compose.onNodeWithText("Clear headers").performSemanticsAction(SemanticsActions.OnClick)
+        runBlocking {
+            withTimeout(5_000) { store.problems.first { it.isEmpty() } }
+            assertNull(prefs.data.first()[SERVER_HEADERS_PREF])
+            assertEquals(account.key, AccountStore(AccountPersistence(prefs)).load().currentAccount?.key)
+            assertTrue(store.headersFor(account.server.url).isEmpty())
+        }
+    }
+
+    @Test
+    fun homeHeaderProblemOpensRecoveryAndManageProfilesLabelsTheSameState() {
+        val prefs = newDataStore()
+        val key = testKey()
+        val origin = "https://media.example.com"
+        val viewer = Account(Server("s1", "Home", origin, "12.0.0"), User("u1", "Viewer"), "token")
+        val store = ServerHeadersStore(prefs, ServerHeadersCipher { throw ProviderException("busy") })
+        runBlocking {
+            ServerHeadersStore(prefs, ServerHeadersCipher { key }).saveForServer(origin, listOf(CustomHeader("X-Access", "secret-val")))
+            store.load()
+            assertEquals("Custom headers · unavailable", customHeadersLabel(1, store.issues.first().forDialog(origin)))
+            assertEquals("Custom headers · needs re-entry", customHeadersLabel(1, HeaderProblem.NEEDS_REENTRY))
+        }
+        startKoin { modules(module { single { store } }) }
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    val recovery = homeHeaderRecovery(viewer.server, "Home", tv = true) {}
+                    TouchCatalogHome(
+                        CatalogHomeState(loading = false, error = recovery?.message),
+                        viewer,
+                        {},
+                        {},
+                        onHeaderSettings = recovery?.open
+                    )
+                }
+            }
+            compose.onNodeWithText(HeaderProblem.RETRY.message).assertIsDisplayed()
+            compose.onNodeWithText("Custom headers").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("Custom headers · Home").assertIsDisplayed()
+        } finally {
+            stopKoin()
+        }
     }
 
     @Test
@@ -180,7 +254,7 @@ class ServerHeadersTest {
     }
 
     @Test
-    fun interceptorSendsHeadersOnlyToMatchingOriginAndNeverAcrossRedirects() {
+    fun interceptorSendsHeadersOnlyToMatchingOriginAndNeverAcrossRedirects() = runBlocking<Unit> {
         val targetServer = MockWebServer()
         val otherServer = MockWebServer()
         val tls = HeaderTestTls()

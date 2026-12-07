@@ -204,6 +204,8 @@ class ServerViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: HeaderEditException) {
+                mutableState.update { it.copy(error = e.problem.message) }
             } catch (_: Exception) {
                 mutableState.update { it.copy(error = HeaderProblem.RETRY.message) }
             } finally {
@@ -260,7 +262,7 @@ class LoginViewModel(
     fun loadOptions() {
         if (optionsJob?.isActive == true) return
         optionsJob = viewModelScope.launch {
-            val attempt = loadSignInHeaders(headersStore, server, savedState)
+            val attempt = loadSignInHeaders(headersStore, server, savedState, reload = state.value.retryHeaders)
             if (attempt is SignInHeaderState.Blocked) {
                 mutableState.update {
                     it.copy(
@@ -273,21 +275,27 @@ class LoginViewModel(
                 return@launch
             }
             val headers = (attempt as SignInHeaderState.Ready).headers
-            service.withSignInHeaders(headersStore, headers) { scoped ->
-                val users = scoped.publicUsers(server)
-                val quick = scoped.quickConnectEnabled(server)
+            try {
+                service.withSignInHeaders(headersStore, headers) { scoped ->
+                    val users = scoped.publicUsers(server)
+                    val quick = scoped.quickConnectEnabled(server)
+                    mutableState.update {
+                        it.copy(
+                            loading = false,
+                            users = (users as? ClientResult.Success)?.value.orEmpty(),
+                            quickConnect = (quick as? ClientResult.Success)?.value == true,
+                            retryHeaders = false,
+                            notice = if (users is ClientResult.Failure || quick is ClientResult.Failure) {
+                                "Some sign-in options could not be loaded. You can still enter a username and password."
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+            } catch (e: HeaderEditException) {
                 mutableState.update {
-                    it.copy(
-                        loading = false,
-                        users = (users as? ClientResult.Success)?.value.orEmpty(),
-                        quickConnect = (quick as? ClientResult.Success)?.value == true,
-                        retryHeaders = false,
-                        notice = if (users is ClientResult.Failure || quick is ClientResult.Failure) {
-                            "Some sign-in options could not be loaded. You can still enter a username and password."
-                        } else {
-                            null
-                        }
-                    )
+                    it.copy(loading = false, notice = e.problem.message, retryHeaders = e.problem == HeaderProblem.RETRY)
                 }
             }
         }
@@ -332,6 +340,8 @@ class LoginViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: HeaderEditException) {
+                mutableState.update { it.copy(busy = false, error = e.problem.message) }
             } catch (_: Exception) {
                 mutableState.update { it.copy(busy = false, password = "", error = SAVE_ERROR) }
             }
@@ -403,6 +413,7 @@ class QuickConnectViewModel(
 
     fun start() {
         if (polling?.isActive == true || state.value.signedIn) return
+        val retryHeaders = state.value.error == HeaderProblem.RETRY.message
         mutableState.update { it.copy(busy = true, error = null, disabled = false) }
         polling = viewModelScope.launch {
             try {
@@ -410,7 +421,7 @@ class QuickConnectViewModel(
                     remember(it)
                     return@launch
                 }
-                val attempt = loadSignInHeaders(headersStore, server, savedState)
+                val attempt = loadSignInHeaders(headersStore, server, savedState, reload = retryHeaders)
                 if (attempt is SignInHeaderState.Blocked) {
                     mutableState.update { it.copy(busy = false, error = attempt.reason.message) }
                     return@launch
@@ -432,6 +443,8 @@ class QuickConnectViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: HeaderEditException) {
+                mutableState.update { it.copy(busy = false, error = e.problem.message) }
             } catch (_: Exception) {
                 mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
             }
@@ -444,13 +457,19 @@ class QuickConnectViewModel(
     }
 }
 
-private suspend fun loadSignInHeaders(store: ServerHeadersStore?, server: Server, state: SavedStateHandle?): SignInHeaderState {
+private suspend fun loadSignInHeaders(
+    store: ServerHeadersStore?,
+    server: Server,
+    state: SavedStateHandle?,
+    reload: Boolean = false
+): SignInHeaderState {
     val sealed = state?.get<String>(SIGN_IN_HEADERS)
     if (store == null) {
         return if (sealed == null) SignInHeaderState.Ready(null) else SignInHeaderState.Blocked(HeaderProblem.RETRY)
     }
     return withContext(Dispatchers.IO) {
         try {
+            if (reload) store.load()
             store.signInHeaders(server.url, sealed)
         } catch (e: CancellationException) {
             throw e
@@ -473,13 +492,10 @@ private suspend fun <T> JellyfinService.withSignInHeaders(
     call: suspend (JellyfinService) -> T
 ): T {
     if (drafts.isEmpty()) return call(this)
-    val lookup = ServerHeadersLookup { url ->
-        if (secureServerHeaderOrigin(url) in origins) {
-            drafts.fold(store?.headersFor(url).orEmpty(), ::mergeCustomHeader)
-        } else {
-            emptyList()
-        }
+    val headersByOrigin = withContext(Dispatchers.IO) {
+        origins.associateWith { origin -> store?.headersWithDrafts(origin, drafts) ?: drafts }
     }
+    val lookup = ServerHeadersLookup { url -> headersByOrigin[secureServerHeaderOrigin(url)].orEmpty() }
     return (this as PersistentIdentityService).withHeaders(lookup, call)
 }
 

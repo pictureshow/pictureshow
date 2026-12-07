@@ -4,7 +4,9 @@
 package app.pictureshow
 
 import android.app.Application
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
@@ -18,12 +20,14 @@ import app.pictureshow.core.SignInHeaders
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import java.io.File
+import java.io.IOException
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
@@ -40,7 +44,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -49,8 +56,10 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,9 +91,9 @@ class ServerHeadersHardeningTest {
         }
     }
 
-    /** Finding 1: a saved value OkHttp refuses is skipped, never thrown (it used to crash every request). */
+    /** Invalid legacy storage must block the whole request until the missing name is handled. */
     @Test
-    fun nonAsciiSavedValueIsSkippedInsteadOfCrashingRequestsAndTheWebSocket() = runBlocking {
+    fun invalidSavedValueBlocksRequestsAndTheWebSocketUntilReentry() = runBlocking<Unit> {
         val server = MockWebServer()
         val tls = HeaderTestTls()
         tls.secure(server)
@@ -107,11 +116,10 @@ class ServerHeadersHardeningTest {
             store.load()
 
             val client = tls.okHttp().addNetworkInterceptor(ServerHeadersInterceptor(store)).build()
-            server.enqueue(MockResponse().setBody("ok"))
-            client.newCall(Request.Builder().url("$origin/Items").build()).execute().use { assertEquals(200, it.code) }
-            val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
-            assertEquals("cid-42", recorded.getHeader("CF-Access-Client-Id"))
-            assertNull(recorded.getHeader("CF-Access-Client-Secret"))
+            assertFailsWith<HeaderRequestBlocked> {
+                client.newCall(Request.Builder().url("$origin/Items").build()).execute().close()
+            }
+            assertEquals(0, server.requestCount)
 
             // The interceptor guards on its own too, whatever a lookup hands it.
             val raw = ServerHeadersLookup { listOf(CustomHeader("X-Proxy-Auth", "\u201ctoken\u201d"), CustomHeader("X-Ok", "1")) }
@@ -122,23 +130,14 @@ class ServerHeadersHardeningTest {
             assertEquals("1", rawRecorded.getHeader("X-Ok"))
             assertNull(rawRecorded.getHeader("X-Proxy-Auth"))
 
-            // The WebSocket attaches headers itself (no network interceptors there); opening must not throw either.
-            val done = CountDownLatch(1)
-            server.enqueue(MockResponse().setResponseCode(400))
-            val socket = OkHttpRemoteSocketFactory(tls.okHttp().build(), store).open(
-                "wss://${server.hostName}:${server.port}/socket",
-                "MediaBrowser Token=\"t\"",
-                object : RemoteSocketEvents {
-                    override fun opened() = done.countDown()
-                    override fun message(text: String) = Unit
-                    override fun closed() = done.countDown()
-                }
-            )
-            done.await(2, TimeUnit.SECONDS)
-            socket.close()
-            val upgrade = server.takeRequest(2, TimeUnit.SECONDS)!!
-            assertEquals("cid-42", upgrade.getHeader("CF-Access-Client-Id"))
-            assertNull(upgrade.getHeader("CF-Access-Client-Secret"))
+            assertFailsWith<HeaderRequestBlocked> {
+                OkHttpRemoteSocketFactory(tls.okHttp().build(), store).open(
+                    "wss://${server.hostName}:${server.port}/socket",
+                    "MediaBrowser Token=\"t\"",
+                    socketEvents(CountDownLatch(1))
+                )
+            }
+            assertEquals(1, server.requestCount)
         } finally {
             server.shutdown()
         }
@@ -179,7 +178,7 @@ class ServerHeadersHardeningTest {
     }
 
     @Test
-    fun plainHttpAndWsRejectEvenAnUnscopedLookup() {
+    fun plainHttpAndWsRejectEvenAnUnscopedLookup() = runBlocking<Unit> {
         MockWebServer().use { server ->
             server.start()
             val unscoped = ServerHeadersLookup { listOf(accessSecret) }
@@ -202,7 +201,7 @@ class ServerHeadersHardeningTest {
 
     /** Finding 3: the upgrade's own headers must not follow a 302 to another host. */
     @Test
-    fun webSocketUpgradeRedirectIsNotFollowedWithCustomHeaders() {
+    fun webSocketUpgradeRedirectIsNotFollowedWithCustomHeaders() = runBlocking<Unit> {
         val target = MockWebServer()
         val other = MockWebServer()
         val tls = HeaderTestTls()
@@ -304,7 +303,7 @@ class ServerHeadersHardeningTest {
         )) {
             val retryable = ServerHeadersStore(prefs, ServerHeadersCipher { throw failure })
             retryable.load()
-            assertEquals(HeaderProblem.RETRY, retryable.problems.value[target.server.url])
+            assertEquals(HeaderProblem.RETRY, retryable.problems.first()[target.server.url])
             assertEquals(original, prefs.data.first()[SERVER_HEADERS_PREF], failure.javaClass.simpleName)
         }
     }
@@ -325,7 +324,7 @@ class ServerHeadersHardeningTest {
         val accounts = AccountStore(AccountPersistence(prefs, store))
 
         store.load()
-        assertEquals(HeaderProblem.RETRY, store.problems.value[target.server.url])
+        assertEquals(HeaderProblem.RETRY, store.problems.first()[target.server.url])
         assertEquals(SignInHeaderState.Blocked(HeaderProblem.RETRY), store.signInHeaders(target.server.url, sealed))
         assertFailsWith<HeaderEditException> {
             accounts.remember(target, SignInHeaders(target.server.url, listOf(accessSecret)))
@@ -336,7 +335,7 @@ class ServerHeadersHardeningTest {
         unavailableReads.set(1)
         accounts.remember(target, SignInHeaders(target.server.url, replacement))
         assertEquals(replacement, store.headersFor(target.server.url))
-        assertTrue(store.problems.value.isEmpty())
+        assertTrue(store.problems.first().isEmpty())
     }
 
     @Test
@@ -365,7 +364,7 @@ class ServerHeadersHardeningTest {
 
         store.addHeader(origin, accessSecret.copy(value = "updated"))
         assertEquals(listOf(accessId, accessSecret.copy(value = "updated")), store.headersFor(origin))
-        assertTrue(store.problems.value.isEmpty())
+        assertTrue(store.problems.first().isEmpty())
     }
 
     @Test
@@ -378,21 +377,21 @@ class ServerHeadersHardeningTest {
         writeLegacy(prefs, ServerHeadersCipher { key }, origin, listOf(accessId, accessSecret.copy(value = "csec 99")))
         original.load()
         assertEquals(listOf(accessId.name), original.headerNames.first()[origin])
-        assertEquals(HeaderProblem.NEEDS_REENTRY, original.problems.value[origin])
+        assertEquals(HeaderProblem.NEEDS_REENTRY, original.problems.first()[origin])
 
         val newKey = testKey()
         val store = ServerHeadersStore(prefs, ServerHeadersCipher { newKey })
         store.load()
         assertEquals("", decodeSavedServerHeaders(prefs.data.first()).getValue(origin).encryptedValues)
-        assertEquals(HeaderProblem.NEEDS_REENTRY, store.problems.value[origin])
+        assertEquals(HeaderProblem.NEEDS_REENTRY, store.problems.first()[origin])
         store.addHeader(origin, accessSecret)
-        assertEquals(HeaderProblem.NEEDS_REENTRY, store.problems.value[origin])
+        assertEquals(HeaderProblem.NEEDS_REENTRY, store.problems.first()[origin])
 
         val restarted = ServerHeadersStore(prefs, ServerHeadersCipher { newKey })
         restarted.load()
-        assertEquals(HeaderProblem.NEEDS_REENTRY, restarted.problems.value[origin])
+        assertEquals(HeaderProblem.NEEDS_REENTRY, restarted.problems.first()[origin])
         restarted.addHeader(origin, accessId)
-        assertEquals(null, restarted.problems.value[origin])
+        assertEquals(null, restarted.problems.first()[origin])
         assertTrue(restarted.headersFor(origin).containsAll(listOf(accessId, accessSecret)))
     }
 
@@ -545,6 +544,266 @@ class ServerHeadersHardeningTest {
             }
         }
     }
+
+    @Test
+    fun coldKeystoreOutageBlocksTheWireAndHomeKeepsItsSessionThenRecovers() = withViewModels { models ->
+        val tls = HeaderTestTls()
+        MockWebServer().use { server ->
+            tls.secure(server)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.getHeader(accessSecret.name) == accessSecret.value) {
+                        MockResponse().setBody("""{"Id":"u1","Name":"Verified"}""")
+                    } else {
+                        MockResponse().setResponseCode(401)
+                    }
+            }
+            server.start()
+            val target = account("srv1", server.url("/").toString().trimEnd('/'))
+            val prefs = newDataStore()
+            val key = testKey()
+            AccountStore(AccountPersistence(prefs)).remember(target)
+            writeLegacy(prefs, ServerHeadersCipher { key }, target.server.url, listOf(accessSecret))
+            val unavailable = AtomicBoolean(true)
+            val reads = AtomicInteger()
+            val store = ServerHeadersStore(
+                prefs,
+                ServerHeadersCipher {
+                    reads.incrementAndGet()
+                    if (unavailable.get()) throw ProviderException("keystore busy")
+                    key
+                }
+            )
+            val accounts = AccountStore(AccountPersistence(prefs, store))
+            accounts.load()
+            store.load()
+            tls.api(store).use { http ->
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val home = HomeViewModel(target, service, accounts)
+                models.put("home", home)
+                withTimeout(8_000) { home.state.first { it.error != null } }
+                assertEquals(0, server.requestCount, "the proxy must never receive a headerless request")
+                assertEquals(target.key, accounts.snapshots.value.currentAccount?.key)
+                unavailable.set(false)
+                withTimeout(5_000) { store.problems.first { it.isEmpty() } }
+                home.verify()
+                withTimeout(8_000) { home.state.first { it.account.user.name == "Verified" } }
+                assertEquals(1, server.requestCount)
+                assertTrue(reads.get() in 2..4)
+            }
+        }
+    }
+
+    @Test
+    fun unreadablePreferencesBlockColdRequestsUntilTheStoreCanBeRead() = runBlocking<Unit> {
+        val prefs = newDataStore()
+        val origin = "https://a.example.com"
+        val key = testKey()
+        writeLegacy(prefs, ServerHeadersCipher { key }, origin, listOf(accessSecret))
+        val unavailable = AtomicBoolean(true)
+        val blockedPreferences = object : DataStore<Preferences> by prefs {
+            override val data = flow {
+                if (unavailable.get()) throw IOException("preferences temporarily unavailable")
+                emitAll(prefs.data)
+            }
+        }
+        val store = ServerHeadersStore(blockedPreferences, ServerHeadersCipher { key })
+        assertEquals(HeaderProblem.RETRY, assertFailsWith<HeaderRequestBlocked> { store.headersFor(origin) }.problem)
+        assertEquals(HeaderProblem.RETRY, store.issues.first().forRequest(origin))
+        unavailable.set(false)
+        withTimeout(5_000) { store.issues.first { !it.unavailable } }
+        assertEquals(listOf(accessSecret), store.headersFor(origin))
+    }
+
+    @Test
+    fun unavailableOriginsShareOneBoundedRetryScheduleAndManualReloadRestartsIt() = runBlocking<Unit> {
+        val prefs = newDataStore()
+        val key = testKey()
+        val origin = "https://protected.example.test"
+        writeLegacy(prefs, ServerHeadersCipher { key }, origin, listOf(accessSecret))
+        val calls = AtomicInteger()
+        val unavailable = AtomicBoolean(true)
+        val store = ServerHeadersStore(
+            prefs,
+            ServerHeadersCipher {
+                calls.incrementAndGet()
+                if (unavailable.get()) throw ProviderException("keystore busy")
+                key
+            }
+        )
+        store.load()
+        withTimeout(6_000) {
+            while (calls.get() < 4) delay(20)
+        }
+        repeat(20) { assertFailsWith<HeaderRequestBlocked> { store.headersFor(origin) } }
+        delay(300)
+        assertEquals(4, calls.get())
+        unavailable.set(false)
+        store.load()
+        assertEquals(listOf(accessSecret), store.headersFor(origin))
+    }
+
+    @Test
+    fun android11CanaryProvesAbsentAliasButAnEmptyListingPreservesCiphertext() = runBlocking<Unit> {
+        val prefs = newDataStore()
+        val origin = "https://a.example.com"
+        val original = testKey()
+        writeLegacy(prefs, ServerHeadersCipher { original }, origin, listOf(accessId, accessSecret))
+        val stored = prefs.data.first()[SERVER_HEADERS_PREF]
+        var canRead = false
+        var canaryCreated = false
+        val store = ServerHeadersStore(
+            prefs,
+            ServerHeadersCipher(
+                legacyKeyMissing = { alias ->
+                    proveLegacyAliasMissing(
+                        alias,
+                        { if (canRead && canaryCreated) listOf("pictureshow.server_headers.probe") else emptyList() },
+                        { canaryCreated = true }
+                    )
+                },
+                key = { null }
+            )
+        )
+
+        store.load()
+        assertEquals(HeaderProblem.RETRY, store.problems.first()[origin])
+        assertEquals(stored, prefs.data.first()[SERVER_HEADERS_PREF])
+        canRead = true
+        store.load()
+        assertEquals(HeaderProblem.NEEDS_REENTRY, store.problems.first()[origin])
+        assertEquals(setOf(accessId.name, accessSecret.name), store.savedNames.first().getValue(origin).missing)
+    }
+
+    @Test
+    fun legacyHttpHeadersCanBeRemovedAndNeverBlockRememberedSignIn() = runBlocking<Unit> {
+        val prefs = newDataStore()
+        val key = testKey()
+        val origin = "http://legacy.example.test:8096"
+        val cipher = ServerHeadersCipher { key }
+        AccountStore(AccountPersistence(prefs)).remember(account("a", origin))
+        writeLegacy(prefs, cipher, origin, listOf(accessSecret))
+        prefs.edit { it[SERVER_HEADERS_REENTRY_PREF] = setOf(origin) }
+        val store = ServerHeadersStore(prefs, cipher)
+        store.load()
+        assertEquals(HeaderProblem.HTTPS_REQUIRED, store.problems.first()[origin])
+        assertEquals(listOf(accessSecret.name), store.headerNames.first()[origin])
+        assertEquals(SignInHeaderState.Ready(null), store.signInHeaders(origin, null))
+        assertTrue(store.headersFor(origin).isEmpty())
+        assertTrue(decodeReentryOrigins(prefs.data.first()).isEmpty())
+        store.removeHeader(origin, accessSecret.name.lowercase())
+        assertTrue(store.headerNames.first().isEmpty())
+        assertTrue(store.problems.first().isEmpty())
+        assertNull(prefs.data.first()[SERVER_HEADERS_PREF])
+    }
+
+    @Test
+    fun removingOneMissingNameKeepsReadableHeadersAndUnblocksRequests() = runBlocking<Unit> {
+        val prefs = newDataStore()
+        val origin = "https://a.example.com"
+        val key = testKey()
+        val cipher = ServerHeadersCipher { key }
+        AccountStore(AccountPersistence(prefs)).remember(account("a", origin))
+        writeLegacy(prefs, cipher, origin, listOf(accessId, accessSecret.copy(value = "old value")))
+        val store = ServerHeadersStore(prefs, cipher)
+        store.load()
+        assertEquals(setOf(accessSecret.name), store.savedNames.first().getValue(origin).missing)
+        store.removeHeader(origin, accessSecret.name.lowercase())
+        assertTrue(store.problems.first().isEmpty())
+        assertEquals(listOf(accessId), store.headersFor(origin))
+        val reloaded = ServerHeadersStore(prefs, cipher)
+        assertEquals(listOf(accessId), reloaded.headersFor(origin))
+        assertTrue(reloaded.savedNames.first().getValue(origin).missing.isEmpty())
+    }
+
+    @Test
+    fun legacyIpv6EntriesUseTheirOriginalAadButTheCanonicalWireOrigin() = runBlocking<Unit> {
+        val prefs = newDataStore()
+        val cipher = ServerHeadersCipher { testKeyForLegacyOrigin }
+        val old = "https://[2001:0db8:0:0:0:0:0:1]:8443"
+        val canonical = "https://[2001:db8::1]:8443"
+        val store = ServerHeadersStore(prefs, cipher)
+        val accounts = AccountStore(AccountPersistence(prefs, store))
+        accounts.remember(account("a", canonical))
+        writeLegacy(prefs, cipher, old, listOf(accessSecret))
+        store.load()
+        assertEquals(listOf(accessSecret), store.headersFor("$canonical/Items"))
+        accounts.remember(account("a", canonical))
+        assertEquals(listOf(accessSecret), ServerHeadersStore(prefs, cipher).headersFor(canonical))
+    }
+
+    @Test
+    fun webSocketReadsCustomHeadersOffTheCallerThread() = withViewModels {
+        val main = Thread.currentThread()
+        val tls = HeaderTestTls()
+        MockWebServer().use { server ->
+            tls.secure(server)
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(400))
+            val lookupThread = CompletableDeferred<Thread>()
+            val lookup = ServerHeadersLookup {
+                lookupThread.complete(Thread.currentThread())
+                listOf(accessSecret)
+            }
+            val closed = CountDownLatch(1)
+            val socket = OkHttpRemoteSocketFactory(tls.okHttp().build(), lookup).open(
+                "wss://${server.hostName}:${server.port}/socket",
+                "MediaBrowser Token=\"t\"",
+                socketEvents(closed)
+            )
+            try {
+                assertTrue(lookupThread.await() !== main)
+                assertEquals(accessSecret.value, server.takeRequest(2, TimeUnit.SECONDS)?.getHeader(accessSecret.name))
+            } finally {
+                socket.close()
+            }
+        }
+    }
+
+    @Test
+    fun partialDraftsCannotReachPasswordOrQuickConnectAuthentication() = withViewModels { models ->
+        val tls = HeaderTestTls()
+        MockWebServer().use { server ->
+            tls.secure(server)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[]")
+            }
+            server.start()
+            val target = account("srv1", server.url("/").toString().trimEnd('/'))
+            val origin = target.server.url
+            val prefs = newDataStore()
+            val key = testKey()
+            val cipher = ServerHeadersCipher { key }
+            val store = ServerHeadersStore(prefs, cipher)
+            val accounts = AccountStore(AccountPersistence(prefs, store))
+            accounts.remember(target)
+            writeLegacy(prefs, ServerHeadersCipher { testKeyForLegacyOrigin }, origin, listOf(accessId, accessSecret))
+            store.load()
+            val sealed = store.sealSignInHeaders(SignInHeaders(origin, listOf(accessSecret)))
+            tls.api(store).use { http ->
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val handle = SavedStateHandle(mapOf(SIGN_IN_HEADERS to sealed))
+                val login = LoginViewModel(target.server, service, accounts, store, handle)
+                models.put("login", login)
+                withTimeout(8_000) { login.state.first { !it.loading } }
+                assertEquals(0, server.requestCount, "partial drafts must be rejected before any sign-in request")
+                login.username("Viewer")
+                login.password("password")
+                login.signIn()
+                val password = withTimeout(8_000) { login.state.first { it.error != null } }
+                assertEquals(HeaderProblem.NEEDS_REENTRY.message, password.error)
+                assertEquals("password", password.password)
+                val quick = QuickConnectViewModel(target.server, service, accounts, handle, store)
+                models.put("quick", quick)
+                quick.start()
+                assertEquals(HeaderProblem.NEEDS_REENTRY.message, withTimeout(8_000) { quick.state.first { it.error != null } }.error)
+                assertEquals(0, server.requestCount)
+                assertEquals(sealed, handle.get<String>(SIGN_IN_HEADERS))
+            }
+        }
+    }
+
+    private val testKeyForLegacyOrigin by lazy { testKey() }
 
     private fun socketEvents(done: CountDownLatch) = object : RemoteSocketEvents {
         override fun opened() = done.countDown()

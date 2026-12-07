@@ -269,7 +269,8 @@ internal fun TouchAccounts(
     onSignIn: (Server) -> Unit,
     onAddServer: () -> Unit,
     onBack: (() -> Unit)? = null,
-    onHeaders: ((Server) -> Unit)? = null
+    onHeaders: ((Server) -> Unit)? = null,
+    headersLabel: (Server) -> String = { "Custom headers" }
 ) {
     var removeKey by rememberSaveable { mutableStateOf<String?>(null) }
     var removeServerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -313,7 +314,7 @@ internal fun TouchAccounts(
         snapshot.rememberedServers.forEach { remembered ->
             Text(snapshot.serverLabel(remembered), style = MaterialTheme.typography.titleLarge)
             TouchSecondaryAction("Sign in another user on ${snapshot.serverLabel(remembered)}", !state.busy) { onSignIn(remembered) }
-            if (onHeaders != null) TouchSecondaryAction("Custom headers", !state.busy) { onHeaders(remembered) }
+            if (onHeaders != null) TouchSecondaryAction(headersLabel(remembered), !state.busy) { onHeaders(remembered) }
             TouchRemoveAction("Remove server ${snapshot.serverLabel(remembered)}", !state.busy) {
                 removeServerId = remembered.id
                 removeServerUrl = remembered.url

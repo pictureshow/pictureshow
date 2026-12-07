@@ -273,20 +273,17 @@ class CardFramesMemoryTest {
             server.start()
             createApiHttpClient().use { http ->
                 val url = server.url("/sheet").toString()
-                val limit = 1024
+                val limit = 192 * 1024
                 server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(limit + 1))))
                 server.enqueue(MockResponse().setChunkedBody(Buffer().write(ByteArray(limit + 1)), 63))
                 server.enqueue(MockResponse().setChunkedBody(Buffer().write(ByteArray(limit) { 42 }), 63))
                 repeat(2) {
                     assertNull(http.prepareGet(url).execute { it.boundedTrickplayBytes(limit) })
                 }
-                assertTrue(
-                    assertNotNull(
-                        http.prepareGet(url).execute {
-                            it.boundedTrickplayBytes(limit)
-                        }
-                    ).contentEquals(ByteArray(limit) { 42 })
-                )
+                val exact = assertNotNull(http.prepareGet(url).execute { it.boundedTrickplayBytes(limit) })
+                assertEquals(limit, exact.size)
+                assertTrue(exact.chunkCount > 1, "decoder receives the original bounded chunks")
+                assertTrue(exact.open().use { it.readBytes() }.contentEquals(ByteArray(limit) { 42 }))
             }
         }
     }
@@ -312,7 +309,8 @@ class CardFramesMemoryTest {
                     assertNull(cards.resumeFrame(item))
                     assertNotNull(cards.resumeFrame(item))
                     assertNull(seeks.thumbnail(target.sourceId, target.tile))
-                    assertNotNull(seeks.thumbnail(target.sourceId, target.tile))
+                    val preview = assertNotNull(seeks.thumbnail(target.sourceId, target.tile))
+                    assertEquals(Bitmap.Config.RGB_565, preview.config)
                 } finally {
                     cards.close()
                     seeks.close()

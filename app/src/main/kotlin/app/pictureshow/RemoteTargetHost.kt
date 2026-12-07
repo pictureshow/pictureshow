@@ -24,12 +24,14 @@ import app.pictureshow.core.control.remoteRelayEnforcesRights
 import app.pictureshow.core.control.remoteSocketUrl
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -48,7 +50,7 @@ internal interface RemoteSocketEvents {
 }
 
 internal fun interface RemoteSocketFactory {
-    fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket
+    suspend fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket
 }
 
 /** The token goes in the header: 12.4 refuses it in the query (measured), and URLs end up in logs. */
@@ -61,12 +63,13 @@ internal class OkHttpRemoteSocketFactory(
     // expired Access token sent to the team's login host, say) fails the socket instead of carrying the secrets on.
     private val client: OkHttpClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
-    override fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket {
+    override suspend fun open(url: String, authorization: String, events: RemoteSocketEvents): RemoteSocket {
         val httpUrl = url.replaceFirst("ws", "http", ignoreCase = true)
         val requestBuilder = Request.Builder().url(httpUrl).header("Authorization", authorization)
         // OkHttp skips networkInterceptors on WebSocket upgrades, so origin-scoped custom headers attach here.
         if (app.pictureshow.core.secureServerHeaderOrigin(httpUrl) != null) {
-            serverHeaders.headersFor(httpUrl).forEach(requestBuilder::safeHeader)
+            val headers = withContext(Dispatchers.IO) { serverHeaders.headersFor(httpUrl) }
+            headers.forEach(requestBuilder::safeHeader)
         }
         val request = requestBuilder.build()
         val socket = client.newWebSocket(
@@ -348,59 +351,61 @@ internal class RemoteTargetHost(
             val header = authorization(target)
             // Immutable per socket; a queued callback cannot take a later membership's handler.
             val groupReceiver = syncMessages
-            opened = sockets.open(
-                url,
-                header,
-                object : RemoteSocketEvents {
-                    override fun opened() {
-                        scope.launch {
-                            if (!live) return@launch
-                            failures = 0
-                            socketConnected = true
-                            trace("remote socket-open")
-                            beat(DEFAULT_KEEPALIVE_SECONDS)
-                            ticker = scope.launch {
-                                while (isActive) {
-                                    delay(1_000)
-                                    reduce(RemoteReceiveEvent("tick", nowMs = nowMs()))
-                                }
-                            }
-                            // Capabilities follow every socket: a new connection has none until told.
-                            registration = scope.launch {
-                                val status = register(target, advertised())
-                                if (status !in 200..299) trace("remote capabilities status=$status")
+            val events = object : RemoteSocketEvents {
+                override fun opened() {
+                    scope.launch {
+                        if (!live) return@launch
+                        failures = 0
+                        socketConnected = true
+                        trace("remote socket-open")
+                        beat(DEFAULT_KEEPALIVE_SECONDS)
+                        ticker = scope.launch {
+                            while (isActive) {
+                                delay(1_000)
+                                reduce(RemoteReceiveEvent("tick", nowMs = nowMs()))
                             }
                         }
-                    }
-                    override fun message(text: String) {
-                        scope.launch {
-                            if (!live) return@launch
-                            groupReceiver(text)
-                            val inbound = parseRemoteMessage(text)
-                            inbound.keepAliveSeconds?.let { seconds ->
-                                beat(seconds)
-                                // Jellyfin sends this only after attaching the socket to its session controller.
-                                if (!syncSocketReady) {
-                                    syncSocketReady = true
-                                    trace("remote socket-session-ready")
-                                    syncConnection(true)
-                                }
-                            }
-                            receive(inbound)
-                        }
-                    }
-                    override fun closed() {
-                        scope.launch {
-                            if (!live) return@launch
-                            live = false
-                            socketConnected = false
-                            syncSocketReady = false
-                            syncConnection(false)
-                            done.complete(Unit)
+                        // Capabilities follow every socket: a new connection has none until told.
+                        registration = scope.launch {
+                            val status = register(target, advertised())
+                            if (status !in 200..299) trace("remote capabilities status=$status")
                         }
                     }
                 }
-            )
+                override fun message(text: String) {
+                    scope.launch {
+                        if (!live) return@launch
+                        groupReceiver(text)
+                        val inbound = parseRemoteMessage(text)
+                        inbound.keepAliveSeconds?.let { seconds ->
+                            beat(seconds)
+                            // Jellyfin sends this only after attaching the socket to its session controller.
+                            if (!syncSocketReady) {
+                                syncSocketReady = true
+                                trace("remote socket-session-ready")
+                                syncConnection(true)
+                            }
+                        }
+                        receive(inbound)
+                    }
+                }
+                override fun closed() {
+                    scope.launch {
+                        if (!live) return@launch
+                        live = false
+                        socketConnected = false
+                        syncSocketReady = false
+                        syncConnection(false)
+                        done.complete(Unit)
+                    }
+                }
+            }
+            try {
+                opened = sockets.open(url, header, events)
+            } catch (_: HeaderRequestBlocked) {
+                delay(backoffMs(failures++))
+                continue
+            }
             socket = opened
             try {
                 done.await()

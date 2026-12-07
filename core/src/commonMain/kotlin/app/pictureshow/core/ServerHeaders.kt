@@ -142,7 +142,7 @@ fun serverHeaderOrigin(url: String): String? {
     if (authority.startsWith("[")) {
         val close = authority.indexOf(']')
         if (close <= 1) return null
-        host = authority.substring(0, close + 1).lowercase()
+        host = authority.substring(0, close + 1)
         val tail = authority.substring(close + 1)
         portText = when {
             tail.isEmpty() -> null
@@ -152,15 +152,15 @@ fun serverHeaderOrigin(url: String): String? {
     } else {
         val colon = authority.indexOf(':')
         if (colon < 0) {
-            host = authority.lowercase()
+            host = authority
             portText = null
         } else {
             if (authority.indexOf(':', colon + 1) >= 0) return null
-            host = authority.substring(0, colon).lowercase()
+            host = authority.substring(0, colon)
             portText = authority.substring(colon + 1)
         }
     }
-    if (host.isEmpty() || host.any(Char::isWhitespace)) return null
+    val canonicalHost = canonicalServerHost(host) ?: return null
     val port = if (portText != null) {
         val parsed = portText.toIntOrNull() ?: return null
         if (parsed !in 1..65535) return null
@@ -169,7 +169,7 @@ fun serverHeaderOrigin(url: String): String? {
         null
     }
     val defaultPort = if (scheme == "https") 443 else 80
-    return if (port == null || port == defaultPort) "$scheme://$host" else "$scheme://$host:$port"
+    return if (port == null || port == defaultPort) "$scheme://$canonicalHost" else "$scheme://$canonicalHost:$port"
 }
 
 /** Splits stored headers into sendable ones and whether any saved header had to be dropped (needs re-entry). */
@@ -222,5 +222,5 @@ fun customHeadersForRequest(requestUrl: String, headersByOrigin: Map<String, Lis
 /** Retain only saved header origins that still belong to a remembered server. */
 fun retainedServerHeaderOrigins(savedOrigins: Set<String>, rememberedServers: List<Server>): Set<String> {
     val active = rememberedServers.mapNotNull { serverHeaderOrigin(it.url) }.toSet()
-    return savedOrigins.intersect(active)
+    return savedOrigins.filterTo(mutableSetOf()) { serverHeaderOrigin(it) in active }
 }
