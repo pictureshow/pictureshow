@@ -375,55 +375,57 @@ internal class DesktopOfflineEngine(
     // Downloads
 
     suspend fun enqueue(account: Account, item: DesktopOfflineItem, choice: DesktopOfflineChoice, warning: String? = null): Boolean =
-        contained(false) { mutex.withLock { enqueueLocked(account, item, choice, warning) } }
+        admitDownloads(account, listOf(item to choice), warning = warning)
 
-    private fun enqueueLocked(account: Account, item: DesktopOfflineItem, choice: DesktopOfflineChoice, warning: String?): Boolean {
-        val library = library(account.key) ?: run {
-            loadLocked(account.key)
-            library(account.key)
-        } ?: return false
-        if (library.recoverable) return false
-        val id = offlineEntryId(item.id, choice.preset)
-        // A second request for the same media is the same download (OFF-01: deduplicated).
-        if (library.manifest.entries.any { it.id == id }) return true
-        val entry = desktopOfflineBuildEntry(item, choice, library.manifest.nextSequence, warning)
-        val manifest = library.manifest.copy(entries = library.manifest.entries + entry, nextSequence = library.manifest.nextSequence + 1)
-        saveLocked(account.key, manifest)
-        item.userData?.let { userData(account, item.id, it.core()) }
-        pumpLocked()
-        return true
-    }
-
-    /**
-     * An album or playlist, whole (MUS-10): each track an ordinary entry, deduplicated with what's already here, plus the snapshot of
-     * its order. Downloading it again takes a new snapshot and adds what's new; nothing already stored is fetched twice.
-     */
+    /** Every track remains a regular download. The collection also records the viewer's chosen order. */
     suspend fun enqueueCollection(
         account: Account,
         collection: OfflineCollection,
         items: List<DesktopOfflineItem>,
         cellular: Boolean
+    ): Boolean = admitDownloads(
+        account,
+        items.distinctBy(DesktopOfflineItem::id).map { it to DesktopOfflineChoice(it.id, collection.preset, cellular = cellular) },
+        collection = collection
+    )
+
+    private suspend fun admitDownloads(
+        account: Account,
+        choices: List<Pair<DesktopOfflineItem, DesktopOfflineChoice>>,
+        warning: String? = null,
+        collection: OfflineCollection? = null
     ): Boolean = contained(false) {
-        mutex.withLock {
-            val library = library(account.key) ?: run {
-                loadLocked(account.key)
-                library(account.key)
-            } ?: return@withLock false
-            if (library.recoverable) return@withLock false
-            var manifest = library.manifest
-            items.distinctBy(DesktopOfflineItem::id).forEach { item ->
-                val choice = DesktopOfflineChoice(item.id, collection.preset, cellular = cellular)
-                if (manifest.entries.none { it.id == offlineEntryId(item.id, collection.preset) }) {
-                    val entry = desktopOfflineBuildEntry(item, choice, manifest.nextSequence)
+        val store = progressStore(account)
+        store.admitDownloads { rememberNew ->
+            mutex.withLock {
+                if (account.key !in accounts.snapshots.value.downloadOwners() ||
+                    synchronized(progressStores) { progressStores[account.key] !== store }
+                ) return@withLock false
+                val library = library(account.key) ?: run {
+                    loadLocked(account.key)
+                    library(account.key)
+                } ?: return@withLock false
+                if (library.recoverable) return@withLock false
+                var manifest = library.manifest
+                val knownTitles = manifest.entries.mapTo(mutableSetOf()) { it.itemId }
+                val baselines = mutableMapOf<String, OfflineUserData>()
+                for ((item, choice) in choices) {
+                    if (manifest.entries.any { it.id == offlineEntryId(item.id, choice.preset) }) continue
+                    val entry = desktopOfflineBuildEntry(item, choice, manifest.nextSequence, warning)
                     manifest = manifest.copy(entries = manifest.entries + entry, nextSequence = manifest.nextSequence + 1)
+                    if (knownTitles.add(item.id)) item.userData?.let { baselines[item.id] = it.core() }
                 }
+                if (collection != null) {
+                    manifest = manifest.withCollection(collection.copy(createdSequence = manifest.nextSequence))
+                        .copy(nextSequence = manifest.nextSequence + 1)
+                }
+                if (manifest !== library.manifest) {
+                    rememberNew(baselines)
+                    saveLocked(account.key, manifest)
+                    pumpLocked()
+                }
+                true
             }
-            manifest = manifest.withCollection(collection.copy(createdSequence = manifest.nextSequence))
-                .copy(nextSequence = manifest.nextSequence + 1)
-            saveLocked(account.key, manifest)
-            items.forEach { item -> item.userData?.let { userData(account, item.id, it.core()) } }
-            pumpLocked()
-            true
         }
     }
 
@@ -1162,9 +1164,6 @@ internal class DesktopOfflineEngine(
             }.also { lastOnlineViewingRead = it }
         }
 
-    fun userData(account: Account, itemId: String, data: OfflineUserData) {
-        scope.launch { progressStore(account).remember(itemId, data) }
-    }
 }
 
 private fun File.existingParent(): File {

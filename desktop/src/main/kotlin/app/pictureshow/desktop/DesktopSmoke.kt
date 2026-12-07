@@ -484,7 +484,23 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                 put("subtitleExternal",it.subtitleExternal?.let(::JsonPrimitive) ?: JsonNull)
             }.toString()+"\n") }
         }
-        val audio=c.state.value.playback!!.audioTracks.last();click("audio");click("audio:${audio.index}");waitFor("audio choice"){c.state.value.playback?.audioIndex==audio.index};waitFor("native audio selection") { trackReceipt("audio-selection")?.audioId==c.state.value.playback!!.audioTracks.filter { !it.isExternal }.indexOfFirst { it.index==audio.index }+1 };checks["audio"]=true;screenshot("07-audio-selected")
+        val audio = c.state.value.playback!!.audioTracks.last()
+        click("audio")
+        click("audio:${audio.index}")
+        waitFor("audio choice") { c.state.value.playback?.audioIndex == audio.index }
+        val nativeAudioId = c.state.value.playback!!.audioTracks.filterNot { it.isExternal }.indexOf(audio) + 1
+        var switchedAt: Double? = null
+        waitFor("native audio selection") {
+            switchedAt = trackReceipt("audio-selection")?.takeIf { it.audioId == nativeAudioId }?.positionSeconds
+            switchedAt != null
+        }
+        val selectedPosition = requireNotNull(switchedAt)
+        waitFor("playing on the selected audio track") {
+            val playing = c.nativeTrackSelection()
+            playing?.audioId == nativeAudioId && (playing.positionSeconds ?: 0.0) > selectedPosition + 0.25
+        }
+        checks["audio"] = true
+        screenshot("07-audio-selected")
         val sub=c.state.value.playback!!.subtitleTracks.first()
         click("subtitles");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
         val deliveredSub=c.state.value.playback!!.subtitleTracks.first { it.index==sub.index }
@@ -673,6 +689,9 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         val diagnostics = fixtureFailureDiagnostics(error)
         File(out,"app-smoke-failure.json").writeText(diagnostics.toString()+"\n")
         System.err.println("SMOKE failure=$diagnostics")
+        runCatching {
+            c.videoViewportReceipt()?.let { File(out, "failure-viewport.json").writeText(it) }
+        }
         runCatching { screenshot("99-failure") }
         System.err.println("SMOKE ${error.message}")
     } finally {

@@ -175,6 +175,18 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         itemIds.filter { id -> saved.outbox[id]?.played ?: saved.lastKnown[id]?.played ?: false }.toSet()
     }
 
+    /** Take the account lock before the downloads lock so an ongoing network sync only holds up its own account. */
+    suspend fun admitDownloads(admit: suspend (rememberNew: (Map<String, OfflineUserData>) -> Unit) -> Boolean): Boolean =
+        mutex.withLock {
+            if (retired) return@withLock false
+            admit { baselines ->
+                if (baselines.isNotEmpty()) {
+                    val saved = load()
+                    save(saved.copy(lastKnown = saved.lastKnown + baselines))
+                }
+            }
+        }
+
     suspend fun remember(itemId: String, data: OfflineUserData) = mutex.withLock {
         val saved = load()
         save(saved.copy(lastKnown = saved.lastKnown + (itemId to data)))
