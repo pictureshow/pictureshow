@@ -134,10 +134,12 @@ fun resumeTrickplayTarget(item: MediaItem, preferredWidth: Int = 320): ResumeTri
 }
 
 /**
- * BROWSE-09: the art a playlist without a picture of its own is drawn from: the poster art of its first entries, the
- * first four distinct pictures (five episodes of one show give one tile, not five copies). One picture fills the
- * tile, two or three split it, four make a 2x2 grid; none leaves the neutral surface. A playlist with its own Primary
- * image never asks (its own art wins). Executed by `browse-cards.json` (`playlist-collage`).
+ * BROWSE-09: the art a playlist's card is drawn from: the poster art of its first entries, the first four distinct
+ * pictures (five episodes of one show give one tile, not five copies). One picture fills the tile, two or three split
+ * it, four make a 2x2 grid; none leaves the neutral surface. The entries come from the viewer's own read of the
+ * playlist, so the collage holds only titles this viewer may see; the server's own Primary for a playlist is usually
+ * its generated collage of every entry and stays withheld ([artworkWithheld], ACCESS-01). Executed by
+ * `browse-cards.json` (`playlist-collage`).
  */
 fun playlistCollage(children: List<MediaItem>): List<ImageRef> =
     children.asSequence().mapNotNull(::collageArt).distinct().take(PLAYLIST_COLLAGE_TILES).toList()
@@ -150,8 +152,8 @@ private fun collageArt(item: MediaItem): ImageRef? {
     return cardImage(item, wide = false)
 }
 
-/** Whether [item] is a playlist whose card should be composed from its entries ([playlistCollage]). */
-fun playlistNeedsCollage(item: MediaItem): Boolean = item.type == "Playlist" && cardImage(item, wide = false) == null
+/** Whether [item]'s card is composed from its entries ([playlistCollage]): every playlist, whatever the server's Primary. */
+fun playlistNeedsCollage(item: MediaItem): Boolean = item.type == "Playlist" && artworkWithheld(item)
 
 const val PLAYLIST_COLLAGE_TILES = 4
 

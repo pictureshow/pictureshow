@@ -35,7 +35,7 @@ import org.koin.compose.getKoin
 private val collageCache = LruCache<String, List<ImageRef>>(64)
 
 /**
- * BROWSE-09: the pictures a playlist without its own art is drawn from, read once from its first entries in playlist
+ * BROWSE-09: the pictures a playlist's card is drawn from, read once (as this viewer) from its first entries in playlist
  * order. Empty until they arrive (and for a playlist with no art among its entries), so the neutral surface shows.
  */
 @Composable

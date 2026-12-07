@@ -4912,7 +4912,7 @@ internal fun CatalogArtwork(
             label = "artwork"
         )
         val isLabelTile = item.type in PURE_LABEL_TILE_TYPES
-        // BROWSE-09: a playlist with no picture of its own shows its first entries' art (Plex's 2x2), over the neutral
+        // BROWSE-09: a playlist shows its first entries' art (Plex's 2x2) from the viewer's own read, over the neutral
         // surface while they load.
         val collage = if (artworkUrl == null && showPlaceholder && app.pictureshow.core.playlistNeedsCollage(item)) {
             rememberPlaylistCollage(item, account)

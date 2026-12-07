@@ -22,13 +22,20 @@
       "note": "BROWSE-09: one show's episodes give one tile; entries without art are skipped; at most four."
     },
     {
-      "id": "playlist-collage-own-art-wins",
+      "id": "playlist-collage-server-collage-stays-withheld",
       "operation": "playlist-collage",
       "input": {
         "item": { "Id": "pl", "Type": "Playlist", "ImageTags": { "Primary": "own" } },
         "children": [ { "Id": "m1", "Type": "Movie", "ImageTags": { "Primary": "mt1" } } ]
       },
-      "expected": { "needsCollage": false, "tiles": ["m1/Primary/mt1"] }
+      "expected": { "needsCollage": true, "tiles": ["m1/Primary/mt1"] },
+      "note": "ACCESS-01: a playlist's server Primary is its generated collage of every entry, including ones this viewer may not see; the card is composed from the viewer's own read instead."
+    },
+    {
+      "id": "playlist-collage-only-playlists",
+      "operation": "playlist-collage",
+      "input": { "item": { "Id": "b", "Type": "BoxSet" }, "children": [] },
+      "expected": { "needsCollage": false, "tiles": [] }
     },
     {
       "id": "playlist-collage-no-art-is-empty",
