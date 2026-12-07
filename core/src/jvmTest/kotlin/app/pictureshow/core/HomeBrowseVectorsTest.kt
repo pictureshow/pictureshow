@@ -172,8 +172,10 @@ class HomeBrowseVectorsTest {
                 "home-rows-captioned" -> {
                     val rows = wireRows(input)
                     val preferences = Json.decodeFromJsonElement<HomePreferences>(input.getValue("preferences"))
+                    val evidence = input["watchingEvidence"]?.let { wire.decodeFromJsonElement<HomeWatchingEvidence>(it) }
+                        ?: HomeWatchingEvidence()
                     Json.encodeToJsonElement(
-                        customizedHome(rows, preferences).map { row ->
+                        customizedHome(rows, preferences, evidence).map { row ->
                             buildJsonObject {
                                 put("key", row.key)
                                 put("title", row.title)

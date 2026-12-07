@@ -5,12 +5,14 @@ package app.pictureshow.core
 
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.StreamDefaults
 import app.pictureshow.core.playback.trackMenuRows
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -45,6 +47,12 @@ class TrackListsVectorsTest {
                         }
                     )
                 }
+                "language-preference-option" -> JsonPrimitive(
+                    StreamDefaults.languagePreferenceOption(
+                        input.getValue("saved").jsonPrimitive.content,
+                        input.getValue("options").jsonArray.map { it.jsonPrimitive.content }
+                    )
+                )
                 else -> error("Unknown track-lists operation $operation in $id")
             }
             val expected = case.getValue("expected")

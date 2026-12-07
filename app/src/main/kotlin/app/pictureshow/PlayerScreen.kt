@@ -258,13 +258,27 @@ internal fun PlayerItemScreen(
     val duration by host::duration
     var rootFocused by remember { mutableStateOf(false) }
     var focusControls by remember { mutableStateOf(false) }
-    val playback = rememberPlayerPlayback(player, onPause = {
+    var chaptersOpen by remember { mutableStateOf(false) }
+    var seekOpen by remember { mutableStateOf(false) }
+    var restoringSeekFocus by remember { mutableStateOf(false) }
+    var pauseFocusPending by remember { mutableStateOf(false) }
+    fun bareSurface() = pauseFocusAllowed(
+        rootFocused,
+        chooserRequest != null || extraPanel != null || subtitleDelayOpen || subtitleDownloadOpen || chaptersOpen || seekOpen,
+        heldSeek.active || host.seekPreview != null,
+        restoringSeekFocus
+    )
+    fun revealPause(requestFocus: Boolean) {
         controls = true
-        if (livePauseRequestsControlFocus(host.isLive, rootFocused) || (!host.isLive && rootFocused && !accessibleControls)) {
-            focusControls = true
-        }
+        if (requestFocus && bareSurface()) pauseFocusPending = true
         interaction++
-    }, onResume = { interaction++ }, revealPause = host.sync?.participating != true)
+    }
+    val playback = rememberPlayerPlayback(player, onPause = {
+        revealPause(livePauseRequestsControlFocus(host.isLive, rootFocused) || (!host.isLive && !accessibleControls))
+    }, onResume = {
+        pauseFocusPending = false
+        interaction++
+    }, revealPause = host.sync?.participating != true)
     val paused = playback.paused || pauseIntent
     val showPlayButton = playback.showPlayButton
     val rootFocus = remember { FocusRequester() }
@@ -304,8 +318,6 @@ internal fun PlayerItemScreen(
         extraPanel = title
     }
     val timelineFocus = remember { FocusRequester() }
-    var seekOpen by remember { mutableStateOf(false) }
-    var restoringSeekFocus by remember { mutableStateOf(false) }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
     fun dismissExtraPanel(title: String?, forceClose: Boolean = false) {
         if (!forceClose && openedFromSettings && title != null && title != "Playback settings") {
@@ -325,7 +337,6 @@ internal fun PlayerItemScreen(
     val nextLookup by host::nextLookup
     val nextEpisode = host.nextEpisode
     val tiles by host::tiles
-    var chaptersOpen by remember { mutableStateOf(false) }
     var seekPreview by host::seekPreview
     var actionsFocused by remember { mutableStateOf(false) }
     val nextCancelled by host::nextCancelled
@@ -397,11 +408,7 @@ internal fun PlayerItemScreen(
             controls = true
             interaction++
         }
-        host.onViewerPauseShown = {
-            controls = true
-            if (rootFocused && !accessibleControls) focusControls = true
-            interaction++
-        }
+        host.onViewerPauseShown = { revealPause(!accessibleControls) }
         host.onStopped = { if (chooserRequest?.opened == false) chooserRequest = null }
     }
 
@@ -519,6 +526,15 @@ internal fun PlayerItemScreen(
     }
     LaunchedEffect(Unit) { rootFocus.requestFocus() }
     PlaybackHostEffects(host, account, catalog, paused)
+    LaunchedEffect(pauseFocusPending) {
+        if (pauseFocusPending) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (controls && error == null && !switching && returnFocus == null && bareSurface()) {
+                (if (primaryEnabled) playFocus else audioFocus).requestIfAttached()
+            }
+            pauseFocusPending = false
+        }
+    }
     LaunchedEffect(controls, focusControls, sheetOpen, error, switching, restoringSeekFocus) {
         if (controls && focusControls && !sheetOpen && error == null && !switching && !restoringSeekFocus) {
             val restore = lastAction.restorable(android.os.SystemClock.uptimeMillis()).takeIf { preferLastAction }
@@ -1589,29 +1605,11 @@ internal fun PlayerItemScreen(
                     @Composable
                     fun subtitleFooter(menu: PlayerTrackMenu) {
                         val subtitle = selectedFor(MediaStreamType.Subtitle)
-                        val burnedIn = menu.streams.firstOrNull { it.index == subtitle }?.deliveryMethod ==
-                            app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode
-                        // PLAY-11: delay is its own small sheet; burned-in subtitles explain in one line and offer no delay controls.
-                        if (subtitle != null && subtitle >= 0) {
-                            if (burnedIn) {
-                                Text(
-                                    app.pictureshow.core.playback.SubtitleTiming.BURNED_IN,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFB8BFCE),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
-                            } else {
-                                TvSheetLinkRow(
-                                    "Subtitle delay",
-                                    {
-                                        close {
-                                            closeChooser()
-                                            subtitleDelayOpen = true
-                                        }
-                                    },
-                                    Modifier.testTag("player:subtitle-delay"),
-                                    value = subtitleDelayValue(subtitleDelayMs)
-                                )
+                        val delivery = menu.streams.firstOrNull { it.index == subtitle }?.deliveryMethod
+                        TvSubtitleDelayRow(subtitle, delivery, subtitleDelayValue(subtitleDelayMs)) {
+                            close {
+                                closeChooser()
+                                subtitleDelayOpen = true
                             }
                         }
                         if (offersDownload) {

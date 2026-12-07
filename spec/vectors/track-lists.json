@@ -123,7 +123,7 @@
         { "index": 3, "label": "English · SRT" },
         { "index": 2, "label": "French · SRT" },
         { "index": 4, "label": "German · SRT" },
-        { "index": 1, "label": "SRT · Track 5" }
+        { "index": 1, "label": "SRT" }
       ]
     },
     {
@@ -249,6 +249,264 @@
         { "index": 3, "label": "Japanese · DTS 7.1" },
         { "index": 2, "label": "Swedish · E-AC-3 5.1" }
       ]
+    },
+    {
+      "id": "source-layouts-before-transcoded-count",
+      "operation": "track-menu-rows",
+      "input": {
+        "type": "Audio",
+        "streams": [
+          {
+            "Type": "Audio",
+            "Index": 0,
+            "Language": "eng",
+            "Codec": "aac",
+            "ChannelLayout": "quad",
+            "Channels": 2
+          },
+          {
+            "Type": "Audio",
+            "Index": 1,
+            "Language": "eng",
+            "Codec": "aac",
+            "ChannelLayout": "6.1"
+          },
+          {
+            "Type": "Audio",
+            "Index": 2,
+            "Language": "eng",
+            "Codec": "aac",
+            "ChannelLayout": "downmix"
+          },
+          {
+            "Type": "Audio",
+            "Index": 3,
+            "Language": "eng",
+            "Codec": "aac",
+            "ChannelLayout": "7.1(wide)",
+            "Channels": 2
+          },
+          {
+            "Type": "Audio",
+            "Index": 4,
+            "Language": "eng",
+            "Codec": "aac",
+            "ChannelLayout": "5.1(side)",
+            "Channels": 2
+          },
+          {
+            "Type": "Audio",
+            "Index": 5,
+            "Language": "eng",
+            "Codec": "aac",
+            "Channels": 2
+          }
+        ]
+      },
+      "expected": [
+        {
+          "index": 0,
+          "label": "English · AAC quad"
+        },
+        {
+          "index": 1,
+          "label": "English · AAC 6.1"
+        },
+        {
+          "index": 2,
+          "label": "English · AAC stereo downmix"
+        },
+        {
+          "index": 3,
+          "label": "English · AAC 7.1"
+        },
+        {
+          "index": 4,
+          "label": "English · AAC 5.1"
+        },
+        {
+          "index": 5,
+          "label": "English · AAC stereo"
+        }
+      ]
+    },
+    {
+      "id": "untitled-subtitles-use-metadata-before-numbers",
+      "operation": "track-menu-rows",
+      "input": {
+        "type": "Subtitle",
+        "streams": [
+          {
+            "Type": "Subtitle",
+            "Index": 1,
+            "IsForced": true
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 2,
+            "IsHearingImpaired": true
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 3,
+            "IsExternal": true
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 4,
+            "Codec": "pgs"
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 5,
+            "Title": "Commentary"
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 6
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 7,
+            "Language": "eng",
+            "Codec": "ass"
+          },
+          {
+            "Type": "Subtitle",
+            "Index": 8,
+            "Language": "eng",
+            "Codec": "ass"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "index": -1,
+          "label": "Off"
+        },
+        {
+          "index": 7,
+          "label": "English · ASS · Track 1"
+        },
+        {
+          "index": 8,
+          "label": "English · ASS · Track 2"
+        },
+        {
+          "index": 1,
+          "label": "Forced"
+        },
+        {
+          "index": 2,
+          "label": "SDH"
+        },
+        {
+          "index": 3,
+          "label": "External"
+        },
+        {
+          "index": 4,
+          "label": "PGS"
+        },
+        {
+          "index": 5,
+          "label": "Commentary"
+        },
+        {
+          "index": 6,
+          "label": "Track 8"
+        }
+      ]
+    },
+    {
+      "id": "language-option-fre",
+      "operation": "language-preference-option",
+      "input": {
+        "saved": "fre",
+        "options": [
+          "",
+          "eng",
+          "fra",
+          "deu",
+          "por"
+        ]
+      },
+      "expected": "fra"
+    },
+    {
+      "id": "language-option-fr",
+      "operation": "language-preference-option",
+      "input": {
+        "saved": "fr",
+        "options": [
+          "",
+          "eng",
+          "fra",
+          "deu",
+          "por"
+        ]
+      },
+      "expected": "fra"
+    },
+    {
+      "id": "language-option-ger",
+      "operation": "language-preference-option",
+      "input": {
+        "saved": "ger",
+        "options": [
+          "",
+          "eng",
+          "fra",
+          "deu",
+          "por"
+        ]
+      },
+      "expected": "deu"
+    },
+    {
+      "id": "language-option-pt-br",
+      "operation": "language-preference-option",
+      "input": {
+        "saved": "pt-BR",
+        "options": [
+          "",
+          "eng",
+          "fra",
+          "deu",
+          "por"
+        ]
+      },
+      "expected": "por"
+    },
+    {
+      "id": "language-option-und",
+      "operation": "language-preference-option",
+      "input": {
+        "saved": " UND ",
+        "options": [
+          "",
+          "eng",
+          "fra",
+          "deu",
+          "por"
+        ]
+      },
+      "expected": ""
+    },
+    {
+      "id": "language-option-jpn",
+      "operation": "language-preference-option",
+      "input": {
+        "saved": "jpn",
+        "options": [
+          "",
+          "eng",
+          "fra",
+          "deu",
+          "por"
+        ]
+      },
+      "expected": "jpn"
     }
   ]
 }

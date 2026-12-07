@@ -306,17 +306,19 @@ class SignInAccountsTest {
     }
 
     @Test
-    fun quickConnectCodeGetsArrivalFocusAndWaitingStatusCanBeRead() {
+    fun quickConnectKeepsFocusOnBackAndAnnouncesWaitingStatus() {
         chooser()
         click("Add user")
         click("Use Quick Connect")
         waitForText("123456")
         compose.onNodeWithContentDescription("Quick Connect code 1 2 3 4 5 6")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
-            .assertIsFocused()
-        key(Key.DirectionDown)
-        compose.onNodeWithText("Waiting for approval").onParent().assertIsFocused()
-        assertStatus("Waiting for approval")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("Back").assertIsFocused()
+        compose.onNodeWithText("Waiting for approval").onParent()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("Waiting for approval")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test

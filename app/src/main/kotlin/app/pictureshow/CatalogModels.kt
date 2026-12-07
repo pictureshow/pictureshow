@@ -14,6 +14,7 @@ import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
+import app.pictureshow.core.readHomeWatchingEvidence
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -517,6 +518,26 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         error = failures.filterIsInstance<ClientResult.Failure>().firstOrNull()?.error?.message,
                         unreachable = unreachable
                     )
+                }
+                if (!unreachable) {
+                    val evidence = readHomeWatchingEvidence(rows, preferences.preferences) { query ->
+                        (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
+                    }
+                    if (evidence.series.isNotEmpty() || evidence.history.isNotEmpty()) {
+                        val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, evidence)
+                        val watching = refined.firstOrNull { it.key == "watching" }
+                        val original = customized.firstOrNull { it.key == "watching" }
+                        if (watching != null && original != null &&
+                            (watching.items != original.items || watching.captions != original.captions)
+                        ) {
+                            val names = original.libraryNames.filterKeys { id -> watching.items.any { it.id == id } }
+                            val revised = watching.copy(libraryNames = names)
+                            currentCoroutineContext().ensureActive()
+                            mutableState.update { current ->
+                                current.copy(rows = current.rows.map { if (it == original) revised else it })
+                            }
+                        }
+                    }
                 }
             }
         }

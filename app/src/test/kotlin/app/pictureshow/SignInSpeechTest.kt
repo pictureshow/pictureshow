@@ -5,15 +5,11 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -80,16 +76,16 @@ class SignInSpeechTest {
         compose.runOnIdle { assertEquals(3, announcements.size) }
     }
 
-    @Test fun aChangedCodeIsAnnouncedWhileTheCodeItselfKeepsFocus() {
+    @Test fun aChangedPassiveCodeIsAnnounced() {
         val code = mutableStateOf("123456")
         val announcements = mutableListOf<String>()
         compose.setContent { PictureshowTheme { QuickConnectCode(code.value, announcements::add) } }
-        compose.onNodeWithText("123456").assertIsFocused()
+        compose.onNodeWithText("123456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.runOnIdle {
             announcements.clear()
             code.value = "654321"
         }
-        compose.onNodeWithText("654321").assertIsFocused()
+        compose.onNodeWithText("654321").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.runOnIdle { assertEquals(listOf("Quick Connect code 6 5 4 3 2 1"), announcements) }
     }
 
@@ -115,21 +111,10 @@ class SignInSpeechTest {
         compose.runOnIdle { assertEquals(listOf("Quick Connect code 1 2 3 4 5 6"), announcements) }
     }
 
-    @Test fun theCodeLabelItselfOwnsArrivalFocus() {
+    @Test fun theReadableCodeDoesNotAddADpadStop() {
         compose.setContent { PictureshowTheme { QuickConnectCode("123456") } }
-        compose.onNodeWithContentDescription("Quick Connect code 1 2 3 4 5 6").assertIsFocused()
-    }
-
-    @Test fun aRejectedArrivalFocusStillAnnouncesTheCode() {
-        val announcements = mutableListOf<String>()
-        compose.setContent {
-            PictureshowTheme {
-                Box(Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()) {
-                    QuickConnectCode("123456", announcements::add)
-                }
-            }
-        }
-        compose.runOnIdle { assertEquals(listOf("Quick Connect code 1 2 3 4 5 6"), announcements) }
+        compose.onNodeWithContentDescription("Quick Connect code 1 2 3 4 5 6")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
     }
 
     @Test fun initialCodeIsPublishedOnlyOnTheResumedPage() {
@@ -148,20 +133,18 @@ class SignInSpeechTest {
         compose.onNodeWithText("123456").assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
-        var firstVisibleFocused: Boolean? = null
+        var observedCode = false
         repeat(12) {
             compose.mainClock.advanceTimeByFrame()
             val nodes = compose.onAllNodesWithText("123456").fetchSemanticsNodes()
-            if (firstVisibleFocused == null && nodes.isNotEmpty()) {
-                firstVisibleFocused = nodes.single().config.getOrNull(SemanticsProperties.Focused)
-            }
+            if (nodes.isNotEmpty()) observedCode = true
         }
-        assertEquals(true, firstVisibleFocused)
+        assertEquals(true, observedCode)
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("123456").assertIsFocused()
+        compose.onNodeWithText("123456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
     }
 
-    @Test fun initialCodeWaitsForThePageTransitionBeforeRequestingFocus() {
+    @Test fun initialCodeWaitsForThePageTransitionAndLeavesTheActionFocused() {
         val owner = object : androidx.lifecycle.LifecycleOwner {
             val registry = androidx.lifecycle.LifecycleRegistry(this)
             override val lifecycle: androidx.lifecycle.Lifecycle = registry
@@ -182,7 +165,8 @@ class SignInSpeechTest {
         compose.runOnIdle { code.value = "123456" }
         compose.onNodeWithText("Back").assertIsFocused()
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
-        compose.onNodeWithText("123456").assertIsFocused()
+        compose.onNodeWithText("123456").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+        compose.onNodeWithText("Back").assertIsFocused()
     }
 
     @Test fun renewedCodeIsAnnouncedWithoutMovingTheViewersFocus() {

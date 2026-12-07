@@ -75,7 +75,7 @@ private fun isRedundantTrackTitle(
     stripExternal: Boolean
 ): Boolean {
     var rest = title
-    listOfNotNull(language, rawLanguage?.takeIf(String::isNotBlank), format).forEach { token ->
+    listOfNotNull(language, rawLanguage?.takeIf(String::isNotBlank), format.takeIf(String::isNotBlank)).forEach { token ->
         rest = rest.replace(Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(token)}(?![\\p{L}\\p{N}])"), " ")
     }
     rest = redundantTitleNoise.replace(rest, " ")
@@ -86,17 +86,21 @@ private fun isRedundantTrackTitle(
     return titleSeparators.replace(rest, "").isEmpty()
 }
 
+private val numericChannelLayout = Regex("[1-9][0-9]*\\.[0-9]+(?:\\([^()]+\\))?")
+private val namedChannelLayouts = setOf(
+    "quad", "quad(side)", "hexagonal", "octagonal", "cube", "hexadecagonal", "binaural"
+)
+
 private fun audioChannelLabel(stream: MediaStream): String {
     if (stream.type != MediaStreamType.Audio) return ""
-    // Prefer ChannelLayout when it names a surround/stereo/mono layout: Jellyfin's transcode PlaybackInfo
-    // rewrites `Channels` on the selected stream (e.g. 6 -> 2) while leaving `ChannelLayout` ("5.1") intact.
+    // PlaybackInfo can rewrite the channel count while leaving the source layout intact.
     val layout = stream.channelLayout?.trim()?.lowercase().orEmpty()
     return when {
-        layout.startsWith("7.1") -> " 7.1"
-        layout.startsWith("5.1") -> " 5.1"
-        layout == "2.1" -> " 2.1"
         layout == "stereo" || layout == "2.0" -> " stereo"
         layout == "mono" || layout == "1.0" -> " mono"
+        layout == "downmix" -> " stereo downmix"
+        layout in namedChannelLayouts -> " $layout"
+        numericChannelLayout.matches(layout) -> " ${layout.substringBefore('(')}"
         else -> when (stream.channels) {
             1 -> " mono"
             2 -> " stereo"
@@ -106,6 +110,21 @@ private fun audioChannelLabel(stream: MediaStream): String {
             else -> " ${stream.channels} channels"
         }
     }
+}
+
+internal data class SubtitleTrackRoles(val forced: Boolean, val hearingImpaired: Boolean, val external: Boolean)
+
+private val negatedSubtitleRoles = Regex("(?i)\\b(?:non|not)[\\s\\p{Pd}]+(?:forced|sdh|external)\\b")
+
+internal fun subtitleTrackRoles(stream: MediaStream, names: (String, String) -> Boolean): SubtitleTrackRoles {
+    val title = stream.title?.takeUnless(::isMuxerHandlerName)
+        ?.let { negatedSubtitleRoles.replace(it, " ") }.orEmpty()
+    val subtitle = stream.type == MediaStreamType.Subtitle
+    return SubtitleTrackRoles(
+        forced = stream.isForced || (subtitle && title.isNotEmpty() && names(title, "Forced")),
+        hearingImpaired = stream.isHearingImpaired || (subtitle && title.isNotEmpty() && names(title, "SDH")),
+        external = stream.isExternal || stream.isExternalUrl || (subtitle && title.isNotEmpty() && names(title, "External"))
+    )
 }
 
 /**
@@ -124,7 +143,7 @@ fun trackLabelPolicy(
     languageName: (String?) -> String?,
     names: (String, String) -> Boolean
 ): String = buildList {
-    val codec = when (stream.codec?.lowercase()) {
+    val codec = when (val tag = stream.codec?.trim()?.takeIf(String::isNotEmpty)?.lowercase()) {
         "eac3" -> "E-AC-3"
         "ac3" -> "AC-3"
         "truehd" -> "TrueHD"
@@ -134,19 +153,15 @@ fun trackLabelPolicy(
         "dvd_subtitle", "dvdsub", "vobsub" -> "VobSub"
         "mov_text" -> "mov_text"
         "opus" -> "Opus"
-        else -> stream.codec?.uppercase() ?: "Unknown format"
+        else -> tag?.uppercase()
     }
-    val format = codec + audioChannelLabel(stream)
+    val format = codec?.plus(audioChannelLabel(stream))
     val language = languageName(stream.language)
     val title = stream.title?.takeIf { it.isNotBlank() && !isMuxerHandlerName(it) }
-    // Files often label Forced/SDH tracks only in Title without setting the container flag; promote those words
-    // to badges rather than stripping them as redundant noise (which would collapse distinct tracks into Track 1/2/3).
-    val titleForced = language != null && title != null && !stream.isForced && names(title, "Forced")
-    val titleSdh = language != null && title != null && !stream.isHearingImpaired && names(title, "SDH")
-    val titleExternal = language != null && title != null && !(stream.isExternal || stream.isExternalUrl) && names(title, "External")
-    val isForced = stream.isForced || titleForced
-    val isSdh = stream.isHearingImpaired || titleSdh
-    val isExternal = stream.isExternal || stream.isExternalUrl || titleExternal
+    val roles = subtitleTrackRoles(stream, names)
+    val isForced = roles.forced
+    val isSdh = roles.hearingImpaired
+    val isExternal = roles.external
     val descriptiveTitle = title?.takeIf { candidate ->
         if (language == null) {
             true
@@ -157,7 +172,7 @@ fun trackLabelPolicy(
                     candidate,
                     language,
                     stream.language,
-                    format,
+                    format.orEmpty(),
                     stripDefault = stream.isDefault,
                     stripForced = isForced,
                     stripSdh = isSdh,
@@ -165,17 +180,14 @@ fun trackLabelPolicy(
                 )
         }
     }
-    if (language != null) {
-        add(language)
-        add(format)
-        descriptiveTitle?.let(::add)
-    } else if (title != null) {
-        add(title)
-        if (!names(title, format)) add(format)
-    } else {
-        add(format)
+    if (language != null) add(language)
+    if (language == null && title != null) add(title)
+    if (format != null && (language != null || title == null || !names(title, format))) add(format)
+    if (language != null) descriptiveTitle?.let(::add)
+    if (stream.type != MediaStreamType.Subtitle) {
+        if (format == null) add("Unknown format" + audioChannelLabel(stream))
+        if (language == null && trackNumber != null) add("Track $trackNumber")
     }
-    if (language == null && trackNumber != null) add("Track $trackNumber")
     fun badge(word: String, enabled: Boolean) {
         val alreadyNamed = descriptiveTitle?.let { names(it, word) } == true
         if (enabled && !alreadyNamed) add(word)
@@ -184,10 +196,11 @@ fun trackLabelPolicy(
     badge("Forced", isForced)
     badge("SDH", isSdh)
     badge("External", isExternal)
+    if (isEmpty()) add(trackNumber?.let { "Track $it" } ?: "Unknown format")
 }.joinToString(" · ")
 
 /**
- * Labels for a whole chooser list. A track number identifies every track that lacks a language, and "Default" is
+ * Labels for a whole chooser list. Track numbers distinguish otherwise identical rows, and "Default" is
  * kept only for a list where exactly one track is the default, where it actually distinguishes that track.
  */
 fun trackLabelsPolicy(streams: List<MediaStream>, languageName: (String?) -> String?, names: (String, String) -> Boolean): List<String> {

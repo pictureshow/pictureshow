@@ -212,6 +212,9 @@ const pendingReferenceHttpCases = new Map([
     ["search-playlists", "search"],
 ]);
 const pendingApplicationCases = new Map([
+    // PLAY-08: subtitle labels use source codec and roles before assigning a number.
+    ["track-label-server-display-title-ignored", "track-labels"],
+    ["track-label-handler-fallback-uses-format-or-subtitle-roles", "track-labels"],
     // PLAY-17 finished line wording (Android leg android-live-rules): web shows the line; its core rule is owed.
     ["detail-finished-line-title", "detail-finished-line"],
     ["detail-finished-line-trimmed", "detail-finished-line"],

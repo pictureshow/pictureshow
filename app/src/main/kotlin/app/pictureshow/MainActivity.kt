@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1120,7 +1119,7 @@ internal fun Pictureshow(
                         screen.error?.let { StatusLine(it, color = Color(0xFFFFCCB8), flushStart = true) }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                            Action("Back") { nav.popBackStack() }
+                            Action("Back", initial = screen.error == null || screen.code != null) { nav.popBackStack() }
                         }
                     }
                     if (qrUrl != null && !screen.disabled) {
@@ -1597,12 +1596,9 @@ internal fun Message(message: String?) {
 
 @Composable
 internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null) {
-    val accessible = rememberAssistiveServiceInUse()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val host = LocalView.current
     val announcer by rememberUpdatedState(announce)
-    val focus = remember { FocusRequester() }
-    var canFocus by remember { mutableStateOf(false) }
     var published by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     val label = "Quick Connect code ${code.toList().joinToString(" ")}"
@@ -1610,20 +1606,16 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
         code,
         style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 6.sp),
         color = Color.White,
-        modifier = Modifier.focusRequester(focus).focusProperties { this.canFocus = canFocus && !accessible }.then(
-            if (published) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-        ).focusable().semantics { contentDescription = label }
+        modifier = if (published) {
+            Modifier.semantics { contentDescription = label }
+        } else {
+            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+        }
     )
     LaunchedEffect(lifecycle) {
         do {
             published = false
             lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-            canFocus = true
-            withFrameNanos { }
-            // With a screen reader, retain its existing target and announce separately.
-            // A programmatic input-focus event can arrive late and repeat that speech.
-            // Without a reader, give the remote its normal code target while hidden.
-            if (!accessible) focus.requestFocus()
             published = true
             repeat(2) { withFrameNanos { } }
         } while (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -1637,7 +1629,7 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
                 deliver(label)
             } else {
                 // A bounded announcement handles arrival and renewal without moving either
-                // cursor. Live-region delivery is unreliable for this focused TV code label.
+                // cursor. Live-region delivery is unreliable for this TV code label.
                 @Suppress("DEPRECATION")
                 host.announceForAccessibility(label)
             }
@@ -1661,7 +1653,7 @@ internal fun StatusLine(
         Modifier.widthIn(max = 360.dp).focusProperties { canFocus = !restoring }.then(
             if (restoring) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
         ).then(
-            if (flushStart) Modifier.focusable().padding(vertical = 4.dp) else Modifier.readableFocus().padding(12.dp)
+            if (flushStart) Modifier.padding(vertical = 4.dp) else Modifier.readableFocus().padding(12.dp)
         )
     ) {
         Text(

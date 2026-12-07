@@ -86,6 +86,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** A requester may still be detached during a window or lazy-list handoff. */
+internal fun FocusRequester.requestIfAttached(): Boolean = try {
+    requestFocus()
+} catch (_: IllegalStateException) {
+    false
+}
+
 /** Wait for the screen reader's initial target, rather than guessing when its queued window events finish. */
 internal suspend fun awaitInitialPlayerPanelFocus(view: View, targetId: String? = null): Boolean {
     var acknowledged = false
@@ -282,6 +289,8 @@ internal class PlayerPanelEntryFocus {
     private var initialIndex: Int? = null
     private var entered = false
     private var entryPending = true
+    var userNavigated by mutableStateOf(false)
+        private set
 
     @Composable
     fun Modifier.row(index: Int): Modifier {
@@ -298,8 +307,8 @@ internal class PlayerPanelEntryFocus {
                 }
             }.semantics {
                 requestFocus {
-                    allowNavigation()
-                    requester.requestFocus()
+                    allowNavigation(fromInput = true)
+                    requester.requestIfAttached()
                 }
             }
     }
@@ -310,26 +319,27 @@ internal class PlayerPanelEntryFocus {
         ?: rows.keys.firstOrNull()
 
     fun requestInitial(index: Int?) {
-        index?.let(rows::get)?.requestFocus()
+        if (!userNavigated) index?.let(rows::get)?.requestIfAttached()
     }
 
-    fun allowNavigation() {
+    fun allowNavigation(fromInput: Boolean = false) {
         entryPending = false
+        if (fromInput) userNavigated = true
     }
 
     fun Modifier.entry(initialIndex: Int?, claimFocus: Boolean = true): Modifier {
         this@PlayerPanelEntryFocus.initialIndex = initialIndex
         return this.onPreviewKeyEvent {
-            allowNavigation()
+            allowNavigation(fromInput = true)
             false
         }.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) allowNavigation()
+                    if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) allowNavigation(fromInput = true)
                 }
             }
         }.focusProperties {
-            onEnter = { preferredIndex()?.let(rows::get)?.requestFocus() }
+            onEnter = { preferredIndex()?.let(rows::get)?.requestIfAttached() }
         }.onFocusChanged {
             if (!it.hasFocus) entryPending = true
         }.focusGroup().onGloballyPositioned { if (!entered && claimFocus) requestInitial(initialIndex) }
@@ -362,25 +372,27 @@ internal fun TrackChoices(
     // Start at index 0 so "Off" (and the top of every picker) stays visible; scroll after first layout only
     // when the selected row is off-screen, and then by the minimum so it lands as the last visible row.
     val list = rememberLazyListState(initialFirstVisibleItemIndex = 0)
-    LaunchedEffect(Unit) {
-        if (initialOffset <= 0) return@LaunchedEffect
-        val visible = snapshotFlow { list.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
-        val layout = list.layoutInfo
+    val mayPlaceSelection = !entry.userNavigated
+    LaunchedEffect(initialIndex, initialOffset, claimFocus, mayPlaceSelection) {
+        if (initialIndex == null || !mayPlaceSelection) return@LaunchedEffect
+        val layout = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        if (entry.userNavigated) return@LaunchedEffect
         val viewportStart = layout.viewportStartOffset
         val viewportEnd = layout.viewportEndOffset
-        val alreadyVisible = visible.any {
-            it.index == initialOffset && it.offset >= viewportStart && it.offset + it.size <= viewportEnd
+        val alreadyVisible = layout.visibleItemsInfo.any {
+            it.key == initialIndex && it.offset >= viewportStart && it.offset + it.size <= viewportEnd
         }
         if (!alreadyVisible) {
-            val rowSize = visible.first().size
+            val rowSize = layout.visibleItemsInfo.first().size
             val step = (rowSize + layout.mainAxisItemSpacing).coerceAtLeast(1)
             val viewportHeight = (viewportEnd - viewportStart).coerceAtLeast(rowSize)
             val desiredTop = (initialOffset * step + rowSize - viewportHeight).coerceAtLeast(0)
             list.scrollToItem(desiredTop / step, desiredTop % step)
-            if (claimFocus) {
-                androidx.compose.runtime.withFrameNanos { }
-                entry.requestInitial(initialIndex)
-            }
+        }
+        if (claimFocus) {
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == initialIndex } }.first { it }
+            androidx.compose.runtime.withFrameNanos { }
+            entry.requestInitial(initialIndex)
         }
     }
     // Keep the selected row composed even in a long list. Other targets join the

@@ -247,7 +247,8 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "ids" to query.ids.joinToString(","),
                 "limit" to query.limit.coerceIn(1, 200).toString(),
                 "enableUserData" to "true",
-                "fields" to "ChildCount,RecursiveItemCount"
+                "fields" to (query.fields ?: "ChildCount,RecursiveItemCount"),
+                "enableImages" to "false".takeIf { query.fields != null }
             )
         } else {
             mapOf(
@@ -258,8 +259,10 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "sortOrder" to if (query.descending) "Descending" else "Ascending",
                 "startIndex" to query.startIndex.coerceAtLeast(0).toString(),
                 "limit" to query.limit.coerceIn(1, 200).toString(),
-                "enableTotalRecordCount" to "true",
-                "fields" to if (includesBoxSet(query.includeItemTypes)) "$CARD_FIELDS,Settings" else CARD_FIELDS
+                "enableTotalRecordCount" to (query.fields == null).toString(),
+                "enableUserData" to "true".takeIf { query.fields != null },
+                "fields" to (query.fields ?: if (includesBoxSet(query.includeItemTypes)) "$CARD_FIELDS,Settings" else CARD_FIELDS),
+                "enableImages" to "false".takeIf { query.fields != null }
             ) + query.filters.parameters()
         }
     )

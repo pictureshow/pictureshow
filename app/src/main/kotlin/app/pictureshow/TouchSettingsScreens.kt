@@ -206,17 +206,19 @@ internal fun TouchSettings(
         TouchSection("Your server preferences", "These follow your account to other Jellyfin apps.") {
             if (state.loading) TouchHelper("Loading server preferences…")
             if (state.saving) TouchHelper("Saving server preferences…")
+            val audioOption = preferenceLanguageOption(configuration?.audioLanguage)
+            val subtitleOption = preferenceLanguageOption(configuration?.subtitleLanguage)
             TouchChoice(
                 "Audio language",
-                configuration?.audioLanguage.orEmpty(),
-                preferenceLanguages,
+                audioOption,
+                preferenceLanguageChoices(audioOption),
                 ::preferenceLanguageLabel,
                 ready
             ) { onServer("AudioLanguagePreference", it) }
             TouchChoice(
                 "Subtitle language",
-                configuration?.subtitleLanguage.orEmpty(),
-                preferenceLanguages,
+                subtitleOption,
+                preferenceLanguageChoices(subtitleOption),
                 ::preferenceLanguageLabel,
                 ready
             ) { onServer("SubtitleLanguagePreference", it) }
