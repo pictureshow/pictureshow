@@ -287,6 +287,7 @@ internal class PlayerPanelEntryFocus {
     private val rows = linkedMapOf<Int, FocusRequester>()
     private var focusedIndex: Int? = null
     private var initialIndex: Int? = null
+    private var requestingIndex: Int? = null
     private var entered = false
     private var entryPending = true
     var userNavigated by mutableStateOf(false)
@@ -313,13 +314,21 @@ internal class PlayerPanelEntryFocus {
             }
     }
 
-    private fun preferredIndex(): Int? = focusedIndex?.takeIf(rows::containsKey)
+    private fun preferredIndex(): Int? = requestingIndex ?: focusedIndex?.takeIf(rows::containsKey)
         // Do not latch another row while the selected row is still joining the first layout.
         ?: initialIndex?.takeIf { !entered || rows.containsKey(it) }
         ?: rows.keys.firstOrNull()
 
     fun requestInitial(index: Int?) {
-        if (!userNavigated) index?.let(rows::get)?.requestIfAttached()
+        if (userNavigated || index == null) return
+        val requester = rows[index] ?: return
+        // The previous focused row can still be pinned in the lazy list after selection changes.
+        requestingIndex = index
+        try {
+            requester.requestIfAttached()
+        } finally {
+            requestingIndex = null
+        }
     }
 
     fun allowNavigation(fromInput: Boolean = false) {
