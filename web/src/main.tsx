@@ -10,6 +10,8 @@ import {
 } from "@pictureshow/core";
 import { serverLabel } from "@pictureshow/core/parity";
 import { spatialKey } from "./navigation";
+import { RailLibraries } from "./home-rail";
+import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
 import { Player } from "./player";
 import { Home, Detail, Search, Libraries, type CatalogRoute } from "./catalog";
@@ -169,6 +171,12 @@ function App() {
     // The lit navigation item is the root stored on the page showing (TOUCH-02).
     const navRoot = withRoots(stack).at(-1)!.root;
     const player = !!account && route.kind === "player";
+    const shortServer = server
+        ? displayServer(server, saved?.servers ?? [])
+        : null;
+    const viewerLabel = [account?.user.Name, shortServer]
+        .filter(Boolean)
+        .join(" · ");
     const appHistory = useAppHistory(
         account ? accountKey(account) : undefined,
         stack,
@@ -734,7 +742,7 @@ function App() {
                 </span>
                 <span className="connection">
                     {account
-                        ? `${account.user.Name} · ${server ? labelOf(server) : ""}`
+                        ? viewerLabel
                         : server
                           ? labelOf(server)
                           : "Your library, everywhere."}
@@ -785,7 +793,9 @@ function App() {
                 </div>
                 {error && (
                     <div role="alert" className="error">
-                        <span id="app-error-message" className="error-message">{error}</span>
+                        <span id="app-error-message" className="error-message">
+                            {error}
+                        </span>
                         {errorDetail?.message === error && (
                             <details className="error-detail">
                                 <summary>More details</summary>
@@ -877,7 +887,7 @@ function App() {
                     <Home
                         key={generation}
                         client={client}
-                        label={server ? labelOf(server) : undefined}
+                        label={shortServer ?? ""}
                         navigate={navigate}
                         onError={fail}
                         onSearch={() => navigate({ kind: "search" })}
@@ -1010,32 +1020,64 @@ function App() {
             </p>
             {account && !player && !chooser && (
                 <nav className="root-navigation" aria-label="Main navigation">
-                    {rootKinds.map((kind) => (
-                        <button
-                            key={kind}
-                            aria-current={navRoot === kind ? "page" : undefined}
-                            onClick={() => rootTab(kind)}
+                    <button
+                        className="rail-account"
+                        data-focus="rail-account"
+                        onClick={() => navigate({ kind: "accounts" })}
+                        title={viewerLabel}
+                    >
+                        <svg
+                            className="navigation-icon"
+                            aria-hidden="true"
+                            viewBox="0 0 24 24"
                         >
-                            <svg
-                                className="navigation-icon"
-                                viewBox="0 0 24 24"
-                                aria-hidden="true"
-                                focusable="false"
-                            >
-                                <path
-                                    d={
-                                        kind === "home"
-                                            ? "M3 10 12 3l9 7v11h-6v-7H9v7H3Z"
-                                            : kind === "libraries"
-                                              ? "M4 3h4v18H4Zm6 0h4v18h-4Zm6 1 4-1 4 17-4 1Z"
-                                              : kind === "search"
-                                                ? "M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
-                                                : "m9 3-.7 3-2.7 1-2.5-1.5L1 9l2.3 2v3L1 16l2.1 3.5L6 18l2.3 1 .7 3h4l.7-3 2.7-1 2.5 1.5L23 16l-2.3-2v-3L23 9l-2.1-3.5L18 7l-2.3-1L15 3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                            <circle cx="12" cy="8" r="4" />
+                            <path d="M4 21a8 8 0 0 1 16 0" />
+                        </svg>
+                        <span>{account.user.Name}</span>
+                    </button>
+                    {rootKinds.map((kind) => (
+                        <React.Fragment key={kind}>
+                            {kind === "settings" && verified && (
+                                <RailLibraries
+                                    key={accountKey(account)}
+                                    client={client}
+                                    open={(id) =>
+                                        navigate({ kind: "detail", id })
                                     }
                                 />
-                            </svg>
-                            <span>{kind[0].toUpperCase() + kind.slice(1)}</span>
-                        </button>
+                            )}
+                            <button
+                                data-root={kind}
+                                data-focus={`header:${kind}`}
+                                aria-current={
+                                    navRoot === kind ? "page" : undefined
+                                }
+                                onClick={() => rootTab(kind)}
+                            >
+                                <svg
+                                    className="navigation-icon"
+                                    viewBox="0 0 24 24"
+                                    aria-hidden="true"
+                                    focusable="false"
+                                >
+                                    <path
+                                        d={
+                                            kind === "home"
+                                                ? "M3 10 12 3l9 7v11h-6v-7H9v7H3Z"
+                                                : kind === "libraries"
+                                                  ? "M4 3h4v18H4Zm6 0h4v18h-4Zm6 1 4-1 4 17-4 1Z"
+                                                  : kind === "search"
+                                                    ? "M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
+                                                    : "m9 3-.7 3-2.7 1-2.5-1.5L1 9l2.3 2v3L1 16l2.1 3.5L6 18l2.3 1 .7 3h4l.7-3 2.7-1 2.5 1.5L23 16l-2.3-2v-3L23 9l-2.1-3.5L18 7l-2.3-1L15 3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                                        }
+                                    />
+                                </svg>
+                                <span>
+                                    {kind[0].toUpperCase() + kind.slice(1)}
+                                </span>
+                            </button>
+                        </React.Fragment>
                     ))}
                 </nav>
             )}

@@ -1,0 +1,299 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { episodeMarker, type PresentationItem } from "./catalog-presentation";
+export type HomeItem = PresentationItem & {
+    ProviderIds?: Record<string, string>;
+    IndexNumberEnd?: number;
+    LibraryName?: string;
+    UserData?: PresentationItem["UserData"] & { LastPlayedDate?: string };
+};
+export type HomeRow = {
+    key: string;
+    title: string;
+    items: HomeItem[];
+    captions?: Record<string, string>;
+    library?: boolean;
+};
+export type HomePrefs = {
+    order?: string[];
+    hidden?: string[];
+    mergeWatching?: boolean;
+    hiddenSeries?: string[];
+    optionalRows?: string[];
+};
+export type Evidence = { series?: HomeItem[]; history?: HomeItem[] };
+const seriesId = (i: HomeItem) =>
+    (!i.Type || i.Type === "Episode") && i.SeriesId?.trim()
+        ? i.SeriesId
+        : undefined;
+const started = (i: HomeItem) => (i.UserData?.PlaybackPositionTicks ?? 0) > 0;
+const date = (i: HomeItem) => Date.parse(i.UserData?.LastPlayedDate ?? "");
+const norm = (s?: string) => s?.trim().replace(/\s+/g, " ").toLowerCase();
+export function aliasesFor(records: HomeItem[]) {
+    const providers = ["tvdb", "imdb", "tmdb"];
+    const recordsById = new Map(
+        records
+            .filter((s) => s.Type === "Series")
+            .map((s) => [
+                s.Id,
+                Object.fromEntries(
+                    Object.entries(s.ProviderIds ?? {})
+                        .map(([k, v]) => [k.toLowerCase(), v])
+                        .filter(
+                            ([k, v]) =>
+                                providers.includes(k) &&
+                                (k === "imdb"
+                                    ? /^tt[0-9]+$/
+                                    : /^[1-9][0-9]*$/
+                                ).test(v),
+                        ),
+                ),
+            ]),
+    );
+    const aliases = new Map<string, string>();
+    for (const p of providers) {
+        const groups = new Map<string, string[]>();
+        for (const [id, ids] of recordsById) {
+            if (!ids[p] || aliases.has(id)) continue;
+            const group = groups.get(ids[p]) ?? [];
+            group.push(id);
+            groups.set(ids[p], group);
+        }
+        for (const [value, group] of groups) {
+            if (
+                group.length < 2 ||
+                providers.some(
+                    (k) =>
+                        new Set(
+                            group
+                                .map((id) => recordsById.get(id)![k])
+                                .filter(Boolean),
+                        ).size > 1,
+                )
+            )
+                continue;
+            for (const id of group) aliases.set(id, p + ":" + value);
+        }
+    }
+    return aliases;
+}
+function supersedes(resume: HomeItem, next: HomeItem, history: HomeItem[]) {
+    if (resume.Id === next.Id) return false;
+    if (started(next)) return date(next) > date(resume);
+    if (!(next.ParentIndexNumber! > 0 && next.IndexNumber! > 1)) return false;
+    const matches = history.filter(
+        (i) =>
+            seriesId(i) === seriesId(next) &&
+            i.ParentIndexNumber === next.ParentIndexNumber &&
+            (i.IndexNumberEnd ?? i.IndexNumber) === next.IndexNumber! - 1 &&
+            i.UserData?.Played &&
+            !started(i),
+    );
+    if (matches.length !== 1) return false;
+    const previous = matches[0];
+    return (
+        previous.Id !== resume.Id &&
+        !(
+            previous.ParentIndexNumber === resume.ParentIndexNumber &&
+            previous.IndexNumber === resume.IndexNumber
+        ) &&
+        date(previous) > date(resume)
+    );
+}
+function latest(
+    items: HomeItem[],
+    key: (i: HomeItem) => string | undefined,
+    preferStarted = false,
+) {
+    const winners = new Map<string, number>();
+    items.forEach((item, index) => {
+        const id = key(item);
+        if (!id) return;
+        const prev = winners.get(id);
+        if (
+            prev === undefined ||
+            (preferStarted && started(item) !== started(items[prev])
+                ? started(item)
+                : date(item) > date(items[prev]))
+        )
+            winners.set(id, index);
+    });
+    return items.filter((i, ix) => !key(i) || winners.get(key(i)!) === ix);
+}
+export function rowVisible(key: string, prefs: HomePrefs) {
+    const optional = [
+        "personal:because-you-watched",
+        "personal:top-genres",
+        "personal:continue-series",
+        "personal:people",
+    ].includes(key);
+    return (
+        !prefs.hidden?.includes(key) &&
+        (!optional || !!prefs.optionalRows?.includes(key))
+    );
+}
+function rowSlot(key: string, order: string[]) {
+    const pos = (s: string) => {
+        const index = order.indexOf(s);
+        return index < 0 ? Infinity : index * 2;
+    };
+    if (order.includes(key)) return pos(key);
+    if (key === "watching") return Math.min(pos("resume"), pos("nextup"));
+    if (key === "resume" || key === "nextup")
+        return pos("watching") + Number(key === "nextup");
+    return Infinity;
+}
+export function homeRows(
+    rows: HomeRow[],
+    prefs: HomePrefs = {},
+    evidence: Evidence = {},
+    pending: string[] = [],
+) {
+    const merged = prefs.mergeWatching !== false;
+    const displayedKey = (key: string) =>
+        merged && ["resume", "nextup"].includes(key) ? "watching" : key;
+    const order = prefs.order ?? [];
+    const sourceOrder = [
+        ...new Set([
+            ...(merged ? ["watching"] : []),
+            ...rows.map((r) => displayedKey(r.key)),
+        ]),
+    ];
+    const compare = (a: string, b: string) =>
+        rowSlot(a, order) - rowSlot(b, order) ||
+        sourceOrder.indexOf(a) - sourceOrder.indexOf(b);
+    const waiting = pending
+        .map(displayedKey)
+        .filter((k) => rowVisible(k, prefs))
+        .sort(compare)[0];
+    const visible = rows.filter((r) => !pending.includes(r.key));
+    const next = (visible.find((r) => r.key === "nextup")?.items ?? []).filter(
+        (i) => !prefs.hiddenSeries?.includes(i.SeriesId ?? ""),
+    );
+    let result: HomeRow[];
+    if (merged) {
+        const aliases = aliasesFor(evidence.series ?? []);
+        const key = (i: HomeItem) =>
+            aliases.get(seriesId(i) ?? "") ?? seriesId(i);
+        const upcoming = latest(next, key, true);
+        const resume = latest(
+            visible.find((r) => r.key === "resume")?.items ?? [],
+            key,
+        ).filter((i) => {
+            const n = key(i) && upcoming.find((other) => key(other) === key(i));
+            return !n || !supersedes(i, n, evidence.history ?? []);
+        });
+        const candidates = upcoming.filter(
+            (n) =>
+                !resume.some(
+                    (i) => i.Id === n.Id || (!!key(n) && key(i) === key(n)),
+                ),
+        );
+        for (const item of candidates.filter(started)) {
+            const before = resume.findIndex((i) => date(i) < date(item));
+            resume.splice(before < 0 ? resume.length : before, 0, item);
+        }
+        const unstarted = candidates.filter((i) => !started(i));
+        const captions = Object.fromEntries(
+            unstarted.map((i) => [
+                i.Id,
+                ["Next", i.Type === "Episode" ? episodeMarker(i) : null]
+                    .filter(Boolean)
+                    .join(" · "),
+            ]),
+        );
+        const seen = new Set<string>();
+        const items = [...resume, ...unstarted].filter(
+            (i) => !seen.has(i.Id) && seen.add(i.Id),
+        );
+        result = [
+            { key: "watching", title: "Continue watching", items, captions },
+            ...visible.filter((r) => r.key !== "resume" && r.key !== "nextup"),
+        ];
+    } else
+        result = visible.map((r) =>
+            r.key === "nextup" ? { ...r, items: next } : r,
+        );
+    return result
+        .filter(
+            (r) =>
+                r.items.length &&
+                rowVisible(r.key, prefs) &&
+                (!waiting || compare(r.key, waiting) < 0),
+        )
+        .sort((a, b) => compare(a.key, b.key));
+}
+export function duplicateIds(rows: HomeRow[]) {
+    const groups = new Map<string, HomeItem[]>();
+    for (const row of rows.filter((r) => !r.library && r.key !== "libraries"))
+        for (const i of row.items) {
+            const episode = i.Type === "Episode",
+                name = norm(episode ? i.SeriesName : i.Name);
+            if (!name || (episode && !i.SeriesId)) continue;
+            const key = JSON.stringify([
+                i.Type,
+                name,
+                episode ? null : i.ProductionYear,
+            ]);
+            const group = groups.get(key) ?? [];
+            group.push(i);
+            groups.set(key, group);
+        }
+    const result = new Set<string>();
+    for (const group of groups.values()) {
+        if (
+            new Set(
+                group.map((i) => (i.Type === "Episode" ? i.SeriesId : i.Id)),
+            ).size > 1
+        )
+            group.forEach((i) => result.add(i.Id));
+    }
+    return result;
+}
+export function homeSubtitle(
+    item: HomeItem,
+    caption?: string,
+    library?: string,
+) {
+    return (
+        (item.Type === "Episode"
+            ? [item.SeriesName?.trim(), library, caption ?? episodeMarker(item)]
+            : [caption, library]
+        )
+            .filter(Boolean)
+            .join(" · ") || null
+    );
+}
+
+export function homeNotice(
+    unreachable: boolean,
+    error: string | null,
+    hasContent: boolean,
+    hasDownloads: boolean,
+    serverName?: string,
+) {
+    if (unreachable && hasContent)
+        return {
+            kind: "ShowingEarlier",
+            text:
+                "Can't reach " +
+                (serverName?.trim() || "the server") +
+                ". Showing what was loaded earlier.",
+            watchDownloads: hasDownloads,
+            retry: true,
+        };
+    if (unreachable && hasDownloads)
+        return {
+            kind: "DownloadsFirst",
+            text: "Could not reach the server. Your downloads still play.",
+            watchDownloads: true,
+            retry: true,
+        };
+    if (error != null)
+        return {
+            kind: "Error",
+            text: error,
+            watchDownloads: false,
+            retry: true,
+        };
+    return { kind: "None", text: null, watchDownloads: false, retry: false };
+}

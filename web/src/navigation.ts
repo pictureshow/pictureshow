@@ -1,10 +1,62 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 export const focusable =
     'button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]';
+let railOpener: HTMLElement | null = null;
 export function spatialKey(e: KeyboardEvent, back: () => void) {
     const active = document.activeElement as HTMLElement | null;
     const editing = active?.matches("input,textarea,select");
-    if ((e.key === "Escape" || e.key === "Backspace") && !editing) {
+    const scope = document.querySelector("dialog[open]") ?? document;
+    const rail = document.querySelector<HTMLElement>(".root-navigation");
+    const sideRail =
+        rail &&
+        rail.getClientRects().length &&
+        rail.clientHeight > rail.clientWidth;
+    const inRail = !!rail?.contains(active);
+    const backKey = e.key === "Escape" || e.key === "Backspace";
+    if (
+        sideRail &&
+        scope === document &&
+        active &&
+        !inRail &&
+        active.matches(".home-page .catalog-card")
+    ) {
+        const shelf = active.closest(".catalog-shelf");
+        const atLeft = shelf?.querySelector(".catalog-card") === active;
+        const atTop =
+            shelf === document.querySelector(".home-page .catalog-shelf");
+        const target =
+            e.key === "ArrowLeft" && atLeft
+                ? "home"
+                : e.key === "ArrowUp" && atTop
+                  ? "search"
+                  : null;
+        if (target) {
+            e.preventDefault();
+            railOpener = active;
+            rail.querySelector<HTMLElement>(
+                '[data-root="' + target + '"]',
+            )?.focus();
+            return;
+        }
+    }
+    if (
+        sideRail &&
+        inRail &&
+        (e.key === "ArrowRight" || backKey) &&
+        !document.querySelector("dialog[open]")
+    ) {
+        const main = document.getElementById("main");
+        const target = railOpener?.isConnected
+            ? railOpener
+            : (main?.querySelector<HTMLElement>("[data-autofocus]") ?? main);
+        if (target) {
+            e.preventDefault();
+            target.focus();
+            target.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        return;
+    }
+    if (backKey && !editing) {
         e.preventDefault();
         back();
         return;
@@ -20,9 +72,13 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
             (e.key === "ArrowLeft" || e.key === "ArrowRight"))
     )
         return;
-    const scope = document.querySelector("dialog[open]") ?? document;
     const nodes = [...scope.querySelectorAll<HTMLElement>(focusable)].filter(
-        (n) => n.getClientRects().length && !n.closest("[inert]"),
+        (n) =>
+            n.getClientRects().length &&
+            !n.closest("[inert]") &&
+            (!sideRail ||
+                !["ArrowDown", "ArrowUp"].includes(e.key) ||
+                !!rail.contains(n) === inRail),
     );
     if (!active || !nodes.includes(active)) {
         // From a page heading or <main> holding focus, the first control after it,
@@ -62,6 +118,8 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         .sort((a, b) => a.score - b.score);
     if (candidates[0]) {
         e.preventDefault();
+        if (sideRail && !inRail && rail.contains(candidates[0].n))
+            railOpener = active;
         candidates[0].n.focus();
         candidates[0].n.scrollIntoView({ block: "nearest", inline: "nearest" });
     }

@@ -66,6 +66,14 @@ export const series = { Id: "series", Name: "Open Frames", Type: "Series" },
         ParentIndexNumber: 1,
         IndexNumber: 1,
     };
+export function isHomeLatest(url: URL) {
+    return (
+        url.pathname === "/Items" &&
+        url.searchParams.get("sortBy") === "DateCreated" &&
+        url.searchParams.get("includeItemTypes") === "Movie,Series" &&
+        url.searchParams.get("limit") === "24"
+    );
+}
 export async function fixture(page: Page) {
     const reports: { path: string; body: any }[] = [],
         negotiations: any[] = [],
@@ -134,7 +142,7 @@ export async function fixture(page: Page) {
                 ],
             };
         else if (p === "/Shows/NextUp") body = { Items: [episode] };
-        else if (p === "/Items/Latest") body = [movie, series];
+        else if (isHomeLatest(u)) body = { Items: [movie, series] };
         else if (p === "/Items/movie") body = movie;
         else if (p === "/Items/series") body = series;
         else if (p === "/Items/season") body = season;
@@ -296,5 +304,7 @@ export async function signIn(page: Page, quick = false) {
     await expect(
         page.locator(signedInAs, { hasText: /^Viewer · / }),
     ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+    await expect(
+        page.getByRole("heading", { name: "Home", level: 1 }),
+    ).toBeVisible();
 }

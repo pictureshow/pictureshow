@@ -1,0 +1,259 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+export { episodeCode } from "./index";
+import { episodeCode, progress, type Item } from "./index";
+import { artworkWithheld } from "./parity";
+
+export type TileInfo = {
+    Width: number;
+    Height: number;
+    TileWidth: number;
+    TileHeight: number;
+    Interval: number;
+    ThumbnailCount: number;
+};
+export type PresentationItem = Item & {
+    IsFolder?: boolean;
+    Genres?: string[];
+    PremiereDate?: string;
+    Status?: string;
+    EndDate?: string;
+    LocationType?: string;
+    IsMissing?: boolean;
+    OfficialRating?: string;
+    CommunityRating?: number;
+    ParentLogoItemId?: string;
+    ParentLogoImageTag?: string;
+    BackdropImageTags?: string[];
+    ParentBackdropItemId?: string;
+    ParentBackdropImageTags?: string[];
+    ParentThumbItemId?: string;
+    ParentThumbImageTag?: string;
+    ImageBlurHashes?: Record<string, Record<string, string>>;
+    Trickplay?: Record<string, Record<string, TileInfo>>;
+};
+export function episodeMarker(item: PresentationItem) {
+    const code = episodeCode(item);
+    if (code) return code;
+    const date = item.PremiereDate?.match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/)?.[1];
+    if (!date) return null;
+    const day = new Date(date + "T00:00:00Z");
+    if (!Number.isFinite(+day) || !day.toISOString().startsWith(date))
+        return null;
+    return day.toLocaleDateString("en-US", {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+    });
+}
+export function compactRuntime(ticks?: number) {
+    if (!ticks || ticks < 1 || ticks > 864e9) return null;
+    if (ticks < 6e9) {
+        const seconds = Math.max(1, Math.round(ticks / 1e7));
+        if (seconds < 60) return seconds + " s";
+        return (
+            Math.floor(seconds / 60) +
+            "m" +
+            (seconds % 60 ? " " + (seconds % 60) + "s" : "")
+        );
+    }
+    const minutes = Math.floor(ticks / 6e8);
+    return (
+        (minutes >= 60 ? Math.floor(minutes / 60) + "h " : "") +
+        (minutes % 60) +
+        "m"
+    );
+}
+export function emptyContainer(item: PresentationItem) {
+    return (
+        !!(
+            item.IsFolder ||
+            [
+                "Series",
+                "Season",
+                "BoxSet",
+                "Folder",
+                "CollectionFolder",
+                "UserView",
+                "Playlist",
+            ].includes(item.Type)
+        ) &&
+        !(item.ChildCount! > 0 || item.RecursiveItemCount! > 0) &&
+        (item.ChildCount === 0 || item.RecursiveItemCount === 0)
+    );
+}
+export function cardBadge(item: PresentationItem) {
+    if (emptyContainer(item)) return null;
+    if (item.UserData?.Played) return "watched";
+    const count = item.UserData?.UnplayedItemCount ?? 0;
+    return count > 999 ? "999+" : count > 0 ? String(count) : null;
+}
+export function cardProgress(item: PresentationItem, override?: number) {
+    if (emptyContainer(item) || (override == null && item.UserData?.Played))
+        return null;
+    return Math.min(1, Math.max(0, override ?? progress(item))) || null;
+}
+export function cardCaption(item: PresentationItem) {
+    if (item.Type === "Episode")
+        return [
+            item.SeriesName,
+            episodeMarker(item),
+            compactRuntime(item.RunTimeTicks),
+        ]
+            .filter(Boolean)
+            .join(" · ");
+    if (item.Type === "Series") {
+        const start =
+            item.ProductionYear ?? Number(item.PremiereDate?.slice(0, 4));
+        if (!start) return null;
+        const end = Number(item.EndDate?.slice(0, 4));
+        if (item.Status === "Continuing") return start + " – present";
+        if (item.Status === "Ended" && end > start) return start + " – " + end;
+        return String(start);
+    }
+    return ["Movie", "Video", "MusicVideo", "Trailer"].includes(item.Type) &&
+        item.ProductionYear
+        ? String(item.ProductionYear)
+        : null;
+}
+export type ArtRef = { itemId: string; type: string; tag: string };
+export function heroArt(item: PresentationItem) {
+    const ref = (
+        itemId: string | undefined,
+        type: string,
+        tag?: string,
+    ): ArtRef | null => (itemId && tag?.trim() ? { itemId, type, tag } : null);
+    if (artworkWithheld(item)) return { backdrop: null, logo: null };
+    return {
+        backdrop:
+            ref(item.Id, "Backdrop", item.BackdropImageTags?.[0]) ??
+            ref(
+                item.ParentBackdropItemId,
+                "Backdrop",
+                item.ParentBackdropImageTags?.[0],
+            ) ??
+            ref(item.Id, "Thumb", item.ImageTags?.Thumb) ??
+            ref(item.ParentThumbItemId, "Thumb", item.ParentThumbImageTag) ??
+            (item.Type === "Episode"
+                ? ref(item.Id, "Primary", item.ImageTags?.Primary)
+                : null),
+        logo:
+            ref(item.Id, "Logo", item.ImageTags?.Logo) ??
+            ref(item.ParentLogoItemId, "Logo", item.ParentLogoImageTag),
+    };
+}
+export function heroFacts(item: PresentationItem, now: number) {
+    const ticks = item.RunTimeTicks,
+        runtime = compactRuntime(ticks);
+    const playable =
+        ["Episode", "Movie", "MusicVideo", "Video"].includes(item.Type) &&
+        !item.IsMissing &&
+        item.LocationType !== "Virtual";
+    const remaining = ticks
+        ? ticks -
+          Math.min(
+              ticks,
+              Math.max(0, item.UserData?.PlaybackPositionTicks ?? 0),
+          )
+        : 0;
+    return {
+        episodeCode:
+            item.Type === "Episode" && item.IndexNumber != null
+                ? episodeCode(item)
+                : null,
+        year:
+            item.ProductionYear ??
+            (Number(item.PremiereDate?.slice(0, 4)) || null),
+        runtime,
+        officialRating: item.OfficialRating?.trim() || null,
+        communityRating:
+            item.CommunityRating &&
+            Number.isFinite(item.CommunityRating) &&
+            item.CommunityRating > 0
+                ? item.CommunityRating
+                : null,
+        endsAtEpochMillis:
+            runtime && playable ? now + Math.trunc(remaining / 10000) : null,
+    };
+}
+export function heroSummary(item: PresentationItem) {
+    return (
+        item.Overview?.split(/\r?\n|(?<=[.!?])\s+/)
+            .filter((s) => !/\b(?:https?:\/\/|www\.)\S+/i.test(s))
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim() || null
+    );
+}
+export function homeSummary(item: PresentationItem) {
+    return (
+        heroSummary(item) ??
+        ([...new Set(item.Genres?.map((g) => g.trim()).filter(Boolean))]
+            .slice(0, 3)
+            .join(" · ") ||
+            null)
+    );
+}
+export function showHeroFacts(item: PresentationItem, now: number) {
+    const { officialRating, ...facts } = heroFacts(item, now);
+    return (
+        !officialRating ||
+        !!homeSummary(item) ||
+        Object.values(facts).some((f) => f != null)
+    );
+}
+export function resumeFrame(item: PresentationItem, width = 320) {
+    const positionMs = Math.trunc(
+        (item.UserData?.PlaybackPositionTicks ?? 0) / 10000,
+    );
+    if (
+        !positionMs ||
+        positionMs < 0 ||
+        emptyContainer(item) ||
+        item.UserData?.Played
+    )
+        return null;
+    const sources = item.Trickplay ?? {},
+        keys = Object.keys(sources);
+    const sourceId = sources[item.Id]
+        ? item.Id
+        : keys.length === 1
+          ? keys[0]
+          : null;
+    if (!sourceId) return null;
+    const sizes = Object.values(sources[sourceId])
+        .filter(
+            (t) =>
+                t &&
+                Object.values(t).every(
+                    (v) => typeof v !== "number" || Number.isFinite(v),
+                ) &&
+                [
+                    t.Width,
+                    t.Height,
+                    t.TileWidth,
+                    t.TileHeight,
+                    t.Interval,
+                    t.ThumbnailCount,
+                ].every((v) => Number.isSafeInteger(v) && v > 0) &&
+                Math.max(t.Width, t.Height) <= 4096 &&
+                Math.max(t.TileWidth, t.TileHeight) <= 100,
+        )
+        .sort((a, b) => a.Width - b.Width);
+    const info = sizes.find((t) => t.Width >= width) ?? sizes.at(-1);
+    if (!info) return null;
+    const frame = Math.min(
+        info.ThumbnailCount - 1,
+        Math.floor(positionMs / info.Interval),
+    );
+    const perSheet = info.TileWidth * info.TileHeight;
+    return {
+        sourceId,
+        info,
+        width: info.Width,
+        positionMs,
+        sheet: Math.floor(frame / perSheet),
+        column: frame % info.TileWidth,
+        row: Math.floor((frame % perSheet) / info.TileWidth),
+    };
+}

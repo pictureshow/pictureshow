@@ -74,6 +74,7 @@ export class ClientError extends Error {
         public kind: string,
         message: string,
         public detail?: readonly string[],
+        public status?: number,
     ) {
         super(message);
     }
@@ -325,16 +326,15 @@ export function runtimeLabel(t?: number) {
         ? `${Math.floor(m / 60)} hr ${m % 60} min`
         : `${Math.floor(m / 60)} hr`;
 }
-export function episodeLabel(i: Item) {
-    const s = i.ParentIndexNumber,
-        e = i.IndexNumber;
-    return s === 0
-        ? "Special" + (e != null ? " E" + e : "")
-        : s != null
-          ? "S" + s + (e != null ? " E" + e : "")
-          : e != null
-            ? "E" + e
-            : "Episode";
+export function episodeCode(item: Item) {
+    const s = item.ParentIndexNumber,
+        e = item.IndexNumber;
+    if ((s ?? 0) >= 1900 || (e ?? 0) >= 10000) return null;
+    const season = s === 0 ? "Special" : s != null ? "S" + s : "";
+    return [season, e == null ? "" : "E" + e].filter(Boolean).join(" ") || null;
+}
+export function episodeLabel(item: Item) {
+    return episodeCode(item) ?? "Episode";
 }
 export function progress(i: Item) {
     const p = i.UserData?.PlayedPercentage;
@@ -661,6 +661,8 @@ export class Jellyfin {
                     r.status === 401
                         ? errorCopy.expired
                         : `The server could not complete the request (${r.status}).`,
+                    undefined,
+                    r.status,
                 );
             if (r.status === 204) return undefined as T;
             const text = await r.text();
@@ -796,6 +798,16 @@ export class Jellyfin {
             d.RecursiveItemCount = i.RecursiveItemCount;
         return d;
     }
+    // Jellyfin 12 applies parent, rating and tag restrictions to ordinary browse.
+    async latest<T extends Item = Item>(parent: string, fields = "Settings") {
+        const page = await this.catalog<{ Items: T[] }>(
+            "Items?parentId=" +
+                encode(parent) +
+                "&includeItemTypes=Movie,Series&recursive=true&sortBy=DateCreated&sortOrder=Descending&limit=24&fields=" +
+                encode(fields),
+        );
+        return page.Items;
+    }
     async home() {
         const [views, resume, next] = await Promise.all([
             this.catalog<Page>("UserViews"),
@@ -806,12 +818,7 @@ export class Jellyfin {
             await Promise.all(
                 views.Items.filter((v) =>
                     ["movies", "tvshows"].includes(v.CollectionType ?? ""),
-                ).map(async (v) => [
-                    v.Id,
-                    await this.catalog<Item[]>(
-                        "Items/Latest?limit=24&parentId=" + encode(v.Id),
-                    ),
-                ]),
+                ).map(async (v) => [v.Id, await this.latest(v.Id)]),
             ),
         );
         return assembleHome(views.Items, resume.Items, next.Items, latest);

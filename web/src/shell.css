@@ -687,3 +687,122 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         border-color: var(--color-app-accent);
     }
 }
+/* The library list alone scrolls; the profile and root actions remain reachable. */
+.rail-libraries,
+.root-navigation .rail-account {
+    display: none;
+}
+@media (min-width: 1000px) and (min-height: 481px) {
+    body:has(.root-navigation) {
+        --rail-width: clamp(9.5rem, 12vw, 13rem);
+    }
+    body:has(.root-navigation) .app-header {
+        position: relative;
+        top: auto;
+        padding: 1rem 2rem 1rem calc(var(--rail-width) + 2rem);
+        min-height: 0;
+    }
+    body:has(.root-navigation) .app-header .header-actions,
+    .app-content .keyhint {
+        display: none;
+    }
+    body:has(.root-navigation) .app-content {
+        padding-left: calc(var(--rail-width) + clamp(1.3rem, 2.5vw, 3rem));
+    }
+    body:has(.root-navigation) footer {
+        padding-left: calc(var(--rail-width) + 2rem);
+    }
+    body:has(.root-navigation) .root-navigation {
+        position: fixed;
+        display: flex;
+        inset: 0 auto 0 0;
+        width: var(--rail-width);
+        height: 100dvh;
+        box-sizing: border-box;
+        background: #090a0d;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 0.9rem 0.5rem;
+        z-index: 5;
+    }
+    .root-navigation button,
+    .root-navigation .rail-account {
+        display: flex;
+        align-items: center;
+        gap: 0.6em;
+        flex: 0 0 auto;
+        width: 100%;
+        padding: 0.6em 0.65em;
+        margin: 0;
+        min-height: 2.75rem;
+        background: transparent;
+        color: var(--color-tv-onSurface);
+        border: 0;
+        border-radius: 0.55rem;
+        text-align: left;
+        font-size: clamp(0.95rem, 1.2vw, 1.25rem);
+    }
+    .root-navigation button > span {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .root-navigation button[aria-current="page"] {
+        background: #292a30;
+    }
+    .root-navigation .navigation-icon {
+        flex: none;
+        width: 1.25em;
+        height: 1.25em;
+        padding: 0;
+        margin: 0;
+        border-radius: 0;
+    }
+    .root-navigation [aria-current="page"] .navigation-icon {
+        background: none;
+        color: inherit;
+    }
+    .root-navigation .rail-account {
+        margin-bottom: 0.65rem;
+        border-bottom: 1px solid #36363a;
+        border-radius: 0;
+    }
+    .rail-libraries {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        flex-direction: column;
+        overflow: auto;
+        gap: 0.2rem;
+        padding: 0.4rem 0.25rem;
+        scroll-padding: 0.5rem;
+        overscroll-behavior: contain;
+    }
+    .rail-libraries[data-bottom="true"] {
+        mask-image: linear-gradient(
+            to bottom,
+            black calc(100% - 0.5rem),
+            transparent
+        );
+    }
+    .rail-libraries[data-top="true"] {
+        mask-image: linear-gradient(to bottom, transparent, black 0.5rem);
+    }
+    .rail-libraries[data-top="true"][data-bottom="true"] {
+        mask-image: linear-gradient(
+            to bottom,
+            transparent,
+            black 0.5rem,
+            black calc(100% - 0.5rem),
+            transparent
+        );
+    }
+    .header-actions,
+    .home-page .catalog-home-heading nav {
+        display: none;
+    }
+    html:has(.root-navigation) {
+        scroll-padding: 12px;
+    }
+}

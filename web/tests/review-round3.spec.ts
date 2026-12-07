@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { isHomeLatest } from "./fixtures";
 import { test as base, expect, chromium, type Page } from "@playwright/test";
 import { fixture, signIn, movie } from "./fixtures";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -141,7 +142,7 @@ async function library(page: Page, box = false) {
             return json(p === "/Items" ? { Items: [next] } : next);
         }
         if (p === "/UserViews") return json({ Items: [parent] });
-        if (p === "/Items/Latest" && box) return json([parent]);
+        if (isHomeLatest(url) && box) return json({ Items: [parent] });
         if (
             p === `/Items/${parent.Id}` ||
             (p === "/Items" && url.searchParams.get("ids") === parent.Id)
@@ -717,14 +718,13 @@ test("R3-1: an empty library's focused Refresh survives its pending request", as
         held: Promise<void> | undefined,
         reads = 0;
     await page.route("https://jellyfin.example/**", async (route) => {
-        const path = new URL(route.request().url()).pathname;
+        const url = new URL(route.request().url());
+        const path = url.pathname;
         if (
-            [
-                "/UserViews",
-                "/UserItems/Resume",
-                "/Shows/NextUp",
-                "/Items/Latest",
-            ].includes(path)
+            ["/UserViews", "/UserItems/Resume", "/Shows/NextUp"].includes(
+                path,
+            ) ||
+            isHomeLatest(url)
         ) {
             if (path === "/UserViews") {
                 reads++;
@@ -732,9 +732,7 @@ test("R3-1: an empty library's focused Refresh survives its pending request", as
             }
             return route.fulfill({
                 headers,
-                body: JSON.stringify(
-                    path === "/Items/Latest" ? [] : { Items: [] },
-                ),
+                body: JSON.stringify({ Items: [] }),
             });
         }
         return route.fallback();

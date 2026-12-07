@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { homeVectorOperations } from "./home-vector-adapter";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
@@ -367,6 +368,7 @@ const pendingApplicationCases = new Map([
     ["sync-group-list-no-access", "sync-group-list"],
 ]);
 const homeBrowse: Record<string, (i: any) => unknown> = {
+    ...homeVectorOperations,
     "library-filter-parameters": (i) => browse.filterParameters(i),
     "library-filter-remove": (i) => browse.withoutConstraint(i.filters, i.key),
     "filter-presentation": (i) => ({
@@ -434,7 +436,11 @@ for (const file of files) {
     }
     if (pendingPortSuites.has(suite.suite)) {
         describe("owed " + file, () => {
-            for (const c of suite.cases) it.todo(c.id);
+            for (const c of suite.cases) {
+                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) && homeVectorOperations[c.operation];
+                if (homePort) it(c.id, () => expect(homePort(c.input)).toEqual(c.expected));
+                else it.todo(c.id);
+            }
         });
         continue;
     }
@@ -445,7 +451,7 @@ for (const file of files) {
             for (const c of suite.cases) {
                 const run = homeBrowse[c.operation];
                 if (!run) it.todo(c.id + " (web home editor port owed)");
-                else it(c.id, () => expect(run(c.input)).toEqual(c.expected));
+                else it(c.id, async () => expect(await run(c.input)).toEqual(c.expected));
             }
         });
         continue;

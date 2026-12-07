@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { isHomeLatest } from "./fixtures";
 import { expect, test } from "@playwright/test";
 import { fixture, movie, signIn } from "./fixtures";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -342,7 +343,7 @@ test("BROWSE-06 with PLAY-17: a queue's last title ends the queue, even on an ep
         const url = new URL(route.request().url()),
             json = (body: unknown) =>
                 route.fulfill({ headers, body: JSON.stringify(body) });
-        if (url.pathname === "/Items/Latest") return json([set]);
+        if (isHomeLatest(url)) return json({ Items: [set] });
         if (url.pathname === "/Items/boxset") return json(set);
         if (url.pathname === "/Items/queue-last") return json(last);
         if (

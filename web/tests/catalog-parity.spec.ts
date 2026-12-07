@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { isHomeLatest } from "./fixtures";
 import { test, expect, type Page } from "@playwright/test";
 import axe from "axe-core";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -118,8 +119,8 @@ async function start(
                             },
                         ],
                     }
-                  : url.pathname === "/Items/Latest"
-                    ? [movie()]
+                  : isHomeLatest(url)
+                    ? { Items: [movie()] }
                     : { Items: [] });
         await route.fulfill({
             status: custom.status ?? 200,
@@ -677,12 +678,10 @@ test("rc26 Home return uses retained rows without repeating unchanged reads", as
     let homeReads = 0;
     await start(page, (url) => {
         if (
-            [
-                "/UserViews",
-                "/UserItems/Resume",
-                "/Shows/NextUp",
-                "/Items/Latest",
-            ].includes(url.pathname)
+            ["/UserViews", "/UserItems/Resume", "/Shows/NextUp"].includes(
+                url.pathname,
+            ) ||
+            isHomeLatest(url)
         )
             homeReads++;
         if (url.pathname === "/Items/movie") return { body: movie() };
@@ -723,7 +722,7 @@ test("rc26 failed Series read keeps unknown season and toggle state neutral with
     };
     let fail = false;
     await start(page, (url) => {
-        if (url.pathname === "/Items/Latest") return { body: [show] };
+        if (isHomeLatest(url)) return { body: { Items: [show] } };
         if (url.pathname === "/Items/show")
             return fail ? { status: 503 } : { body: show };
         if (url.pathname === "/Items" && url.searchParams.get("ids") === "show")
@@ -1106,7 +1105,7 @@ test("W-20: an unstarted film offers Play without Play from start", async ({
 }) => {
     const film = movie("film", "Unstarted");
     await start(page, (url) => {
-        if (url.pathname === "/Items/Latest") return { body: [film] };
+        if (isHomeLatest(url)) return { body: { Items: [film] } };
         if (url.pathname === "/Items/film") return { body: film };
         if (url.pathname === "/Items" && url.searchParams.get("ids") === "film")
             return { body: { Items: [film] } };
@@ -1219,7 +1218,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
         if (url.pathname === "/Persons")
             return { body: { Items: [{ Id: "ada", Name: "Ada Lens" }] } };
         if (url.pathname === "/Items" && url.searchParams.has("parentId")) {
-            queries.push(url.searchParams);
+            if (!isHomeLatest(url)) queries.push(url.searchParams);
             const start = Number(url.searchParams.get("startIndex") ?? 0),
                 limit = Number(url.searchParams.get("limit") ?? 60);
             return {
@@ -1318,7 +1317,7 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
         queues: URLSearchParams[] = [];
     let playable = false;
     await start(page, (url) => {
-        if (url.pathname === "/Items/Latest") return { body: [set] };
+        if (isHomeLatest(url)) return { body: { Items: [set] } };
         if (url.pathname === "/Items/boxset") return { body: set };
         if (
             url.pathname === "/Items" &&

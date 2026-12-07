@@ -1,0 +1,197 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+.home-page {
+    --home-inset: clamp(1rem, 3vw, 3.5rem);
+}
+.home-page .catalog-home-heading {
+    margin: 0 0 0.5rem;
+    gap: 1rem;
+}
+.home-page .catalog-home-heading h1 {
+    font-size: clamp(1.2rem, 2vw, 1.8rem);
+    margin: 0;
+}
+.home-hero {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: end;
+    padding: var(--home-inset);
+    overflow: hidden;
+    min-height: clamp(205px, 31vh, 400px);
+    background: #13151c;
+    border-radius: 0.65rem;
+}
+.home-backdrop,
+.home-backdrop > *,
+.home-hero::after {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.home-backdrop .catalog-placeholder,
+.home-logo .catalog-placeholder {
+    visibility: hidden;
+}
+.home-hero::after {
+    content: "";
+    background:
+        linear-gradient(
+            90deg,
+            rgba(9, 10, 14, 0.96),
+            rgba(9, 10, 14, 0.67) 55%,
+            rgba(9, 10, 14, 0.13)
+        ),
+        linear-gradient(0deg, rgba(9, 10, 14, 0.8), transparent 70%);
+    z-index: 0;
+    pointer-events: none;
+}
+.home-hero-copy {
+    position: relative;
+    z-index: 1;
+    max-width: min(47rem, 77%);
+}
+.home-title,
+.home-series,
+.home-summary {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+}
+.home-title {
+    font-size: clamp(1.8rem, 3.4vw, 4.25rem);
+    line-height: 1.04;
+    letter-spacing: -0.028em;
+    margin: 0.15em 0;
+    -webkit-line-clamp: 2;
+}
+.home-series,
+.home-logo {
+    max-height: clamp(1.7rem, 4vh, 3rem);
+    -webkit-line-clamp: 1;
+}
+.home-logo:has(.catalog-placeholder) {
+    display: none;
+}
+.home-logo img {
+    height: clamp(1.7rem, 4vh, 3rem);
+    max-width: min(380px, 70vw);
+    object-fit: contain;
+    object-position: left center;
+}
+.home-facts,
+.home-summary {
+    font-size: clamp(0.9rem, 1.15vw, 1.3rem);
+    line-height: 1.4;
+    margin: 0.5em 0 0;
+}
+.home-summary {
+    -webkit-line-clamp: 2;
+}
+.home-clock {
+    position: absolute;
+    right: var(--home-inset);
+    top: 1rem;
+    z-index: 1;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 5px #000;
+}
+.catalog-shelf .home-row-link {
+    appearance: none;
+    background: transparent;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    border: 0;
+    padding: 0.2rem 0.25rem;
+    margin-left: -0.25rem;
+    min-height: 40px;
+}
+.catalog-shelf .home-row-link span {
+    margin-left: 0.2em;
+    color: var(--color-app-muted);
+}
+.catalog-card .home-frame:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.catalog-card .catalog-card-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
+.catalog-cards > li,
+.catalog-grid > li {
+    min-width: 0;
+}
+html[data-input="keyboard"]
+    .app-content
+    .catalog-card:focus-visible
+    .catalog-art {
+    outline: 3px solid white;
+    outline-offset: 2px;
+}
+.home-page .catalog-account-actions {
+    padding-bottom: 1rem;
+}
+@media (min-width: 1000px) and (min-height: 560px) {
+    html[data-input="keyboard"] .home-page .home-hero {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        min-height: 0;
+        height: clamp(180px, 30vh, 360px);
+    }
+    .home-page .catalog-shelf {
+        scroll-margin-top: calc(30vh + 1rem);
+    }
+}
+@media (max-width: 599px) {
+    .home-hero {
+        min-height: 180px;
+        padding: 1rem;
+        margin-top: 0.75rem;
+    }
+    .home-hero-copy {
+        max-width: 100%;
+    }
+    .home-clock {
+        display: none;
+    }
+    .home-title {
+        font-size: 1.65rem;
+    }
+    .home-facts {
+        font-size: 0.82rem;
+    }
+    .home-page .catalog-home-heading nav {
+        display: none;
+    }
+    .home-page .catalog-resume-shelf .catalog-cards > li {
+        flex-basis: 65%;
+    }
+}
+
+.home-backdrop-current {
+    animation: home-art-in 0.22s ease-out;
+}
+@keyframes home-art-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .home-backdrop-current {
+        animation: none;
+    }
+}

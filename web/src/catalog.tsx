@@ -28,6 +28,14 @@ import {
 } from "@pictureshow/core/parity";
 import "./catalog.css";
 import {
+    cardBadge,
+    cardProgress,
+    cardCaption,
+    emptyContainer,
+} from "../core/src/catalog-presentation";
+import { homeSubtitle } from "../core/src/home";
+import { ResumeFrame } from "./home-art";
+import {
     projectCompletion,
     completionReadVersion,
     recordPlayedChoice,
@@ -200,14 +208,7 @@ export function libraryLabel(item: Item) {
     );
 }
 export function isEmptyContainer(item: CatalogItem) {
-    if (
-        !item.IsFolder &&
-        ![...containers, "Series", "Season"].includes(item.Type)
-    )
-        return false;
-    if ((item.ChildCount ?? 0) > 0 || (item.RecursiveItemCount ?? 0) > 0)
-        return false;
-    return item.ChildCount === 0 || item.RecursiveItemCount === 0;
+    return emptyContainer(item);
 }
 function watched(item: CatalogItem) {
     return !isEmptyContainer(item) && item.UserData?.Played === true;
@@ -243,12 +244,17 @@ export function PrivateImage({
     path,
     className,
     alt = "",
+    onLoad,
+    lazy = false,
 }: {
     client: Jellyfin;
     path: string;
     className?: string;
     alt?: string;
+    onLoad?: () => void;
+    lazy?: boolean;
 }) {
+    const placeholder = useRef<HTMLSpanElement>(null);
     const [url, setUrl] = useState<string>(),
         [failed, setFailed] = useState(false);
     useEffect(() => {
@@ -256,31 +262,50 @@ export function PrivateImage({
             object: string | undefined;
         setUrl(undefined);
         setFailed(false);
-        fetchMedia(client.account!, path)
-            .then((response) => response.blob())
-            .then((blob) => {
-                if (live) {
-                    object = URL.createObjectURL(blob);
-                    setUrl(object);
-                }
-            })
-            .catch(() => {
-                if (live) setFailed(true);
-            });
+        const controller = new AbortController();
+        const load = () =>
+            fetchMedia(client.account!, path, { signal: controller.signal })
+                .then((response) => response.blob())
+                .then((blob) => {
+                    if (live) {
+                        object = URL.createObjectURL(blob);
+                        setUrl(object);
+                    }
+                })
+                .catch(() => {
+                    if (live) setFailed(true);
+                });
+        let observer: IntersectionObserver | undefined;
+        if (lazy && placeholder.current) {
+            observer = new IntersectionObserver(
+                (entries) => {
+                    if (entries.some((e) => e.isIntersecting)) {
+                        observer?.disconnect();
+                        void load();
+                    }
+                },
+                { rootMargin: "160px" },
+            );
+            observer.observe(placeholder.current);
+        } else void load();
         return () => {
             live = false;
+            observer?.disconnect();
+            controller.abort();
             if (object) URL.revokeObjectURL(object);
         };
-    }, [client.account!.accessToken, path]);
+    }, [client, path, lazy]);
     return url && !failed ? (
         <img
             className={className}
             alt={alt}
             src={url}
+            onLoad={onLoad}
             onError={() => setFailed(true)}
         />
     ) : (
         <span
+            ref={placeholder}
             className={[className, "catalog-placeholder"]
                 .filter(Boolean)
                 .join(" ")}
@@ -294,7 +319,7 @@ const viewPositions = new Map<
     string,
     { y: number; shelves: Record<string, number> }
 >();
-function useScrollMemory(key: string, ready: boolean) {
+export function useScrollMemory(key: string, ready: boolean) {
     const root = useRef<HTMLDivElement>(null),
         restored = useRef(false);
     const storageKey = `pictureshow.catalog-scroll:${key}`;
@@ -354,14 +379,37 @@ export function Cards({
     navigate,
     grid = false,
     onOpen,
-}: Props & { row: Row; grid?: boolean; onOpen?: () => void }) {
+    home,
+}: Props & {
+    row: Row;
+    grid?: boolean;
+    onOpen?: () => void;
+    home?: {
+        captions?: Record<string, string>;
+        resumeIds: Set<string>;
+        select: (item: CatalogItem, node: HTMLElement) => void;
+        openRow?: () => void;
+    };
+}) {
     useCompletionPresentation(client);
     return (
         <section
-            className={`catalog-shelf${["resume", "next"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}`}
+            className={`catalog-shelf${["resume", "next", "watching", "nextup"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}`}
             aria-labelledby={`catalog-${row.key}`}
         >
-            <h2 id={`catalog-${row.key}`}>{row.title}</h2>
+            <h2 id={`catalog-${row.key}`}>
+                {home?.openRow ? (
+                    <button
+                        data-focus={`row:${row.key}`}
+                        className="home-row-link"
+                        onClick={home.openRow}
+                    >
+                        {row.title} <span aria-hidden="true">›</span>
+                    </button>
+                ) : (
+                    row.title
+                )}
+            </h2>
             <ul
                 className={grid ? "catalog-grid" : "catalog-cards"}
                 data-shelf={row.key}
@@ -374,23 +422,53 @@ export function Cards({
                         state = itemState(item);
                     const subtitle = view
                         ? undefined
-                        : item.Type === "Episode"
-                          ? `${item.SeriesName ?? ""} ${episodeLabel(item)}`.trim()
-                          : item.Type === "Person"
-                            ? (item.Role ?? "Person")
-                            : [
-                                  item.ProductionYear ?? libraryLabel(item),
+                        : (home &&
+                              homeSubtitle(
+                                  item,
+                                  home.captions?.[item.Id],
                                   item.LibraryName,
-                              ]
-                                  .filter((part) => part != null && part !== "")
-                                  .join(" · ");
+                              )) ||
+                          (item.Type === "Person"
+                              ? (item.Role ?? "Person")
+                              : [cardCaption(item), item.LibraryName]
+                                    .filter(Boolean)
+                                    .join(" · ")) ||
+                          undefined;
+                    const badge = cardBadge(item),
+                        fraction = cardProgress(item);
+                    const family =
+                        row.key === "watching"
+                            ? home?.resumeIds.has(item.Id)
+                                ? "resume"
+                                : "next"
+                            : row.key === "nextup"
+                              ? "next"
+                              : row.key;
                     return (
                         <li key={item.Id}>
                             <button
                                 type="button"
                                 className="catalog-card"
                                 data-autofocus={index === 0 || undefined}
-                                data-focus={`${row.key}:${item.Id}`}
+                                data-focus={`${family}:${item.Id}`}
+                                onFocus={
+                                    home &&
+                                    ((event) =>
+                                        home.select(item, event.currentTarget))
+                                }
+                                onPointerEnter={
+                                    home &&
+                                    ((event) => {
+                                        if (
+                                            document.documentElement.dataset
+                                                .input === "mouse"
+                                        )
+                                            home.select(
+                                                item,
+                                                event.currentTarget,
+                                            );
+                                    })
+                                }
                                 aria-label={[
                                     [item.Name, subtitle]
                                         .filter(Boolean)
@@ -426,6 +504,7 @@ export function Cards({
                                         <PrivateImage
                                             client={client}
                                             path={art}
+                                            lazy
                                         />
                                     ) : (
                                         <span aria-hidden="true">
@@ -454,23 +533,28 @@ export function Cards({
                                                             : "◇"}
                                         </span>
                                     )}
-                                    {progress(item) > 0 && (
+                                    {(row.key === "watching" ||
+                                        row.key === "resume" ||
+                                        row.key === "nextup" ||
+                                        item.Type === "Episode") && (
+                                        <ResumeFrame
+                                            client={client}
+                                            item={item}
+                                        />
+                                    )}
+                                    {fraction != null && (
                                         <progress
                                             aria-hidden="true"
                                             max={1}
-                                            value={progress(item)}
+                                            value={fraction}
                                         />
                                     )}
-                                    {(watched(item) ||
-                                        item.UserData?.IsFavorite) && (
+                                    {badge && (
                                         <span
                                             className="catalog-badges"
                                             aria-hidden="true"
                                         >
-                                            {watched(item) ? "✓" : ""}
-                                            {item.UserData?.IsFavorite
-                                                ? " ♥"
-                                                : ""}
+                                            {badge === "watched" ? "✓" : badge}
                                         </span>
                                     )}
                                 </span>
@@ -498,7 +582,7 @@ export function Cards({
         </section>
     );
 }
-function RetryNotice({
+export function RetryNotice({
     error,
     retry,
     busy = false,
@@ -526,202 +610,7 @@ function RetryNotice({
         </div>
     );
 }
-async function loadHome(client: Jellyfin) {
-    const errors: string[] = [];
-    const safe = async <T,>(
-        path: string,
-        fallback: T,
-        name: string,
-    ): Promise<T> => {
-        try {
-            return await catalog<T>(client, path);
-        } catch (error) {
-            if (error instanceof ClientError && error.kind === "EXPIRED")
-                throw error;
-            errors.push(`${name}: ${errorText(error)}`);
-            return fallback;
-        }
-    };
-    const [views, resume, next] = await Promise.all([
-        safe<ItemPage>(
-            `UserViews?fields=${encode(CARD_FIELDS)}`,
-            { Items: [] },
-            "Libraries",
-        ),
-        safe<ItemPage>(
-            `UserItems/Resume?mediaTypes=Video&limit=24&fields=${encode(CARD_FIELDS)}`,
-            { Items: [] },
-            "Continue watching",
-        ),
-        safe<ItemPage>(
-            `Shows/NextUp?limit=24&fields=${encode(CARD_FIELDS)}`,
-            { Items: [] },
-            "Next up",
-        ),
-    ]);
-    const latest = await Promise.all(
-        views.Items.filter((item) =>
-            ["movies", "tvshows"].includes(item.CollectionType ?? ""),
-        ).map(async (item) => ({
-            key: `latest:${item.Id}`,
-            title: `Latest in ${item.Name}`,
-            items: await safe<CatalogItem[]>(
-                `Items/Latest?parentId=${encode(item.Id)}&limit=24&fields=${encode(CARD_FIELDS)}`,
-                [],
-                `Latest in ${item.Name}`,
-            ),
-        })),
-    );
-    return {
-        rows: [
-            { key: "resume", title: "Continue watching", items: resume.Items },
-            { key: "next", title: "Next up", items: next.Items },
-            // HOME-27: Latest rows come before Libraries.
-            ...latest,
-            { key: "libraries", title: "Libraries", items: views.Items },
-        ].filter((row) => row.items.length),
-        errors,
-    };
-}
-const homeCache = new Map<string, Awaited<ReturnType<typeof loadHome>>>();
-const homeRevisions = new Map<string, number>();
-export function Home({
-    client,
-    label = client.server.name,
-    navigate,
-    onError,
-    onSearch,
-    onSettings,
-    onSwitchUser,
-    onSignOut,
-}: Props & {
-    label?: string;
-    onSearch?: () => void;
-    onSettings?: () => void;
-    onSwitchUser?: () => void;
-    onSignOut?: () => void;
-}) {
-    const key = accountKey(client),
-        [data, setData] = useState(homeCache.get(key)),
-        [busy, setBusy] = useState(true),
-        [error, setError] = useState(""),
-        [attempt, setAttempt] = useState(0);
-    useEffect(() => {
-        let live = true;
-        if (
-            attempt === 0 &&
-            homeCache.has(key) &&
-            homeRevisions.get(key) === catalogAccountRevision(client)
-        ) {
-            setData(homeCache.get(key));
-            setBusy(false);
-            return;
-        }
-        const revision = catalogAccountRevision(client);
-        setBusy(true);
-        setError("");
-        loadHome(client)
-            .then((value) => {
-                if (live) {
-                    homeCache.set(key, value);
-                    homeRevisions.set(key, revision);
-                    setData(value);
-                }
-            })
-            .catch((error) => {
-                if (live) {
-                    setError(errorText(error));
-                    notifyExpired(client, error, onError);
-                }
-            })
-            .finally(() => {
-                if (live) setBusy(false);
-            });
-        return () => {
-            live = false;
-        };
-    }, [key, attempt, client.account!.accessToken]);
-    const ref = useScrollMemory(`home:${key}`, !!data);
-    return (
-        <div className="catalog-page" ref={ref}>
-            <div className="catalog-home-heading">
-                <div>
-                    {/* The header names the user and server; this line stands in
-                        for it only on narrow screens, where the header hides it. */}
-                    <p className="catalog-eyebrow catalog-home-account">
-                        {client.account!.user.Name} · {label}
-                    </p>
-                    <h1>Home</h1>
-                </div>
-                <nav aria-label="Home actions">
-                    <button
-                        data-focus="home-search"
-                        onClick={
-                            onSearch ?? (() => navigate({ kind: "search" }))
-                        }
-                    >
-                        Search
-                    </button>
-                    {onSettings && (
-                        <button data-focus="home-settings" onClick={onSettings}>
-                            Settings
-                        </button>
-                    )}
-                </nav>
-            </div>
-            {!data && busy && <p role="status">Loading your library…</p>}
-            {error && (
-                <RetryNotice
-                    error={error}
-                    retry={() => setAttempt((value) => value + 1)}
-                    busy={busy}
-                />
-            )}
-            {data?.rows.map((row) => (
-                <Cards
-                    key={row.key}
-                    row={row}
-                    client={client}
-                    navigate={navigate}
-                    onError={onError}
-                />
-            ))}
-            {data && !data.rows.length && (
-                <div className="catalog-empty">
-                    <h2>Your library is empty.</h2>
-                    <p>Add media to your Jellyfin server, then refresh.</p>
-                    <button
-                        onClick={() => {
-                            if (!busy) setAttempt((value) => value + 1);
-                        }}
-                        aria-disabled={busy}
-                    >
-                        Refresh
-                    </button>
-                </div>
-            )}
-            {!!data?.errors.length && (
-                <RetryNotice
-                    error={`Some rows could not load. ${data.errors.join(" ")}`}
-                    retry={() => setAttempt((value) => value + 1)}
-                    busy={busy}
-                />
-            )}
-            <div className="catalog-account-actions">
-                {onSwitchUser && (
-                    <button data-focus="switch-user" onClick={onSwitchUser}>
-                        Switch user
-                    </button>
-                )}
-                {onSignOut && (
-                    <button data-focus="sign-out" onClick={onSignOut}>
-                        Sign out
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-}
+export { Home } from "./home";
 export function Libraries({ client, navigate, onError }: Props) {
     const [items, setItems] = useState<CatalogItem[]>(),
         [error, setError] = useState(""),
@@ -826,7 +715,7 @@ async function detailData(client: Jellyfin, id: string): Promise<DetailData> {
             ),
             catalog<ItemPage>(
                 client,
-                `Shows/${encode(id)}/Episodes?fields=${encode(CARD_FIELDS)}`,
+                `Shows/${encode(id)}/Episodes?fields=${encode(CARD_FIELDS+",Trickplay")}`,
             ),
             catalog<ItemPage>(
                 client,
@@ -840,7 +729,7 @@ async function detailData(client: Jellyfin, id: string): Promise<DetailData> {
         episodes = (
             await catalog<ItemPage>(
                 client,
-                `Shows/${encode(item.SeriesId!)}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS)}`,
+                `Shows/${encode(item.SeriesId!)}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS+",Trickplay")}`,
             )
         ).Items;
     return { item, seasons, episodes, next, completionRead };
