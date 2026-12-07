@@ -474,7 +474,9 @@ fun CatalogHome(
                 index in rows.indices -> focusRow(index)
 
                 index >= rows.size -> {
-                    focusAction("profile", rows.size + 1, profile)
+                    // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it
+                    // (jumping to the footer itself left the last shelf cut in half above it).
+                    focusAction("profile", if (rows.isEmpty()) rows.size + 1 else rows.size, profile)
                 }
 
                 else -> {
