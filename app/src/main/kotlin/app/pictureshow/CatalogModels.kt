@@ -940,10 +940,11 @@ class CatalogDetailViewModel(
             }
             when (result) {
                 is ClientResult.Failure -> onNothing(SHUFFLE_FAILED)
-                is ClientResult.Success -> result.value.items
-                    .firstOrNull { !it.isFolder && !it.isMissing && it.locationType != "Virtual" }
-                    ?.let(onReady)
-                    ?: onNothing(SHUFFLE_NOTHING)
+                is ClientResult.Success ->
+                    result.value.items
+                        .firstOrNull { !it.isFolder && !it.isMissing && it.locationType != "Virtual" }
+                        ?.let(onReady)
+                        ?: onNothing(SHUFFLE_NOTHING)
             }
         }
     }

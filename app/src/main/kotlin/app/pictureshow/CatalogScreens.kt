@@ -470,6 +470,7 @@ fun CatalogHome(
             }
         } == true
     }
+
     // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it (jumping to the footer
     // itself left the last shelf cut in half above it). When the last shelf fills the screen (large type, a short
     // screen) the footer would stay below it, so it comes up from the bottom edge instead (review-f1 #3).

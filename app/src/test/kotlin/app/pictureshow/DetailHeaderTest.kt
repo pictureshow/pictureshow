@@ -191,9 +191,13 @@ class DetailHeaderTest {
         SingletonImageLoader.setUnsafe(loader)
         try {
             val upload = MediaItem(
-                "upload", "An Invented Upload", "Episode",
-                seriesId = "channel", seriesName = "An Invented Channel",
-                parentLogoItemId = "channel", parentLogoImageTag = "logo"
+                "upload",
+                "An Invented Upload",
+                "Episode",
+                seriesId = "channel",
+                seriesName = "An Invented Channel",
+                parentLogoItemId = "channel",
+                parentLogoImageTag = "logo"
             )
             show(CatalogDetailState(account, upload, loading = false))
             compose.mainClock.advanceTimeBy(1_000)

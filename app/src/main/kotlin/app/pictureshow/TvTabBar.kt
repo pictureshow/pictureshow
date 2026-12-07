@@ -28,7 +28,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -140,10 +139,8 @@ private val TabEdgeFade = 32.dp
 
 /** Masks [TabEdgeFade] at whichever end of a horizontal scroll has more content beyond it. */
 private fun Modifier.scrollEdgeFade(scroll: ScrollState): Modifier =
-    graphicsLayer {
-        // Offscreen only while an edge fades; tabs that fit draw without the extra layer.
-        compositingStrategy = if (scroll.canScrollForward || scroll.canScrollBackward) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-    }.drawWithContent {
+    // Offscreen only while an edge fades; tabs that fit draw without the extra layer.
+    graphicsLayer { compositingStrategy = fadeLayer(scroll.canScrollForward || scroll.canScrollBackward) }.drawWithContent {
         drawContent()
         val fade = TabEdgeFade.toPx().coerceAtMost(size.width / 2f)
         if (scroll.canScrollForward) {

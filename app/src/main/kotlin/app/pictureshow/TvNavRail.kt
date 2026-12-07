@@ -303,10 +303,8 @@ private class RailScrollSpec(private val scroll: ScrollState, private val placed
  * same at the bottom while more entries wait below, so the last visible one reads as "more" rather than as cut.
  */
 private fun Modifier.railTopFade(scroll: ScrollState): Modifier =
-    graphicsLayer {
-        // The fade needs an offscreen layer only while there is something to fade; a rail that fits draws straight.
-        compositingStrategy = if (scroll.value > 0 || scroll.canScrollForward) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-    }.drawWithContent {
+    // The fade needs an offscreen layer only while there is something to fade; a rail that fits draws straight.
+    graphicsLayer { compositingStrategy = fadeLayer(scroll.value > 0 || scroll.canScrollForward) }.drawWithContent {
         drawContent()
         val fade = RailTopFade.toPx()
         if (scroll.value > 0) {
@@ -386,3 +384,5 @@ internal fun Modifier.leadsToRail(rail: FocusRequester): Modifier = composed {
         if (it.type == KeyEventType.KeyDown && it.key == backward) rail.requestFocus() else false
     }
 }
+
+internal fun fadeLayer(fading: Boolean): CompositingStrategy = if (fading) CompositingStrategy.Offscreen else CompositingStrategy.Auto

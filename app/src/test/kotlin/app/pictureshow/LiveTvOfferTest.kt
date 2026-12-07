@@ -42,7 +42,12 @@ class LiveTvOfferTest {
     private val account = Account(Server("s", "Test", "https://example.test", "12"), User("u1", "Viewer"), "fake")
     private val tunerless = LiveInfo(
         enabled = true,
-        services = listOf(buildJsonObject { put("Name", JsonPrimitive("Emby")); put("Tuners", JsonArray(emptyList())) }),
+        services = listOf(
+            buildJsonObject {
+                put("Name", JsonPrimitive("Emby"))
+                put("Tuners", JsonArray(emptyList()))
+            }
+        ),
         enabledUsers = emptyList()
     )
     private val refused = Account(Server("s", "Test", "https://example.test", "12"), User("u2", "Guest"), "fake")
@@ -51,13 +56,12 @@ class LiveTvOfferTest {
     @Before fun koin() {
         val fake = LiveFake()
         val service = object : LiveTvService by fake {
-            override suspend fun info(account: Account): ClientResult<LiveInfo> =
-                if (account.user.id == refused.user.id) {
-                    ClientResult.Failure(ClientError(ErrorKind.SERVER, "Forbidden", status = 403))
-                } else {
-                    held.await()
-                    ClientResult.Success(tunerless)
-                }
+            override suspend fun info(account: Account): ClientResult<LiveInfo> = if (account.user.id == refused.user.id) {
+                ClientResult.Failure(ClientError(ErrorKind.SERVER, "Forbidden", status = 403))
+            } else {
+                held.await()
+                ClientResult.Success(tunerless)
+            }
         }
         startKoin { modules(module { single<LiveTvService> { service } }) }
     }
