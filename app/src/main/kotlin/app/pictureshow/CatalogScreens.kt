@@ -302,7 +302,9 @@ fun CatalogHome(
     /** Seerr's Discover and Requests; null (not connected to Seerr) hides the button. */
     onRequests: (() -> Unit)? = null,
     /** View 26: Favorites destination in the navigation rail. */
-    onFavorites: (() -> Unit)? = null
+    onFavorites: (() -> Unit)? = null,
+    /** F1c: whether Continue watching is on screen with Home in front, so a late change to it can wait. */
+    onWatchingInView: (Boolean) -> Unit = {}
 ) {
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -319,6 +321,10 @@ fun CatalogHome(
         }
     }
     val list = rememberLazyListState()
+    val watchingOnScreen by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "watching" } } }
+    val watchingInView = watchingOnScreen && homeLifecycle == Lifecycle.State.RESUMED
+    LaunchedEffect(watchingInView) { onWatchingInView(watchingInView) }
+    DisposableEffect(Unit) { onDispose { onWatchingInView(false) } }
     var selectedRow by rememberSaveable { mutableStateOf("") }
     var selectedItem by rememberSaveable { mutableStateOf("") }
     var selectedRowIndex by rememberSaveable { mutableStateOf(0) }
