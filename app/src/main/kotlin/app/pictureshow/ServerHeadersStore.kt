@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -23,6 +24,7 @@ import app.pictureshow.core.sanitizeSavedHeaders
 import app.pictureshow.core.secureServerHeaderOrigin
 import app.pictureshow.core.serverHeaderOrigin
 import java.security.KeyStore
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -59,24 +61,34 @@ internal val EmptyServerHeadersLookup = ServerHeadersLookup { emptyList() }
  * AUTH-21: AndroidKeyStore AES-GCM cipher for per-server custom HTTP headers.
  * Each ciphertext is authenticated to the normalized server origin via AAD; key material never leaves AndroidKeyStore.
  */
-class ServerHeadersCipher(private val key: (() -> SecretKey)? = null) {
+class ServerHeadersCipher(private val key: (() -> SecretKey?)? = null) {
     fun encrypt(origin: String, plaintext: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        if (key == null) initHeaderEncryption(cipher) else cipher.init(Cipher.ENCRYPT_MODE, key.invoke())
+        val alias = if (key == null) {
+            initHeaderEncryption(cipher)
+        } else {
+            cipher.init(Cipher.ENCRYPT_MODE, checkNotNull(key.invoke()))
+            LEGACY_KEY_ALIAS
+        }
         cipher.updateAAD(origin.toByteArray(Charsets.UTF_8))
         val sealed = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(cipher.iv + sealed, Base64.NO_WRAP)
+        val encoded = Base64.encodeToString(cipher.iv + sealed, Base64.NO_WRAP)
+        return if (alias == LEGACY_KEY_ALIAS) encoded else "$alias:$encoded"
     }
 
     fun decrypt(origin: String, ciphertext: String): String {
+        val alias = ciphertext.substringBefore(':', LEGACY_KEY_ALIAS)
+        if (alias != LEGACY_KEY_ALIAS && !GENERATED_KEY_ALIAS.matches(alias)) throw MalformedHeaderData()
         val bytes = try {
-            Base64.decode(ciphertext, Base64.NO_WRAP)
+            Base64.decode(ciphertext.substringAfter(':'), Base64.NO_WRAP)
         } catch (_: IllegalArgumentException) {
             throw MalformedHeaderData()
         }
         if (bytes.size <= 28) throw MalformedHeaderData()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        val existingKey = (key?.invoke() ?: serverHeadersKeyStore().getKey(KEY_ALIAS, null) as? SecretKey) ?: throw MissingHeaderKey()
+        val existingKey = if (key != null) key.invoke() else serverHeadersKeyStore().getKey(alias, null) as? SecretKey
+        // Keystore 1 reports null both for a missing key and for a binder disconnect.
+        if (existingKey == null) throw MissingHeaderKey(confirmed = Build.VERSION.SDK_INT >= 31)
         cipher.init(Cipher.DECRYPT_MODE, existingKey, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(origin.toByteArray(Charsets.UTF_8))
         return String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
@@ -84,32 +96,42 @@ class ServerHeadersCipher(private val key: (() -> SecretKey)? = null) {
 }
 
 private class MalformedHeaderData : Exception()
-private class MissingHeaderKey : Exception()
+private class MissingHeaderKey(val confirmed: Boolean) : Exception()
+
+private const val LEGACY_KEY_ALIAS = "pictureshow.server_headers.v1"
+private const val GENERATED_KEY_PREFIX = "pictureshow.server_headers.v2."
+private val GENERATED_KEY_ALIAS = Regex("pictureshow\\.server_headers\\.v2\\.[0-9a-f-]{36}")
 
 private fun serverHeadersKeyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
 @Synchronized
-private fun initHeaderEncryption(cipher: Cipher) {
+private fun initHeaderEncryption(cipher: Cipher): String {
     val store = serverHeadersKeyStore()
-    try {
-        val key = (store.getKey(KEY_ALIAS, null) as? SecretKey) ?: generateHeaderKey()
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-    } catch (_: KeyPermanentlyInvalidatedException) {
-        store.deleteEntry(KEY_ALIAS)
-        cipher.init(Cipher.ENCRYPT_MODE, generateHeaderKey())
+    val aliases = store.aliases().toList().filter(GENERATED_KEY_ALIAS::matches)
+    for (alias in listOf(LEGACY_KEY_ALIAS) + aliases) {
+        try {
+            val key = store.getKey(alias, null) as? SecretKey ?: continue
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            return alias
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            // Existing ciphertext still refers to this alias. New writes use a different key.
+        } catch (_: java.security.UnrecoverableKeyException) {
+            // Some providers wrap both invalidation and temporary failure in this exception.
+        }
     }
+    // Use a fresh alias so an ambiguous read cannot overwrite a live key.
+    val alias = "$GENERATED_KEY_PREFIX${UUID.randomUUID()}"
+    val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+    }.generateKey()
+    cipher.init(Cipher.ENCRYPT_MODE, key)
+    return alias
 }
-
-private fun generateHeaderKey(): SecretKey = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-    init(
-        KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .build()
-    )
-}.generateKey()
-
-private const val KEY_ALIAS = "pictureshow.server_headers.v1"
 
 @Serializable
 internal data class SavedServerHeaders(val names: List<String>, val encryptedValues: String, val missingNames: Set<String> = emptySet())
@@ -262,7 +284,8 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             // AndroidKeyStore also wraps temporary service errors in InvalidKeyException,
             // UnrecoverableKeyException and IllegalBlockSizeException. Unknown failures are retryable.
             return when (e) {
-                is AEADBadTagException, is KeyPermanentlyInvalidatedException, is MissingHeaderKey, is MalformedHeaderData -> Read.Lost
+                is AEADBadTagException, is KeyPermanentlyInvalidatedException, is MalformedHeaderData -> Read.Lost
+                is MissingHeaderKey -> if (e.confirmed) Read.Lost else Read.Retry
                 else -> Read.Retry
             }
         }
@@ -330,7 +353,7 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             val after = preferences.edit { prefs ->
                 write(prefs)
                 if (attempt != null) {
-                    committed = updateHeaders(prefs, attempt.origin) { existing ->
+                    committed = updateHeaders(prefs, attempt.origin, suppliedNames = attempt.headers.map(CustomHeader::name)) { existing ->
                         attempt.headers.fold(existing, ::mergeCustomHeader)
                     }
                 }
@@ -378,7 +401,7 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
                     ) {
                         throw HeaderEditException(HeaderProblem.SERVER_REMOVED)
                     }
-                    headers = updateHeaders(prefs, origin, replace, change)
+                    headers = updateHeaders(prefs, origin, replace, change = change)
                 }
                 val before = checkNotNull(memory.get())
                 val all = if (headers.isEmpty()) before.headers - origin else before.headers + (origin to headers)
@@ -399,6 +422,7 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
         prefs: MutablePreferences,
         origin: String,
         replace: Boolean = false,
+        suppliedNames: List<String> = emptyList(),
         change: (List<CustomHeader>) -> List<CustomHeader>
     ): List<CustomHeader> {
         val saved = decodeSavedServerHeaders(prefs).toMutableMap()
@@ -408,7 +432,14 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             emptyList()
         } else {
             when (val result = read(origin, previous)) {
-                Read.Retry -> throw HeaderEditException(HeaderProblem.RETRY)
+                Read.Retry -> {
+                    // A successful sign-in with a complete set of explicitly entered values can replace an unreadable entry.
+                    val allNames = previous.names + previous.missingNames
+                    if (allNames.isEmpty() || allNames.any { name -> suppliedNames.none { it.equals(name, ignoreCase = true) } }) {
+                        throw HeaderEditException(HeaderProblem.RETRY)
+                    }
+                    emptyList()
+                }
                 Read.Lost -> {
                     missing += previous.names
                     emptyList()

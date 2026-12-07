@@ -292,7 +292,7 @@ class CardFramesMemoryTest {
     }
 
     @Test
-    fun cardAndSeekCachesRejectAnOversizedDecodableSheet() = runBlocking {
+    fun cardAndSeekCachesRejectAnOversizedDecodableSheet() = runBlocking<Unit> {
         MockWebServer().use { server ->
             server.start()
             val item = frameItem()

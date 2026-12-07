@@ -310,6 +310,36 @@ class ServerHeadersHardeningTest {
     }
 
     @Test
+    fun legacyMissingKeyResultPreservesCiphertextUntilCompleteExplicitReentry() = runBlocking {
+        val prefs = newDataStore()
+        val originalKey = testKey()
+        val target = account("a", "https://a.example.com")
+        val original = ServerHeadersStore(prefs, ServerHeadersCipher { originalKey })
+        val headers = listOf(accessId, accessSecret)
+        AccountStore(AccountPersistence(prefs, original)).remember(target, SignInHeaders(target.server.url, headers))
+        val sealed = original.sealSignInHeaders(SignInHeaders(target.server.url, headers))
+        val originalCiphertext = prefs.data.first()[SERVER_HEADERS_PREF]
+        val replacementKey = testKey()
+        val unavailableReads = AtomicInteger(Int.MAX_VALUE)
+        val store = ServerHeadersStore(prefs, ServerHeadersCipher { if (unavailableReads.getAndDecrement() > 0) null else replacementKey })
+        val accounts = AccountStore(AccountPersistence(prefs, store))
+
+        store.load()
+        assertEquals(HeaderProblem.RETRY, store.problems.value[target.server.url])
+        assertEquals(SignInHeaderState.Blocked(HeaderProblem.RETRY), store.signInHeaders(target.server.url, sealed))
+        assertFailsWith<HeaderEditException> {
+            accounts.remember(target, SignInHeaders(target.server.url, listOf(accessSecret)))
+        }
+        assertEquals(originalCiphertext, prefs.data.first()[SERVER_HEADERS_PREF])
+
+        val replacement = headers.map { it.copy(value = "${it.value}-updated") }
+        unavailableReads.set(1)
+        accounts.remember(target, SignInHeaders(target.server.url, replacement))
+        assertEquals(replacement, store.headersFor(target.server.url))
+        assertTrue(store.problems.value.isEmpty())
+    }
+
+    @Test
     fun failedPartialEditsPreserveEveryHeaderAndCanRetryInSameProcess() = runBlocking {
         val prefs = newDataStore()
         val key = testKey()
@@ -318,14 +348,21 @@ class ServerHeadersHardeningTest {
         AccountStore(AccountPersistence(prefs)).remember(account("a", origin))
         ServerHeadersStore(prefs, ServerHeadersCipher { key }).saveForServer(origin, headers)
         val original = prefs.data.first()[SERVER_HEADERS_PREF]
-        var available = false
-        val store = ServerHeadersStore(prefs, ServerHeadersCipher { if (available) key else throw ProviderException("busy") })
+        val failNextRead = java.util.concurrent.atomic.AtomicBoolean(true)
+        val store = ServerHeadersStore(
+            prefs,
+            ServerHeadersCipher {
+                if (failNextRead.getAndSet(false)) throw ProviderException("busy")
+                key
+            }
+        )
         store.load()
+        failNextRead.set(true)
         assertFailsWith<HeaderEditException> { store.addHeader(origin, accessSecret.copy(value = "updated")) }
+        failNextRead.set(true)
         assertFailsWith<HeaderEditException> { store.removeHeader(origin, accessSecret.name) }
         assertEquals(original, prefs.data.first()[SERVER_HEADERS_PREF])
 
-        available = true
         store.addHeader(origin, accessSecret.copy(value = "updated"))
         assertEquals(listOf(accessId, accessSecret.copy(value = "updated")), store.headersFor(origin))
         assertTrue(store.problems.value.isEmpty())
