@@ -302,7 +302,9 @@ fun CatalogHome(
     /** Seerr's Discover and Requests; null (not connected to Seerr) hides the button. */
     onRequests: (() -> Unit)? = null,
     /** View 26: Favorites destination in the navigation rail. */
-    onFavorites: (() -> Unit)? = null
+    onFavorites: (() -> Unit)? = null,
+    /** F1c: whether Continue watching is on screen with Home in front, so a late change to it can wait. */
+    onWatchingInView: (Boolean) -> Unit = {}
 ) {
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -319,6 +321,10 @@ fun CatalogHome(
         }
     }
     val list = rememberLazyListState()
+    val watchingOnScreen by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "watching" } } }
+    val watchingInView = watchingOnScreen && homeLifecycle == Lifecycle.State.RESUMED
+    LaunchedEffect(watchingInView) { onWatchingInView(watchingInView) }
+    DisposableEffect(Unit) { onDispose { onWatchingInView(false) } }
     var selectedRow by rememberSaveable { mutableStateOf("") }
     var selectedItem by rememberSaveable { mutableStateOf("") }
     var selectedRowIndex by rememberSaveable { mutableStateOf(0) }
@@ -470,6 +476,16 @@ fun CatalogHome(
             }
         } == true
     }
+
+    // Account, Search, Settings and the rest live in the rail, which is always composed beside the shelves. Giving one of
+    // them the remote leaves the shelves where the viewer left them (this used to jump Home to its header first, so
+    // every Back from Settings scrolled the page to the top).
+    suspend fun focusRail(requester: FocusRequester): Boolean = withTimeoutOrNull(1_500) {
+        while (true) {
+            withFrameNanos { }
+            if (withContext(Dispatchers.Main.immediate) { requester.requestFocus() }) return@withTimeoutOrNull true
+        }
+    } == true
 
     // The footer isn't a shelf: the last shelf keeps the pivot and the footer shows under it (jumping to the footer
     // itself left the last shelf cut in half above it). When the last shelf fills the screen (large type, a short
@@ -910,7 +926,7 @@ fun CatalogHome(
             busy = state.busy,
             onDismiss = {
                 accountMenu = false
-                scope.launch { focusAction("header", 0, accountFocus) }
+                scope.launch { focusRail(accountFocus) }
             },
             onSwitchUser = {
                 accountMenu = false
@@ -933,7 +949,7 @@ fun CatalogHome(
                 confirmSignOut = null
                 scope.launch {
                     if (opener == "account") {
-                        focusAction("header", 0, accountFocus)
+                        focusRail(accountFocus)
                     } else {
                         focusFooter(signOutFocus)
                     }
@@ -979,9 +995,7 @@ fun CatalogHome(
             withFrameNanos { }
             val focused = when {
                 restoreAction in listOf("account", "search", "favorites", "settings", "customize", "live-tv", "requests") -> {
-                    focusAction(
-                        "header",
-                        0,
+                    focusRail(
                         when (restoreAction) {
                             "account" -> accountFocus
                             "favorites" -> favoritesFocus
@@ -1016,7 +1030,7 @@ fun CatalogHome(
                 selectedRow = "search"
                 initialNavigation = true
                 restored = true
-                focusAction("header", 0, search)
+                focusRail(search)
             }
         } else if (!state.loading &&
             restored &&

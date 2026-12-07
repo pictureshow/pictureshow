@@ -1198,6 +1198,7 @@ internal fun Pictureshow(
                             onLiveTv = { nav.navigate("live-tv") },
                             liveTv = liveTvOffered,
                             onFavorites = { nav.navigate("favorites") },
+                            onWatchingInView = vm::watchingInView,
                             onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
                             onWatchDownloads = watchDownloads,
                             onRequests = if (seerrConnected) {

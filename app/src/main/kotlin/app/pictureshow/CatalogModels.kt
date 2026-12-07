@@ -327,6 +327,16 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     val state = mutableState.asStateFlow()
     private var job: Job? = null
 
+    /**
+     * The series evidence read after Home is published (F2b) can change Continue watching while the viewer is looking
+     * at it. The last evidence read is kept, so each reload publishes with it and a return to Home starts from what
+     * was already shown; a change found while the row is on screen waits until it isn't (F1c). Declared before init,
+     * whose first read uses them.
+     */
+    private var evidence = app.pictureshow.core.HomeWatchingEvidence()
+    private var watchingShown = false
+    private var heldWatching: Pair<HomeRow, HomeRow>? = null
+
     init {
         viewModelScope.launch {
             var revision: Long? = null
@@ -338,6 +348,17 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     }
 
     private val readLifecycle = app.pictureshow.core.DetailReadLifecycle()
+
+    /** Home's TV screen says whether Continue watching is on screen with Home in front. */
+    fun watchingInView(shown: Boolean) {
+        watchingShown = shown
+        if (!shown) heldWatching?.let { (original, revised) -> replaceWatching(original, revised) }
+    }
+
+    private fun replaceWatching(original: HomeRow, revised: HomeRow) {
+        heldWatching = null
+        mutableState.update { current -> current.copy(rows = current.rows.map { if (it == original) revised else it }) }
+    }
 
     fun resumed() {
         if (readLifecycle.resumed()) reload()
@@ -406,6 +427,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
      */
     private fun reload(pulled: Boolean) {
         job?.cancel()
+        heldWatching = null
         job = viewModelScope.launch {
             // A read that replaces a pulled one still answers that pull.
             mutableState.update {
@@ -493,7 +515,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 reads.forEach { it.await() }
                 StartupProbe.mark("home:answered")
                 val rows = answered().first
-                val customized = namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences), libraries)
+                val customized = namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences, evidence), libraries)
                 StartupProbe.mark("home:named")
                 currentCoroutineContext().ensureActive()
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
@@ -520,11 +542,12 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     )
                 }
                 if (!unreachable) {
-                    val evidence = readHomeWatchingEvidence(rows, preferences.preferences) { query ->
+                    val fresh = readHomeWatchingEvidence(rows, preferences.preferences) { query ->
                         (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
                     }
-                    if (evidence.series.isNotEmpty() || evidence.history.isNotEmpty()) {
-                        val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, evidence)
+                    if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty()) {
+                        evidence = fresh
+                        val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, fresh)
                         val watching = refined.firstOrNull { it.key == "watching" }
                         val original = customized.firstOrNull { it.key == "watching" }
                         if (watching != null &&
@@ -534,9 +557,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                             val names = original.libraryNames.filterKeys { id -> watching.items.any { it.id == id } }
                             val revised = watching.copy(libraryNames = names)
                             currentCoroutineContext().ensureActive()
-                            mutableState.update { current ->
-                                current.copy(rows = current.rows.map { if (it == original) revised else it })
-                            }
+                            if (watchingShown) heldWatching = original to revised else replaceWatching(original, revised)
                         }
                     }
                 }
