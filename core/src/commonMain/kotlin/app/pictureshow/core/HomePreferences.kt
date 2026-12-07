@@ -122,8 +122,11 @@ private fun MediaItem.predecessor(history: List<MediaItem>): MediaItem? {
     val season = parentIndexNumber?.takeIf { it > 0 } ?: return null
     val previous = indexNumber?.takeIf { it > 1 }?.minus(1) ?: return null
     return history.singleOrNull {
-        it.homeSeriesId() == homeSeriesId() && it.parentIndexNumber == season &&
-            (it.indexNumberEnd ?: it.indexNumber) == previous && it.userData.played && !it.isResumable
+        it.homeSeriesId() == homeSeriesId() &&
+            it.parentIndexNumber == season &&
+            (it.indexNumberEnd ?: it.indexNumber) == previous &&
+            it.userData.played &&
+            !it.isResumable
     }
 }
 
@@ -133,9 +136,12 @@ private fun nextSupersedesResume(resume: MediaItem, next: MediaItem, history: Li
     val activity = if (next.isResumable) next else next.predecessor(history) ?: return false
     if (activity.id == resume.id) return false
     // Copies of the same episode can have different item IDs. An unstarted suggestion must never replace that resume.
-    if (!next.isResumable && activity.parentIndexNumber == resume.parentIndexNumber &&
+    if (!next.isResumable &&
+        activity.parentIndexNumber == resume.parentIndexNumber &&
         activity.indexNumber == resume.indexNumber
-    ) return false
+    ) {
+        return false
+    }
     return activity.activity()?.let { it > resumeDate } == true
 }
 
@@ -156,9 +162,13 @@ suspend fun readHomeWatchingEvidence(
         .distinct().take(24)
     val candidates = next.filter { !it.isResumable && (it.parentIndexNumber ?: 0) > 0 && (it.indexNumber ?: 0) > 1 }
     return coroutineScope {
-        val metadata = if (possibleCopies.isEmpty()) emptyList() else withTimeoutOrNull(850) {
-            read(BrowseQuery("", ids = possibleCopies, limit = possibleCopies.size, fields = "ProviderIds"))
-        }.orEmpty()
+        val metadata = if (possibleCopies.isEmpty()) {
+            emptyList()
+        } else {
+            withTimeoutOrNull(850) {
+                read(BrowseQuery("", ids = possibleCopies, limit = possibleCopies.size, fields = "ProviderIds"))
+            }.orEmpty()
+        }
         val aliases = seriesAliases(metadata)
         val resumeKeys = resumes.filter { it.activity() != null }.mapNotNull {
             it.homeSeriesId()?.let { id -> aliases[id] ?: id }
@@ -178,11 +188,7 @@ suspend fun readHomeWatchingEvidence(
     }
 }
 
-private fun latestBySeries(
-    items: List<MediaItem>,
-    preferResumable: Boolean = false,
-    key: (MediaItem) -> String?
-): List<MediaItem> {
+private fun latestBySeries(items: List<MediaItem>, preferResumable: Boolean = false, key: (MediaItem) -> String?): List<MediaItem> {
     val winners = mutableMapOf<String, Int>()
     val dates = items.map(MediaItem::activity)
     items.forEachIndexed { index, item ->

@@ -87,9 +87,7 @@ private fun isRedundantTrackTitle(
 }
 
 private val numericChannelLayout = Regex("[1-9][0-9]*\\.[0-9]+(?:\\([^()]+\\))?")
-private val namedChannelLayouts = setOf(
-    "quad", "quad(side)", "hexagonal", "octagonal", "cube", "hexadecagonal", "binaural"
-)
+private val namedChannelLayouts = setOf("quad", "quad(side)", "hexagonal", "octagonal", "cube", "hexadecagonal", "binaural")
 
 private fun audioChannelLabel(stream: MediaStream): String {
     if (stream.type != MediaStreamType.Audio) return ""

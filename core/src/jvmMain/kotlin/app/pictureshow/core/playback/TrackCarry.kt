@@ -143,7 +143,8 @@ object TrackCarry {
         if (wanted.language == null) return Decided(null)
         val match = match(source, picked, target, MediaStreamType.Subtitle, wanted)
         // When this episode offers only the same-language role the viewer passed over, keep it off.
-        val rejectedRole = current is Track && current.language == wanted.language &&
+        val rejectedRole = current is Track &&
+            current.language == wanted.language &&
             (current.forced != wanted.forced || current.hearingImpaired != wanted.hearingImpaired) &&
             offered(source, MediaStreamType.Subtitle, current)
         return Decided(match ?: (-1).takeIf { rejectedRole })

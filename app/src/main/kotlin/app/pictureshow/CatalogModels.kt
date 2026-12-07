@@ -527,7 +527,8 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, evidence)
                         val watching = refined.firstOrNull { it.key == "watching" }
                         val original = customized.firstOrNull { it.key == "watching" }
-                        if (watching != null && original != null &&
+                        if (watching != null &&
+                            original != null &&
                             (watching.items != original.items || watching.captions != original.captions)
                         ) {
                             val names = original.libraryNames.filterKeys { id -> watching.items.any { it.id == id } }
