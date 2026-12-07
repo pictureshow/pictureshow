@@ -1059,7 +1059,23 @@ function App() {
                 {announcement}
             </p>
             {account && !player && !chooser && (
-                <nav className="root-navigation" aria-label="Main navigation">
+                <nav
+                    className="root-navigation"
+                    aria-label="Main navigation"
+                    onPointerDown={(event) => {
+                        if (
+                            event.target instanceof Element &&
+                            event.target.closest("button")
+                        )
+                            event.currentTarget.classList.add("rail-returning");
+                    }}
+                    onPointerLeave={(event) =>
+                        event.currentTarget.classList.remove("rail-returning")
+                    }
+                    onKeyDown={(event) =>
+                        event.currentTarget.classList.remove("rail-returning")
+                    }
+                >
                     <button
                         className="rail-account"
                         data-focus="rail-account"
