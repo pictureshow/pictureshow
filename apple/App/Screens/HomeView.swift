@@ -224,7 +224,7 @@ struct HomeHero: View {
         ZStack(alignment: .bottomLeading) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 475, touch: 370))
+                .frame(height: platformValue(tv: 426, touch: 370))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
@@ -237,7 +237,7 @@ struct HomeHero: View {
                 #endif
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
-                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name)
+                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 126)
                 if shown.type == "Episode" {
                     Text([Format.episode(shown).nilIfBlank, shown.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 }
@@ -267,7 +267,9 @@ struct HomeHero: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, platformValue(tv: 26, touch: 20))
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(iOS)
             .heroScrim()
+            #endif
         }
         .task(id: item.id) {
             guard let account = app.account, let client = app.client else { return }
@@ -295,10 +297,11 @@ struct TitleLogo: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem?
     let fallback: String
+    var televisionHeight: CGFloat = 200
     var body: some View {
         if let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
-                .frame(maxWidth: platformValue(tv: 640, touch: 300), maxHeight: platformValue(tv: 200, touch: 96), alignment: .leading)
+                .frame(maxWidth: platformValue(tv: 640, touch: 300), maxHeight: platformValue(tv: televisionHeight, touch: 96), alignment: .leading)
                 .accessibilityLabel(fallback)
         } else {
             Text(fallback).font(platformValue(tv: .system(size: 64, weight: .bold), touch: .largeTitle.weight(.bold))).lineLimit(2).minimumScaleFactor(0.7)

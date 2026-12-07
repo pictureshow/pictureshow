@@ -364,7 +364,7 @@ struct Shelf: View {
                 // realised any card, so on Apple TV whole rows (Next up, Libraries) never appeared.
                 HStack(alignment: .top, spacing: Theme.cardSpacing) {
                     ForEach(items) { item in
-                        ItemCard(item: item, wide: wide, compactTitle: compactTitle,
+                        ItemCard(item: item, wide: wide, width: isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil, compactTitle: compactTitle,
                                  homeSubtitle: Catalog.homeCardSubtitle(item: item, caption: captions[item.id], library: libraryNames[item.id]),
                                  isHome: isHome, square: square)
                             #if os(tvOS)
