@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { FindSubtitles } from "./find-subtitles";
+import { LiveTelevision } from "./live-tv";
 import React, {
     useCallback,
     useEffect,
@@ -214,7 +215,6 @@ function unique(items: CatalogItem[]) {
 }
 const isLibraryView = (item: Item) =>
     ["CollectionFolder", "UserView"].includes(item.Type);
-/** W-5 interim: Live TV is not on the web yet (spec/features/live-tv.md is its own port). */
 export const isLiveTvView = (item: Item) =>
     isLibraryView(item) && item.CollectionType === "livetv";
 export function libraryLabel(item: Item) {
@@ -1730,17 +1730,18 @@ export function Detail({
         );
     if (isLiveTvView(shown))
         return (
-            <div className="catalog-page catalog-livetv-page" ref={root}>
-                <h1>{shown.Name}</h1>
-                <section className="catalog-coming" aria-label="Live TV">
-                    <h2>Live TV is coming to the web app</h2>
-                    <p>
-                        This web app can't show your server's channels and guide
-                        yet. You can watch Live TV today in the Pictureshow app
-                        for Android TV, Google TV, Fire TV and Android phones.
-                    </p>
-                </section>
-            </div>
+            <LiveTelevision
+                client={client}
+                onError={onError}
+                openRecording={(item) =>
+                    navigate({
+                        kind: "player",
+                        item,
+                        start:
+                            (item.UserData?.PlaybackPositionTicks ?? 0) / 10000,
+                    })
+                }
+            />
         );
     const current = projectCompletion(client, data?.item ?? shown),
         target = data

@@ -1,5 +1,16 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { homeVectorOperations } from "./home-vector-adapter";
+import { livePosition } from "./live-player";
+import {
+    guidePrograms,
+    sortedChannels,
+    onAir,
+    guidePreview,
+    programQuery,
+    refreshDue,
+    acceptGuidePage,
+    guideActionAllowed,
+} from "./live-guide";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
@@ -163,9 +174,7 @@ const pendingPortSuites = new Set([
     "sync-tv-structure-discovery",
     "sync-group-social-summary-and-picker-role",
 
-    "live-guide",
     "live-dvr",
-    "live-source",
     "live-presentation",
     "player-overlay-layout",
     // Native player paint/geometry and clearance adapter remain owed.
@@ -369,6 +378,8 @@ for (const file of files) {
             "home-browse",
             "playback-formats",
             "catalog-return",
+            "live-guide",
+            "live-source",
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites, "playback-settings",
@@ -397,6 +408,122 @@ for (const file of files) {
                 if(tuningOperations.includes(c.operation)) it(c.id,()=>expect(playerVector(suite.suite,c.operation,c.input)).toEqual(c.expected));
                 else it.todo(c.id+" (web settings port owed)");
             }
+        });
+        continue;
+    }
+    if (suite.suite === "live-source") {
+        describe(suite.suite, () => {
+            for (const c of suite.cases)
+                it(c.id, () =>
+                    expect(
+                        livePosition(
+                            c.window,
+                            c.positionMs,
+                            c.pausedAbsoluteMs,
+                        ),
+                    ).toEqual(c.expected),
+                );
+        });
+        continue;
+    }
+    if (suite.suite === "live-guide") {
+        describe(suite.suite, () => {
+            for (const c of suite.cases)
+                it(c.id, () => {
+                    const i = c.input;
+                    const guide = () =>
+                        guidePrograms(i.programs, i.channels, i.start, i.end);
+                    let value;
+                    switch (c.operation) {
+                        case "guide":
+                            value = guide().map((p) => p.Id);
+                            break;
+                        case "guide-metadata":
+                            value = guide().map((p) => ({
+                                id: p.Id,
+                                name: p.Name,
+                                start: p.StartDate,
+                                end: p.EndDate,
+                            }));
+                            break;
+                        case "program-query":
+                            value = {
+                                query: {
+                                    path: "/LiveTv/Programs",
+                                    ...programQuery(
+                                        "viewer",
+                                        i.channels,
+                                        i.start,
+                                        i.end,
+                                        i.startIndex,
+                                        i.limit,
+                                    ),
+                                },
+                                overview: guidePrograms(
+                                    [
+                                        {
+                                            Id: "preview",
+                                            Name: "Guide",
+                                            ChannelId: i.channels[0],
+                                            StartDate: i.start,
+                                            EndDate: i.end,
+                                            Overview: i.overview,
+                                        },
+                                    ],
+                                    i.channels,
+                                    i.start,
+                                    i.end,
+                                )[0]?.Overview,
+                            };
+                            break;
+                        case "sort":
+                            value = sortedChannels(i.channels).map((c) => c.Id);
+                            break;
+                        case "tune":
+                            value = onAir(i.program, i.now);
+                            break;
+                        case "preview-line":
+                            value = guidePreview(i.program, i.channel, i.now);
+                            break;
+                        case "quiet-refresh":
+                            value = refreshDue(i, i.now);
+                            break;
+                        case "cache": {
+                            const accepted =
+                                i.account === i.responseAccount &&
+                                i.generation === i.responseGeneration;
+                            const items = acceptGuidePage(
+                                i.account,
+                                i.generation,
+                                i.responseAccount,
+                                i.responseGeneration,
+                                i.channels,
+                                [],
+                                i.programs,
+                            );
+                            value = {
+                                ids: items.map((p) => p.Id),
+                                actionAllowed: guideActionAllowed(
+                                    {
+                                        ...i,
+                                        fetchedAt: accepted
+                                            ? i.fetchedAt
+                                            : null,
+                                    },
+                                    i.channels,
+                                    i.candidate,
+                                    i.now,
+                                ),
+                            };
+                            break;
+                        }
+                        default:
+                            throw new Error(
+                                "Unknown live guide operation: " + c.operation,
+                            );
+                    }
+                    expect(value).toEqual(c.expected);
+                });
         });
         continue;
     }

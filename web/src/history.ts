@@ -68,6 +68,7 @@ export function validateHistory(value: unknown): SafeEntry[] | undefined {
         "device",
         "support",
         "licenses",
+        "live-tv",
     ];
     for (const e of value) {
         if (e?.root !== undefined && !isRoot(e.root)) return;

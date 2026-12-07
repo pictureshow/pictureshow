@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+.live-tv,
+.live-playback {
+    margin: auto;
+    max-width: 86rem;
+    width: 100%;
+    padding: clamp(1rem, 3vw, 3rem);
+    box-sizing: border-box;
+}
+.live-tv nav,
+.live-tools,
+.airings {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-block: 0.75rem;
+}
+.live-tv [aria-current="page"] {
+    background: #fff;
+    color: #111;
+}
+.live-channels article,
+.live-tv > article {
+    padding: 1rem 0;
+    border-bottom: 1px solid #56565e;
+}
+.live-channels article {
+    display: grid;
+    grid-template-columns: minmax(8rem, 20%) minmax(0, 1fr);
+    gap: 1rem;
+}
+.airings {
+    margin: 0;
+    align-items: stretch;
+}
+.airings button {
+    text-align: left;
+    max-width: 25rem;
+}
+.airings small {
+    display: block;
+}
+.live-tv dialog {
+    color: inherit;
+    background: #17181d;
+    border: 1px solid #62636a;
+    border-radius: 1rem;
+    max-width: min(35rem, 90vw);
+    max-height: 85dvh;
+    overflow: auto;
+    padding: 1.5rem;
+}
+.live-tv dialog::backdrop {
+    background: #000a;
+}
+.live-playback video {
+    width: 100%;
+    max-height: 70dvh;
+    background: #000;
+}
+@media (max-width: 40rem) {
+    .live-channels article {
+        grid-template-columns: 1fr;
+        gap: 0.4rem;
+    }
+}

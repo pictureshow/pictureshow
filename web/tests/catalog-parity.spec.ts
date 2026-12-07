@@ -1036,10 +1036,28 @@ test("leaving the item while a save is in flight drops its queued presses", asyn
     expect(state.writes).toEqual(["favorite POST"]);
 });
 
-test("W-5/W-15: library tiles are wide with no repeated type, and Live TV says where to watch it", async ({
+test("W-5/W-15: library tiles are wide with no repeated type, and a configured tuner opens its authorized channels and guide", async ({
     page,
 }) => {
     await start(page, (url) => {
+        if (url.pathname === "/Users/catalog-viewer")
+            return { body: { Policy: { EnableLiveTvAccess: true } } };
+        if (url.pathname === "/LiveTv/Info")
+            return { body: { IsEnabled: true, Services: [{ Tuners: [{}] }] } };
+        if (url.pathname === "/LiveTv/Channels")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "station-one",
+                            ChannelNumber: "1",
+                            Name: "Station One",
+                        },
+                    ],
+                    TotalRecordCount: 1,
+                },
+            };
+        if (url.pathname === "/LiveTv/Programs") return { body: { Items: [] } };
         if (url.pathname === "/UserViews")
             return {
                 body: {
@@ -1092,10 +1110,16 @@ test("W-5/W-15: library tiles are wide with no repeated type, and Live TV says w
     expect(art.width / art.height).toBeCloseTo(16 / 9, 1);
     await page.locator('[data-focus="libraries:live"]').click();
     await expect(
-        page.getByRole("heading", { name: "Live TV is coming to the web app" }),
+        page.getByRole("button", { name: "Watch Station One" }),
     ).toBeVisible();
     await expect(page.getByText("This library is empty.")).toHaveCount(0);
-    await expect(page.getByText(/Pictureshow app for Android/)).toBeVisible();
+    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    await expect(
+        page.getByText("No guide listings for this time."),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Watch Station One" }),
+    ).toBeVisible();
     // One way back: the shell's Back, not a second button on the page.
     await expect(page.getByRole("button", { name: /Back/ })).toHaveCount(1);
     await page.getByRole("button", { name: /Back/ }).click();

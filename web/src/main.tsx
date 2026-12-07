@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { LiveTelevision } from "./live-tv";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -48,7 +49,7 @@ import { restorePageFocus } from "./page-focus";
 type Route =
     | CatalogRoute
     | InformationRoute
-    | { kind: "settings" | "accounts" }
+    | { kind: "settings" | "accounts" | "live-tv" }
     | {
           kind: "player";
           item: Item;
@@ -935,6 +936,21 @@ function App() {
                         navigate={navigate}
                         onError={fail}
                     />
+                ) : route.kind === "live-tv" ? (
+                    <LiveTelevision
+                        key={accountKey(account)}
+                        client={client}
+                        onError={fail}
+                        openRecording={(item) =>
+                            navigate({
+                                kind: "player",
+                                item,
+                                start:
+                                    (item.UserData?.PlaybackPositionTicks ??
+                                        0) / 10000,
+                            })
+                        }
+                    />
                 ) : route.kind === "detail" ? (
                     <Detail
                         key={accountKey(account) + ":" + route.id}
@@ -1065,7 +1081,7 @@ function App() {
                     {rootKinds.map((kind) => (
                         <React.Fragment key={kind}>
                             {kind === "settings" && verified && (
-                                <RailLibraries
+                                <RailLibraries onLiveTv={()=>navigate({kind:"live-tv"})}
                                     key={accountKey(account)}
                                     client={client}
                                     open={(id) =>
