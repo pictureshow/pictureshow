@@ -124,7 +124,13 @@ test("DVR reviews provider options, edits a refreshed rule, confirms cancellatio
     ).toBeVisible();
     await page.getByRole("button", { name: "Schedules", exact: true }).click();
     await page.getByRole("button", { name: "Edit recording options" }).click();
+    const save = page.getByRole("button", { name: "Save recording options" });
+    await expect(save).toBeDisabled();
+    await expect(
+        page.getByText("Applies these options to this series rule."),
+    ).toBeVisible();
     await page.getByLabel("Recording priority").fill("7");
+    await expect(save).toBeEnabled();
     rule!.ProviderExtension = { rev: 2 };
     await page.getByRole("button", { name: "Save recording options" }).click();
     await expect(

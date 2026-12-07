@@ -21,6 +21,10 @@ import {
 import "./live-dvr.css";
 import {
     recordingMetadata,
+    canConfirm,
+    reviewLabel,
+    reviewSummary,
+    effectiveChanges,
     scheduleStatus,
     schedulePriority,
     scheduleDays,
@@ -122,12 +126,16 @@ function RecordingOptions({
     schedule,
     series,
     busy,
+    existing = false,
+    canSubmit = true,
     onConfirm,
     label,
 }: {
     schedule: Schedule;
     series: boolean;
     busy: boolean;
+    existing?: boolean;
+    canSubmit?: boolean;
     onConfirm: (edits: Schedule) => void;
     label: string;
 }) {
@@ -136,11 +144,12 @@ function RecordingOptions({
     const keys = optionsFor(series),
         missing = keys.filter((k) => schedule[k] == null),
         current = { ...schedule, ...edits };
+    const changed = effectiveChanges(schedule, edits),
+        allowed = canConfirm(existing, changed, busy, canSubmit);
     const change = (key: string, value: unknown) =>
         setEdits((previous) => {
             const next = { ...previous };
-            if (JSON.stringify(value) === JSON.stringify(schedule[key]))
-                delete next[key];
+            if (!effectiveChanges(schedule, { [key]: value })) delete next[key];
             else next[key] = value;
             return next;
         });
@@ -149,7 +158,7 @@ function RecordingOptions({
             className="dvr-options"
             onSubmit={(e) => {
                 e.preventDefault();
-                if (busy) return;
+                if (!allowed) return;
                 try {
                     editSchedule(schedule, edits, series);
                     setError("");
@@ -159,7 +168,16 @@ function RecordingOptions({
                 }
             }}
         >
-            <p>{facts(schedule)}</p>
+            <h4>{reviewLabel(existing, changed)}</h4>
+            <p>
+                {reviewSummary(
+                    current,
+                    series,
+                    existing,
+                    matchMedia("(pointer:coarse)").matches,
+                )}
+            </p>
+            {(series || existing) && <p>{facts(schedule)}</p>}
             <fieldset disabled={busy}>
                 <legend>Recording options</legend>
                 {keys
@@ -272,7 +290,7 @@ function RecordingOptions({
                 </details>
             )}
             {error && <p role="alert">{error}</p>}
-            <button type="submit" aria-disabled={busy}>
+            <button type="submit" aria-disabled={!allowed}>
                 {busy ? "Saving…" : label}
             </button>
         </form>
@@ -282,8 +300,9 @@ function RecordingOptions({
 export function DvrProgramActions({
     api,
     program,
+    canSubmit,
     onSaved,
-}: Props & { program: Program }) {
+}: Props & { program: Program; canSubmit: boolean }) {
     const [review, setReview] = useState<{
             draft: Schedule;
             series: boolean;
@@ -299,7 +318,7 @@ export function DvrProgramActions({
         [program.Id, api],
     );
     async function open(series: boolean) {
-        if (reading || write.busy) return;
+        if (reading || write.busy || !canSubmit) return;
         const ticket = ++generation.current;
         setReading(true);
         write.setError("");
@@ -313,6 +332,7 @@ export function DvrProgramActions({
             if (generation.current === ticket) setReading(false);
         }
     }
+    if (!canSubmit && !review) return null;
     return (
         <section className="dvr-actions" aria-label="Schedule recording">
             {review ? (
@@ -332,6 +352,7 @@ export function DvrProgramActions({
                         Choose airing or series
                     </button>
                     <RecordingOptions
+                        canSubmit={canSubmit}
                         schedule={review.draft}
                         series={review.series}
                         busy={write.busy}
@@ -483,6 +504,7 @@ export function DvrScheduleActions({
                     <h3>{s.Name || "Scheduled recording"}</h3>
                     {panel === "edit" ? (
                         <RecordingOptions
+                            existing
                             schedule={s}
                             series={series}
                             busy={write.busy}

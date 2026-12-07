@@ -623,19 +623,23 @@ export function LiveTelevision({
                                     </button>
                                 )}
                             {policy.EnableLiveTvManagement ? (
-                                !isScheduled(program.TimerId) &&
-                                programTimeState(program.EndDate, now)
-                                    .creationAvailable &&
-                                guideActionAllowed(
-                                    guideAge,
-                                    ids,
-                                    program,
-                                    now,
-                                ) && (
+                                !isScheduled(program.TimerId) && (
                                     <DvrProgramActions
                                         api={api}
                                         program={program}
                                         onSaved={onDvrSaved}
+                                        canSubmit={
+                                            programTimeState(
+                                                program.EndDate,
+                                                now,
+                                            ).creationAvailable &&
+                                            guideActionAllowed(
+                                                guideAge,
+                                                ids,
+                                                program,
+                                                now,
+                                            )
+                                        }
                                     />
                                 )
                             ) : (

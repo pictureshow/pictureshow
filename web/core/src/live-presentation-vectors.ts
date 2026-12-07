@@ -10,6 +10,20 @@ const clockSettings = (i: Input) => ({
     hour24: i.twentyFour,
 });
 export const livePresentationVectors: Record<string, (i: Input) => unknown> = {
+    "schedule-effective-changes": (i) =>
+        live.effectiveChanges(i.fields, i.edits),
+    "schedule-confirm-guard": (i) =>
+        live.canConfirm(i.existing, i.changed, i.busy, i.canSubmit),
+    "schedule-review-label": (i) => live.reviewLabel(i.existing, i.changed),
+    "schedule-review-summary": (i) =>
+        live.reviewSummary(
+            i.fields,
+            i.series,
+            i.existing,
+            !!i.touch,
+            Date.parse("2026-11-13T12:00:00Z"),
+            { zone: "UTC", locale: "en-US", hour24: true },
+        ),
     "empty-state": (i) => {
         const value = liveEmpty({
             tab: i.tab ?? "Channels",

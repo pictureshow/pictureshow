@@ -446,3 +446,70 @@ export const nowEnabled = (
     enabled: boolean,
     atNow: boolean,
 ) => enabled && (keyboard || !atNow);
+
+export function effectiveChanges(schedule: Schedule, edits: Schedule) {
+    return Object.entries(edits).some(([key, value]) => {
+        const prior = schedule[key];
+        if (key === "Days" && Array.isArray(value) && Array.isArray(prior)) {
+            const a = new Set(prior),
+                b = new Set(value);
+            return a.size !== b.size || [...a].some((day) => !b.has(day));
+        }
+        return prior !== value;
+    });
+}
+export const canConfirm = (
+    existing: boolean,
+    changed: boolean,
+    busy: boolean,
+    canSubmit = true,
+) => canSubmit && !busy && (!existing || changed);
+export const reviewLabel = (existing: boolean, changed: boolean) =>
+    existing
+        ? changed
+            ? "Review changes"
+            : "Review schedule"
+        : "Review recording";
+export function reviewSummary(
+    s: Schedule,
+    series: boolean,
+    existing: boolean,
+    touch: boolean,
+    now = Date.now(),
+    settings: ClockSettings = {},
+) {
+    if (existing)
+        return (
+            "Applies these options to this " +
+            (series ? "series rule" : "recording schedule") +
+            "."
+        );
+    if (!series)
+        return touch
+            ? "Records this airing once."
+            : "Records " +
+                  (s.Name || "this airing") +
+                  " on " +
+                  (s.ChannelName || "this channel") +
+                  ", " +
+                  timeRange(s.StartDate, s.EndDate, now, settings) +
+                  ".";
+    const episodes =
+        s.RecordNewOnly === true
+            ? "new episodes"
+            : s.RecordNewOnly === false
+              ? "all episodes"
+              : "episodes";
+    const channels =
+        s.RecordAnyChannel === true
+            ? " on any channel"
+            : s.RecordAnyChannel === false
+              ? " on this channel"
+              : " using the options below";
+    return (
+        "Records " +
+        episodes +
+        channels +
+        ". Recordings you already have stay if you cancel."
+    );
+}
