@@ -72,6 +72,29 @@ class ServerHeadersVectorsTest {
                     val servers = json.decodeFromJsonElement<List<Server>>(input.getValue("rememberedServers"))
                     JsonArray(retainedServerHeaderOrigins(saved, servers).sorted().map(::JsonPrimitive))
                 }
+                "pending-origins" -> {
+                    val address = input.getValue("address").jsonPrimitive.content
+                    val fromDiscovery = input["fromDiscovery"]?.jsonPrimitive?.boolean ?: false
+                    JsonArray(pendingHeaderOrigins(address, fromDiscovery).sorted().map(::JsonPrimitive))
+                }
+                "sanitize-saved" -> {
+                    val stored = json.decodeFromJsonElement<List<CustomHeader>>(input.getValue("stored"))
+                    val sanitized = sanitizeSavedHeaders(stored)
+                    buildJsonObject {
+                        put(
+                            "sendable",
+                            JsonArray(
+                                sanitized.sendable.map {
+                                    buildJsonObject {
+                                        put("name", it.name)
+                                        put("value", it.value)
+                                    }
+                                }
+                            )
+                        )
+                        put("droppedAny", sanitized.droppedAny)
+                    }
+                }
                 else -> error("Unhandled operation $operation in $id")
             }
             assertEquals(case.getValue("expected"), actual, id)

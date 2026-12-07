@@ -14,11 +14,21 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
+import app.pictureshow.core.AccountStore
+import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.CustomHeader
+import app.pictureshow.core.JellyfinClient
+import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -28,6 +38,7 @@ import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
@@ -39,6 +50,12 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.androidx.compose.koinViewModel
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.core.module.dsl.viewModel
+import org.koin.core.parameter.parametersOf
+import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -236,5 +253,84 @@ class ServerHeadersTest {
         assertEquals(listOf(CustomHeader("CF-Access-Client-Secret", "top-secret-42")), added)
         // Value is cleared immediately and never displayed in plain text.
         compose.onNodeWithText("top-secret-42").assertDoesNotExist()
+    }
+
+    /** Verifies Koin's LoginViewModel and QuickConnectViewModel definitions bind encrypted staged headers to SavedState. */
+    @Test
+    fun koinSignInViewModelsBindEncryptedStagedHeadersToSavedState() {
+        val prefs = newDataStore()
+        val key = testKey()
+        val store = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+        val server = Server("s1", "Proxied", "https://proxied.example.com", "10.11.0")
+        store.stageForServer(server.url, listOf(CustomHeader("CF-Access-Client-Secret", "top-secret")))
+        val accounts = AccountStore(AccountPersistence(prefs, store))
+        val mockHttp = HttpClient(
+            MockEngine { request ->
+                respond(if (request.url.encodedPath.endsWith("Enabled")) "true" else "[]")
+            }
+        )
+        val service: JellyfinService = JellyfinClient(mockHttp, ClientIdentity("Test TV", "dev-1"))
+        stopKoin()
+        startKoin {
+            modules(
+                module {
+                    single { store }
+                    single { accounts }
+                    single { service }
+                    viewModel { (s: Server) -> LoginViewModel(s, get(), get(), get(), get()) }
+                    viewModel { (s: Server, saved: androidx.lifecycle.SavedStateHandle) ->
+                        QuickConnectViewModel(s, get(), get(), saved, get())
+                    }
+                }
+            )
+        }
+        try {
+            var loginEntry: androidx.navigation.NavBackStackEntry? = null
+            compose.setContent {
+                val nav = rememberNavController()
+                NavHost(navController = nav, startDestination = "login") {
+                    composable("login") { entry ->
+                        loginEntry = entry
+                        val loginVm: LoginViewModel = koinViewModel(parameters = { parametersOf(server) })
+                        assertEquals(server, loginVm.server)
+                        val quickVm: QuickConnectViewModel = koinViewModel(
+                            viewModelStoreOwner = entry,
+                            parameters = { parametersOf(server, entry.savedStateHandle) }
+                        )
+                        assertEquals(server, quickVm.server)
+                    }
+                }
+            }
+            compose.waitForIdle()
+            val entry = assertNotNull(loginEntry)
+            // Both ViewModels' Koin-injected SavedStateHandles save through entry.savedStateRegistry for process death.
+            val provider = assertNotNull(
+                entry.savedStateRegistry.getSavedStateProvider("androidx.lifecycle.internal.SavedStateHandlesProvider")
+            )
+            val bundle = provider.saveState()
+            val origins = mutableListOf<String>()
+            val sealed = mutableListOf<String>()
+            fun collect(b: android.os.Bundle) {
+                b.getString("auth.staged_origin")?.let(origins::add)
+                b.getString("auth.staged_headers")?.let(sealed::add)
+                b.keySet().forEach { k ->
+                    @Suppress("DEPRECATION")
+                    (b.get(k) as? android.os.Bundle)?.let(::collect)
+                }
+            }
+            collect(bundle)
+            assertEquals(
+                listOf("https://proxied.example.com", "https://proxied.example.com"),
+                origins,
+                "both LoginViewModel and QuickConnectViewModel must persist staged origin in SavedStateRegistry: $bundle"
+            )
+            assertEquals(2, sealed.size)
+            sealed.forEach { value ->
+                assertFalse(value.contains("top-secret"), "saved state bundle must never contain plaintext")
+            }
+        } finally {
+            mockHttp.close()
+            stopKoin()
+        }
     }
 }

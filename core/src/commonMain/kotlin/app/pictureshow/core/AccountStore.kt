@@ -12,6 +12,9 @@ interface TextPersistence {
     suspend fun read(): String?
 
     suspend fun write(value: String)
+
+    /** Writes a snapshot that just completed a viewer sign-in (may commit staged per-server state in the same edit). */
+    suspend fun writeSignIn(value: String) = write(value)
 }
 
 @Serializable
@@ -127,7 +130,7 @@ class AccountStore(private val persistence: TextPersistence) {
                 )
                 ).distinctBy { it.key to it.accessToken }
         )
-        persistence.write(json.encodeToString(next))
+        persistence.writeSignIn(json.encodeToString(next))
         mutableSnapshots.value = next
         previous
     }

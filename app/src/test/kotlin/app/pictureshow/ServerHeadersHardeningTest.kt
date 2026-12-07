@@ -6,9 +6,11 @@ package app.pictureshow
 import android.app.Application
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
+import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.CustomHeader
 import app.pictureshow.core.DiscoveredServer
@@ -16,7 +18,9 @@ import app.pictureshow.core.JellyfinClient
 import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
 import app.pictureshow.core.User
+import app.pictureshow.core.pendingHeaderOrigins
 import java.io.File
+import java.security.ProviderException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -258,7 +262,7 @@ class ServerHeadersHardeningTest {
         assertEquals(headers, store.headersFor("https://proxied.example.com/Users/AuthenticateByName"))
 
         // Signing in remembers the server: the headers are written in that same transaction.
-        persistence.write(
+        persistence.writeSignIn(
             accountJson.encodeToString(
                 AccountSnapshot(
                     accounts = listOf(Account(other, User("u0", "Other"), "t0"), Account(newServer, User("u1", "Viewer"), "t1")),
@@ -294,5 +298,301 @@ class ServerHeadersHardeningTest {
         store.addHeader(origin, CustomHeader("CF-Access-Client-Secret", "csec-100"))
         assertEquals(emptySet(), store.needsReentry.value)
         assertEquals(listOf(CustomHeader("CF-Access-Client-Secret", "csec-100")), store.headersFor("$origin/Items"))
+    }
+
+    /** F3b finding 1: tapping a LAN-discovered http:// server must never receive draft secrets. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun discoveredServerNeverReceivesDraftHeadersOverHttp() {
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        Dispatchers.setMain(main)
+        val server = MockWebServer()
+        server.start()
+        val viewModels = ViewModelStore()
+        try {
+            val discoveredUrl = "http://${server.hostName}:${server.port}"
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"ProductName":"Jellyfin Server","Id":"lan1","ServerName":"LAN","Version":"10.11.0"}"""
+                )
+            )
+            val store = ServerHeadersStore(newDataStore(), ServerHeadersCipher { testKey() })
+            val service = JellyfinClient(createApiHttpClient(store), ClientIdentity("Test TV", "dev-1"))
+            val discovered = DiscoveredServer(discoveredUrl, "lan1", "LAN")
+            val discovery = object : ServerDiscovery {
+                override suspend fun discover(): List<DiscoveredServer> = listOf(discovered)
+            }
+            val vm = ServerViewModel(service, discovery, store)
+            viewModels.put("server", vm)
+            vm.scan()
+            val scanDeadline = System.currentTimeMillis() + 5_000
+            while (vm.state.value.discovered.isEmpty() && System.currentTimeMillis() < scanDeadline) Thread.sleep(20)
+            assertEquals(listOf(discovered), vm.state.value.discovered)
+
+            vm.address("media.example.com")
+            vm.addDraftHeader(CustomHeader("CF-Access-Client-Id", "cid-42"))
+            vm.addDraftHeader(CustomHeader("CF-Access-Client-Secret", "csec-99"))
+            // Tapping the discovered server sends its http:// address to connect().
+            vm.connect(discovered.address)
+
+            val deadline = System.currentTimeMillis() + 10_000
+            while (vm.state.value.connected == null && vm.state.value.error == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+            }
+            assertEquals("lan1", vm.state.value.connected?.id)
+            val probe = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertNull(probe.getHeader("CF-Access-Client-Id"), "discovered server must not receive draft headers")
+            assertNull(probe.getHeader("CF-Access-Client-Secret"), "discovered server must not receive draft headers")
+            assertTrue(store.headersFor("$discoveredUrl/Users/Public").isEmpty())
+            assertTrue(pendingHeaderOrigins(discoveredUrl, fromDiscovery = true).isEmpty())
+        } finally {
+            viewModels.clear()
+            server.shutdown()
+            Dispatchers.resetMain()
+            main.close()
+        }
+    }
+
+    /**
+     * F3b finding 2: abandoned sign-in clears staged headers, non-sign-in account writes never commit them,
+     * a new Connect replaces the stage, and Manage profiles edits override staged headers.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun abandonedSignInAndNonSignInWritesDoNotOverwriteSavedHeadersAndManageEditsWin() {
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        Dispatchers.setMain(main)
+        val viewModels = ViewModelStore()
+        try {
+            runBlocking {
+                val prefs = newDataStore()
+                val key = testKey()
+                val store = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+                val persistence = AccountPersistence(prefs, store)
+                val accounts = AccountStore(persistence)
+                val server = Server("s1", "Proxied", "https://proxied.example.com", "10.11.0")
+                val original = listOf(
+                    CustomHeader("CF-Access-Client-Id", "old-id"),
+                    CustomHeader("CF-Access-Client-Secret", "old-sec")
+                )
+                store.saveForServer(server.url, original)
+                accounts.remember(Account(server, User("u1", "Viewer"), "tok-1"))
+
+                // Stage a draft for the already-remembered server, then run an unrelated AccountStore write.
+                val draft = listOf(CustomHeader("X-Draft", "1"))
+                store.stageForServer(server.url, draft)
+                accounts.recordSearch(Account(server, User("u1", "Viewer"), "tok-1").key, "matrix")
+                val reloadedAfterSearch = ServerHeadersStore(prefs, ServerHeadersCipher { key }).apply { load() }
+                assertEquals(original, reloadedAfterSearch.headersFor("https://proxied.example.com/Items"))
+
+                // Manage profiles edit must clear and override the staged entry immediately.
+                store.addHeader(server.url, CustomHeader("CF-Access-Client-Secret", "rotated-sec"))
+                assertEquals(
+                    listOf(
+                        CustomHeader("CF-Access-Client-Id", "old-id"),
+                        CustomHeader("CF-Access-Client-Secret", "rotated-sec")
+                    ),
+                    store.headersFor("https://proxied.example.com/Items")
+                )
+
+                // Re-stage, enter Login, then abandon Login (ViewModel cleared): staged entry must vanish.
+                store.stageForServer(server.url, draft)
+                assertEquals(draft, store.headersFor("https://proxied.example.com/Items"))
+                val service = JellyfinClient(createApiHttpClient(store), ClientIdentity("Test TV", "dev-1"))
+                val loginVm = LoginViewModel(server, service, accounts, store, SavedStateHandle())
+                viewModels.put("login", loginVm)
+                viewModels.clear()
+                assertEquals(
+                    listOf(
+                        CustomHeader("CF-Access-Client-Id", "old-id"),
+                        CustomHeader("CF-Access-Client-Secret", "rotated-sec")
+                    ),
+                    store.headersFor("https://proxied.example.com/Items")
+                )
+
+                // A new headerless Connect clears any stale stage from an earlier Connect.
+                val other = Server("s2", "New", "https://new.example.com", "10.11.0")
+                store.stageForServer(other.url, listOf(CustomHeader("CF-Access-Client-Secret", "stale")))
+                val serverVm = ServerViewModel(
+                    service,
+                    object : ServerDiscovery {
+                        override suspend fun discover(): List<DiscoveredServer> = emptyList()
+                    },
+                    store
+                )
+                viewModels.put("server", serverVm)
+                serverVm.connect("not a valid address")
+                assertTrue(store.headersFor("https://new.example.com/Items").isEmpty())
+            }
+        } finally {
+            viewModels.clear()
+            Dispatchers.resetMain()
+            main.close()
+        }
+    }
+
+    /** F3b finding 3: needsReentry persists across restarts; transient keystore errors never delete ciphertext. */
+    @Test
+    fun needsReentryPersistsAcrossRestartsAndTransientKeystoreErrorKeepsCiphertext() = runBlocking {
+        val prefs = newDataStore()
+        val key1 = testKey()
+        val origin = "https://proxied.example.com"
+        val headers = listOf(CustomHeader("CF-Access-Client-Secret", "csec-99"))
+        ServerHeadersStore(prefs, ServerHeadersCipher { key1 }).saveForServer(origin, headers)
+
+        // 1. Transient keystore error (ProviderException) must NOT delete ciphertext or mark needsReentry.
+        val broken = ServerHeadersStore(prefs, ServerHeadersCipher { throw ProviderException("keystore unavailable") })
+        broken.load()
+        assertTrue(broken.needsReentry.value.isEmpty())
+        assertTrue(prefs.data.first()[SERVER_HEADERS_PREF]?.contains("CF-Access-Client-Secret") == true)
+
+        // Once keystore recovers, original headers decrypt normally.
+        val recovered = ServerHeadersStore(prefs, ServerHeadersCipher { key1 })
+        recovered.load()
+        assertEquals(headers, recovered.headersFor("$origin/Items"))
+        assertTrue(recovered.needsReentry.value.isEmpty())
+
+        // 2. Permanent key loss (different key -> AEADBadTagException) deletes entry and persists needsReentry.
+        val key2 = testKey()
+        val launch1 = ServerHeadersStore(prefs, ServerHeadersCipher { key2 })
+        launch1.load()
+        assertEquals(setOf(origin), launch1.needsReentry.value)
+        assertNull(launch1.headerNames.first()[origin])
+
+        // App restarts before viewer re-enters headers: needsReentry must still report the origin.
+        val launch2 = ServerHeadersStore(prefs, ServerHeadersCipher { key2 })
+        launch2.load()
+        assertEquals(setOf(origin), launch2.needsReentry.value)
+        assertNull(launch2.headerNames.first()[origin])
+
+        // Re-entering clears needsReentry both in memory and across the next restart.
+        launch2.addHeader(origin, CustomHeader("CF-Access-Client-Secret", "csec-100"))
+        assertEquals(emptySet(), launch2.needsReentry.value)
+        val launch3 = ServerHeadersStore(prefs, ServerHeadersCipher { key2 })
+        launch3.load()
+        assertEquals(emptySet(), launch3.needsReentry.value)
+        assertEquals(listOf(CustomHeader("CF-Access-Client-Secret", "csec-100")), launch3.headersFor("$origin/Items"))
+    }
+
+    /** F3b finding 4: legacy non-ASCII saved value is dropped from both transport and headerNames, and flagged. */
+    @Test
+    fun legacyUnsendableHeaderUpdatesSavedNamesAndPersistsReentry() = runBlocking {
+        val prefs = newDataStore()
+        val key = testKey()
+        val origin = "https://proxied.example.com"
+        writeLegacy(
+            prefs,
+            ServerHeadersCipher { key },
+            origin,
+            listOf(
+                CustomHeader("CF-Access-Client-Id", "cid-42"),
+                CustomHeader("CF-Access-Client-Secret", "csec\u00a099")
+            )
+        )
+
+        val store = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+        store.load()
+        assertEquals(listOf(CustomHeader("CF-Access-Client-Id", "cid-42")), store.headersFor("$origin/Items"))
+        assertEquals(listOf("CF-Access-Client-Id"), store.headerNames.first()[origin])
+        assertEquals(setOf(origin), store.needsReentry.value)
+
+        // Agreement persists across restart.
+        val restarted = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+        restarted.load()
+        assertEquals(listOf("CF-Access-Client-Id"), restarted.headerNames.first()[origin])
+        assertEquals(setOf(origin), restarted.needsReentry.value)
+    }
+
+    /** F3b finding 6: staged headers survive process death during Login/Quick Connect encrypted in SavedStateHandle. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun stagedHeadersSurviveProcessDeathDuringSignInEncryptedInSavedState() {
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        Dispatchers.setMain(main)
+        val server = MockWebServer()
+        server.start()
+        val vmStore1 = ViewModelStore()
+        val vmStore2 = ViewModelStore()
+        try {
+            val origin = "http://${server.hostName}:${server.port}"
+            val jellyfinServer = Server("srv1", "Proxied", origin, "10.11.0")
+            val prefs = newDataStore()
+            val key = testKey()
+            val headers = listOf(
+                CustomHeader("CF-Access-Client-Id", "cid-42"),
+                CustomHeader("CF-Access-Client-Secret", "csec-99")
+            )
+
+            // Process 1: Connect stages headers, LoginViewModel binds them encrypted into SavedStateHandle.
+            val store1 = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+            val accounts1 = AccountStore(AccountPersistence(prefs, store1))
+            val service1 = JellyfinClient(createApiHttpClient(store1), ClientIdentity("Test TV", "dev-1"))
+            store1.stageForServer(origin, headers)
+            val savedState1 = SavedStateHandle()
+            server.enqueue(MockResponse().setBody("[]")) // publicUsers
+            server.enqueue(MockResponse().setBody("true")) // quickConnectEnabled
+            val loginVm1 = LoginViewModel(jellyfinServer, service1, accounts1, store1, savedState1)
+            vmStore1.put("login", loginVm1)
+
+            // Wait for initial login requests so MockWebServer queue is clean.
+            assertEquals("cid-42", server.takeRequest(2, TimeUnit.SECONDS)!!.getHeader("CF-Access-Client-Id"))
+            assertEquals("csec-99", server.takeRequest(2, TimeUnit.SECONDS)!!.getHeader("CF-Access-Client-Secret"))
+
+            // SavedStateHandle holds ciphertext only, never plaintext secrets.
+            val dumped = savedState1.keys().associateWith { savedState1.get<Any?>(it) }
+            assertTrue(dumped.isNotEmpty())
+            dumped.values.forEach { value ->
+                val text = value?.toString().orEmpty()
+                assertFalse(text.contains("cid-42"), "SavedStateHandle must never contain plaintext")
+                assertFalse(text.contains("csec-99"), "SavedStateHandle must never contain plaintext")
+            }
+
+            // Simulate OS process death (onCleared is NOT called; a fresh process restores SavedStateHandle).
+            val restoredSavedState = SavedStateHandle(dumped)
+            val store2 = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+            val accounts2 = AccountStore(AccountPersistence(prefs, store2))
+            val service2 = JellyfinClient(createApiHttpClient(store2), ClientIdentity("Test TV", "dev-1"))
+            // Fresh store starts with nothing staged until QuickConnectViewModel restores from SavedStateHandle.
+            assertTrue(store2.headersFor("$origin/QuickConnect/Enabled").isEmpty())
+
+            server.enqueue(MockResponse().setBody("true")) // QuickConnect/Enabled
+            server.enqueue(MockResponse().setBody("""{"Code":"123456","Secret":"qc-sec","Authenticated":false}""")) // Initiate
+            server.enqueue(MockResponse().setBody("""{"Code":"123456","Secret":"qc-sec","Authenticated":true}""")) // Connect
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"ServerId":"srv1","AccessToken":"tok-qc","User":{"Id":"u1","Name":"Viewer"}}"""
+                )
+            ) // AuthenticateWithQuickConnect
+
+            val quickVm = QuickConnectViewModel(jellyfinServer, service2, accounts2, restoredSavedState, store2)
+            vmStore2.put("quick", quickVm)
+            quickVm.start()
+
+            val deadline = System.currentTimeMillis() + 10_000
+            while (!quickVm.state.value.signedIn && quickVm.state.value.error == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25)
+            }
+            assertTrue(quickVm.state.value.signedIn, "Quick Connect should complete after process death: ${quickVm.state.value}")
+
+            val qcRequests = generateSequence { server.takeRequest(200, TimeUnit.MILLISECONDS) }.toList()
+            assertTrue(qcRequests.size >= 4, "expected Quick Connect requests, got ${qcRequests.map { it.path }}")
+            qcRequests.forEach { req ->
+                assertEquals("cid-42", req.getHeader("CF-Access-Client-Id"), "header missing on ${req.path}")
+                assertEquals("csec-99", req.getHeader("CF-Access-Client-Secret"), "header missing on ${req.path}")
+            }
+
+            // Headers are now persisted encrypted with the account and cleared from SavedStateHandle.
+            assertNull(restoredSavedState.get<String>("auth.staged_headers"))
+            runBlocking {
+                val store3 = ServerHeadersStore(prefs, ServerHeadersCipher { key })
+                store3.load()
+                assertEquals(headers, store3.headersFor("$origin/Items"))
+            }
+        } finally {
+            vmStore2.clear()
+            server.shutdown()
+            Dispatchers.resetMain()
+            main.close()
+        }
     }
 }
