@@ -132,3 +132,28 @@ fun resumeTrickplayTarget(item: MediaItem, preferredWidth: Int = 320): ResumeTri
     val tile = trickplayTile(info, positionMs) ?: return null
     return ResumeTrickplayTarget(sourceId, tile, positionMs)
 }
+
+/**
+ * BROWSE-09: the art a playlist without a picture of its own is drawn from: the poster art of its first entries, the
+ * first four distinct pictures (five episodes of one show give one tile, not five copies). One picture fills the
+ * tile, two or three split it, four make a 2x2 grid; none leaves the neutral surface. A playlist with its own Primary
+ * image never asks (its own art wins). Executed by `browse-cards.json` (`playlist-collage`).
+ */
+fun playlistCollage(children: List<MediaItem>): List<ImageRef> =
+    children.asSequence().mapNotNull(::collageArt).distinct().take(PLAYLIST_COLLAGE_TILES).toList()
+
+/** An entry's poster for a collage tile: an episode shows its show's poster (its own art is a wide still). */
+private fun collageArt(item: MediaItem): ImageRef? {
+    val series = item.seriesId
+    val seriesTag = item.seriesPrimaryImageTag?.takeIf(String::isNotBlank)
+    if (item.type == "Episode" && series != null && seriesTag != null) return ImageRef(series, "Primary", seriesTag)
+    return cardImage(item, wide = false)
+}
+
+/** Whether [item] is a playlist whose card should be composed from its entries ([playlistCollage]). */
+fun playlistNeedsCollage(item: MediaItem): Boolean = item.type == "Playlist" && cardImage(item, wide = false) == null
+
+const val PLAYLIST_COLLAGE_TILES = 4
+
+/** How many entries to read for a collage: enough to find four distinct pictures in a playlist of one show's episodes. */
+const val PLAYLIST_COLLAGE_READ = 24

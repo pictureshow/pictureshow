@@ -3456,9 +3456,7 @@ fun CatalogDetail(
                                 chapters.associate { it.chapterItemId() to it.start }
                             } else if (section == "people") {
                                 cast.mapNotNull { person ->
-                                    val role = person.role?.takeIf(String::isNotBlank)
-                                        ?: person.type?.takeIf(String::isNotBlank)?.let(::personKindLabel)
-                                    role?.let { person.id to it }
+                                    app.pictureshow.core.personCredit(person)?.let { person.id to it }
                                 }.toMap()
                             } else {
                                 discoveryRow?.entries?.mapNotNull { entry -> entry.subtitle?.let { entry.card.id to it } }?.toMap()
@@ -4914,10 +4912,18 @@ internal fun CatalogArtwork(
             label = "artwork"
         )
         val isLabelTile = item.type in PURE_LABEL_TILE_TYPES
+        // BROWSE-09: a playlist with no picture of its own shows its first entries' art (Plex's 2x2), over the neutral
+        // surface while they load.
+        val collage = if (artworkUrl == null && showPlaceholder && app.pictureshow.core.playlistNeedsCollage(item)) {
+            rememberPlaylistCollage(item, account)
+        } else {
+            emptyList()
+        }
         // The placeholder stays under the art until the fade has finished: removing it as the load lands showed the card's
         // own grey for the length of the fade (BlurHash, grey, art on the rc42 projector, leg 190).
         if (showPlaceholder && (shown < 1f || isLabelTile)) ArtPlaceholder(item, ref, Modifier.matchParentSize())
-        if (!loaded && showPlaceholder && placeholderName && !blurred && !isLabelTile) {
+        if (collage.isNotEmpty()) PlaylistCollage(collage, account, pixels, Modifier.matchParentSize())
+        if (!loaded && showPlaceholder && placeholderName && !blurred && !isLabelTile && collage.isEmpty()) {
             // View 06 / CAT-02a: missing or loading art shows a plain icon placeholder, never the name repeated.
             val iconSize = (maxWidth * 0.34f).coerceIn(24.dp, 52.dp)
             Icon(

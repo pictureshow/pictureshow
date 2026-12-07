@@ -70,6 +70,20 @@ fun chapterArtSource(title: MediaItem, chapterIndex: Int): ChapterArtSource {
 }
 
 /**
+ * The line under a person's name in Cast & crew: their role (character or job), else their kind of credit in words
+ * ("Guest star", "Director"), else nothing. A blank value or the server's placeholder "Unknown" counts as no value, so
+ * a credit with nothing known shows the name alone. Executed by `detail-family.json` (`person-credit`).
+ */
+fun personCredit(person: MediaPerson): String? {
+    fun known(value: String?) = value?.trim()?.takeIf { it.isNotEmpty() && !it.equals("Unknown", ignoreCase = true) }
+    return known(person.role) ?: known(person.type)?.let(::personKindWords)
+}
+
+/** A Jellyfin person type in words: "GuestStar" -> "Guest star". */
+fun personKindWords(type: String): String =
+    type.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar(Char::uppercaseChar)
+
+/**
  * CAT-33: true when no chapter of [title] has a picture of its own or a trickplay frame, so the Chapters row shows
  * compact time pills instead of identical fallback tiles. Executed by `detail-family.json` (`chapter-row-times-only`).
  */

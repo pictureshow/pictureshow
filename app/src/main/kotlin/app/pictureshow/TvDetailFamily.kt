@@ -257,8 +257,7 @@ internal fun BoxScope.TrailerPlayMark() {
 }
 
 /** A credit's kind as words, for a person with no role: "GuestStar" reads "Guest star". */
-internal fun personKindLabel(type: String): String =
-    type.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar(Char::uppercaseChar)
+internal fun personKindLabel(type: String): String = app.pictureshow.core.personKindWords(type)
 
 internal fun initials(name: String): String {
     val words = name.split(' ').filter(String::isNotBlank).take(2)
