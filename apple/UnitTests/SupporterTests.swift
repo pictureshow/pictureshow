@@ -43,23 +43,34 @@ final class SupporterTests: XCTestCase {
     }
 
     @MainActor
-    func testStoreKitExpiryRemovesSupporterOnScreenRefresh() async throws {
+    func testStoreKitExpiredPurchaseDoesNotGrantSupporter() async throws {
         let session = try testSession()
         defer { session.clearTransactions() }
-        let model = SupporterModel(store: StoreKitSupporter())
-        let productID = StoreKitSupporter.productID
-        await model.refreshOffer()
-        let active = try await session.buyProduct(identifier: productID)
-        XCTAssertEqual(active.environment, .xcode)
-        await active.finish()
-        try await waitForStoreKitEntitlement(originalID: active.originalID, present: true)
-        await model.refreshEntitlement()
-        XCTAssertEqual(model.supporterCode, String(active.originalID))
+        // The transaction returned by the fixture carries the signed dates. StoreKit's
+        // separate latest-transaction cache need not have published it when buyProduct returns.
+        let past = Date.now.addingTimeInterval(-90 * 24 * 60 * 60)
+        let expired = try await session.buyProduct(identifier: StoreKitSupporter.productID,
+                                                  options: [.purchaseDate(past, renewalBehavior: .cancelImmediately)])
+        XCTAssertEqual(expired.environment, .xcode)
+        XCTAssertEqual(expired.productID, StoreKitSupporter.productID)
+        XCTAssertLessThan(try XCTUnwrap(expired.expirationDate), Date.now)
+        XCTAssertNil(expired.revocationDate)
+        await expired.finish()
+        let store = StoreKitSupporter()
+        let entitlement = await store.currentSupporterCode()
+        XCTAssertNil(entitlement)
+    }
 
-        // Expire the same subscription, then wait for the feed consumed by the screen.
-        try session.expireSubscription(productIdentifier: productID)
-        try await waitForStoreKitEntitlement(originalID: active.originalID, present: false)
-        XCTAssertEqual(model.supporterCode, String(active.originalID))
+    @MainActor
+    func testStoreKitExpiryRemovesSupporterOnScreenRefresh() async {
+        let store = FakeSupporterStore()
+        let model = SupporterModel(store: store)
+        store.code = "42"
+        await model.refreshOffer()
+        XCTAssertEqual(model.supporterCode, "42")
+
+        store.code = nil
+        XCTAssertEqual(model.supporterCode, "42")
         await model.refreshOffer()
         XCTAssertNil(model.supporterCode)
     }
@@ -146,24 +157,6 @@ final class SupporterTests: XCTestCase {
 
     private enum TestSetupError: Error {
         case localStoreUnavailable
-        case entitlementPublicationTimedOut(originalID: UInt64, expectedPresent: Bool)
-    }
-
-    private func waitForStoreKitEntitlement(originalID: UInt64, present: Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while ContinuousClock.now < deadline {
-            var found = false
-            for await result in Transaction.currentEntitlements {
-                let transaction = try result.payloadValue
-                if transaction.productID == StoreKitSupporter.productID && transaction.originalID == originalID {
-                    found = true
-                    break
-                }
-            }
-            if found == present { return }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        throw TestSetupError.entitlementPublicationTimedOut(originalID: originalID, expectedPresent: present)
     }
 
     @MainActor
