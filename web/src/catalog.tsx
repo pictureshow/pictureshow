@@ -1761,6 +1761,8 @@ export function Detail({
         primary =
             (finished && !isContainer ? "▶ " : "") +
             primaryLabel(shown, target, !!finished),
+        remainingTime =
+            ready && target && !isContainer ? timeLeft(target) : undefined,
         headerItem = shown.Type === "Season" && target ? target : shown,
         facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
         credits = creditsChoices(shown.People ?? [])[0],
@@ -1941,7 +1943,17 @@ export function Detail({
                                         ref={primaryRef}
                                         className="primary"
                                         data-focus="play"
-                                        aria-label={queuedActionName("play")}
+                                        aria-label={
+                                            queuedActionName("play") ??
+                                            (remainingTime
+                                                ? primary
+                                                : undefined)
+                                        }
+                                        aria-describedby={
+                                            remainingTime
+                                                ? "detail-primary-time-left"
+                                                : undefined
+                                        }
                                         data-autofocus
                                         {...slotState(!target && !loading)}
                                         disabled={!target && !loading}
@@ -1950,13 +1962,11 @@ export function Detail({
                                         {ready ? (
                                             <>
                                                 {primary}
-                                                {target &&
-                                                    timeLeft(target) &&
-                                                    !isContainer && (
-                                                        <small>
-                                                            {timeLeft(target)}
-                                                        </small>
-                                                    )}
+                                                {remainingTime && (
+                                                    <small id="detail-primary-time-left">
+                                                        {remainingTime}
+                                                    </small>
+                                                )}
                                                 {target &&
                                                     (target.UserData
                                                         ?.PlaybackPositionTicks ??
