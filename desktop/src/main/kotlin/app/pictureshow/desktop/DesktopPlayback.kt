@@ -423,13 +423,21 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if (Platform.isLinux() || stopped.get() || !viewportReady.get()) return null
         val dimensions=mpv?.get("osd-dimensions")?.let { Json.parseToJsonElement(it) } ?: return null
         val (top,bottom)=viewportMargins.get()
-        val submitted = nativeReceipt()?.let { Json.parseToJsonElement(it).jsonObject["submittedFrames"] }
+        val surface = nativeReceipt()?.let { Json.parseToJsonElement(it).jsonObject }
         return buildJsonObject {
             put("topRatio", top)
             put("bottomRatio", bottom)
             put("dimensions", dimensions)
-            put("submittedFrames", submitted ?: JsonNull)
+            for (key in listOf("submittedFrames", "polls", "updateFrames", "lastPresentHRESULT", "occludedPresentCount")) {
+                surface?.get(key)?.let { put(key, it) }
+            }
             val player = mpv ?: return@buildJsonObject
+            player.get("demuxer-cache-state")?.let { raw ->
+                val cache = Json.parseToJsonElement(raw).jsonObject
+                for (key in listOf("reader-pts", "underrun", "idle", "eof", "cache-duration")) {
+                    cache[key]?.let { put(key, it) }
+                }
+            }
             for (property in listOf("time-pos", "audio-pts", "pause", "paused-for-cache", "eof-reached", "seekable", "seeking", "aid")) {
                 player.get(property)?.let { put(property, it) }
             }

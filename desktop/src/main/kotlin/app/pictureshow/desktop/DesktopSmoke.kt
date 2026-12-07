@@ -489,11 +489,15 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         click("audio:${audio.index}")
         waitFor("audio choice") { c.state.value.playback?.audioIndex == audio.index }
         val nativeAudioId = c.state.value.playback!!.audioTracks.filterNot { it.isExternal }.indexOf(audio) + 1
-        waitFor("native audio selection") { trackReceipt("audio-selection")?.audioId == nativeAudioId }
-        val switchedAt = requireNotNull(c.nativeTrackSelection()?.positionSeconds)
+        var switchedAt: Double? = null
+        waitFor("native audio selection") {
+            switchedAt = trackReceipt("audio-selection")?.takeIf { it.audioId == nativeAudioId }?.positionSeconds
+            switchedAt != null
+        }
+        val selectedPosition = requireNotNull(switchedAt)
         waitFor("playing on the selected audio track") {
             val playing = c.nativeTrackSelection()
-            playing?.audioId == nativeAudioId && (playing.positionSeconds ?: 0.0) > switchedAt + 0.25
+            playing?.audioId == nativeAudioId && (playing.positionSeconds ?: 0.0) > selectedPosition + 0.25
         }
         checks["audio"] = true
         screenshot("07-audio-selected")
