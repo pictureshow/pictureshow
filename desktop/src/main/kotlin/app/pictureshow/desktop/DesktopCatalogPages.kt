@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.delay
 import androidx.compose.ui.*
@@ -46,15 +49,33 @@ import app.pictureshow.core.playback.*
 import app.pictureshow.ui.*
 import java.util.concurrent.ConcurrentHashMap
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun HomePage(state: DesktopState, c: DesktopController) {
     val account = state.account ?: return
     val listState = rememberLazyListState()
     val heading = remember { CatalogHeadingTarget() }
+    val frames = remember(account) { c.homeFrames(account) }
+    var rowKey by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
+    var cardId by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
+    val row = state.homeRows.firstOrNull { it.key == rowKey && it.items.any { item -> item.id == cardId } }
+        ?: state.homeRows.firstOrNull { it.items.isNotEmpty() && !it.library }
+    val card = row?.items?.firstOrNull { it.id == cardId } ?: row?.items?.firstOrNull()
+    val hero = card?.let { row?.heroItems?.get(it.id) ?: it }
+    LaunchedEffect(account.key, listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }
+            .collect { c.homeViewport(account.key, it) }
+    }
+    DisposableEffect(account.key) { onDispose { c.homeViewport(account.key, emptySet()) } }
     Box(Modifier.fillMaxSize()) {
     CatalogTabScope(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp).catalogPage().probe("home"), state = listState, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        item { HomeHeadingRow(state, c, Modifier.catalogHeadingTarget(heading).probe("home-heading")) }
+        item(key = "home-header") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeHeadingRow(state, c, Modifier.catalogHeadingTarget(heading).probe("home-heading"))
+                if (hero != null) DesktopHomeHero(account, hero)
+            }
+        }
         if (!state.busy && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::home) }
         val rows = state.homeRows
         items(rows, key = { it.key }) { row ->
@@ -63,7 +84,18 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                 CatalogLane(row.key, row.items.firstOrNull()?.id, up = heading.takeIf { row.key == rows.first().key }, modifier = Modifier.testTag("row:${row.key}")) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(row.items, key = { it.id }) { item ->
-                        CatalogCard(item, account, row.wide || row.library, { c.open(item) }, Modifier.width(if(row.wide || row.library) 232.dp else 156.dp).catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"), announcement = catalogAnnouncement(item), tag = "card:${row.key}:${item.id}", subtitle = homeSubtitle(row, item))
+                        fun select() { rowKey = row.key; cardId = item.id }
+                        val wide = row.wide || row.library
+                        val frame = if (row.key in setOf("watching", "resume") && !artworkWithheld(item)) resumeTrickplayTarget(item) else null
+                        CatalogCard(item, account, wide, { select(); c.open(item) },
+                            Modifier.width(if (wide) 232.dp else 156.dp)
+                                .onPointerEvent(PointerEventType.Enter) { select() }
+                                .onFocusChanged { if (it.isFocused) select() }
+                                .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
+                            announcement = catalogAnnouncement(item), tag = "card:${row.key}:${item.id}",
+                            subtitle = homeSubtitle(row, item),
+                            artwork = frame?.let { target -> { modifier -> DesktopResumeArt(frames, account, item, target, wide, modifier) } })
+
                     }
                 }
                 }

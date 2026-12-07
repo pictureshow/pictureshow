@@ -68,7 +68,8 @@ fun CatalogCard(
     /** Replaces the default line under the title, e.g. Home's "Show · Library · Next · S1 E2" (HOME-12, HOME-13). */
     subtitle: String? = null,
     /** Art from outside the server (a Seerr title's TMDB poster), loaded without any server credentials. */
-    artworkUrl: String? = null
+    artworkUrl: String? = null,
+    artwork: (@Composable (Modifier) -> Unit)? = null
 ) {
     Card(
         onClick = onClick,
@@ -78,18 +79,13 @@ fun CatalogCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         val poster = catalogCardIsPoster(item, wide)
-        CatalogArtwork(
-            item,
-            account,
-            wide,
-            // An episode or photo in a poster grid keeps its own shape; everything else takes the grid's one height.
-            if (artHeight != null && (poster || wide)) {
-                Modifier.fillMaxWidth().height(artHeight)
-            } else {
-                Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
-            },
-            artworkUrl = artworkUrl
-        )
+        val artModifier = if (artHeight != null && (poster || wide)) {
+            Modifier.fillMaxWidth().height(artHeight)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
+        }
+        if (artwork == null) CatalogArtwork(item, account, wide, artModifier, artworkUrl = artworkUrl)
+        else artwork(artModifier)
         // Always 4 dp tall, so progress on one card doesn't step it out of its row.
         Box(Modifier.fillMaxWidth().height(4.dp)) {
             if (showProgress) CatalogResumeBar(item, artworkProgress)

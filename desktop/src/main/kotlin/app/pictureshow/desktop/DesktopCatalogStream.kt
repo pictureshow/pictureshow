@@ -19,6 +19,9 @@ data class DesktopCatalogState(
     val saving: Boolean = false,
     /** Every row Home could show before customization (empty ones omitted), for the editor and its pin labels. */
     val availableRows: List<HomeRow> = emptyList(),
+    val homeOwner: String? = null,
+    val watchingEvidence: HomeWatchingEvidence = HomeWatchingEvidence(),
+    val pendingWatching: HomeRow? = null,
     /** The viewer's libraries in server order, independent of the customizable Libraries row (HOME-08). */
     val libraries: List<MediaItem> = emptyList(),
     /** HOME-09: the line above Home when the server is out of reach and the page keeps what it showed. */
@@ -60,6 +63,7 @@ internal class DesktopCatalogSession(val preferences: HomePreferencesStore) {
     @Volatile var landingAppliedFor: String? = null
     /** BROWSE-01: filters remembered per viewer and library for this app session. */
     val filters = ConcurrentHashMap<String, LibraryFilters>()
+    @Volatile var homeVisible: Pair<String, Set<String>>? = null
     @Volatile var sideJob: Job? = null
     @Volatile var railJob: Job? = null
     @Volatile var pickerJob: Job? = null
@@ -103,20 +107,45 @@ private fun HomeRow.mixesLibraries() = !library
 
 internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope {
     val a = mutable.value.account ?: return@coroutineScope
-    publish(g) { it.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME) }
+    publish(g) { s ->
+        if (s.catalog.homeOwner == a.key) s.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME)
+        else s.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME, homeRows = emptyList(),
+            catalog = s.catalog.copy(homeOwner = a.key, availableRows = emptyList(), libraries = emptyList(),
+                preferences = null, watchingEvidence = HomeWatchingEvidence(), pendingWatching = null))
+    }
     val prefsRead = async { catalogSession.preferences.read(a) }
     val configuration = async { (client.configuration(a) as? ClientResult.Success)?.value?.fields }
     val viewsRead = async { client.views(a) }
     val resumeRead = async { client.resume(a) }
     val nextRead = async { client.nextUp(a) }
-    val views = viewsRead.await()
-    val libraries = (views as? ClientResult.Success)?.value?.items.orEmpty()
-    val latest = libraries.filter { it.collectionType in listOf("movies", "tvshows") }
-        .map { library -> async { library.id to client.latest(a, library.id) } }.awaitAll().toMap()
+    val latestRead = async {
+        val libraries = (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty()
+        libraries.filter { it.collectionType in listOf("movies", "tvshows") }
+            .map { library -> async { library.id to client.latest(a, library.id) } }.awaitAll().toMap()
+    }
     val read = prefsRead.await()
     val preferences = read.preferences
-    val pins = preferences.pins.distinctBy { it.key }.map { pin -> async { pinRow(a, pin) } }.awaitAll()
-    val resume = resumeRead.await(); val next = nextRead.await()
+    val pinsRead = async { preferences.pins.distinctBy { it.key }.map { pin -> async { pinRow(a, pin) } }.awaitAll() }
+    val resume = resumeRead.await()
+    val next = nextRead.await()
+    val resumed = (resume as? ClientResult.Success)?.value?.items.orEmpty()
+    val upcoming = (next as? ClientResult.Success)?.value?.items.orEmpty()
+    val personal = async { desktopPersonalHome(a, client, preferences, resumed, upcoming) }
+    val config = configuration.await()
+    val evidence = mutable.value.catalog.watchingEvidence
+    fun publishFirst(libraries: List<MediaItem>) {
+        val first = customizedHome(configuredHome(libraries, resumed, upcoming, emptyMap(), config), preferences, evidence)
+        if (first.isNotEmpty()) publish(g) { s ->
+            if (s.homeRows.isNotEmpty() || s.account?.key != a.key) s else s.copy(homeRows = first,
+                catalog = s.catalog.copy(preferences = preferences, libraries = libraries))
+        }
+    }
+    if (resume is ClientResult.Success && next is ClientResult.Success) publishFirst(emptyList())
+    val views = viewsRead.await()
+    val libraries = (views as? ClientResult.Success)?.value?.items.orEmpty()
+    if (views is ClientResult.Success) publishFirst(libraries)
+    val latest = latestRead.await()
+    val pins = pinsRead.await()
     val failures = (listOf<ClientResult<*>>(views, resume, next) + latest.values + pins.mapNotNull { it.second })
         .filterIsInstance<ClientResult.Failure>()
     failures.firstOrNull { it.error.kind in setOf(ErrorKind.EXPIRED, ErrorKind.INVALID_CREDENTIALS) }?.let { expired ->
@@ -126,8 +155,8 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val unreachable = (views as? ClientResult.Failure)?.error?.kind == ErrorKind.NETWORK
     val raw = configuredHome(libraries, (resume as? ClientResult.Success)?.value?.items.orEmpty(),
         (next as? ClientResult.Success)?.value?.items.orEmpty(),
-        latest.mapValues { (_, r) -> (r as? ClientResult.Success)?.value.orEmpty() }, configuration.await()) + pins.mapNotNull { it.first }
-    val customized = homeWithLibraryNames(a, customizedHome(raw, preferences), libraries)
+        latest.mapValues { (_, r) -> (r as? ClientResult.Success)?.value.orEmpty() }, config) + pins.mapNotNull { it.first } + personal.await()
+    val customized = homeWithLibraryNames(a, customizedHome(raw, preferences, evidence), libraries)
     currentCoroutineContext().ensureActive()
     // An unreachable server with nothing earlier on the page, or a refusal, is the page's error (Retry).
     val previous = mutable.value
@@ -136,8 +165,12 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     if (!keep) (listOf<ClientResult<*>>(views, resume, next) + latest.values).firstOrNull { it is ClientResult.Failure }
         ?.let { failure -> attempt<Unit>(g, a) { failure as ClientResult.Failure } }
     publish(g) { s ->
-        s.copy(homeRows = if (keep) s.homeRows else customized,
-            catalog = s.catalog.copy(preferences = preferences, preferenceStatus = read.status, retrySave = read.retrySave,
+        val visible = catalogSession.homeVisible?.takeIf { it.first == a.key }?.second.orEmpty()
+        val shown = if (keep) s.homeRows else settleDesktopHome(s.homeRows, customized, visible)
+        val target = customized.firstOrNull { it.key == "watching" }
+        s.copy(homeRows = shown,
+            catalog = s.catalog.copy(pendingWatching = target?.takeIf { !keep && it != shown.firstOrNull { row -> row.key == "watching" } },
+                preferences = preferences, preferenceStatus = read.status, retrySave = read.retrySave,
                 availableRows = if (keep) s.catalog.availableRows else raw,
                 libraries = if (keep) s.catalog.libraries else libraries,
                 homeNotice = notice.text.takeIf { notice.kind == HomeNoticeKind.ShowingEarlier }))
@@ -152,6 +185,21 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
             browseRoot(library)
         }
     }
+    if (!unreachable && generation.get() == g) {
+        val fresh = readHomeWatchingEvidence(raw, preferences) { query ->
+            (client.items(a, query) as? ClientResult.Success)?.value?.items.orEmpty()
+        }
+        if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty()) publish(g) { s ->
+            if (s.account?.key != a.key || s.catalog.preferences != preferences || s.catalog.availableRows != raw) return@publish s
+            val row = customizedHome(raw, preferences, fresh).firstOrNull { it.key == "watching" } ?: return@publish s
+            val original = s.homeRows.firstOrNull { it.key == "watching" } ?: return@publish s
+            val revised = row.copy(libraryNames = original.libraryNames.filterKeys { id -> row.items.any { it.id == id } })
+            val hold = catalogSession.homeVisible?.let { it.first == a.key && "watching" in it.second } == true
+            s.copy(homeRows = if (hold) s.homeRows else s.homeRows.map { if (it.key == "watching") revised else it },
+                catalog = s.catalog.copy(watchingEvidence = fresh, pendingWatching = revised.takeIf { hold && it != original }))
+        }
+    }
+
 }
 
 /** A pinned row from fresh, viewer-authorized reads only; a failed read leaves the row out (HOME-02). */
@@ -184,6 +232,7 @@ internal fun homeEditorKeys(state: DesktopState): List<String> {
     val keys = buildList {
         add("watching"); add("resume"); add("nextup"); add("libraries")
         state.sidebarLibraries().filter { it.collectionType in listOf("movies", "tvshows") }.forEach { add("latest:${it.id}") }
+        addAll(OPTIONAL_HOME_ROWS.map { it.first })
         prefs.pins.forEach { add(it.key) }
     }
     return editableHomeKeys(keys, prefs)
@@ -197,7 +246,7 @@ internal fun homeEditorLabel(key: String, state: DesktopState): String {
         key == "libraries" -> "Libraries"
         key.startsWith("latest:") -> state.sidebarLibraries().firstOrNull { it.id == key.removePrefix("latest:") }?.let { "Latest in ${it.name}" } ?: "Latest"
         key.startsWith("pin:") -> prefs?.pins?.firstOrNull { it.key == key }?.let { homeEditorPinLabel(it, state.catalog.availableRows) } ?: "Pinned row"
-        else -> key
+        else -> OPTIONAL_HOME_ROWS.firstOrNull { it.first == key }?.second ?: key
     }
 }
 
@@ -231,11 +280,12 @@ fun DesktopController.changeHome(transform: (HomePreferences) -> HomePreferences
 /** After a layout change: rebuild Home's rows (pins need fresh reads) without moving the viewer. */
 private suspend fun DesktopController.refreshHomeRowsQuietly(a: Account) = coroutineScope {
     val prefs = mutable.value.catalog.preferences ?: return@coroutineScope
-    val base = mutable.value.catalog.availableRows.filterNot { it.key.startsWith("pin:") }
+    val base = mutable.value.catalog.availableRows.filterNot { it.key.startsWith("pin:") || it.key in OPTIONAL_HOME_ROW_KEYS }
     val pins = prefs.pins.distinctBy { it.key }.map { pin -> async { pinRow(a, pin).first } }.awaitAll().filterNotNull()
-    val raw = base + pins
-    val rows = homeWithLibraryNames(a, customizedHome(raw, prefs), mutable.value.sidebarLibraries())
-    updateState { s -> if (s.account?.key != a.key) s else s.copy(homeRows = rows, catalog = s.catalog.copy(availableRows = raw)) }
+    val raw = base + pins + desktopPersonalHome(a, client, prefs,
+        base.firstOrNull { it.key == "resume" }?.items.orEmpty(), base.firstOrNull { it.key == "nextup" }?.items.orEmpty())
+    val rows = homeWithLibraryNames(a, customizedHome(raw, prefs, mutable.value.catalog.watchingEvidence), mutable.value.sidebarLibraries())
+    updateState { s -> if (s.account?.key != a.key) s else s.copy(homeRows = rows, catalog = s.catalog.copy(availableRows = raw, pendingWatching = null)) }
 }
 
 /** HOME-02 picker: one bounded, searchable page read as the viewer. */

@@ -266,6 +266,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                     if (sidebarAccount != null && state.route !in listOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers)) {
                         DesktopSidebar(
                             account = sidebarAccount,
+                            compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 980.dp },
                             libraries = state.sidebarLibraries(),
                             root = state.root,
                             onHome = controller::home,
@@ -288,7 +289,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                 }
                             }
                         }
-                        if (state.busy && state.route != DesktopRoute.Search) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
+                        if (state.busy && state.route != DesktopRoute.Search && (state.route != DesktopRoute.Home || state.homeRows.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
                         Box(Modifier.fillMaxSize()) {
                             savedPages.SaveableStateProvider(pageKey) {
                             CompositionLocalProvider(LocalDesktopPage provides pageKey) {
@@ -391,9 +392,10 @@ internal fun DesktopSidebar(
     onSearch: () -> Unit = {},
     onRequests: (() -> Unit)? = null,
     onDownloads: () -> Unit = {},
-    together: (@Composable () -> Unit)? = null
+    together: (@Composable () -> Unit)? = null,
+    compact: Boolean = false
 ) {
-    Column(Modifier.width(SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
+    Column(Modifier.width(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
         DesktopAccountMenu(account, onSettings, onAccounts, onSignOut, Modifier.padding(horizontal = 12.dp))
         Spacer(Modifier.height(8.dp))
         val scroll = rememberScrollState()
@@ -501,8 +503,9 @@ internal fun DesktopPageEntryFocus(state: DesktopState, pageKey: String, blocked
         }
     }
 
-    LaunchedEffect(pageKey, state.busy) {
-        if(!state.busy && state.route != DesktopRoute.Search) {
+    val entryReady = !state.busy || state.route == DesktopRoute.Home && state.homeRows.isNotEmpty()
+    LaunchedEffect(pageKey, entryReady) {
+        if(entryReady && state.route != DesktopRoute.Search) {
             delay(150)
             if(!blockedNow && !destinationHasFocus()) {
                 // PLAY-29: the player opens with focus on its playback surface (tag `player-surface`,

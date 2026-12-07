@@ -1,0 +1,145 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow.desktop
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.pictureshow.core.*
+import app.pictureshow.ui.CatalogArtwork
+import coil3.compose.AsyncImage
+import io.ktor.client.HttpClient
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.awt.Rectangle
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.text.DateFormat
+import java.util.Date
+import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
+
+/** The catalog card owns focus and its announcement. This read-only preview follows keyboard and mouse. */
+@Composable
+internal fun DesktopHomeHero(account: Account, item: MediaItem) {
+    val base = MaterialTheme.colorScheme.surface
+    val backdrop = heroBackdrop(item)?.let { imageRefUrl(account.server, it, 1280) }
+    val logo = heroLogo(item)?.let { imageRefUrl(account.server, it, 400) }
+    var logoReady by remember(logo) { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(base).clearAndSetSemantics {}) {
+        val height = if (maxWidth < 560.dp) 136.dp else 180.dp
+        Box(Modifier.fillMaxWidth().height(height)) {
+            if (backdrop != null) AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(base, base.copy(alpha = .88f), base.copy(alpha = .14f)))))
+            Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.78f).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (!logoReady) Text(item.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (logo != null) AsyncImage(logo, null, Modifier.size(176.dp, 42.dp), alignment = Alignment.CenterStart,
+                        contentScale = ContentScale.Inside, onSuccess = { logoReady = true }, onError = { logoReady = false })
+                }
+                val now = remember(item) { System.currentTimeMillis() }
+                val facts = heroFacts(item, now)
+                val line = listOfNotNull(facts.episodeCode, facts.year?.toString(), facts.runtime, facts.officialRating,
+                    facts.communityRating?.let { "★ ${"%.1f".format(it)}" },
+                    facts.endsAtEpochMillis?.let { "Ends at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }).joinToString(" · ")
+                if (homeHeroShowsFacts(item, now) && line.isNotBlank()) Text(line, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                homeHeroSummary(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DesktopResumeArt(frames: DesktopHomeFrames, account: Account, item: MediaItem, target: ResumeTrickplayTarget, wide: Boolean, modifier: Modifier) {
+    var bitmap by remember(frames, item.id, target) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(frames, item.id, target) {
+        delay(400)
+        bitmap = frames.read(item, target)
+    }
+    val loaded = bitmap
+    if (loaded == null) CatalogArtwork(item, account, wide, modifier)
+    else Image(loaded, null, modifier, contentScale = ContentScale.Crop)
+}
+
+/** Owned by one Home composition and account. The active card owns cancellation of its streaming request. */
+internal class DesktopHomeFrames(private val account: Account, private val http: HttpClient, private val identity: ClientIdentity) {
+    private val permit = Semaphore(1)
+    private val cache = LinkedHashMap<Pair<String, ResumeTrickplayTarget>, ImageBitmap>(16, .75f, true)
+    private var cachedBytes = 0L
+
+    suspend fun read(item: MediaItem, target: ResumeTrickplayTarget): ImageBitmap? = permit.withPermit {
+        if (artworkWithheld(item)) return@withPermit null
+        val key = item.id to target
+        cache[key]?.let { return@withPermit it }
+        val tile = target.tile
+        if (tile.info.width.toLong() * tile.info.height > 1024 * 1024) return@withPermit null
+        val result = try {
+            withTimeoutOrNull(8_000) {
+                val url = trickplaySheetUrl(account.server, item.id, target.sourceId, tile.info.width, tile.sheet)
+                http.prepareGet(url) { header("Authorization", AuthorizationHeader.build(identity.forAccount(account), account.accessToken)) }
+                    .execute { response ->
+                        if (response.status.value != 200) return@execute null
+                        val cap = 8 * 1024 * 1024
+                        if ((response.headers["Content-Length"]?.toLongOrNull() ?: 0L) > cap) return@execute null
+                        val channel = response.bodyAsChannel()
+                        val bytes = ByteArrayOutputStream()
+                        val chunk = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = channel.readAvailable(chunk, 0, chunk.size)
+                            if (n < 0) break
+                            if (bytes.size() + n > cap) return@execute null
+                            bytes.write(chunk, 0, n)
+                        }
+                        withContext(Dispatchers.IO) { decodeDesktopTile(bytes.toByteArray(), tile) }
+                    }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+        if (result != null) {
+            cache[key] = result
+            cachedBytes += 4L * result.width * result.height
+            val entries = cache.entries.iterator()
+            while (cachedBytes > 4 * 1024 * 1024 && entries.hasNext()) {
+                val old = entries.next().value
+                cachedBytes -= 4L * old.width * old.height
+                entries.remove()
+            }
+        }
+        result
+    }
+}
+
+internal fun decodeDesktopTile(bytes: ByteArray, tile: TrickplayTile): ImageBitmap? =
+    MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { source ->
+        val reader = ImageIO.getImageReadersByFormatName("JPEG").asSequence().firstOrNull() ?: return@use null
+        try {
+            reader.input = source
+            val region = Rectangle(tile.column * tile.info.width, tile.row * tile.info.height, tile.info.width, tile.info.height)
+            if (!Rectangle(reader.getWidth(0), reader.getHeight(0)).contains(region)) return@use null
+            val image = reader.read(0, reader.defaultReadParam.apply { sourceRegion = region })
+            val output = ByteArrayOutputStream()
+            ImageIO.write(image, "png", output)
+            org.jetbrains.skia.Image.makeFromEncoded(output.toByteArray()).toComposeImageBitmap()
+        } finally { reader.dispose() }
+    }
