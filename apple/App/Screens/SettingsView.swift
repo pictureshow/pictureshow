@@ -31,6 +31,7 @@ struct SettingsView: View {
             accounts
             ProfilePinSettingsSection()
             Section {
+                NavigationLink("Customize Home") { HomeEditor() }
                 Toggle("Separate Next up row", isOn: Binding(
                     get: { !app.homeLayout.mergeWatching },
                     set: { separate in Task { await app.setSeparateNextUp(separate) } }

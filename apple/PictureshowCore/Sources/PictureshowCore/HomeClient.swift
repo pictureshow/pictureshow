@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Legitimate LLC.
+import Foundation
+
+extension JellyfinClient {
+    private enum HomeRead: Sendable {
+        case resume, next, libraries, latest(MediaItem, UserConfiguration), pin(HomePin)
+        var row: HomeRow {
+            switch self {
+            case .resume: HomeRow(id: "resume", title: "Continue watching", items: [], wide: true)
+            case .next: HomeRow(id: "nextup", title: "Next up", items: [], wide: true)
+            case .libraries: HomeRow(id: "libraries", title: "Libraries", items: [], library: true)
+            case .latest(let view, _): HomeRow(id: "latest:\(view.id)", title: "Latest in \(view.name)", items: [])
+            case .pin(let pin): HomeRow(id: pin.key, title: "Pinned \(pin.kind.lowercased())", items: [])
+            }
+        }
+    }
+
+    /// Deliver raw, ordered shelves plus the outstanding keys. The UI can apply its saved placement at every update.
+    public func homeContent(account: Account, preferences: HomePreferences = .init(),
+                            progress: (@MainActor @Sendable (HomeContent) async -> Void)? = nil) async throws -> HomeContent {
+        typealias Answer = (HomeRead, HomeRow, UserConfiguration, ClientError?)
+        var unavailable = Set<String>()
+        var confirmed = Set<String>()
+        var failures: [ClientError] = []
+        var warnings: [String] = []
+        var seenPins = Set<String>()
+        var ordered: [HomeRead] = [.resume, .next, .libraries] + preferences.pins.filter { seenPins.insert($0.key).inserted }.map(HomeRead.pin)
+        var answers: [String: HomeRow] = [:]
+        func snapshot() -> HomeContent {
+            var rows = ordered.map { answers[$0.row.id] ?? $0.row }
+            if answers["libraries"] == nil {
+                // A saved Latest shelf may precede Resume. Unknown default-order libraries follow watching.
+                var seen = Set<String>()
+                let saved = preferences.order.filter { $0.hasPrefix("latest:") && seen.insert($0).inserted }
+                rows.insert(contentsOf: saved.map { HomeRow(id: $0, title: "", items: []) }, at: 2)
+            }
+            let pending = Set(rows.map(\.id)).subtracting(answers.keys)
+            return HomeContent(rows: rows.filter { !$0.items.isEmpty || pending.contains($0.id) || unavailable.contains($0.id) }, warnings: warnings, pending: pending,
+                               unavailable: unavailable, confirmedLibraries: confirmed.contains("libraries"))
+        }
+        return try await withThrowingTaskGroup(of: Answer.self) { group in
+            var queue = ordered[...]
+            var outstanding = 0
+            func submit(_ read: HomeRead) {
+                outstanding += 1
+                group.addTask {
+                    do {
+                        if case .libraries = read {
+                            async let views = self.readHomeRow(read, account: account)
+                            async let configuration = self.configuration(account: account)
+                            return try await (read, views, configuration, nil)
+                        }
+                        return (read, try await self.readHomeRow(read, account: account), .init(), nil)
+                    }
+                    catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
+                    catch {
+                        try Task.checkCancellation()
+                        return (read, read.row, .init(), error as? ClientError ?? .invalidResponse)
+                    }
+                }
+            }
+            for _ in 0..<min(4, queue.count) { submit(queue.removeFirst()) }
+            while let (read, row, configuration, failure) = try await group.next() {
+                try Task.checkCancellation()
+                outstanding -= 1
+                answers[row.id] = row
+                if let failure {
+                    failures.append(failure)
+                    warnings.append("\(row.title): \(failure.localizedDescription)")
+                    if failure == .network { unavailable.insert(row.id) }
+                } else {
+                    confirmed.insert(row.id)
+                }
+                if case .libraries = read {
+                    answers[row.id] = HomeRow(id: row.id, title: row.title, items: configuration.homeLibraries(row.items), library: true)
+                    let latest: [HomeRead] = row.items.filter {
+                        ["movies", "tvshows"].contains($0.collectionType ?? "") && configuration.allowsLatest($0.id)
+                    }.map { .latest($0, configuration) }
+                    ordered.insert(contentsOf: latest, at: 2)
+                    queue.append(contentsOf: latest)
+                }
+                while outstanding < 4, let read = queue.popFirst() { submit(read) }
+                if let progress { await progress(snapshot()) }
+            }
+            if confirmed.isEmpty, let failure = failures.first(where: { $0 != .network }) ?? failures.first { throw failure }
+            return snapshot()
+        }
+    }
+
+    private func readHomeRow(_ read: HomeRead, account: Account) async throws -> HomeRow {
+        let base = read.row
+        var title = base.title
+        let items: [MediaItem]
+        switch read {
+        case .resume: items = try await resume(account: account)
+        case .next: items = try await nextUp(account: account)
+        case .libraries: items = try await views(account: account)
+        case .latest(let library, let config): items = try await config.homeLatest(latest(account: account, parentID: library.id))
+        case .pin(let pin):
+            let container = ["COLLECTION", "PLAYLIST"].contains(pin.kind)
+            var query = [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "fields", value: "Overview,Genres,Settings,Trickplay")]
+            if container {
+                let parent = try await item(account: account, id: pin.value)
+                guard parent.type == (pin.kind == "COLLECTION" ? "BoxSet" : "Playlist") else { return base }
+                title = parent.name
+                query.append(URLQueryItem(name: "parentId", value: pin.value))
+            } else {
+                query += [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: "Movie,Series")]
+                switch pin.kind {
+                case "FAVORITES": title = "Favorites"; query.append(URLQueryItem(name: "isFavorite", value: "true"))
+                case "GENRE": title = pin.value; query.append(URLQueryItem(name: "genres", value: pin.value))
+                case "STUDIO": title = pin.value; query.append(URLQueryItem(name: "studios", value: pin.value))
+                default: return base
+                }
+            }
+            items = try JSONDecoder().decode(ItemPage.self, from: await request(account: account, path: "Items", query: query)).items
+        }
+        return HomeRow(id: base.id, title: title, items: items, library: base.library, wide: base.wide)
+    }
+
+    /// Read optional facts only for actual collisions, after publishing the settled shelves.
+    public func watchingEvidence(rows: [HomeRow], account: Account) async throws -> HomeWatchingEvidence {
+        let resume = rows.first { $0.id == "resume" }?.items ?? []
+        let next = rows.first { $0.id == "nextup" }?.items ?? []
+        let names = Dictionary(grouping: (resume + next).filter { $0.watchingSeries != nil }) {
+            ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        var copies = Set<String>()
+        for (name, items) in names where !name.isEmpty {
+            let ids = Set(items.compactMap(\.watchingSeries))
+            if ids.count > 1 { copies.formUnion(ids) }
+        }
+        func evidence(_ query: [URLQueryItem]) async throws -> [MediaItem] {
+            do {
+                let data = try await request(server: account.server, path: "Items", query: query + [
+                    URLQueryItem(name: "userId", value: account.userId), URLQueryItem(name: "enableUserData", value: "true")
+                ], token: account.accessToken, identity: account.deviceID, timeout: 0.85)
+                return try JSONDecoder().decode(ItemPage.self, from: data).items
+            } catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
+            catch { try Task.checkCancellation(); return [] }
+        }
+        let ids = copies.sorted().prefix(24)
+        let series = ids.isEmpty ? [] : try await evidence([URLQueryItem(name: "ids", value: ids.joined(separator: ",")),
+                                                             URLQueryItem(name: "fields", value: "ProviderIds")])
+        var result = HomeWatchingEvidence(series: series)
+        let aliases = result.aliases()
+        let active = Set(resume.filter { $0.userData.lastPlayedDate != nil }.compactMap(\.watchingSeries).map { aliases[$0] ?? $0 })
+        var historyIDs = Set<String>()
+        for item in next where !item.isResumable && (item.parentIndexNumber ?? 0) > 0 && (item.indexNumber ?? 0) > 1 {
+            guard let id = item.watchingSeries, active.contains(aliases[id] ?? id),
+                  !resume.contains(where: { $0.id == item.id }), historyIDs.insert(id).inserted else { continue }
+            result.history += try await evidence([URLQueryItem(name: "parentId", value: id), URLQueryItem(name: "recursive", value: "true"),
+                                                  URLQueryItem(name: "includeItemTypes", value: "Episode"), URLQueryItem(name: "sortBy", value: "DatePlayed"),
+                                                  URLQueryItem(name: "sortOrder", value: "Descending"), URLQueryItem(name: "limit", value: "12")])
+            if historyIDs.count == 4 { break }
+        }
+        return result
+    }
+}
+
+extension JellyfinClient {
+    public func homePinChoices(account: Account, kind: String, term: String, start: Int) async throws -> ItemPage {
+        let path: String
+        var query = [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "startIndex", value: String(start)),
+                     URLQueryItem(name: "sortBy", value: "SortName"), URLQueryItem(name: "recursive", value: "true")]
+        if !term.isEmpty { query.append(URLQueryItem(name: "searchTerm", value: term)) }
+        switch kind {
+        case "COLLECTION", "PLAYLIST":
+            path = "Items"
+            query += [URLQueryItem(name: "includeItemTypes", value: kind == "COLLECTION" ? "BoxSet" : "Playlist"),
+                      URLQueryItem(name: "fields", value: "Settings,ChildCount")]
+        case "GENRE": path = "Genres"; query.append(URLQueryItem(name: "includeItemTypes", value: "Movie,Series"))
+        case "STUDIO": path = "Studios"; query.append(URLQueryItem(name: "includeItemTypes", value: "Movie,Series"))
+        default: throw ClientError.invalidResponse
+        }
+        return try JSONDecoder().decode(ItemPage.self, from: await request(account: account, path: path, query: query))
+    }
+}
+
+extension UserConfiguration {
+    private func excluded(_ field: String) -> Set<String> {
+        guard case .array(let entries) = fields[field] else { return [] }
+        return Set(entries.compactMap(\.string))
+    }
+    func allowsLatest(_ id: String) -> Bool { !excluded("LatestItemsExcludes").contains(id) }
+    func homeLatest(_ items: [MediaItem]) -> [MediaItem] {
+        fields["HidePlayedInLatest"] == .bool(true) ? items.filter { !$0.userData.played } : items
+    }
+    func homeLibraries(_ items: [MediaItem]) -> [MediaItem] {
+        let hidden = excluded("MyMediaExcludes")
+        return items.filter { !hidden.contains($0.id) }
+    }
+}

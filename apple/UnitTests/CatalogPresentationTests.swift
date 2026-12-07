@@ -94,3 +94,41 @@ final class CatalogPresentationTests: XCTestCase {
         XCTAssertFalse(AccountBook.signIn(account, into: signedOut).accounts[0].signedOut)
     }
 }
+
+/// The server can return 200 to one viewer and 403 to another for the exact same artwork URL.
+private final class ViewerArtworkProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let allowed = request.value(forHTTPHeaderField: "Authorization")?.contains("allowed-viewer") == true
+        let response = HTTPURLResponse(url: request.url!, statusCode: allowed ? 200 : 403, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if allowed {
+            let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPY0OAAAANUAXFsXKemAAAAAElFTkSuQmCC")!
+            client?.urlProtocol(self, didLoad: image)
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+extension CatalogPresentationTests {
+    func testProtectedArtworkCacheIsIsolatedBetweenViewersOnSameServer() async {
+        let server = Server(url: URL(string: "https://pictures.example.test")!)
+        let viewer = Account(server: server, userId: UUID().uuidString, username: "First", accessToken: "allowed-viewer", deviceID: "device")
+        let other = Account(server: server, userId: UUID().uuidString, username: "Second", accessToken: "other-viewer", deviceID: "device")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ViewerArtworkProtocol.self]
+        let client = JellyfinClient(deviceID: "device", session: URLSession(configuration: configuration))
+        let url = server.url.appendingPathComponent("Items/art/Images/Primary")
+        let loader = ArtworkLoader()
+        let first = await loader.image(url, account: viewer, client: client)
+        let second = await loader.image(url, account: other, client: client)
+        let fromDisk = await ArtworkLoader().image(url, account: other, client: client)
+        await loader.clear(viewer)
+        await loader.clear(other)
+        XCTAssertNotNil(first)
+        XCTAssertNil(second)
+        XCTAssertNil(fromDisk)
+    }
+}

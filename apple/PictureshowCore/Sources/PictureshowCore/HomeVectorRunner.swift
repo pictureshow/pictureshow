@@ -24,8 +24,51 @@ public enum HomeVectorRunner {
         func strings(_ key: String) -> [String] { i[key] as? [String] ?? [] }
         func prefs() throws -> HomePreferences { try decode(HomePreferences.self, i["preferences"] ?? [:]) }
         switch op {
-        case "home-rows", "home-rows-captioned":
-            return try Catalog.customizedHome(rows: rows(i, wire: op == "home-rows-captioned"), preferences: prefs()).map { row -> [String: Any] in
+        case "card-progress", "card-badge", "card-caption", "episode-code", "resume-trickplay":
+            let item = try decode(MediaItem.self, i["item"]!)
+            switch op {
+            case "card-progress": return ["progress": item.cardProgress(override: i["override"] as? Double) as Any? ?? NSNull()]
+            case "card-caption": return ["caption": item.cardCaption as Any? ?? NSNull()]
+            case "episode-code": return ["code": item.episodeCode as Any? ?? NSNull()]
+            case "card-badge":
+                switch item.cardBadge {
+                case nil: return ["badge": NSNull()]
+                case .watched: return ["badge": "watched"]
+                case .unplayed(let count): return ["badge": "unplayed", "label": count]
+                }
+            default:
+                guard let frame = item.resumeFrame(preferredWidth: i["preferredWidth"] as? Int ?? 320) else { return ["target": NSNull()] }
+                return ["sourceId": frame.source, "width": frame.tile.info.width, "sheet": frame.tile.sheet,
+                        "column": frame.tile.column, "row": frame.tile.row, "positionMs": frame.position] as [String: Any]
+            }
+        case "live-tv-offered":
+            let info = try (i["info"] as? [String: Any]).map { try decode(LiveInfo.self, $0) }
+            return LiveInfo.offered(info, to: i["userId"] as? String)
+        case "blurhash":
+            let hash = ArtworkBlurHash(text("hash"))
+            func hex(_ color: Int) -> String { String(format: "#%06X", color) }
+            return ["components": hash.map { [$0.columns, $0.rows] } as Any? ?? NSNull(),
+                    "averageColor": hash?.averageColor.map(hex) as Any? ?? NSNull(),
+                    "pixels": hash?.pixels(width: i["width"] as! Int, height: i["height"] as! Int)?.map(hex) as Any? ?? NSNull()] as [String: Any]
+        case "hero-art", "hero-facts", "hero-summary", "home-hero-summary", "home-hero-shows-facts":
+            let item = try decode(MediaItem.self, i["item"]!)
+            let facts = item.heroFacts(nowMillis: (i["nowEpochMillis"] as? NSNumber)?.int64Value ?? 0)
+            switch op {
+            case "hero-art": return try ["backdrop": object(item.heroBackdrop), "logo": object(item.heroLogo)]
+            case "hero-summary": return item.heroSummary as Any? ?? NSNull()
+            case "home-hero-summary": return item.homeSummary as Any? ?? NSNull()
+            case "home-hero-shows-facts": return item.showsHomeFacts(facts)
+            default:
+                return ["episodeCode": facts.episodeCode as Any? ?? NSNull(), "year": facts.year as Any? ?? NSNull(),
+                        "runtime": facts.runtime as Any? ?? NSNull(), "officialRating": facts.officialRating as Any? ?? NSNull(),
+                        "communityRating": facts.communityRating as Any? ?? NSNull(), "endsAtEpochMillis": facts.endsAtEpochMillis as Any? ?? NSNull()]
+            }
+        case "home-rows", "home-rows-captioned", "home-rows-so-far":
+            let evidence = i["watchingEvidence"] as? [String: Any] ?? [:]
+            let series = try decode([MediaItem].self, evidence["series"] ?? [])
+            let history = try decode([MediaItem].self, evidence["history"] ?? [])
+            return try Catalog.homeRowsSoFar(rows: rows(i, wire: op == "home-rows-captioned"), pending: Set(strings("pending")),
+                                             preferences: prefs(), evidence: .init(series: series, history: history)).map { row -> [String: Any] in
                 var result: [String: Any] = ["key": row.id, "ids": row.items.map(\.id)]
                 if op == "home-rows-captioned" { result["title"] = row.title; result["captions"] = row.captions }
                 return result
@@ -42,12 +85,11 @@ public enum HomeVectorRunner {
             if case .object(let custom) = before["CustomPrefs"], case .object(let updated) = after["CustomPrefs"] { preserved = preserved && custom.allSatisfy { updated[$0.key] == $0.value } }
             return ["preserved": preserved, "roundtrip": Catalog.readHomePreferences(document: after) == p]
         case "home-user-configuration":
-            let libraries = try decode([MediaItem].self, i["libraries"]!), latest = try decode([String: [MediaItem]].self, i["latest"]!), config = i["configuration"] as? [String: Any] ?? [:]
-            let excluded = config["LatestItemsExcludes"] as? [String] ?? []
-            let filtered = latest.filter { !excluded.contains($0.key) }.mapValues { values in values.filter { !(config["HidePlayedInLatest"] as? Bool == true && $0.userData.played) } }
+            let libraries = try decode([MediaItem].self, i["libraries"]!), latest = try decode([String: [MediaItem]].self, i["latest"]!)
+            let config = UserConfiguration(fields: try decode([String: JSONValue].self, i["configuration"] ?? [:]))
+            let filtered = latest.filter { config.allowsLatest($0.key) }.mapValues(config.homeLatest)
             return Catalog.assembleHome(views: libraries, resume: [], nextUp: [], latest: filtered).map { row -> [String: Any] in
-                let hidden = config["MyMediaExcludes"] as? [String] ?? []
-                return ["key": row.id, "ids": row.items.filter { !row.library || !hidden.contains($0.id) }.map(\.id)]
+                ["key": row.id, "ids": (row.library ? config.homeLibraries(row.items) : row.items).map(\.id)]
             }
         case "home-landing":
             guard bool("ready"), !bool("applied") else { return NSNull() }
@@ -106,11 +148,12 @@ public enum HomeVectorRunner {
             return NSNull()
         case "queue-limit": return 300
         case "home-notice":
-            var kind = "None", message: String?, downloads = false, retry = false
-            if bool("unreachable"), bool("hasContent") { kind = "ShowingEarlier"; message = "Can't reach \(text("serverName").trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "the server"). Showing what was loaded earlier."; downloads = bool("hasDownloads"); retry = true }
-            else if bool("unreachable"), bool("hasDownloads") { kind = "DownloadsFirst"; message = "Could not reach the server. Your downloads still play."; downloads = true; retry = true }
-            else if let error = i["error"] as? String { kind = "Error"; message = error; retry = true }
-            return ["kind": kind, "text": message as Any? ?? NSNull(), "watchDownloads": downloads, "retry": retry]
+            let notice = HomeNotice(unreachable: bool("unreachable"), error: i["error"] as? String, hasContent: bool("hasContent"),
+                                    hasDownloads: bool("hasDownloads"), serverName: i["serverName"] as? String)
+            return ["kind": notice.kind.rawValue, "text": notice.text as Any? ?? NSNull(), "watchDownloads": notice.watchDownloads, "retry": notice.retry]
+        case "server-display-name":
+            let server = try decode(Server.self, i["server"]!)
+            return try server.displayName(among: decode([Server].self, i["all"]!)) as Any? ?? NSNull()
         case "home-row-destination":
             let key = text("key"); return (key == "libraries" ? "libraries" : (key.hasPrefix("latest:") && key.count > 7 ? "library:" + key.dropFirst(7) : nil)) as Any? ?? NSNull()
         default: throw ClientError.invalidResponse

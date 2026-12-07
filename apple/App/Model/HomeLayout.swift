@@ -6,7 +6,7 @@ import PictureshowCore
 /// Account-scoped fallback: a server outage never resets an acknowledged layout.
 enum HomeLayoutCache {
     private static let key = "home-layouts.v1"
-    static func load(defaults: UserDefaults = .standard) -> [String: HomePreferences] {
+    static func load(defaults: UserDefaults = .standard, key: String = key) -> [String: HomePreferences] {
         guard let data = defaults.data(forKey: key) else { return [:] }
         return (try? JSONDecoder().decode([String: HomePreferences].self, from: data)) ?? [:]
     }
@@ -16,7 +16,7 @@ enum HomeLayoutCache {
     static func savePending(_ pending: Set<String>, defaults: UserDefaults = .standard) {
         defaults.set(Array(pending), forKey: "home-layouts.pending.v1")
     }
-    static func save(_ layouts: [String: HomePreferences], defaults: UserDefaults = .standard) {
+    static func save(_ layouts: [String: HomePreferences], defaults: UserDefaults = .standard, key: String = key) {
         if let data = try? JSONEncoder().encode(layouts) { defaults.set(data, forKey: key) }
     }
 }
@@ -25,24 +25,34 @@ extension AppModel {
     var homeLayout: HomePreferences { account.flatMap { homeLayouts[$0.key] } ?? HomePreferences() }
 
     func loadHomeLayout(account: Account, client: JellyfinClient) async {
-        guard !homeLayoutSaving, !homeLayoutPending.contains(account.key) else { return }
-        let generation = homeLayoutGeneration
+        guard !savingLayouts.contains(account.key), !homeLayoutPending.contains(account.key) else { return }
+        let generation = homeLayoutGenerations[account.key]
         do {
             let document = try await client.homePreferencesDocument(account: account)
-            guard generation == homeLayoutGeneration, !homeLayoutSaving, !homeLayoutPending.contains(account.key), accounts.contains(where: { $0 == account }) else { return }
+            guard generation == homeLayoutGenerations[account.key], !savingLayouts.contains(account.key), !homeLayoutPending.contains(account.key), accounts.contains(where: { $0 == account }) else { return }
             homeLayouts[account.key] = Catalog.readHomePreferences(document: document) ?? homeLayouts[account.key] ?? HomePreferences()
             HomeLayoutCache.save(homeLayouts)
-            homeLayoutError = nil
+            layoutErrors[account.key] = nil
         } catch ClientError.invalidCredentials { expire(account) }
         catch is CancellationError {}
-        catch { if self.account == account { homeLayoutError = error.localizedDescription } }
+        catch { if self.account == account { layoutErrors[account.key] = error.localizedDescription } }
     }
 
     func setSeparateNextUp(_ separate: Bool) async {
+        await editHomeLayout { $0.mergeWatching = !separate }
+    }
+
+    func editHomeLayout(_ edit: (inout HomePreferences) -> Void) async {
         guard let account, !homeLayoutSaving else { return }
-        homeLayoutGeneration += 1
-        var updated = homeLayout
-        updated.mergeWatching = !separate
+        let original = homeLayout
+        var updated = original
+        edit(&updated)
+        guard updated != original else { return }
+        homeLayoutGenerations[account.key, default: 0] += 1
+        if homeLayoutBase[account.key] == nil {
+            homeLayoutBase[account.key] = original
+            HomeLayoutCache.save(homeLayoutBase, key: "home-layouts.base.v1")
+        }
         homeLayouts[account.key] = updated
         homeLayoutPending.insert(account.key)
         HomeLayoutCache.save(homeLayouts)
@@ -56,28 +66,39 @@ extension AppModel {
             await loadHomeLayout(account: account, client: client)
             return
         }
-        homeLayoutGeneration += 1
-        let generation = homeLayoutGeneration
-        homeLayoutSaving = true
-        homeLayoutError = nil
-        defer { homeLayoutSaving = false }
+        homeLayoutGenerations[account.key, default: 0] += 1
+        let generation = homeLayoutGenerations[account.key]
+        savingLayouts.insert(account.key)
+        layoutErrors[account.key] = nil
+        defer { savingLayouts.remove(account.key) }
         let desired = homeLayout
         do {
             // Merge just this switch into the freshest server layout; keep unrelated fields and client data.
             let before = try await client.homePreferencesDocument(account: account)
-            guard generation == homeLayoutGeneration, accounts.contains(where: { $0 == account }) else { return }
+            guard generation == homeLayoutGenerations[account.key], accounts.contains(where: { $0 == account }) else { return }
             var updated = Catalog.readHomePreferences(document: before) ?? desired
-            updated.mergeWatching = desired.mergeWatching
+            let base = homeLayoutBase[account.key]
+            // Legacy pending entries predate the editor and changed only Combine.
+            if base == nil || base?.mergeWatching != desired.mergeWatching { updated.mergeWatching = desired.mergeWatching }
+            if let base {
+                if base.order != desired.order { updated.order = desired.order }
+                if base.hidden != desired.hidden { updated.hidden = desired.hidden }
+                if base.pins != desired.pins { updated.pins = desired.pins }
+                if base.landing != desired.landing { updated.landing = desired.landing }
+                if base.hiddenSeries != desired.hiddenSeries { updated.hiddenSeries = desired.hiddenSeries }
+            }
             let document = try Catalog.homePreferencesDocument(before: before, preferences: updated)
             try await client.saveHomePreferencesDocument(account: account, document: document)
-            guard generation == homeLayoutGeneration, accounts.contains(where: { $0 == account }) else { return }
+            guard generation == homeLayoutGenerations[account.key], accounts.contains(where: { $0 == account }) else { return }
             homeLayouts[account.key] = updated
             homeLayoutPending.remove(account.key)
+            homeLayoutBase.removeValue(forKey: account.key)
+            HomeLayoutCache.save(homeLayoutBase, key: "home-layouts.base.v1")
             HomeLayoutCache.save(homeLayouts)
             HomeLayoutCache.savePending(homeLayoutPending)
             catalogChanged()
         } catch ClientError.invalidCredentials { expire(account) }
-        catch { if self.account == account { homeLayoutError = error.localizedDescription } }
+        catch { if self.account == account { layoutErrors[account.key] = error.localizedDescription } }
     }
 
     /// Container playback uses fresh episodes and the same missing/unfinished policy as the page.

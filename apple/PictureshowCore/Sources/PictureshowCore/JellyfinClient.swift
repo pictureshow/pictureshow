@@ -191,23 +191,6 @@ public final class JellyfinClient: @unchecked Sendable {
         try await homeContent(account: account).rows
     }
     /// One failed shelf never hides healthy shelves. Expired sign-in and cancellation still abort the load.
-    public func homeContent(account: Account) async throws -> HomeContent {
-        var warnings: [String] = []
-        func section(_ title: String, _ load: () async throws -> [MediaItem]) async throws -> [MediaItem] {
-            do { return try await load() }
-            catch is CancellationError { throw CancellationError() }
-            catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
-            catch { warnings.append("\(title): \(error.localizedDescription)"); return [] }
-        }
-        let views = try await section("Libraries") { try await self.views(account: account) }
-        let resume = try await section("Continue watching") { try await self.resume(account: account) }
-        let nextUp = try await section("Next up") { try await self.nextUp(account: account) }
-        var latest: [String:[MediaItem]] = [:]
-        for view in views where ["movies", "tvshows"].contains(view.collectionType ?? "") {
-            latest[view.id] = try await section("Latest in \(view.name)") { try await self.latest(account: account, parentID: view.id) }
-        }
-        return HomeContent(rows: Catalog.assembleHome(views: views, resume: resume, nextUp: nextUp, latest: latest), warnings: warnings)
-    }
     public func item(account: Account, id: String) async throws -> MediaItem {
         var detail = try decoder.decode(MediaItem.self, from: await request(account: account, path: "Items/\(ServerURLs.encode(id))"))
         guard ["Movie", "Episode", "Video", "Series", "Season", "BoxSet", "Playlist", "Folder", "CollectionFolder"].contains(detail.type) else { return detail }
@@ -325,6 +308,7 @@ public final class JellyfinClient: @unchecked Sendable {
         try decoder.decode(ItemPage.self, from: await request(account: account, path: path, query: query + [URLQueryItem(name: "fields", value: fieldList ?? fields)]))
     }
     public func imageURL(account: Account, item: MediaItem, maxWidth: Int = 600, maxHeight: Int? = nil, wide: Bool = false) -> URL? {
+        guard !item.withholdsContainerArt else { return nil }
         var imageID = item.id; var type = "Primary"; var tag = item.imageTags["Primary"]
         if wide || item.type == "Episode" {
             if let thumb = item.imageTags["Thumb"] { type = "Thumb"; tag = thumb }
@@ -343,6 +327,23 @@ public final class JellyfinClient: @unchecked Sendable {
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "%20", with: "+")
         return parts.url
     }
+    /// A sheet can be much larger than its visible tile. Stop before an unbounded response enters memory.
+    public func trickplayData(account: Account, url: URL, limit: Int = 8 * 1024 * 1024) async throws -> Data {
+        guard ServerURLs.isSameOrigin(account.server.url, url) else { throw ClientError.unsafeStreamURL }
+        var request = URLRequest(url: url)
+        request.setValue(AuthorizationHeader.build(deviceID: account.deviceID, deviceName: deviceName, version: version, token: account.accessToken), forHTTPHeaderField: "Authorization")
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.expectedContentLength <= limit else { throw ClientError.invalidResponse }
+        var data = Data()
+        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+        for try await byte in bytes {
+            if data.count >= limit { throw ClientError.invalidResponse }
+            data.append(byte)
+        }
+        return data
+    }
+
     /// Authenticates artwork only within this account's server origin, including redirects.
     public func imageData(account: Account, url: URL) async throws -> Data {
         guard ServerURLs.isSameOrigin(account.server.url, url) else { throw ClientError.unsafeStreamURL }

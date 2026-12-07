@@ -120,14 +120,27 @@ public struct LivePolicy: Equatable, Sendable {
 
 public struct LiveInfo: Decodable, Sendable, Equatable {
     public var enabled: Bool
+    public var enabledUsers: [String]?
     public var services: [[String: JSONValue]]
     public init(enabled: Bool = false, services: [[String: JSONValue]] = []) { self.enabled = enabled; self.services = services }
-    enum CodingKeys: String, CodingKey { case enabled = "IsEnabled", services = "Services" }
+    enum CodingKeys: String, CodingKey { case enabled = "IsEnabled", services = "Services", enabledUsers = "EnabledUsers" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        enabledUsers = try c.decodeIfPresent([String].self, forKey: .enabledUsers)
         services = try c.decodeIfPresent([[String: JSONValue]].self, forKey: .services) ?? []
     }
+    public static func offered(_ info: LiveInfo?, to viewer: String?) -> Bool {
+        guard let info else { return true }
+        guard info.enabled else { return false }
+        func normalized(_ id: String) -> String { id.replacingOccurrences(of: "-", with: "").lowercased() }
+        if let allowed = info.enabledUsers, let viewer, !allowed.contains(where: { normalized($0) == normalized(viewer) }) { return false }
+        return info.services.contains { service in
+            if case .array(let tuners) = service["Tuners"] { return !tuners.isEmpty }
+            return true
+        }
+    }
+
 }
 
 public struct LiveGuideInfo: Decodable, Sendable, Equatable {
