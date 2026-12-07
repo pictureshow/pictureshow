@@ -52,21 +52,13 @@ final class SupporterTests: XCTestCase {
         let active = try await session.buyProduct(identifier: productID)
         XCTAssertEqual(active.environment, .xcode)
         await active.finish()
-        try await waitForStoreKitEntitlement(transactionID: active.id)
+        try await waitForStoreKitEntitlement(originalID: active.originalID, present: true)
         await model.refreshEntitlement()
         XCTAssertEqual(model.supporterCode, String(active.originalID))
 
-        // Seed expired purchase history with a signed expiration date already in the past.
-        session.clearTransactions()
-        let threeMonthsAgo = Date.now.addingTimeInterval(-90 * 24 * 60 * 60)
-        let expired = try await session.buyProduct(
-            identifier: productID,
-            options: [.purchaseDate(threeMonthsAgo, renewalBehavior: .cancelImmediately)]
-        )
-        let latest = await Transaction.latest(for: productID)
-        XCTAssertEqual(try latest?.payloadValue.id, expired.id)
-        XCTAssertLessThan(try XCTUnwrap(expired.expirationDate), Date.now)
-        XCTAssertNil(expired.revocationDate)
+        // Expire the same subscription, then wait for the feed consumed by the screen.
+        try session.expireSubscription(productIdentifier: productID)
+        try await waitForStoreKitEntitlement(originalID: active.originalID, present: false)
         XCTAssertEqual(model.supporterCode, String(active.originalID))
         await model.refreshOffer()
         XCTAssertNil(model.supporterCode)
@@ -154,21 +146,24 @@ final class SupporterTests: XCTestCase {
 
     private enum TestSetupError: Error {
         case localStoreUnavailable
-        case activePurchaseNotPublished
+        case entitlementPublicationTimedOut(originalID: UInt64, expectedPresent: Bool)
     }
 
-    private func waitForStoreKitEntitlement(transactionID: UInt64) async throws {
-        // A successful test purchase can precede publication in the entitlement feed.
+    private func waitForStoreKitEntitlement(originalID: UInt64, present: Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while ContinuousClock.now < deadline {
+            var found = false
             for await result in Transaction.currentEntitlements {
-                if case .verified(let transaction) = result, transaction.id == transactionID {
-                    return
+                let transaction = try result.payloadValue
+                if transaction.productID == StoreKitSupporter.productID && transaction.originalID == originalID {
+                    found = true
+                    break
                 }
             }
+            if found == present { return }
             try await Task.sleep(for: .milliseconds(50))
         }
-        throw TestSetupError.activePurchaseNotPublished
+        throw TestSetupError.entitlementPublicationTimedOut(originalID: originalID, expectedPresent: present)
     }
 
     @MainActor
