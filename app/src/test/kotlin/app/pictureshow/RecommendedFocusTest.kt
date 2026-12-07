@@ -5,14 +5,21 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
@@ -43,7 +50,11 @@ class RecommendedFocusTest {
         var state by mutableStateOf(RecommendedLibraryState(rows = listOf(resume, added), loading = false))
         compose.setContent {
             PictureshowTheme {
-                RecommendedLibraryContent(account, library, state, tabBarHasFocus = false, onUpToTabs = {}, onOpen = {}, onRetry = {})
+                // The page's tab bar sits above the shelves, where focus would otherwise fall back to.
+                Column {
+                    Box(Modifier.size(40.dp).focusable().testTag("tabs"))
+                    RecommendedLibraryContent(account, library, state, tabBarHasFocus = false, onUpToTabs = {}, onOpen = {}, onRetry = {})
+                }
             }
         }
         compose.waitForIdle()
