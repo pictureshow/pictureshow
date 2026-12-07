@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.pictureshow.core.Account
 import app.pictureshow.core.CatalogService
+import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.SearchService
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -30,25 +31,35 @@ import kotlinx.coroutines.test.runTest
 class PersistentIdentityServiceTest {
     /**
      * Service interfaces give optional reads empty defaults. The app's facade must explicitly override and forward
-     * every method of CatalogService, SearchService, MusicService and UserConfigurationService; a missed override
-     * quietly returns empty in the real app (as Kotlin generates a delegating bridge to `$DefaultImpls` or inherits
-     * a JVM default method).
+     * every method of every interface it implements (JellyfinService, CatalogService, SearchService, MusicService,
+     * UserConfigurationService, and any added later or pulled out into a parent interface); a missed override
+     * quietly returns the default in the real app (as Kotlin generates a delegating bridge to `$DefaultImpls` or
+     * inherits a JVM default method).
      */
     @Test
     fun forwardsEveryServiceInterfaceMethodWithoutDefaultFallback() {
-        val interfaces = listOf(
-            CatalogService::class.java,
-            SearchService::class.java,
-            MusicService::class.java,
-            UserConfigurationService::class.java
+        val interfaces = allInterfaces(PersistentIdentityService::class.java)
+        assertTrue(
+            interfaces.containsAll(
+                listOf(
+                    JellyfinService::class.java,
+                    CatalogService::class.java,
+                    SearchService::class.java,
+                    MusicService::class.java,
+                    UserConfigurationService::class.java
+                )
+            ),
+            "interfaces found: ${interfaces.map(Class<*>::getSimpleName)}"
         )
         val declared = PersistentIdentityService::class.java.declaredMethods.map { it.name to it.parameterCount }.toSet()
         val missing = interfaces.flatMap { iface ->
+            // getMethods includes what the interface inherits from its own parents.
             iface.methods
-                .filter { it.declaringClass == iface && !it.isSynthetic && !Modifier.isStatic(it.modifiers) }
-                .map { iface.simpleName to (it.name to it.parameterCount) }
+                .filter { !it.isSynthetic && !Modifier.isStatic(it.modifiers) }
+                .map { "${it.declaringClass.simpleName}.${it.name}/${it.parameterCount}" to (it.name to it.parameterCount) }
                 .filterNot { (_, sig) -> sig in declared }
-        }
+                .map { it.first }
+        }.distinct()
         assertEquals(emptyList(), missing, "PersistentIdentityService must declare every service interface method")
 
         // When compiled without -Xjvm-default=all, Kotlin generates a bridge in PersistentIdentityService.class that
@@ -101,5 +112,15 @@ class PersistentIdentityServiceTest {
             scope.cancel()
             dir.deleteRecursively()
         }
+    }
+
+    /** Every interface [type] implements, directly or through other interfaces, in declaration order. */
+    private fun allInterfaces(type: Class<*>): List<Class<*>> {
+        val found = linkedSetOf<Class<*>>()
+        fun visit(iface: Class<*>) {
+            if (found.add(iface)) iface.interfaces.forEach(::visit)
+        }
+        type.interfaces.forEach(::visit)
+        return found.toList()
     }
 }
