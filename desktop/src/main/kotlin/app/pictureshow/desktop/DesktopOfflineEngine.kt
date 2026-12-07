@@ -395,21 +395,25 @@ internal class DesktopOfflineEngine(
         warning: String? = null,
         collection: OfflineCollection? = null
     ): Boolean = contained(false) {
-        progressStore(account).admitDownloads { rememberNew ->
+        val store = progressStore(account)
+        store.admitDownloads { rememberNew ->
             mutex.withLock {
-                if (account.key !in accounts.snapshots.value.downloadOwners()) return@withLock false
+                if (account.key !in accounts.snapshots.value.downloadOwners() ||
+                    synchronized(progressStores) { progressStores[account.key] !== store }
+                ) return@withLock false
                 val library = library(account.key) ?: run {
                     loadLocked(account.key)
                     library(account.key)
                 } ?: return@withLock false
                 if (library.recoverable) return@withLock false
                 var manifest = library.manifest
+                val knownTitles = manifest.entries.mapTo(mutableSetOf()) { it.itemId }
                 val baselines = mutableMapOf<String, OfflineUserData>()
                 for ((item, choice) in choices) {
                     if (manifest.entries.any { it.id == offlineEntryId(item.id, choice.preset) }) continue
                     val entry = desktopOfflineBuildEntry(item, choice, manifest.nextSequence, warning)
                     manifest = manifest.copy(entries = manifest.entries + entry, nextSequence = manifest.nextSequence + 1)
-                    item.userData?.let { baselines[item.id] = it.core() }
+                    if (knownTitles.add(item.id)) item.userData?.let { baselines[item.id] = it.core() }
                 }
                 if (collection != null) {
                     manifest = manifest.withCollection(collection.copy(createdSequence = manifest.nextSequence))
