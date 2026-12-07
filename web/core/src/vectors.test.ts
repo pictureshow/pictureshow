@@ -53,6 +53,7 @@ import * as playbackInformation from "./playback-information";
 import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
 import { controlProjection, controlSuites, runControlCase } from "./control";
+import { playerSuites, playerOperations, playerVector } from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
 import { browseSliceVectors } from "./browse-slice-vectors.test-support";
 import {discoveryRequest,photoRequest} from "./discovery";
@@ -78,10 +79,6 @@ const pendingPortSuites = new Set([
     "detail-facts",
     // CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and dated Play labels on the Detail family (Android leg 199 Part L): web port owed.
     "detail-family",
-    // PLAY-08 uniform track labels and subtitle ordering (Android leg 199 Part F2), PLAY-32 audio ordering (leg 203): web port owed.
-    "track-lists",
-    // PLAY-34 sleep timer and PLAY-35 dialogue boost (Android leg 203 Part P): web port owed.
-    "player-finish",
     // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
     "personal-discovery",
     // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
@@ -102,8 +99,6 @@ const pendingPortSuites = new Set([
     "playback-engine",
     "playback-start",
     "playback-settings",
-    "player-quality",
-    "quality-auto-floor",
     "playback-info-reasons",
     "settings-presentation",
     "playback-settings-layout",
@@ -178,22 +173,6 @@ const pendingPortSuites = new Set([
     "touch-player-director-clearance-paint-edges",
     // Native seek/orientation ink and TV overflow paint remain owed UI adapters.
     "player-control-affordances",
-    // SUB-DL-01..04 remote subtitle search and stream adoption (Android leg 163): web port owed.
-    "subtitle-download",
-    // PLAY-11 subtitle timing wording and steps (core SubtitleTiming): web's player-subtitles.ts port of the runner owed.
-    "subtitle-timing",
-]);
-// PLAY player chrome (Android leg 188 Part B): web port owed.
-const pendingPortOperations = new Set([
-    // PLAY-31 track carry (Android leg 203 Part P): web port owed.
-    "track-carry",
-    "track-carry-source",
-    "held-seek-step",
-    "held-seek-repeat",
-    "next-episode-countdown-progress",
-    "next-episode-will-auto-advance",
-    "tv-player-back",
-    "tv-player-back-gate",
 ]);
 // Desktop slice 1 added these shared application policies. Their web adapters/UI
 // are still owed; list exact case IDs rather than accepting unknown operations.
@@ -207,9 +186,6 @@ const pendingReferenceHttpCases = new Map([
     // MUS-01 music search groups (Android and Apple): web search port owed.
 ]);
 const pendingApplicationCases = new Map([
-    // PLAY-08: subtitle labels use source codec and roles before assigning a number.
-    ["track-label-server-display-title-ignored", "track-labels"],
-    ["track-label-handler-fallback-uses-format-or-subtitle-roles", "track-labels"],
     // PLAY-17 finished line wording (Android leg android-live-rules): web shows the line; its core rule is owed.
     ["detail-finished-line-title", "detail-finished-line"],
     ["detail-finished-line-trimmed", "detail-finished-line"],
@@ -234,11 +210,6 @@ const pendingApplicationCases = new Map([
     ["placeholder-kind-boxset", "catalog-placeholder-kind"],
     ["placeholder-kind-title", "catalog-placeholder-kind"],
     // PLAY-03 last focused action on D-pad re-show (Android TV review T-3): web TV-mode port owed.
-    ["controls-last-action-soon", "controls-restore-last-action"],
-    ["controls-last-action-at-window", "controls-restore-last-action"],
-    ["controls-last-action-too-late", "controls-restore-last-action"],
-    ["controls-last-action-never-hidden", "controls-restore-last-action"],
-    ["controls-last-action-clock-backwards", "controls-restore-last-action"],
     // TOUCH-11 Back and TOUCH-15 picture-in-picture (Android phone leg 162): web touch port owed.
     ["touch-back-sheet-first", "touch-player-back"],
     ["touch-back-menu-next", "touch-player-back"],
@@ -273,11 +244,6 @@ const pendingApplicationCases = new Map([
   ["quick-connect-approval-token-refused", "quick-connect-approval-result"],
   ["quick-connect-approval-server-error", "quick-connect-approval-result"],
   ["quick-connect-approval-unreadable-body", "quick-connect-approval-result"],
-    // PLAY-08 empty track menus (Android TV review T-10): web port owed.
-    ["track-menu-empty-no-subtitles", "track-menu-empty"],
-    ["track-menu-empty-no-audio", "track-menu-empty"],
-    ["track-menu-empty-subtitles-present", "track-menu-empty"],
-    ["track-menu-empty-audio-present", "track-menu-empty"],
     // Detail media badges and the series Play label (Android TV review T-11/T-13): web port owed.
     ["media-badges-uhd-hdr10-51", "media-badges"],
     ["media-badges-sdr-stereo-empty", "media-badges"],
@@ -406,6 +372,7 @@ for (const file of files) {
             "catalog-return",
             ...controlSuites,
             ...pendingPortSuites,
+            ...playerSuites,
             "sync-stay",
         ].includes(suite.suite) ||
         !Array.isArray(suite.cases)
@@ -493,13 +460,6 @@ for (const file of files) {
         for (const c of runnable) {
             if (
                 suite.suite === "application" &&
-                pendingPortOperations.has(c.operation)
-            ) {
-                it.todo(c.id);
-                continue;
-            }
-            if (
-                suite.suite === "application" &&
                 pendingApplicationCases.has(c.id)
             ) {
                 if (pendingApplicationCases.get(c.id) !== c.operation)
@@ -522,6 +482,10 @@ for (const file of files) {
                 const i = c.input,
                     ctx = suite.context;
                 let value: unknown;
+                if(playerSuites.includes(suite.suite) || suite.suite==="application" && playerOperations.includes(c.operation)){
+                    expect(playerVector(suite.suite,c.operation,i)).toEqual(c.expected);
+                    return;
+                }
                 if (suite.suite === "catalog-return") {
                     if (c.operation === "refresh") expect(catalogReturn.catalogReturnRefresh(i.page)).toEqual(c.expected);
                     else if (c.operation === "progress") expect(catalogReturn.playbackReturnData(i.previous, i.positionTicks, i.ended)).toEqual(c.expected);

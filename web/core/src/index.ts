@@ -64,6 +64,7 @@ export type Item = {
     UserData?: {
         PlaybackPositionTicks?: number;
         PlayedPercentage?: number;
+        LastPlayedDate?: string;
         Played?: boolean;
         IsFavorite?: boolean;
         UnplayedItemCount?: number;

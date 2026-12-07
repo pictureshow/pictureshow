@@ -32,9 +32,22 @@ export function validSubtitleText(text: string): boolean {
 
 /** PLAY-11's value line: "in sync", or the signed delay and which way it moves the captions. */
 export function subtitleDelayLabel(ms: number): string {
+    ms = normalizeDelay(ms);
     if (ms === 0) return "Timing: in sync";
     const amount = Math.abs(ms).toLocaleString("en-US");
     return ms > 0
         ? `Timing: +${amount} ms (later)`
         : `Timing: −${amount} ms (earlier)`;
 }
+
+export const timingHelp = "Use Later if captions appear too early.";
+export const burnedTiming =
+    "These subtitles are encoded into the video. Timing and appearance cannot be changed.";
+export const normalizeDelay = (ms: number) =>
+    Math.trunc(Math.min(10000, Math.max(-10000, ms)) / 100) * 100 || 0;
+export const stepDelay = (ms: number, direction: number) =>
+    normalizeDelay(normalizeDelay(ms) + Math.sign(direction) * 100);
+export const canStepDelay = (ms: number, direction: number) =>
+    stepDelay(ms, direction) !== normalizeDelay(ms);
+export const timingSection = (on: boolean, burned: boolean) =>
+    !on ? "Hidden" : burned ? "BurnedIn" : "Controls";

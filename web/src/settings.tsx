@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
 import { Jellyfin, encode } from "@pictureshow/core";
+import { countdownChoices, watchingChoices } from "../core/src/continuation";
+import { languageOption } from "../core/src/track-language";
 export type Preferences = {
     bitrateMbps: number | null;
     passthrough: boolean;
@@ -13,6 +15,8 @@ export type Preferences = {
         "Ask" | "Auto" | "Off"
     >;
     screenReader: boolean;
+    countdownSeconds: number;
+    stillWatchingEpisodes: number;
 };
 export const defaultPreferences: Preferences = {
     bitrateMbps: null,
@@ -28,6 +32,8 @@ export const defaultPreferences: Preferences = {
         Outro: "Ask",
     },
     screenReader: true,
+    countdownSeconds: 10,
+    stillWatchingEpisodes: 3,
 };
 export function readPreferences(): Preferences {
     const raw = localStorage.getItem("pictureshow.preferences");
@@ -66,6 +72,12 @@ export function readPreferences(): Preferences {
                     : "Ask",
             ]),
         ) as Preferences["segments"],
+        countdownSeconds: countdownChoices.includes(v.countdownSeconds)
+            ? v.countdownSeconds
+            : 10,
+        stillWatchingEpisodes: watchingChoices.includes(v.stillWatchingEpisodes)
+            ? v.stillWatchingEpisodes
+            : 3,
         screenReader:
             typeof v.screenReader === "boolean" ? v.screenReader : true,
     };
@@ -333,6 +345,42 @@ export function Settings({
                         </select>
                     </label>
                 ))}
+                <label>
+                    Next episode countdown{" "}
+                    <select
+                        value={value.countdownSeconds}
+                        onChange={(e) =>
+                            patch("countdownSeconds", +e.target.value)
+                        }
+                    >
+                        {countdownChoices.map((n) => (
+                            <option key={n} value={n}>
+                                {n ? n + " seconds" : "Off"}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label>
+                    Ask “Are you still watching?”{" "}
+                    <select
+                        value={value.stillWatchingEpisodes}
+                        onChange={(e) =>
+                            patch("stillWatchingEpisodes", +e.target.value)
+                        }
+                    >
+                        {watchingChoices.map((n) => (
+                            <option key={n} value={n}>
+                                {n
+                                    ? "After " +
+                                      n +
+                                      " episodes or " +
+                                      n * 30 +
+                                      " minutes"
+                                    : "Off"}
+                            </option>
+                        ))}
+                    </select>
+                </label>
                 <Heading id="accessibility">Accessibility</Heading>
                 <SwitchRow
                     label="Ask before playing the next episode"
@@ -373,7 +421,10 @@ export function Settings({
                                 {label}
                                 <select
                                     aria-disabled={busy}
-                                    value={String(config[key] ?? "")}
+                                    value={languageOption(
+                                        String(config[key] ?? ""),
+                                        languages.map(([code]) => code),
+                                    )}
                                     onChange={(e) =>
                                         void save(key, e.target.value)
                                     }
