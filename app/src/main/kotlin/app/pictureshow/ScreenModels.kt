@@ -16,11 +16,14 @@ import app.pictureshow.core.PendingQuickConnect
 import app.pictureshow.core.QuickConnectState
 import app.pictureshow.core.Server
 import app.pictureshow.core.ServerDiscovery
+import app.pictureshow.core.SignInHeaders
 import app.pictureshow.core.User
 import app.pictureshow.core.mergeCustomHeader
 import app.pictureshow.core.pendingHeaderOrigins
-import app.pictureshow.core.serverHeaderOrigin
+import app.pictureshow.core.secureHeaderProbeAddress
+import app.pictureshow.core.secureServerHeaderOrigin
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +108,8 @@ data class ServerState(
     val draftHeaderNames: List<String> = emptyList()
 )
 
+internal data class ConnectedServer(val server: Server, val sealedHeaders: String?)
+
 class ServerViewModel(
     private val service: JellyfinService,
     private val discovery: ServerDiscovery,
@@ -115,6 +120,7 @@ class ServerViewModel(
     private var scanJob: Job? = null
     private var connectJob: Job? = null
     private val draftHeaders = mutableListOf<CustomHeader>()
+    private var connected: ConnectedServer? = null
 
     fun address(value: String) {
         mutableState.update { it.copy(address = value, error = null) }
@@ -159,55 +165,63 @@ class ServerViewModel(
         }
     }
 
-    fun connect(address: String = state.value.address) {
+    fun connect() = connect(state.value.address, fromDiscovery = false)
+
+    fun connectDiscovered(address: String) = connect(address, fromDiscovery = true)
+
+    private fun connect(address: String, fromDiscovery: Boolean) {
         if (connectJob?.isActive == true) return
-        val typed = state.value.address.trim()
-        val target = address.trim()
-        val fromDiscovery = state.value.discovered.any { it.address.trim().equals(target, ignoreCase = true) } &&
-            !target.equals(typed, ignoreCase = true)
-        val attachDrafts = !fromDiscovery && (typed.isEmpty() || target.equals(typed, ignoreCase = true))
-        val staged = if (attachDrafts) draftHeaders.toList() else emptyList()
-        headersStore?.clearStaged()
+        val drafts = if (fromDiscovery) emptyList() else draftHeaders.toList()
+        val target = if (drafts.isEmpty()) {
+            address
+        } else {
+            secureHeaderProbeAddress(address) ?: run {
+                mutableState.update { it.copy(error = HeaderProblem.HTTPS_REQUIRED.message) }
+                return
+            }
+        }
+        val origins = if (drafts.isEmpty()) emptySet() else pendingHeaderOrigins(address)
+        connected = null
         connectJob = viewModelScope.launch {
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
-            if (staged.isNotEmpty()) headersStore?.setPendingForAddress(address, staged, fromDiscovery = false)
             try {
-                when (val result = service.probe(address)) {
+                when (val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }) {
                     is ClientResult.Success -> {
-                        if (staged.isNotEmpty()) {
-                            // Memory only until signing in remembers this server (AccountPersistence writes them then),
-                            // and never for a plain-http answer to an address typed without http:// (sent in clear).
-                            if (serverHeaderOrigin(result.value.url) in pendingHeaderOrigins(address, fromDiscovery = false)) {
-                                headersStore?.stageForServer(result.value.url, staged)
-                            }
-                            draftHeaders.clear()
+                        val sealed = if (drafts.isEmpty()) {
+                            null
+                        } else {
+                            val origin = checkNotNull(secureServerHeaderOrigin(result.value.url))
+                            check(origin in origins)
+                            withContext(Dispatchers.IO) { checkNotNull(headersStore).sealSignInHeaders(SignInHeaders(origin, drafts)) }
                         }
+                        connected = ConnectedServer(result.value, sealed)
+                        if (sealed != null) draftHeaders.clear()
                         mutableState.update {
-                            it.copy(
-                                connecting = false,
-                                connected = result.value,
-                                draftHeaderNames = draftHeaders.map(CustomHeader::name)
-                            )
+                            it.copy(connected = result.value, draftHeaderNames = draftHeaders.map(CustomHeader::name))
                         }
                     }
-
-                    is ClientResult.Failure -> mutableState.update { it.copy(connecting = false, error = result.error.message) }
+                    is ClientResult.Failure -> mutableState.update { it.copy(error = result.error.message) }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableState.update { it.copy(error = HeaderProblem.RETRY.message) }
             } finally {
-                headersStore?.clearPending()
+                mutableState.update { it.copy(connecting = false) }
             }
         }
     }
 
-    fun consumeConnected() {
-        mutableState.update { it.copy(connected = null) }
+    internal fun consumeConnected(): ConnectedServer? = connected.also {
+        connected = null
+        mutableState.update { state -> state.copy(connected = null) }
     }
 
     fun leave() {
         scanJob?.cancel()
         connectJob?.cancel()
         draftHeaders.clear()
-        headersStore?.clearPending()
+        connected = null
         mutableState.update { it.copy(connected = null, connecting = false, draftHeaderNames = emptyList()) }
     }
 }
@@ -221,7 +235,8 @@ data class LoginState(
     val busy: Boolean = false,
     val signedIn: Boolean = false,
     val error: String? = null,
-    val notice: String? = null
+    val notice: String? = null,
+    val retryHeaders: Boolean = false
 )
 
 class LoginViewModel(
@@ -235,23 +250,44 @@ class LoginViewModel(
     val state = mutableState.asStateFlow()
     private var signInJob: Job? = null
 
+    private var optionsJob: Job? = null
+
     init {
-        // Persist staged headers encrypted in SavedStateHandle (or restore them after process death) before probing.
-        savedState?.let { headersStore?.bindSignInState(server.url, it) }
-        viewModelScope.launch {
-            val users = service.publicUsers(server)
-            val quick = service.quickConnectEnabled(server)
-            mutableState.update {
-                it.copy(
-                    loading = false,
-                    users = (users as? ClientResult.Success)?.value.orEmpty(),
-                    quickConnect = (quick as? ClientResult.Success)?.value == true,
-                    notice = if (users is ClientResult.Failure || quick is ClientResult.Failure) {
-                        "Some sign-in options could not be loaded. You can still enter a username and password."
-                    } else {
-                        null
-                    }
-                )
+        loadOptions()
+    }
+
+    fun loadOptions() {
+        if (optionsJob?.isActive == true) return
+        optionsJob = viewModelScope.launch {
+            val attempt = loadSignInHeaders(headersStore, server, savedState)
+            if (attempt is SignInHeaderState.Blocked) {
+                mutableState.update {
+                    it.copy(
+                        loading = false,
+                        notice = attempt.reason.message,
+                        retryHeaders =
+                        attempt.reason == HeaderProblem.RETRY
+                    )
+                }
+                return@launch
+            }
+            val headers = (attempt as SignInHeaderState.Ready).headers
+            service.withSignInHeaders(headersStore, headers) { scoped ->
+                val users = scoped.publicUsers(server)
+                val quick = scoped.quickConnectEnabled(server)
+                mutableState.update {
+                    it.copy(
+                        loading = false,
+                        users = (users as? ClientResult.Success)?.value.orEmpty(),
+                        quickConnect = (quick as? ClientResult.Success)?.value == true,
+                        retryHeaders = false,
+                        notice = if (users is ClientResult.Failure || quick is ClientResult.Failure) {
+                            "Some sign-in options could not be loaded. You can still enter a username and password."
+                        } else {
+                            null
+                        }
+                    )
+                }
             }
         }
     }
@@ -276,17 +312,27 @@ class LoginViewModel(
         }
         signInJob = viewModelScope.launch {
             mutableState.update { it.copy(busy = true, error = null) }
-            when (val result = service.authenticate(server, input.username.trim(), input.password)) {
-                is ClientResult.Failure -> mutableState.update { it.copy(busy = false, error = result.error.message) }
-                is ClientResult.Success -> try {
-                    rememberSignedIn(accounts, service, result.value)
-                    savedState?.let { headersStore?.clearSignInState(it) }
-                    mutableState.update { it.copy(busy = false, signedIn = true, password = "") }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    mutableState.update { it.copy(busy = false, password = "", error = SAVE_ERROR) }
+            try {
+                val attempt = loadSignInHeaders(headersStore, server, savedState)
+                if (attempt is SignInHeaderState.Blocked) {
+                    mutableState.update { it.copy(busy = false, error = attempt.reason.message) }
+                    return@launch
                 }
+                val headers = (attempt as SignInHeaderState.Ready).headers
+                val result = service.withSignInHeaders(headersStore, headers) {
+                    it.authenticate(server, input.username.trim(), input.password)
+                }
+                when (result) {
+                    is ClientResult.Failure -> mutableState.update { it.copy(busy = false, error = result.error.message) }
+                    is ClientResult.Success -> rememberSignedIn(accounts, service, result.value, headers) {
+                        savedState?.remove<String>(SIGN_IN_HEADERS)
+                        mutableState.update { it.copy(busy = false, signedIn = true, password = "") }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableState.update { it.copy(busy = false, password = "", error = SAVE_ERROR) }
             }
         }
     }
@@ -296,11 +342,6 @@ class LoginViewModel(
         if (preserveInput) return
         signInJob?.cancel()
         mutableState.update { it.copy(password = "", busy = false) }
-    }
-
-    override fun onCleared() {
-        headersStore?.clearStagedFor(server.url)
-        savedState?.let { headersStore?.clearSignInState(it) }
     }
 }
 
@@ -327,12 +368,9 @@ class QuickConnectViewModel(
     private val mutableState = MutableStateFlow(QuickState())
     val state = mutableState.asStateFlow()
     private var polling: Job? = null
-    private var authorized: Account? = null
+    private data class Authorized(val account: Account, val headers: SignInHeaders?)
 
-    init {
-        // Restore encrypted staged headers if the process was recreated directly onto Quick Connect.
-        headersStore?.bindSignInState(server.url, savedState)
-    }
+    private var authorized: Authorized? = null
 
     private fun pending(): PendingQuickConnect? {
         val code = savedState.get<String>("quick.code") ?: return null
@@ -352,47 +390,49 @@ class QuickConnectViewModel(
         }
     }
 
-    private suspend fun remember(account: Account) {
-        // A failed local write retries the same account rather than exchanging the secret twice.
-        authorized = account
+    private suspend fun remember(signIn: Authorized) {
+        authorized = signIn
         savePending(null)
-        try {
-            rememberSignedIn(accounts, service, account)
-            headersStore?.clearSignInState(savedState)
+        rememberSignedIn(accounts, service, signIn.account, signIn.headers) {
+            savedState.remove<String>(SIGN_IN_HEADERS)
             authorized = null
             mutableState.update { it.copy(busy = false, signedIn = true) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
         }
     }
 
     fun start() {
         if (polling?.isActive == true || state.value.signedIn) return
-        // Restore encrypted staged headers if the process was recreated directly onto Quick Connect.
-        headersStore?.bindSignInState(server.url, savedState)
         mutableState.update { it.copy(busy = true, error = null, disabled = false) }
         polling = viewModelScope.launch {
-            val account = authorized
-            if (account != null) {
-                remember(account)
-                return@launch
-            }
-            service.quickConnect(server, pending(), ::savePending).collect { result ->
-                when (result) {
-                    is QuickConnectState.Code ->
-                        mutableState.value =
-                            QuickState(
+            try {
+                authorized?.let {
+                    remember(it)
+                    return@launch
+                }
+                val attempt = loadSignInHeaders(headersStore, server, savedState)
+                if (attempt is SignInHeaderState.Blocked) {
+                    mutableState.update { it.copy(busy = false, error = attempt.reason.message) }
+                    return@launch
+                }
+                val headers = (attempt as SignInHeaderState.Ready).headers
+                service.withSignInHeaders(headersStore, headers) { scoped ->
+                    scoped.quickConnect(server, pending(), ::savePending).collect { result ->
+                        when (result) {
+                            is QuickConnectState.Code -> mutableState.value = QuickState(
                                 code = result.code,
-                                renewed =
-                                state.value.renewed || state.value.code?.let { it != result.code } == true,
+                                renewed = state.value.renewed || state.value.code?.let { it != result.code } == true,
                                 busy = false
                             )
-                    is QuickConnectState.Failed -> mutableState.update { it.copy(busy = false, error = result.error.message) }
-                    QuickConnectState.Disabled -> mutableState.value = QuickState(busy = false, disabled = true)
-                    is QuickConnectState.Authorized -> remember(result.account)
+                            is QuickConnectState.Failed -> mutableState.update { it.copy(busy = false, error = result.error.message) }
+                            QuickConnectState.Disabled -> mutableState.value = QuickState(busy = false, disabled = true)
+                            is QuickConnectState.Authorized -> remember(Authorized(result.account, headers))
+                        }
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableState.update { it.copy(busy = false, error = SAVE_ERROR) }
             }
         }
     }
@@ -401,11 +441,45 @@ class QuickConnectViewModel(
         polling?.cancel()
         polling = null
     }
+}
 
-    override fun onCleared() {
-        headersStore?.clearStagedFor(server.url)
-        headersStore?.clearSignInState(savedState)
+private suspend fun loadSignInHeaders(store: ServerHeadersStore?, server: Server, state: SavedStateHandle?): SignInHeaderState {
+    val sealed = state?.get<String>(SIGN_IN_HEADERS)
+    if (store == null) {
+        return if (sealed == null) SignInHeaderState.Ready(null) else SignInHeaderState.Blocked(HeaderProblem.RETRY)
     }
+    return withContext(Dispatchers.IO) {
+        try {
+            store.signInHeaders(server.url, sealed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            SignInHeaderState.Blocked(HeaderProblem.RETRY)
+        }
+    }
+}
+
+private suspend fun <T> JellyfinService.withSignInHeaders(
+    store: ServerHeadersStore?,
+    attempt: SignInHeaders?,
+    call: suspend (JellyfinService) -> T
+): T = withSignInHeaders(store, setOfNotNull(attempt?.origin), attempt?.headers.orEmpty(), call)
+
+private suspend fun <T> JellyfinService.withSignInHeaders(
+    store: ServerHeadersStore?,
+    origins: Set<String>,
+    drafts: List<CustomHeader>,
+    call: suspend (JellyfinService) -> T
+): T {
+    if (drafts.isEmpty()) return call(this)
+    val lookup = ServerHeadersLookup { url ->
+        if (secureServerHeaderOrigin(url) in origins) {
+            drafts.fold(store?.headersFor(url).orEmpty(), ::mergeCustomHeader)
+        } else {
+            emptyList()
+        }
+    }
+    return (this as PersistentIdentityService).withHeaders(lookup, call)
 }
 
 data class AccountsState(val busy: Boolean = false, val selected: Boolean = false, val error: String? = null)

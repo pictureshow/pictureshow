@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,13 +41,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.CustomHeader
 import app.pictureshow.core.HeaderValidationResult
+import app.pictureshow.core.Server
+import app.pictureshow.core.serverHeaderOrigin
 import app.pictureshow.core.validateCustomHeader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * AUTH-21: TV dialog for entering per-server custom HTTP headers (Cloudflare Zero Trust, reverse proxies).
@@ -56,23 +64,29 @@ import app.pictureshow.core.validateCustomHeader
 internal fun TvServerHeadersDialog(
     serverTitle: String?,
     savedNames: List<String>,
-    onAdd: (CustomHeader) -> Unit,
-    onRemove: (String) -> Unit,
-    onDismiss: () -> Unit
+    onAdd: suspend (CustomHeader) -> Unit,
+    onRemove: suspend (String) -> Unit,
+    onDismiss: () -> Unit,
+    problem: HeaderProblem? = null,
+    onRetry: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
     fun submit() {
         val replacing = savedNames.any { it.equals(name.trim(), ignoreCase = true) }
         when (val result = validateCustomHeader(name, value, savedNames.size, replacing)) {
             is HeaderValidationResult.Valid -> {
-                onAdd(result.header)
-                name = ""
-                value = ""
-                error = null
+                scope.launch {
+                    error = runHeaderEdit { onAdd(result.header) }
+                    if (error == null) {
+                        name = ""
+                        value = ""
+                    }
+                }
             }
             is HeaderValidationResult.Invalid -> {
                 error = result.message
@@ -130,7 +144,7 @@ internal fun TvServerHeadersDialog(
                             Action(
                                 "Remove",
                                 modifier = Modifier.testTag("server-headers:remove:$savedName")
-                            ) { onRemove(savedName) }
+                            ) { scope.launch { error = runHeaderEdit { onRemove(savedName) } } }
                         }
                     }
                 }
@@ -155,7 +169,13 @@ internal fun TvServerHeadersDialog(
                 password = true,
                 onDone = ::submit
             )
-            Message(error)
+            Message(error ?: problem?.message)
+            if (problem == HeaderProblem.RETRY && onRetry != null) {
+                Action("Try again") {
+                    error = null
+                    onRetry()
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -192,22 +212,28 @@ internal fun TvServerHeadersDialog(
 internal fun TouchServerHeadersDialog(
     serverTitle: String?,
     savedNames: List<String>,
-    onAdd: (CustomHeader) -> Unit,
-    onRemove: (String) -> Unit,
-    onDismiss: () -> Unit
+    onAdd: suspend (CustomHeader) -> Unit,
+    onRemove: suspend (String) -> Unit,
+    onDismiss: () -> Unit,
+    problem: HeaderProblem? = null,
+    onRetry: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     fun submit() {
         val replacing = savedNames.any { it.equals(name.trim(), ignoreCase = true) }
         when (val result = validateCustomHeader(name, value, savedNames.size, replacing)) {
             is HeaderValidationResult.Valid -> {
-                onAdd(result.header)
-                name = ""
-                value = ""
-                error = null
+                scope.launch {
+                    error = runHeaderEdit { onAdd(result.header) }
+                    if (error == null) {
+                        name = ""
+                        value = ""
+                    }
+                }
             }
             is HeaderValidationResult.Invalid -> {
                 error = result.message
@@ -237,7 +263,7 @@ internal fun TouchServerHeadersDialog(
                             androidx.compose.material3.Text(savedName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             androidx.compose.material3.Text("••••••••")
                         }
-                        TextButton(onClick = { onRemove(savedName) }) {
+                        TextButton(onClick = { scope.launch { error = runHeaderEdit { onRemove(savedName) } } }) {
                             androidx.compose.material3.Text("Remove")
                         }
                     }
@@ -270,7 +296,13 @@ internal fun TouchServerHeadersDialog(
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("touch:server-headers:value")
                 )
-                error?.let { TouchMessage(it) }
+                TouchMessage(error ?: problem?.message)
+                if (problem == HeaderProblem.RETRY && onRetry != null) {
+                    TouchSecondaryAction("Try again") {
+                        error = null
+                        onRetry()
+                    }
+                }
             }
         },
         confirmButton = {
@@ -284,4 +316,33 @@ internal fun TouchServerHeadersDialog(
             }
         }
     )
+}
+
+@Composable
+internal fun SavedServerHeadersDialog(store: ServerHeadersStore, server: Server, serverTitle: String?, tv: Boolean, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val savedNames by store.headerNames.collectAsStateWithLifecycle(emptyMap())
+    val problems by store.problems.collectAsStateWithLifecycle()
+    val origin = serverHeaderOrigin(server.url)
+    val add: suspend (CustomHeader) -> Unit = { withContext(Dispatchers.IO) { store.addHeader(server.url, it) } }
+    val remove: suspend (String) -> Unit = { withContext(Dispatchers.IO) { store.removeHeader(server.url, it) } }
+    val retry: () -> Unit = { scope.launch(Dispatchers.IO) { runHeaderEdit { store.load() } } }
+    val names = origin?.let(savedNames::get).orEmpty()
+    val problem = origin?.let(problems::get)
+    if (tv) {
+        TvServerHeadersDialog(serverTitle, names, add, remove, onDismiss, problem, retry)
+    } else {
+        TouchServerHeadersDialog(serverTitle, names, add, remove, onDismiss, problem, retry)
+    }
+}
+
+private suspend fun runHeaderEdit(edit: suspend () -> Unit): String? = try {
+    edit()
+    null
+} catch (e: CancellationException) {
+    throw e
+} catch (e: HeaderEditException) {
+    e.problem.message
+} catch (_: Exception) {
+    HeaderProblem.RETRY.message
 }

@@ -277,17 +277,14 @@ internal fun TouchPictureshow(
                 LaunchedEffect(Unit) { vm.scan() }
                 DisposableEffect(Unit) { onDispose { vm.leave() } }
                 LaunchedEffect(screen.connected) {
-                    screen.connected?.let {
-                        vm.consumeConnected()
-                        nav.navigate(serverRoute("login", it)) { launchSingleTop = true }
-                    }
+                    if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, it) }
                 }
                 if (editingHeaders) {
                     TouchServerHeadersDialog(
                         serverTitle = screen.address.trim().takeIf(String::isNotBlank)?.let { app.pictureshow.core.shortServerHost(it) },
                         savedNames = screen.draftHeaderNames,
-                        onAdd = vm::addDraftHeader,
-                        onRemove = vm::removeDraftHeader,
+                        onAdd = { vm.addDraftHeader(it) },
+                        onRemove = { vm.removeDraftHeader(it) },
                         onDismiss = { editingHeaders = false }
                     )
                 }
@@ -309,11 +306,25 @@ internal fun TouchPictureshow(
                     } else {
                         null
                     },
-                    onCustomHeaders = { editingHeaders = true }
+                    onCustomHeaders = { editingHeaders = true },
+                    onDiscovered = vm::connectDiscovered
                 )
             }
             composable("accounts") { entry ->
                 val vm: AccountsViewModel = koinViewModel()
+                val headersStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() }
+                var headersForServer by remember { mutableStateOf<Server?>(null) }
+                headersForServer?.let { target ->
+                    if (headersStore != null) {
+                        SavedServerHeadersDialog(
+                            headersStore,
+                            target,
+                            state.snapshot.serverLabel(target),
+                            tv = false,
+                            onDismiss = { headersForServer = null }
+                        )
+                    }
+                }
                 val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
                 var pinFor by remember { mutableStateOf<app.pictureshow.core.Account?>(null) }
                 pinFor?.takeIf { pinStore != null }?.let { target ->
@@ -351,6 +362,7 @@ internal fun TouchPictureshow(
                     onRemoveServer = vm::removeServer,
                     onSignIn = { nav.navigate(serverRoute("login", it)) },
                     onAddServer = { nav.navigate("servers") },
+                    onHeaders = headersStore?.let { { server -> headersForServer = server } },
                     onBack = if (nav.previousBackStackEntry != null) {
                         (
                             {
@@ -374,7 +386,7 @@ internal fun TouchPictureshow(
                 )
             ) { entry ->
                 val server = remember(entry) { Json.decodeFromString<Server>(requireNotNull(entry.arguments?.getString("server"))) }
-                val vm: LoginViewModel = koinViewModel(parameters = { parametersOf(server) })
+                val vm: LoginViewModel = koinViewModel(parameters = { parametersOf(server, entry.savedStateHandle) })
                 val screen by vm.state.collectAsStateWithLifecycle()
                 SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
                 LaunchedEffect(entry) { vm.prefillUsername(entry.arguments?.getString("username").orEmpty()) }
@@ -393,7 +405,8 @@ internal fun TouchPictureshow(
                     vm::signIn,
                     { nav.navigate(serverRoute("quick", server)) },
                     { leaveLogin(nav) },
-                    state.snapshot.serverLabel(server)
+                    state.snapshot.serverLabel(server),
+                    onRetryHeaders = vm::loadOptions
                 )
             }
             composable("quick?server={server}", arguments = listOf(navArgument("server") { type = NavType.StringType })) { entry ->

@@ -4,36 +4,37 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import app.pictureshow.core.SignInHeaders
 import app.pictureshow.core.TextPersistence
 import java.util.UUID
 import kotlinx.coroutines.flow.first
+
+internal val ACCOUNTS_PREF = stringPreferencesKey("accounts_v1")
 
 class AccountPersistence(
     private val preferences: DataStore<Preferences>,
     /** AUTH-21: custom headers staged at Connect are written with the account that remembers their server. */
     private val headers: ServerHeadersStore? = null
 ) : TextPersistence {
-    override suspend fun read(): String? = preferences.data.first()[ACCOUNTS]
+    override suspend fun read(): String? = preferences.data.first()[ACCOUNTS_PREF]
 
-    override suspend fun write(value: String) = persist(value, commitStaged = false)
+    override suspend fun write(value: String) = persist(value, null)
 
-    override suspend fun writeSignIn(value: String) = persist(value, commitStaged = true)
+    override suspend fun writeSignIn(value: String, headers: SignInHeaders?) = persist(value, headers)
 
-    private suspend fun persist(value: String, commitStaged: Boolean) {
+    private suspend fun persist(value: String, attempt: SignInHeaders?) {
         val snapshot = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             .decodeFromString<app.pictureshow.core.AccountSnapshot>(value)
-        val stagedHeaders = if (commitStaged) headers?.stagedFor(snapshot).orEmpty() else emptyMap()
-        preferences.edit {
-            retainSeerrAccounts(it, snapshot)
-            mergeServerHeaders(it, stagedHeaders)
-            retainServerHeaders(it, snapshot)
-            it[ACCOUNTS] = value
+        val write = { prefs: androidx.datastore.preferences.core.MutablePreferences ->
+            retainSeerrAccounts(prefs, snapshot)
+            prefs[ACCOUNTS_PREF] = value
         }
-        headers?.committed(snapshot, stagedHeaders.keys)
-    }
-
-    private companion object {
-        val ACCOUNTS = stringPreferencesKey("accounts_v1")
+        if (headers == null) {
+            check(attempt == null)
+            preferences.edit { write(it) }
+        } else {
+            headers.writeAccounts(snapshot, attempt, write)
+        }
     }
 }
 

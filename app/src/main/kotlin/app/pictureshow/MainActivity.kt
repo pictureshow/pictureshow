@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -378,6 +377,13 @@ internal fun leaveLogin(nav: NavHostController) {
 
 internal fun serverRoute(screen: String, server: Server) = "$screen?server=${Uri.encode(Json.encodeToString(server))}"
 
+internal fun navigateToSignIn(nav: NavHostController, connected: ConnectedServer) {
+    nav.navigate(serverRoute("login", connected.server))
+    connected.sealedHeaders?.let {
+        checkNotNull(nav.currentBackStackEntry).savedStateHandle[SIGN_IN_HEADERS] = it
+    }
+}
+
 internal fun accountDestination(snapshot: AccountSnapshot): String {
     val account = snapshot.currentAccount
     return when {
@@ -605,17 +611,14 @@ internal fun Pictureshow(
             LaunchedEffect(Unit) { vm.scan() }
             DisposableEffect(Unit) { onDispose { vm.leave() } }
             LaunchedEffect(screen.connected) {
-                screen.connected?.let {
-                    vm.consumeConnected()
-                    nav.navigate(serverRoute("login", it)) { launchSingleTop = true }
-                }
+                if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, it) }
             }
             if (editingHeaders) {
                 TvServerHeadersDialog(
                     serverTitle = null,
                     savedNames = screen.draftHeaderNames,
-                    onAdd = vm::addDraftHeader,
-                    onRemove = vm::removeDraftHeader,
+                    onAdd = { vm.addDraftHeader(it) },
+                    onRemove = { vm.removeDraftHeader(it) },
                     onDismiss = { editingHeaders = false }
                 )
             }
@@ -627,7 +630,7 @@ internal fun Pictureshow(
                 remembered.forEachIndexed { index, server ->
                     val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
                     val label = if (server == state.snapshot.lastServer) "Sign in to $named" else "$named · remembered"
-                    Action(label, initial = index == 0 && state.snapshot.lastServer != null) {
+                    Action(label, initial = index == 0 && state.snapshot.lastServer != null, enabled = !screen.connecting) {
                         nav.navigate(serverRoute("login", server)) {
                             launchSingleTop =
                                 true
@@ -651,7 +654,7 @@ internal fun Pictureshow(
                         "${server.name} · ${server.address}",
                         enabled = !screen.connecting,
                         modifier = if (index == 0) discoveryFocus.firstServer else Modifier
-                    ) { vm.connect(server.address) }
+                    ) { vm.connectDiscovered(server.address) }
                 }
                 StatusLine(
                     if (screen.scanning) {
@@ -684,20 +687,20 @@ internal fun Pictureshow(
         composable("accounts") { entry ->
             val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
             val headersStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() }
-            val headersScope = rememberCoroutineScope()
             val savedHeadersByOrigin by remember(headersStore) {
                 headersStore?.headerNames ?: kotlinx.coroutines.flow.flowOf(emptyMap())
             }.collectAsStateWithLifecycle(emptyMap())
             var headersForServer by remember { mutableStateOf<Server?>(null) }
-            headersForServer?.takeIf { headersStore != null }?.let { target ->
-                val origin = app.pictureshow.core.serverHeaderOrigin(target.url)
-                TvServerHeadersDialog(
-                    serverTitle = state.snapshot.serverDisplayName(target),
-                    savedNames = origin?.let { savedHeadersByOrigin[it] }.orEmpty(),
-                    onAdd = { header -> headersScope.launch { headersStore!!.addHeader(target.url, header) } },
-                    onRemove = { name -> headersScope.launch { headersStore!!.removeHeader(target.url, name) } },
-                    onDismiss = { headersForServer = null }
-                )
+            headersForServer?.let { target ->
+                if (headersStore != null) {
+                    SavedServerHeadersDialog(
+                        headersStore,
+                        target,
+                        state.snapshot.serverDisplayName(target),
+                        tv = true,
+                        onDismiss = { headersForServer = null }
+                    )
+                }
             }
             var pinFor by remember { mutableStateOf<app.pictureshow.core.Account?>(null) }
             val accountsVm: AccountsViewModel = koinViewModel()
@@ -1002,7 +1005,7 @@ internal fun Pictureshow(
             )
         ) { entry ->
             val server = remember(entry) { Json.decodeFromString<Server>(requireNotNull(entry.arguments?.getString("server"))) }
-            val vm: LoginViewModel = koinViewModel(parameters = { parametersOf(server) })
+            val vm: LoginViewModel = koinViewModel(parameters = { parametersOf(server, entry.savedStateHandle) })
             val screen by vm.state.collectAsStateWithLifecycle()
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             LaunchedEffect(entry) { vm.prefillUsername(entry.arguments?.getString("username").orEmpty()) }
@@ -1052,6 +1055,7 @@ internal fun Pictureshow(
                 )
                 Message(screen.error)
                 Message(screen.notice)
+                if (screen.retryHeaders) Action("Try again", enabled = !screen.busy, onClick = vm::loadOptions)
                 if (sessionEnded) StatusLine("Your session ended. Sign in again.")
                 if (screen.loading) StatusLine("Loading sign-in options…")
                 if (screen.quickConnect) {

@@ -77,6 +77,13 @@ class ServerHeadersVectorsTest {
                     val fromDiscovery = input["fromDiscovery"]?.jsonPrimitive?.boolean ?: false
                     JsonArray(pendingHeaderOrigins(address, fromDiscovery).sorted().map(::JsonPrimitive))
                 }
+                "sign-in-origin" -> {
+                    val attempt = SignInHeaders(
+                        input.getValue("origin").jsonPrimitive.content,
+                        listOf(CustomHeader("X-Access", "test-value"))
+                    )
+                    JsonPrimitive(attempt.matches(input.getValue("serverUrl").jsonPrimitive.content))
+                }
                 "sanitize-saved" -> {
                     val stored = json.decodeFromJsonElement<List<CustomHeader>>(input.getValue("stored"))
                     val sanitized = sanitizeSavedHeaders(stored)

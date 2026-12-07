@@ -180,25 +180,41 @@ fun sanitizeSavedHeaders(stored: List<CustomHeader>): SanitizedHeaders {
     return SanitizedHeaders(sendable, sendable.size < stored.size)
 }
 
-/**
- * AUTH-21: the origins a Connect attempt may send draft headers to. Draft headers are secrets entered for the typed
- * address: a discovered server never gets them, and a scheme-less address sends them only to `https` candidates so a
- * failed https probe never falls back to plaintext `http://` (only an address the viewer explicitly typed as `http://`
- * sends drafts over http).
- */
-fun pendingHeaderOrigins(address: String, fromDiscovery: Boolean = false): Set<String> {
-    if (fromDiscovery) return emptySet()
-    val trimmed = address.trim()
-    val explicitHttp = trimmed.startsWith("http://", ignoreCase = true)
-    val candidates = runCatching { AddressCandidates.build(trimmed) }.getOrElse { listOf(trimmed) }
-    return candidates.mapNotNull(::serverHeaderOrigin)
-        .filter { it.startsWith("https://") || explicitHttp }
-        .toSet()
+/** The origin allowed to carry secrets. The same key covers HTTPS requests and WSS upgrades. */
+fun secureServerHeaderOrigin(url: String): String? = serverHeaderOrigin(url)?.takeIf { it.startsWith("https://") }
+
+/** Restrict the ordinary probe to TLS when the viewer has entered draft headers. */
+fun secureHeaderProbeAddress(address: String): String? {
+    val typed = address.trim()
+    val secureAddress = if ("://" in typed) typed else "https://$typed"
+    return secureAddress.takeIf {
+        runCatching { AddressCandidates.build(it).all { candidate -> secureServerHeaderOrigin(candidate) != null } }
+            .getOrDefault(false)
+    }
 }
 
-/** Origin-scoped header lookup: only requests to the exact saved origin receive its headers. */
+/** Only the typed address can supply draft origins. */
+fun pendingHeaderOrigins(address: String, fromDiscovery: Boolean = false): Set<String> {
+    if (fromDiscovery) return emptySet()
+    val secureAddress = secureHeaderProbeAddress(address) ?: return emptySet()
+    return AddressCandidates.build(secureAddress).mapNotNull(::secureServerHeaderOrigin).toSet()
+}
+
+/** The exact origin and draft values captured by the sign-in that authenticated the account. */
+class SignInHeaders(val origin: String, headers: List<CustomHeader>) {
+    val headers: List<CustomHeader> = headers.toList()
+
+    init {
+        require(secureServerHeaderOrigin(origin) == origin)
+        require(this.headers.isNotEmpty() && this.headers.all(::isSendableCustomHeader))
+    }
+
+    fun matches(serverUrl: String): Boolean = origin == secureServerHeaderOrigin(serverUrl)
+}
+
+/** Origin-scoped lookup for requests that can carry secrets. */
 fun customHeadersForRequest(requestUrl: String, headersByOrigin: Map<String, List<CustomHeader>>): List<CustomHeader> {
-    val origin = serverHeaderOrigin(requestUrl) ?: return emptyList()
+    val origin = secureServerHeaderOrigin(requestUrl) ?: return emptyList()
     return headersByOrigin[origin].orEmpty().filter(::isSendableCustomHeader)
 }
 

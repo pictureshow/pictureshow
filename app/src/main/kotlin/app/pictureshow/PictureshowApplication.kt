@@ -279,7 +279,9 @@ class PictureshowApplication :
                     viewModel { (account: Account, items: List<String>) -> MusicPlaylistPickerViewModel(account, items, get()) }
                     viewModel { (account: Account) -> PlaybackSettingsViewModel(account, get(), get(), get()) }
                     viewModel { ServerViewModel(get(), get(), get()) }
-                    viewModel { (server: Server) -> LoginViewModel(server, get(), get(), get(), get()) }
+                    viewModel { (server: Server, saved: androidx.lifecycle.SavedStateHandle) ->
+                        LoginViewModel(server, get(), get(), get(), saved)
+                    }
                     viewModel { (server: Server, saved: androidx.lifecycle.SavedStateHandle) ->
                         QuickConnectViewModel(server, get(), get(), saved, get())
                     }
@@ -351,12 +353,22 @@ internal fun profileRelocked(lock: app.pictureshow.core.ProfileLockStore, accoun
 internal class PersistentIdentityService(
     private val http: HttpClient,
     private val identity: DeviceIdentityStore,
-    private val deviceName: String
+    private val deviceName: String,
+    private val createAuthHttp: (ServerHeadersLookup) -> HttpClient = ::createApiHttpClient
 ) : JellyfinService,
     CatalogService,
     SearchService,
     app.pictureshow.core.music.MusicService,
     app.pictureshow.core.UserConfigurationService {
+    internal suspend fun <T> withHeaders(lookup: ServerHeadersLookup, call: suspend (JellyfinService) -> T): T {
+        val authHttp = createAuthHttp(lookup)
+        try {
+            return call(PersistentIdentityService(authHttp, identity, deviceName))
+        } finally {
+            authHttp.close()
+        }
+    }
+
     private suspend fun client(deviceId: String? = null): JellyfinClient = withContext(Dispatchers.IO) {
         JellyfinClient(
             http,

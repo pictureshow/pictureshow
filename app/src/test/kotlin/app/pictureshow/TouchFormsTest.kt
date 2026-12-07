@@ -62,7 +62,9 @@ class TouchFormsTest {
         var connected = ""
         compose.setContent {
             MaterialTheme {
-                TouchServers(state, AccountSnapshot(), { state = state.copy(address = it) }, { connected = it }, {}, {}, {})
+                TouchServers(state, AccountSnapshot(), {
+                    state = state.copy(address = it)
+                }, { connected = state.address }, {}, {}, {}, onDiscovered = {})
             }
         }
         compose.onNodeWithText("Looking for servers…").assertExists()

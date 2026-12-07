@@ -52,17 +52,18 @@ internal fun TouchServers(
     state: ServerState,
     snapshot: AccountSnapshot,
     onAddress: (String) -> Unit,
-    onConnect: (String) -> Unit,
+    onConnect: () -> Unit,
     onRemembered: (Server) -> Unit,
     onScan: () -> Unit,
     onAccounts: () -> Unit,
     onBack: (() -> Unit)? = null,
-    onCustomHeaders: (() -> Unit)? = null
+    onCustomHeaders: (() -> Unit)? = null,
+    onDiscovered: (String) -> Unit
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     fun connect() {
         keyboard?.hide()
-        onConnect(state.address)
+        onConnect()
     }
     TouchPage("Welcome to Pictureshow", onBack) {
         Text("Your Jellyfin library, wherever you watch.", style = MaterialTheme.typography.titleMedium)
@@ -88,7 +89,7 @@ internal fun TouchServers(
         }
         Text("On your network", style = MaterialTheme.typography.titleLarge)
         state.discovered.forEach { server ->
-            TouchAction("${server.name} · ${server.address}", enabled = !state.connecting) { onConnect(server.address) }
+            TouchAction("${server.name} · ${server.address}", enabled = !state.connecting) { onDiscovered(server.address) }
         }
         Text(
             when {
@@ -126,7 +127,8 @@ internal fun TouchLogin(
     onSignIn: () -> Unit,
     onQuickConnect: () -> Unit,
     onBack: () -> Unit,
-    serverLabel: String = server.name
+    serverLabel: String = server.name,
+    onRetryHeaders: () -> Unit = {}
 ) {
     var reveal by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -209,6 +211,7 @@ internal fun TouchLogin(
         TouchAction(if (state.busy) "Signing in…" else "Sign in", enabled = !state.busy) { submit() }
         TouchMessage(state.error)
         TouchMessage(state.notice)
+        if (state.retryHeaders) TouchAction("Try again", enabled = !state.busy, onClick = onRetryHeaders)
         if (state.loading) Text("Loading sign-in options…")
         if (state.quickConnect) TouchAction("Use Quick Connect", enabled = !state.busy, onClick = onQuickConnect)
     }
@@ -265,7 +268,8 @@ internal fun TouchAccounts(
     onRemoveServer: (Server) -> Unit,
     onSignIn: (Server) -> Unit,
     onAddServer: () -> Unit,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    onHeaders: ((Server) -> Unit)? = null
 ) {
     var removeKey by rememberSaveable { mutableStateOf<String?>(null) }
     var removeServerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -309,6 +313,7 @@ internal fun TouchAccounts(
         snapshot.rememberedServers.forEach { remembered ->
             Text(snapshot.serverLabel(remembered), style = MaterialTheme.typography.titleLarge)
             TouchSecondaryAction("Sign in another user on ${snapshot.serverLabel(remembered)}", !state.busy) { onSignIn(remembered) }
+            if (onHeaders != null) TouchSecondaryAction("Custom headers", !state.busy) { onHeaders(remembered) }
             TouchRemoveAction("Remove server ${snapshot.serverLabel(remembered)}", !state.busy) {
                 removeServerId = remembered.id
                 removeServerUrl = remembered.url
