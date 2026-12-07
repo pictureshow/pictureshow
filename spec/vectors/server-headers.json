@@ -532,6 +532,100 @@
         ],
         "droppedAny": false
       }
+    },
+    {
+      "id": "origin.ipv6-leftmost-longest-run",
+      "operation": "origin",
+      "input": {
+        "url": "https://[2001:0DB8:0:0:1:0:0:1]:443/jf"
+      },
+      "expected": "https://[2001:db8::1:0:0:1]"
+    },
+    {
+      "id": "origin.ipv6-single-zero",
+      "operation": "origin",
+      "input": {
+        "url": "wss://[2001:db8:1:0:1:1:1:1]:8443/socket"
+      },
+      "expected": "https://[2001:db8:1:0:1:1:1:1]:8443"
+    },
+    {
+      "id": "origin.ipv6-loopback",
+      "operation": "origin",
+      "input": {
+        "url": "https://[0:0:0:0:0:0:0:1]:8443"
+      },
+      "expected": "https://[::1]:8443"
+    },
+    {
+      "id": "origin.idn-label",
+      "operation": "origin",
+      "input": {
+        "url": "https://Bücher.example:443/jf"
+      },
+      "expected": "https://xn--bcher-kva.example"
+    },
+    {
+      "id": "pending.ipv6-expanded-with-base-path",
+      "operation": "pending-origins",
+      "input": {
+        "address": "[2001:0db8:0:0:0:0:0:1]:8443/jellyfin"
+      },
+      "expected": [
+        "https://[2001:db8::1]:8443"
+      ]
+    },
+    {
+      "id": "pending.idn",
+      "operation": "pending-origins",
+      "input": {
+        "address": "Bücher.example:8443/jellyfin"
+      },
+      "expected": [
+        "https://xn--bcher-kva.example:8443"
+      ]
+    },
+    {
+      "id": "for-request.idn-matches-punycode",
+      "operation": "for-request",
+      "input": {
+        "requestUrl": "https://Bücher.example/Items",
+        "headersByOrigin": {
+          "https://xn--bcher-kva.example": [
+            {
+              "name": "X-Access",
+              "value": "test-value"
+            }
+          ]
+        }
+      },
+      "expected": [
+        {
+          "name": "X-Access",
+          "value": "test-value"
+        }
+      ]
+    },
+    {
+      "id": "retain-origins.legacy-ipv6-aad",
+      "operation": "retain-origins",
+      "input": {
+        "savedOrigins": [
+          "https://[2001:0db8::1]:8443",
+          "https://[2001:0db8::2]:8443"
+        ],
+        "rememberedServers": [
+          {
+            "id": "a",
+            "name": "Server",
+            "url": "https://[2001:db8::1]:8443",
+            "version": "10.11.0"
+          }
+        ]
+      },
+      "expected": [
+        "https://[2001:0db8::1]:8443"
+      ]
     }
   ]
 }

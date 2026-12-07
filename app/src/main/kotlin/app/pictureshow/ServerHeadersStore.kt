@@ -23,22 +23,27 @@ import app.pictureshow.core.retainedServerHeaderOrigins
 import app.pictureshow.core.sanitizeSavedHeaders
 import app.pictureshow.core.secureServerHeaderOrigin
 import app.pictureshow.core.serverHeaderOrigin
+import java.io.IOException
 import java.security.KeyStore
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,7 +66,7 @@ internal val EmptyServerHeadersLookup = ServerHeadersLookup { emptyList() }
  * AUTH-21: AndroidKeyStore AES-GCM cipher for per-server custom HTTP headers.
  * Each ciphertext is authenticated to the normalized server origin via AAD; key material never leaves AndroidKeyStore.
  */
-class ServerHeadersCipher(private val key: (() -> SecretKey?)? = null) {
+class ServerHeadersCipher(private val legacyKeyMissing: ((String) -> Boolean)? = null, private val key: (() -> SecretKey?)? = null) {
     fun encrypt(origin: String, plaintext: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val alias = if (key == null) {
@@ -86,9 +91,20 @@ class ServerHeadersCipher(private val key: (() -> SecretKey?)? = null) {
         }
         if (bytes.size <= 28) throw MalformedHeaderData()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        val existingKey = if (key != null) key.invoke() else serverHeadersKeyStore().getKey(alias, null) as? SecretKey
-        // Keystore 1 reports null both for a missing key and for a binder disconnect.
-        if (existingKey == null) throw MissingHeaderKey(confirmed = Build.VERSION.SDK_INT >= 31)
+        val store = if (key == null) serverHeadersKeyStore() else null
+        val existingKey = if (key != null) key.invoke() else store?.getKey(alias, null) as? SecretKey
+        if (existingKey == null) {
+            // Keystore 1 collapses a failed lookup and an absent alias. A successful alias listing can distinguish them.
+            val confirmed = Build.VERSION.SDK_INT >= 31 ||
+                legacyKeyMissing?.invoke(alias) == true ||
+                (
+                    store != null &&
+                        runCatching {
+                            proveLegacyAliasMissing(alias, { store.aliases().toList() }) { generateHeaderKey(HEADER_PROBE_ALIAS) }
+                        }.getOrDefault(false)
+                    )
+            throw MissingHeaderKey(confirmed)
+        }
         cipher.init(Cipher.DECRYPT_MODE, existingKey, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(origin.toByteArray(Charsets.UTF_8))
         return String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
@@ -98,9 +114,19 @@ class ServerHeadersCipher(private val key: (() -> SecretKey?)? = null) {
 private class MalformedHeaderData : Exception()
 private class MissingHeaderKey(val confirmed: Boolean) : Exception()
 
+private const val HEADER_PROBE_ALIAS = "pictureshow.server_headers.probe"
 private const val LEGACY_KEY_ALIAS = "pictureshow.server_headers.v1"
 private const val GENERATED_KEY_PREFIX = "pictureshow.server_headers.v2."
 private val GENERATED_KEY_ALIAS = Regex("pictureshow\\.server_headers\\.v2\\.[0-9a-f-]{36}")
+
+internal fun proveLegacyAliasMissing(alias: String, aliases: () -> List<String>, createProbe: () -> Unit): Boolean {
+    val known = aliases()
+    if (known.isNotEmpty()) return alias !in known
+    createProbe()
+    // One listing includes the canary and excludes the missing key. A failed list returns an empty set.
+    val afterProbe = aliases()
+    return HEADER_PROBE_ALIAS in afterProbe && alias !in afterProbe
+}
 
 private fun serverHeadersKeyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
@@ -121,7 +147,12 @@ private fun initHeaderEncryption(cipher: Cipher): String {
     }
     // Use a fresh alias so an ambiguous read cannot overwrite a live key.
     val alias = "$GENERATED_KEY_PREFIX${UUID.randomUUID()}"
-    val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+    cipher.init(Cipher.ENCRYPT_MODE, generateHeaderKey(alias))
+    return alias
+}
+
+private fun generateHeaderKey(alias: String): SecretKey =
+    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
         init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -129,9 +160,6 @@ private fun initHeaderEncryption(cipher: Cipher): String {
                 .build()
         )
     }.generateKey()
-    cipher.init(Cipher.ENCRYPT_MODE, key)
-    return alias
-}
 
 @Serializable
 internal data class SavedServerHeaders(val names: List<String>, val encryptedValues: String, val missingNames: Set<String> = emptySet())
@@ -142,7 +170,7 @@ internal val serverHeadersJson = Json { ignoreUnknownKeys = true }
 
 internal fun decodeSavedServerHeaders(values: Preferences): Map<String, SavedServerHeaders> {
     val raw = values[SERVER_HEADERS_PREF] ?: return emptyMap()
-    return runCatching { serverHeadersJson.decodeFromString<Map<String, SavedServerHeaders>>(raw) }.getOrDefault(emptyMap())
+    return serverHeadersJson.decodeFromString<Map<String, SavedServerHeaders>>(raw)
 }
 
 internal fun decodeReentryOrigins(values: Preferences): Set<String> = values[SERVER_HEADERS_REENTRY_PREF].orEmpty()
@@ -184,6 +212,23 @@ internal enum class HeaderProblem(val message: String) {
     SERVER_REMOVED("This server is no longer remembered.")
 }
 
+internal data class SavedHeaderNames(val names: List<String>, val missing: Set<String>)
+
+internal data class HeaderIssues(val byOrigin: Map<String, HeaderProblem> = emptyMap(), val unavailable: Boolean = false) {
+    fun forRequest(url: String): HeaderProblem? = secureServerHeaderOrigin(url)?.let { origin ->
+        if (unavailable) HeaderProblem.RETRY else byOrigin[origin]
+    }
+
+    fun forDialog(url: String): HeaderProblem? = byOrigin[serverHeaderOrigin(url)] ?: forRequest(url)
+}
+
+internal fun customHeadersLabel(count: Int, problem: HeaderProblem?): String = when (problem) {
+    HeaderProblem.NEEDS_REENTRY -> "Custom headers · needs re-entry"
+    HeaderProblem.RETRY -> "Custom headers · unavailable"
+    HeaderProblem.HTTPS_REQUIRED -> "Custom headers · HTTPS required"
+    else -> if (count == 0) "Custom headers" else "Custom headers ($count)"
+}
+
 internal const val SIGN_IN_HEADERS = "auth.staged_headers"
 
 internal sealed interface SignInHeaderState {
@@ -194,7 +239,11 @@ internal sealed interface SignInHeaderState {
 /** Loaded credentials and their problems are published together after each serialized write. */
 class ServerHeadersStore(private val preferences: DataStore<Preferences>, private val cipher: ServerHeadersCipher = ServerHeadersCipher()) :
     ServerHeadersLookup {
-    private data class Memory(val headers: Map<String, List<CustomHeader>>, val reentry: Set<String>, val retry: Set<String>)
+    private data class Memory(
+        val headers: Map<String, List<CustomHeader>> = emptyMap(),
+        val issues: HeaderIssues = HeaderIssues(),
+        val savedNames: Map<String, SavedHeaderNames> = emptyMap()
+    )
 
     private sealed interface Read {
         data class Values(val headers: List<CustomHeader>) : Read
@@ -203,60 +252,87 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
     }
 
     private val writeMutex = Mutex()
-    private val memory = AtomicReference<Memory?>(null)
-    private val mutableProblems = MutableStateFlow<Map<String, HeaderProblem>>(emptyMap())
-    internal val problems: StateFlow<Map<String, HeaderProblem>> = mutableProblems.asStateFlow()
+    private val memory = MutableStateFlow<Memory?>(null)
+    private val retryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var retryJob: Job? = null
+    internal val issues: Flow<HeaderIssues> = memory.map { it?.issues ?: HeaderIssues() }.distinctUntilChanged()
+    internal val problems: Flow<Map<String, HeaderProblem>> = issues.map { it.byOrigin }
 
-    /** Only names of usable or temporarily unavailable headers. Missing names are represented by a recovery message. */
-    val headerNames: Flow<Map<String, List<String>>> = preferences.data.map { prefs ->
-        decodeSavedServerHeaders(prefs).mapValues { (origin, entry) ->
-            if (secureServerHeaderOrigin(origin) == null) emptyList() else entry.names
+    internal val savedNames = memory.map { it?.savedNames.orEmpty() }.distinctUntilChanged()
+    val headerNames: Flow<Map<String, List<String>>> = savedNames.map { entries -> entries.mapValues { it.value.names } }
+
+    suspend fun load() {
+        serializeWrite {
+            try {
+                reloadLocked()
+            } finally {
+                scheduleRetryLocked()
+            }
         }
     }
 
-    private fun publish(next: Memory) {
-        memory.set(next)
-        mutableProblems.value =
-            (next.reentry.associateWith { HeaderProblem.NEEDS_REENTRY } + next.retry.associateWith { HeaderProblem.RETRY })
-    }
-
-    suspend fun load() {
-        serializeWrite { loadLocked() }
-    }
-
     private suspend fun <T> serializeWrite(write: suspend () -> T): T = writeMutex.withLock { withContext(NonCancellable) { write() } }
+
+    private suspend fun reloadLocked() {
+        try {
+            loadLocked()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val current = memory.value ?: Memory()
+            memory.value = current.copy(issues = current.issues.copy(unavailable = true))
+            throw e
+        }
+    }
+
+    private fun scheduleRetryLocked() {
+        if (retryJob?.isActive == true || !needsRetry()) return
+        retryJob = retryScope.launch {
+            for (pause in listOf(150L, 500L, 1_500L)) {
+                delay(pause)
+                val retry = serializeWrite {
+                    if (needsRetry()) runCatching { reloadLocked() }
+                    needsRetry()
+                }
+                if (!retry) return@launch
+            }
+        }
+    }
+
+    private fun needsRetry(): Boolean = memory.value?.issues?.let { it.unavailable || HeaderProblem.RETRY in it.byOrigin.values } == true
 
     private suspend fun loadLocked() {
         val prefs = preferences.data.first()
         val saved = decodeSavedServerHeaders(prefs)
         val repaired = saved.toMutableMap()
-        val reentry = decodeReentryOrigins(prefs).toMutableSet()
-        val retry = mutableSetOf<String>()
+        val reentry = decodeReentryOrigins(prefs).mapNotNull(::secureServerHeaderOrigin).toMutableSet()
+        val problems = mutableMapOf<String, HeaderProblem>()
         val decoded = buildMap {
-            saved.forEach { (origin, entry) ->
+            canonicalEntries(saved).forEach { (origin, stored) ->
+                val (aad, entry) = stored
                 if (secureServerHeaderOrigin(origin) == null) {
-                    reentry += origin
+                    problems[origin] = HeaderProblem.HTTPS_REQUIRED
                     return@forEach
                 }
-                when (val result = read(origin, entry)) {
+                when (val result = read(aad, entry)) {
                     Read.Lost -> {
-                        repaired[origin] = SavedServerHeaders(emptyList(), "", entry.missingNames + entry.names)
+                        repaired[aad] = SavedServerHeaders(emptyList(), "", entry.missingNames + entry.names)
                         reentry += origin
                     }
-                    Read.Retry -> retry += origin
+                    Read.Retry -> problems[origin] = HeaderProblem.RETRY
                     is Read.Values -> {
                         val checked = sanitizeSavedHeaders(result.headers)
                         if (checked.sendable.isNotEmpty()) put(origin, checked.sendable)
                         val dropped = result.headers.filterNot(::isSendableCustomHeader).map(CustomHeader::name)
-                        if (dropped.isNotEmpty()) reentry += origin
+                        if (dropped.isNotEmpty() || entry.missingNames.isNotEmpty()) reentry += origin
                         val names = checked.sendable.map(CustomHeader::name)
                         if (checked.droppedAny || names != entry.names) {
                             try {
-                                repaired[origin] = encode(origin, checked.sendable, entry.missingNames + dropped)
+                                repaired[aad] = encode(aad, checked.sendable, entry.missingNames + dropped)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
-                                retry += origin
+                                problems[origin] = HeaderProblem.RETRY
                             }
                         }
                     }
@@ -269,7 +345,8 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
                 writeReentryOrigins(it, reentry)
             }
         }
-        publish(Memory(decoded, reentry, retry))
+        memory.value =
+            Memory(decoded, HeaderIssues(reentry.associateWith { HeaderProblem.NEEDS_REENTRY } + problems), headerNamesFor(repaired))
     }
 
     private fun read(origin: String, entry: SavedServerHeaders): Read =
@@ -305,50 +382,82 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             missingNames
         )
 
-    private fun ensureLoaded() {
-        if (memory.get() == null) {
-            runCatching {
-                runBlocking { serializeWrite { if (memory.get() == null) loadLocked() } }
-            }
+    private suspend fun ensureLoadedLocked() {
+        if (memory.value != null) return
+        try {
+            reloadLocked()
+        } finally {
+            scheduleRetryLocked()
         }
     }
 
     override fun headersFor(url: String): List<CustomHeader> {
         val origin = secureServerHeaderOrigin(url) ?: return emptyList()
-        ensureLoaded()
-        return memory.get()?.headers?.get(origin).orEmpty()
+        if (memory.value == null) {
+            try {
+                runBlocking { serializeWrite { ensureLoadedLocked() } }
+            } catch (e: Exception) {
+                throw HeaderRequestBlocked(HeaderProblem.RETRY, e)
+            }
+        }
+        val current = checkNotNull(memory.value)
+        current.issues.forRequest(origin)?.let { throw HeaderRequestBlocked(it) }
+        return current.headers[origin].orEmpty()
     }
 
     internal fun sealSignInHeaders(attempt: SignInHeaders): String = encode(attempt.origin, attempt.headers).encryptedValues
 
+    /** The scoped request gets the same admissibility check as the account write. */
+    internal suspend fun headersWithDrafts(origin: String, drafts: List<CustomHeader>): List<CustomHeader> = serializeWrite {
+        ensureLoadedLocked()
+        val current = checkNotNull(memory.value)
+        val problem = current.issues.forRequest(origin)
+        if (problem != null) {
+            if (current.issues.unavailable) throw HeaderEditException(problem)
+            val entry = current.savedNames[origin]
+            val required = if (problem == HeaderProblem.NEEDS_REENTRY) {
+                entry?.missing.orEmpty()
+            } else {
+                entry?.let { it.names + it.missing }.orEmpty()
+            }
+            if (!coversNames(drafts.map(CustomHeader::name), required)) throw HeaderEditException(problem)
+        }
+        drafts.fold(current.headers[origin].orEmpty(), ::mergeCustomHeader)
+    }
+
     internal suspend fun signInHeaders(serverUrl: String, sealed: String?): SignInHeaderState {
         val origin = secureServerHeaderOrigin(serverUrl)
-        if (sealed != null) {
-            if (origin == null) return SignInHeaderState.Blocked(HeaderProblem.NEEDS_REENTRY)
-            return when (val result = decode(origin, sealed)) {
-                Read.Lost -> SignInHeaderState.Blocked(HeaderProblem.NEEDS_REENTRY)
-                Read.Retry -> SignInHeaderState.Blocked(HeaderProblem.RETRY)
-                is Read.Values -> {
-                    val checked = sanitizeSavedHeaders(result.headers)
-                    if (checked.droppedAny || checked.sendable.isEmpty()) {
-                        SignInHeaderState.Blocked(HeaderProblem.NEEDS_REENTRY)
-                    } else {
+        if (origin == null) {
+            return if (sealed == null) SignInHeaderState.Ready(null) else SignInHeaderState.Blocked(HeaderProblem.HTTPS_REQUIRED)
+        }
+        if (sealed == null) {
+            serializeWrite { ensureLoadedLocked() }
+            val problem = memory.value?.issues?.forRequest(origin)
+            return if (problem == null) SignInHeaderState.Ready(null) else SignInHeaderState.Blocked(problem)
+        }
+        return when (val result = decode(origin, sealed)) {
+            Read.Lost -> SignInHeaderState.Blocked(HeaderProblem.NEEDS_REENTRY)
+            Read.Retry -> SignInHeaderState.Blocked(HeaderProblem.RETRY)
+            is Read.Values -> {
+                val checked = sanitizeSavedHeaders(result.headers)
+                if (checked.droppedAny || checked.sendable.isEmpty()) {
+                    SignInHeaderState.Blocked(HeaderProblem.NEEDS_REENTRY)
+                } else {
+                    try {
+                        headersWithDrafts(origin, checked.sendable)
                         SignInHeaderState.Ready(SignInHeaders(origin, checked.sendable))
+                    } catch (e: HeaderEditException) {
+                        SignInHeaderState.Blocked(e.problem)
                     }
                 }
             }
         }
-        val storageOrigin = serverHeaderOrigin(serverUrl)
-        serializeWrite {
-            if (memory.get() == null || (storageOrigin != null && storageOrigin in memory.get()?.retry.orEmpty())) loadLocked()
-        }
-        return storageOrigin?.let(problems.value::get)?.let { SignInHeaderState.Blocked(it) } ?: SignInHeaderState.Ready(null)
     }
 
     /** The account snapshot, pruning, and the exact sign-in values share one DataStore edit and writer lock. */
     internal suspend fun writeAccounts(snapshot: AccountSnapshot, attempt: SignInHeaders?, write: (MutablePreferences) -> Unit) {
         serializeWrite {
-            if (attempt != null && memory.get() == null) loadLocked()
+            if (attempt != null) ensureLoadedLocked()
             var committed: List<CustomHeader>? = null
             val after = preferences.edit { prefs ->
                 write(prefs)
@@ -359,16 +468,20 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
                 }
                 retainServerHeaders(prefs, snapshot)
             }
-            val current = memory.get() ?: return@serializeWrite
-            val active =
-                retainedServerHeaderOrigins(
-                    current.headers.keys + current.retry + listOfNotNull(attempt?.origin),
-                    snapshot.rememberedServers
-                )
+            val current = memory.value ?: return@serializeWrite
+            val active = retainedServerHeaderOrigins(
+                current.headers.keys + current.issues.byOrigin.keys + listOfNotNull(attempt?.origin),
+                snapshot.rememberedServers
+            )
             val headers = current.headers.filterKeys { it in active }.toMutableMap()
             if (attempt != null) headers[attempt.origin] = checkNotNull(committed)
-            val retry = current.retry.filterTo(mutableSetOf()) { it in active && it != attempt?.origin }
-            publish(Memory(headers, decodeReentryOrigins(after), retry))
+            val problems = current.issues.byOrigin.filterKeys { it in active && it != attempt?.origin }
+            memory.value =
+                Memory(
+                    headers,
+                    current.issues.copy(byOrigin = persistedReentry(after) + problems),
+                    headerNamesFor(decodeSavedServerHeaders(after))
+                )
         }
     }
 
@@ -383,17 +496,29 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
     }
 
     internal suspend fun removeHeader(serverUrl: String, name: String) {
-        val origin = secureServerHeaderOrigin(serverUrl) ?: throw HeaderEditException(HeaderProblem.HTTPS_REQUIRED)
-        changeHeaders(origin) { values -> values.filterNot { it.name.equals(name, ignoreCase = true) } }
+        val origin = serverHeaderOrigin(serverUrl) ?: throw HeaderEditException(HeaderProblem.HTTPS_REQUIRED)
+        changeHeaders(origin, removedName = name) { values -> values.filterNot { it.name.equals(name, ignoreCase = true) } }
     }
 
-    private suspend fun changeHeaders(origin: String, replace: Boolean = false, change: (List<CustomHeader>) -> List<CustomHeader>) {
+    internal suspend fun clearHeaders(serverUrl: String) {
+        val origin = serverHeaderOrigin(serverUrl) ?: throw HeaderEditException(HeaderProblem.HTTPS_REQUIRED)
+        changeHeaders(origin, replace = true, requireRemembered = true) { emptyList() }
+    }
+
+    private suspend fun changeHeaders(
+        origin: String,
+        replace: Boolean = false,
+        requireRemembered: Boolean = !replace,
+        removedName: String? = null,
+        change: (List<CustomHeader>) -> List<CustomHeader>
+    ) {
         serializeWrite {
-            if (memory.get() == null) loadLocked()
+            // Clear is a recovery path even when reading or decrypting the old entry has failed.
+            if (!replace) ensureLoadedLocked()
             var headers = emptyList<CustomHeader>()
             try {
                 val after = preferences.edit { prefs ->
-                    if (!replace &&
+                    if (requireRemembered &&
                         prefs[ACCOUNTS_PREF]?.let { raw ->
                             val snapshot = serverHeadersJson.decodeFromString<AccountSnapshot>(raw)
                             snapshot.rememberedServers.any { serverHeaderOrigin(it.url) == origin }
@@ -401,17 +526,35 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
                     ) {
                         throw HeaderEditException(HeaderProblem.SERVER_REMOVED)
                     }
-                    headers = updateHeaders(prefs, origin, replace, change = change)
+                    headers = updateHeaders(prefs, origin, replace, removedName = removedName, change = change)
                 }
-                val before = checkNotNull(memory.get())
-                val all = if (headers.isEmpty()) before.headers - origin else before.headers + (origin to headers)
-                publish(Memory(all, decodeReentryOrigins(after), before.retry - origin))
+                val before = memory.value
+                if (before == null || before.issues.unavailable) {
+                    // Rebuild other origins too when startup could not read their entries.
+                    runCatching { reloadLocked() }
+                    scheduleRetryLocked()
+                } else {
+                    val all = if (headers.isEmpty() || secureServerHeaderOrigin(origin) == null) {
+                        before.headers - origin
+                    } else {
+                        before.headers + (origin to headers)
+                    }
+                    val saved = decodeSavedServerHeaders(after)
+                    val legacy = canonicalEntries(saved).keys.filter { secureServerHeaderOrigin(it) == null }
+                    val problems =
+                        persistedReentry(after) + (before.issues.byOrigin - origin) + legacy.associateWith { HeaderProblem.HTTPS_REQUIRED }
+                    memory.value = Memory(all, HeaderIssues(problems), headerNamesFor(saved))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e !is HeaderEditException || e.problem == HeaderProblem.RETRY) {
-                    val before = checkNotNull(memory.get())
-                    publish(before.copy(retry = before.retry + origin))
+                    val before = memory.value
+                    if (before != null) {
+                        val issues = before.issues.copy(byOrigin = before.issues.byOrigin + (origin to HeaderProblem.RETRY))
+                        memory.value = before.copy(issues = issues)
+                        scheduleRetryLocked()
+                    }
                 }
                 throw e
             }
@@ -423,19 +566,21 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
         origin: String,
         replace: Boolean = false,
         suppliedNames: List<String> = emptyList(),
+        removedName: String? = null,
         change: (List<CustomHeader>) -> List<CustomHeader>
     ): List<CustomHeader> {
         val saved = decodeSavedServerHeaders(prefs).toMutableMap()
-        val previous = saved[origin]
+        val stored = canonicalEntries(saved)[origin]
+        val previous = stored?.value
         val missing = if (replace) mutableSetOf() else previous?.missingNames.orEmpty().toMutableSet()
         val existing = if (replace || previous == null) {
             emptyList()
         } else {
-            when (val result = read(origin, previous)) {
+            when (val result = read(checkNotNull(stored).key, previous)) {
                 Read.Retry -> {
                     // A successful sign-in with a complete set of explicitly entered values can replace an unreadable entry.
                     val allNames = previous.names + previous.missingNames
-                    if (allNames.isEmpty() || allNames.any { name -> suppliedNames.none { it.equals(name, ignoreCase = true) } }) {
+                    if (!coversNames(suppliedNames, allNames)) {
                         throw HeaderEditException(HeaderProblem.RETRY)
                     }
                     emptyList()
@@ -451,16 +596,37 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             }
         }
         val updated = change(existing)
-        missing.removeAll { name -> updated.any { it.name.equals(name, ignoreCase = true) } }
+        missing.removeAll { name -> name.equals(removedName, ignoreCase = true) || updated.any { it.name.equals(name, ignoreCase = true) } }
+        if (suppliedNames.isNotEmpty() && missing.isNotEmpty()) throw HeaderEditException(HeaderProblem.NEEDS_REENTRY)
+        saved.keys.removeAll { serverHeaderOrigin(it) == origin }
         if (updated.isEmpty() && missing.isEmpty()) saved.remove(origin) else saved[origin] = encode(origin, updated, missing)
         writeSavedServerHeaders(prefs, saved)
-        val reentry = decodeReentryOrigins(prefs)
-        writeReentryOrigins(prefs, if (missing.isEmpty()) reentry - origin else reentry + origin)
+        val reentry = decodeReentryOrigins(prefs).filterNot { serverHeaderOrigin(it) == origin }.toSet()
+        writeReentryOrigins(prefs, if (missing.isEmpty() || secureServerHeaderOrigin(origin) == null) reentry else reentry + origin)
         return updated
     }
 }
 
-internal class HeaderEditException(val problem: HeaderProblem) : Exception()
+private fun canonicalEntries(saved: Map<String, SavedServerHeaders>): Map<String, Map.Entry<String, SavedServerHeaders>> = buildMap {
+    for (entry in saved.entries) {
+        val origin = serverHeaderOrigin(entry.key) ?: continue
+        // Keep the old spelling as AAD when reading. Explicit edits write the canonical origin.
+        if (origin == entry.key || origin !in this) put(origin, entry)
+    }
+}
+
+private fun headerNamesFor(saved: Map<String, SavedServerHeaders>): Map<String, SavedHeaderNames> =
+    canonicalEntries(saved).mapValues { (_, stored) -> SavedHeaderNames(stored.value.names, stored.value.missingNames) }
+
+private fun coversNames(supplied: List<String>, required: Collection<String>): Boolean =
+    required.isNotEmpty() && required.all { name -> supplied.any { it.equals(name, ignoreCase = true) } }
+
+private fun persistedReentry(prefs: Preferences): Map<String, HeaderProblem> =
+    decodeReentryOrigins(prefs).mapNotNull(::secureServerHeaderOrigin).associateWith { HeaderProblem.NEEDS_REENTRY }
+
+internal class HeaderEditException(val problem: HeaderProblem) : Exception(problem.message)
+
+internal class HeaderRequestBlocked(val problem: HeaderProblem, cause: Throwable? = null) : IOException(problem.message, cause)
 
 /**
  * AUTH-21: OkHttp network interceptor attaching custom headers strictly for the matching server origin.

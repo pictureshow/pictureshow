@@ -32,7 +32,10 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.readAvailable
-import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.io.SequenceInputStream
+import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -149,7 +152,7 @@ internal class CardFrames(
                 headers.append(HttpHeaders.Authorization, AuthorizationHeader.build(viewer.forAccount(account), account.accessToken))
             }.execute { response ->
                 if (response.status.value != 200) return@execute null
-                response.boundedTrickplayBytes()?.let { decodeTrickplayTile(it, target.tile) }
+                response.boundedTrickplayBytes()?.let { decodeTrickplayTile(it::open, target.tile) }
             }
         }
     } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
@@ -181,18 +184,42 @@ internal class CardFrames(
 
 internal const val MAX_TRICKPLAY_SHEET_BYTES = 8 * 1024 * 1024
 
-internal suspend fun HttpResponse.boundedTrickplayBytes(limit: Int = MAX_TRICKPLAY_SHEET_BYTES): ByteArray? {
+/** Opens a fresh stream for each decode pass without flattening the compressed body into another array. */
+internal class TrickplayBytes(private val chunks: List<ByteArray>, val size: Int) {
+    internal val chunkCount: Int get() = chunks.size
+
+    fun open(): InputStream {
+        var remaining = size
+        val streams = chunks.map { chunk ->
+            val length = minOf(remaining, chunk.size)
+            remaining -= length
+            ByteArrayInputStream(chunk, 0, length)
+        }
+        return SequenceInputStream(Collections.enumeration(streams))
+    }
+}
+
+internal suspend fun HttpResponse.boundedTrickplayBytes(limit: Int = MAX_TRICKPLAY_SHEET_BYTES): TrickplayBytes? {
     val length = headers[HttpHeaders.ContentLength]?.toLongOrNull()
     if (length != null && length > limit) return null
     val channel = bodyAsChannel()
-    val bytes = ByteArrayOutputStream(length?.takeIf { it in 1..limit.toLong() }?.toInt() ?: 8192)
-    val buffer = ByteArray(8192)
-    while (true) {
-        val count = channel.readAvailable(buffer, 0, minOf(buffer.size, limit - bytes.size() + 1))
-        if (count == -1) return bytes.toByteArray()
-        if (count > limit - bytes.size()) return null
-        bytes.write(buffer, 0, count)
+    val chunks = mutableListOf<ByteArray>()
+    var size = 0
+    while (size < limit) {
+        val chunk = ByteArray(minOf(64 * 1024, limit - size, if (size == 0 && length != null && length > 0) length.toInt() else limit))
+        var used = 0
+        while (used < chunk.size) {
+            val count = channel.readAvailable(chunk, used, chunk.size - used)
+            if (count == -1) {
+                if (used > 0) chunks += chunk
+                return TrickplayBytes(chunks, size + used)
+            }
+            used += count
+        }
+        chunks += chunk
+        size += used
     }
+    return if (channel.readAvailable(ByteArray(1), 0, 1) == -1) TrickplayBytes(chunks, size) else null
 }
 
 internal val LocalCardFrames = staticCompositionLocalOf<CardFrameSource?> { null }

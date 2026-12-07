@@ -56,6 +56,12 @@ class AddressCandidatesTest {
     }
 
     @Test
+    fun ipv6AndIdnCandidatesUseCanonicalHostsAndKeepTheBasePath() {
+        assertEquals(listOf("https://[2001:db8::1]:8443/jellyfin"), AddressCandidates.build("https://[2001:0db8::1]:8443/jellyfin"))
+        assertEquals(listOf("https://xn--bcher-kva.example:8443/jellyfin"), AddressCandidates.build("https://Bücher.example:8443/jellyfin"))
+    }
+
+    @Test
     fun unsafeAndInvalidInputIsRejected() {
         listOf(
             "",

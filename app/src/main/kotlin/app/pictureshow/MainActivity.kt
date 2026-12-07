@@ -692,6 +692,8 @@ internal fun Pictureshow(
             val savedHeadersByOrigin by remember(headersStore) {
                 headersStore?.headerNames ?: kotlinx.coroutines.flow.flowOf(emptyMap())
             }.collectAsStateWithLifecycle(emptyMap())
+            val headerIssues by remember(headersStore) { headersStore?.issues ?: kotlinx.coroutines.flow.flowOf(HeaderIssues()) }
+                .collectAsStateWithLifecycle(HeaderIssues())
             var headersForServer by remember { mutableStateOf<Server?>(null) }
             headersForServer?.let { target ->
                 if (headersStore != null) {
@@ -970,7 +972,7 @@ internal fun Pictureshow(
                                     removeServerId = server.id
                                     removeServerUrl = server.url
                                 },
-                                headersLabel = if (headerCount > 0) "Custom headers ($headerCount)" else "Custom headers",
+                                headersLabel = customHeadersLabel(headerCount, headerIssues.forDialog(server.url)),
                                 onHeaders = headersStore?.let { { headersForServer = server } }
                             )
                         }
@@ -1143,6 +1145,10 @@ internal fun Pictureshow(
                     val vm: CatalogHomeViewModel = koinViewModel(parameters = { parametersOf(account, catalog) })
                     val screen by vm.state.collectAsStateWithLifecycle()
                     val profileState by profile.state.collectAsStateWithLifecycle()
+                    val headerRecovery = homeHeaderRecovery(account.server, state.snapshot.serverDisplayName(account.server), tv = true) {
+                        profile.verify()
+                        vm.reload()
+                    }
                     var editing by remember { mutableStateOf(false) }
                     LaunchedEffect(screen.preferencesReady) {
                         val landing = app.pictureshow.core.homeLanding(
@@ -1168,7 +1174,7 @@ internal fun Pictureshow(
                         CatalogHome(
                             screen.copy(
                                 busy = profileState.busy,
-                                error = screen.error ?: profileState.error,
+                                error = headerRecovery?.message ?: screen.error ?: profileState.error,
                                 rows = if (destination ==
                                     "libraries"
                                 ) {
@@ -1184,6 +1190,7 @@ internal fun Pictureshow(
                                 profile.verify()
                                 vm.reload()
                             },
+                            onHeaderSettings = headerRecovery?.open,
                             onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
                             onSignOut = profile::signOut,
                             onSearch = { nav.navigate(searchRoute()) },

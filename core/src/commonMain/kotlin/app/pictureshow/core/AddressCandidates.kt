@@ -25,7 +25,7 @@ object AddressCandidates {
             authority.contains(':')
         }
         require(parsed.port in 1..65535) { "Use a port between 1 and 65535." }
-        val host = if (parsed.host.contains(':')) "[${parsed.host.removeSurrounding("[", "]")}]" else parsed.host
+        val host = requireNotNull(canonicalServerHost(parsed.host)) { "Enter a valid server address." }
         val path = parsed.encodedPath.trimEnd('/')
         val schemes = if (explicitScheme) listOf(parsed.protocol.name) else listOf("https", "http")
         return schemes.flatMap { scheme ->

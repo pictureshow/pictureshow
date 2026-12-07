@@ -20,10 +20,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +70,9 @@ internal fun TvServerHeadersDialog(
     onRemove: suspend (String) -> Unit,
     onDismiss: () -> Unit,
     problem: HeaderProblem? = null,
-    onRetry: (() -> Unit)? = null
+    onRetry: (suspend () -> Unit)? = null,
+    missingNames: Set<String> = emptySet(),
+    onClear: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
@@ -76,9 +80,10 @@ internal fun TvServerHeadersDialog(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
+    val names = (savedNames + missingNames).distinctBy(String::lowercase)
     fun submit() {
-        val replacing = savedNames.any { it.equals(name.trim(), ignoreCase = true) }
-        when (val result = validateCustomHeader(name, value, savedNames.size, replacing)) {
+        val replacing = names.any { it.equals(name.trim(), ignoreCase = true) }
+        when (val result = validateCustomHeader(name, value, names.size, replacing)) {
             is HeaderValidationResult.Valid -> {
                 scope.launch {
                     error = runHeaderEdit { onAdd(result.header) }
@@ -115,9 +120,9 @@ internal fun TvServerHeadersDialog(
                 color = Color.White,
                 modifier = Modifier.semantics { heading() }
             )
-            if (savedNames.isNotEmpty()) {
+            if (names.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    savedNames.forEach { savedName ->
+                    names.forEach { savedName ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -136,7 +141,7 @@ internal fun TvServerHeadersDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "••••••••",
+                                    if (savedName in missingNames) "Needs re-entry" else "••••••••",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF97A0B3)
                                 )
@@ -170,12 +175,10 @@ internal fun TvServerHeadersDialog(
                 onDone = ::submit
             )
             Message(error ?: problem?.message)
-            if (problem == HeaderProblem.RETRY && onRetry != null) {
-                Action("Try again") {
-                    error = null
-                    onRetry()
-                }
+            if (problem != null && problem != HeaderProblem.HTTPS_REQUIRED && onRetry != null) {
+                Action("Try again") { scope.launch { error = runHeaderEdit(onRetry) } }
             }
+            if (onClear != null) Action("Clear saved headers", onClick = onClear)
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -216,16 +219,19 @@ internal fun TouchServerHeadersDialog(
     onRemove: suspend (String) -> Unit,
     onDismiss: () -> Unit,
     problem: HeaderProblem? = null,
-    onRetry: (() -> Unit)? = null
+    onRetry: (suspend () -> Unit)? = null,
+    missingNames: Set<String> = emptySet(),
+    onClear: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    val names = (savedNames + missingNames).distinctBy(String::lowercase)
     fun submit() {
-        val replacing = savedNames.any { it.equals(name.trim(), ignoreCase = true) }
-        when (val result = validateCustomHeader(name, value, savedNames.size, replacing)) {
+        val replacing = names.any { it.equals(name.trim(), ignoreCase = true) }
+        when (val result = validateCustomHeader(name, value, names.size, replacing)) {
             is HeaderValidationResult.Valid -> {
                 scope.launch {
                     error = runHeaderEdit { onAdd(result.header) }
@@ -253,7 +259,7 @@ internal fun TouchServerHeadersDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                savedNames.forEach { savedName ->
+                names.forEach { savedName ->
                     Row(
                         Modifier.fillMaxWidth().testTag("touch:server-headers:item:$savedName"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -261,7 +267,7 @@ internal fun TouchServerHeadersDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             androidx.compose.material3.Text(savedName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            androidx.compose.material3.Text("••••••••")
+                            androidx.compose.material3.Text(if (savedName in missingNames) "Needs re-entry" else "••••••••")
                         }
                         TextButton(onClick = { scope.launch { error = runHeaderEdit { onRemove(savedName) } } }) {
                             androidx.compose.material3.Text("Remove")
@@ -297,12 +303,10 @@ internal fun TouchServerHeadersDialog(
                     modifier = Modifier.fillMaxWidth().testTag("touch:server-headers:value")
                 )
                 TouchMessage(error ?: problem?.message)
-                if (problem == HeaderProblem.RETRY && onRetry != null) {
-                    TouchSecondaryAction("Try again") {
-                        error = null
-                        onRetry()
-                    }
+                if (problem != null && problem != HeaderProblem.HTTPS_REQUIRED && onRetry != null) {
+                    TouchSecondaryAction("Try again") { scope.launch { error = runHeaderEdit(onRetry) } }
                 }
+                if (onClear != null) TouchSecondaryAction("Clear saved headers", onClick = onClear)
             }
         },
         confirmButton = {
@@ -321,19 +325,92 @@ internal fun TouchServerHeadersDialog(
 @Composable
 internal fun SavedServerHeadersDialog(store: ServerHeadersStore, server: Server, serverTitle: String?, tv: Boolean, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val savedNames by store.headerNames.collectAsStateWithLifecycle(emptyMap())
-    val problems by store.problems.collectAsStateWithLifecycle()
-    val origin = serverHeaderOrigin(server.url)
+    val savedNames by store.savedNames.collectAsStateWithLifecycle(emptyMap())
+    val issues by store.issues.collectAsStateWithLifecycle(HeaderIssues())
+    val names = serverHeaderOrigin(server.url)?.let(savedNames::get)
+    val problem = issues.forDialog(server.url)
+    var confirming by remember(server.url) { mutableStateOf(false) }
+    var clearing by remember(server.url) { mutableStateOf(false) }
+    var clearError by remember(server.url) { mutableStateOf<String?>(null) }
     val add: suspend (CustomHeader) -> Unit = { withContext(Dispatchers.IO) { store.addHeader(server.url, it) } }
     val remove: suspend (String) -> Unit = { withContext(Dispatchers.IO) { store.removeHeader(server.url, it) } }
-    val retry: () -> Unit = { scope.launch(Dispatchers.IO) { runHeaderEdit { store.load() } } }
-    val names = origin?.let(savedNames::get).orEmpty()
-    val problem = origin?.let(problems::get)
-    if (tv) {
-        TvServerHeadersDialog(serverTitle, names, add, remove, onDismiss, problem, retry)
+    val retry: suspend () -> Unit = { withContext(Dispatchers.IO) { store.load() } }
+    val clear: (() -> Unit)? = if (names != null || problem != null) {
+        {
+            clearError = null
+            confirming = true
+        }
     } else {
-        TouchServerHeadersDialog(serverTitle, names, add, remove, onDismiss, problem, retry)
+        null
     }
+    if (tv) {
+        TvServerHeadersDialog(serverTitle, names?.names.orEmpty(), add, remove, onDismiss, problem, retry, names?.missing.orEmpty(), clear)
+    } else {
+        TouchServerHeadersDialog(
+            serverTitle, names?.names.orEmpty(), add, remove, onDismiss, problem, retry, names?.missing.orEmpty(), clear
+        )
+    }
+    if (confirming) {
+        val cancel = { if (!clearing) confirming = false }
+        val confirm: () -> Unit = {
+            if (!clearing) {
+                clearing = true
+                scope.launch {
+                    clearError = runHeaderEdit { withContext(Dispatchers.IO) { store.clearHeaders(server.url) } }
+                    clearing = false
+                    if (clearError == null) confirming = false
+                }
+            }
+        }
+        if (tv) {
+            Dialog(
+                onDismissRequest = cancel,
+                properties = DialogProperties(dismissOnBackPress = !clearing, dismissOnClickOutside = !clearing)
+            ) {
+                Column(
+                    Modifier.background(Color(0xFF161B28), RoundedCornerShape(16.dp)).padding(28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Clear saved headers?", style = MaterialTheme.typography.headlineSmall)
+                    Message(clearError)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Action("Cancel", initial = true, enabled = !clearing, onClick = cancel)
+                        Action("Clear headers", enabled = !clearing, onClick = confirm)
+                    }
+                }
+            }
+        } else {
+            AlertDialog(
+                onDismissRequest = cancel,
+                title = { androidx.compose.material3.Text("Clear saved headers?") },
+                text = { TouchMessage(clearError) },
+                confirmButton = {
+                    TextButton(onClick = confirm, enabled = !clearing) {
+                        androidx.compose.material3.Text("Clear headers", color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = { TextButton(onClick = cancel, enabled = !clearing) { androidx.compose.material3.Text("Cancel") } }
+            )
+        }
+    }
+}
+
+internal data class HomeHeaderRecovery(val message: String, val open: () -> Unit)
+
+@Composable
+internal fun homeHeaderRecovery(server: Server, serverTitle: String?, tv: Boolean, onRecovered: () -> Unit): HomeHeaderRecovery? {
+    val store = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() } ?: return null
+    val issues by store.issues.collectAsStateWithLifecycle(HeaderIssues())
+    val problem = issues.forRequest(server.url)
+    var wasBlocked by remember(server.url) { mutableStateOf(false) }
+    var showDialog by remember(server.url) { mutableStateOf(false) }
+    val recover by rememberUpdatedState(onRecovered)
+    LaunchedEffect(problem) {
+        if (problem == null && wasBlocked) recover()
+        wasBlocked = problem != null
+    }
+    if (showDialog) SavedServerHeadersDialog(store, server, serverTitle, tv) { showDialog = false }
+    return problem?.let { HomeHeaderRecovery(it.message) { showDialog = true } }
 }
 
 private suspend fun runHeaderEdit(edit: suspend () -> Unit): String? = try {

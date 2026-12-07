@@ -314,6 +314,10 @@ internal fun TouchPictureshow(
             composable("accounts") { entry ->
                 val vm: AccountsViewModel = koinViewModel()
                 val headersStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() }
+                val headerIssues by remember(headersStore) { headersStore?.issues ?: kotlinx.coroutines.flow.flowOf(HeaderIssues()) }
+                    .collectAsStateWithLifecycle(HeaderIssues())
+                val headerNames by remember(headersStore) { headersStore?.headerNames ?: kotlinx.coroutines.flow.flowOf(emptyMap()) }
+                    .collectAsStateWithLifecycle(emptyMap())
                 var headersForServer by remember { mutableStateOf<Server?>(null) }
                 headersForServer?.let { target ->
                     if (headersStore != null) {
@@ -364,6 +368,10 @@ internal fun TouchPictureshow(
                     onSignIn = { nav.navigate(serverRoute("login", it)) },
                     onAddServer = { nav.navigate("servers") },
                     onHeaders = headersStore?.let { { server -> headersForServer = server } },
+                    headersLabel = { server ->
+                        val count = app.pictureshow.core.serverHeaderOrigin(server.url)?.let { headerNames[it]?.size } ?: 0
+                        customHeadersLabel(count, headerIssues.forDialog(server.url))
+                    },
                     onBack = if (nav.previousBackStackEntry != null) {
                         (
                             {
@@ -437,6 +445,10 @@ internal fun TouchPictureshow(
                         val vm: CatalogHomeViewModel = koinViewModel(parameters = { parametersOf(account, catalog) })
                         val screen by vm.state.collectAsStateWithLifecycle()
                         val profileState by profile.state.collectAsStateWithLifecycle()
+                        val headerRecovery = homeHeaderRecovery(account.server, state.snapshot.serverLabel(account.server), tv = false) {
+                            profile.verify()
+                            vm.reload()
+                        }
                         var editing by remember { mutableStateOf(false) }
                         LaunchedEffect(screen.preferencesReady) {
                             val landing = app.pictureshow.core.homeLanding(
@@ -457,8 +469,9 @@ internal fun TouchPictureshow(
                         if (editing) HomeCustomization(screen, account, catalogService, vm::customize) { editing = false }
                         val watchDownloads = rememberTouchHomeDownloads(account.key) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) }
                         TouchCatalogHome(
-                            screen.copy(busy = profileState.busy, error = screen.error ?: profileState.error),
+                            screen.copy(busy = profileState.busy, error = headerRecovery?.message ?: screen.error ?: profileState.error),
                             profileState.account.copy(server = account.server),
+                            onHeaderSettings = headerRecovery?.open,
                             onOpen = { nav.navigate(itemRoute(it)) },
                             onRetry = {
                                 profile.verify()

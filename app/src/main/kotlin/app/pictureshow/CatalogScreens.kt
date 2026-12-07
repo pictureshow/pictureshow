@@ -302,7 +302,8 @@ fun CatalogHome(
     /** Seerr's Discover and Requests; null (not connected to Seerr) hides the button. */
     onRequests: (() -> Unit)? = null,
     /** View 26: Favorites destination in the navigation rail. */
-    onFavorites: (() -> Unit)? = null
+    onFavorites: (() -> Unit)? = null,
+    onHeaderSettings: (() -> Unit)? = null
 ) {
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -360,7 +361,13 @@ fun CatalogHome(
         "customize" -> "Customize home"
         "profile" -> "Switch user"
         "account" -> account.user.name
-        "retry" -> if (onWatchDownloads != null) "Watch downloads" else "Retry"
+        "retry" -> if (onWatchDownloads != null) {
+            "Watch downloads"
+        } else if (onHeaderSettings != null) {
+            "Custom headers"
+        } else {
+            "Retry"
+        }
         else -> restoreItem?.let(::catalogAnnouncement)
     }
     var openerHasInput by remember { mutableStateOf(false) }
@@ -724,8 +731,8 @@ fun CatalogHome(
                         ) {
                             if (state.loading) Text("Loading your home…", modifier = Modifier.catalogFocusTarget(!handoff))
                             CatalogError(
-                                if (onWatchDownloads != null) OFFLINE_UNREACHABLE_TEXT else state.error,
-                                onRetry,
+                                if (onWatchDownloads != null && onHeaderSettings == null) OFFLINE_UNREACHABLE_TEXT else state.error,
+                                onHeaderSettings ?: onRetry,
                                 target(Modifier, restoreAction == "retry").focusRequester(retry).onPreviewKeyEvent {
                                     if (it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && rows.isNotEmpty()) {
                                         moveRow(0)
@@ -736,7 +743,8 @@ fun CatalogHome(
                                 },
                                 announceMessage = !handoff,
                                 onWatchDownloads = onWatchDownloads,
-                                secondary = target(Modifier, false)
+                                secondary = target(Modifier, false),
+                                retryLabel = if (onHeaderSettings != null) "Custom headers" else "Retry"
                             )
                             if (!state.loading && rows.isEmpty() && state.error == null) {
                                 Text(
@@ -5045,7 +5053,8 @@ private fun CatalogError(
     modifier: Modifier = Modifier,
     announceMessage: Boolean = true,
     onWatchDownloads: (() -> Unit)? = null,
-    secondary: Modifier = Modifier
+    secondary: Modifier = Modifier,
+    retryLabel: String = "Retry"
 ) {
     if (message != null) {
         Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -5054,10 +5063,10 @@ private fun CatalogError(
                 // The focused action takes Home's error focus target, so everything that lands on Retry lands here.
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Button(onClick = onWatchDownloads, modifier = modifier.testTag("home:watch-downloads")) { Text("Watch downloads") }
-                    Button(onClick = onRetry, modifier = secondary.testTag("home:retry")) { Text("Retry") }
+                    Button(onClick = onRetry, modifier = secondary.testTag("home:retry")) { Text(retryLabel) }
                 }
             } else {
-                Button(onClick = onRetry, modifier = modifier) { Text("Retry") }
+                Button(onClick = onRetry, modifier = modifier) { Text(retryLabel) }
             }
         }
     }

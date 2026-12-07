@@ -136,7 +136,8 @@ internal fun TouchCatalogHome(
     onLibraries: (() -> Unit)? = null,
     serverLabel: String = account.server.name,
     onSwitchUser: (() -> Unit)? = null,
-    onSignOut: (() -> Unit)? = null
+    onSignOut: (() -> Unit)? = null,
+    onHeaderSettings: (() -> Unit)? = null
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
     // HOME-09: a network arriving, leaving or being swapped may change whether the server answers; read again.
@@ -145,7 +146,7 @@ internal fun TouchCatalogHome(
     val rows = state.rows.filter { it.items.isNotEmpty() && (!librariesOnly || it.library) }
     if (librariesOnly) {
         PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize()) {
-            TouchLibrariesGrid(state, state.libraries, account, onOpen, onRetry, onLiveTv, onWatchDownloads)
+            TouchLibrariesGrid(state, state.libraries, account, onOpen, onRetry, onLiveTv, onWatchDownloads, onHeaderSettings)
         }
         return
     }
@@ -190,7 +191,7 @@ internal fun TouchCatalogHome(
                     }
                     if (!shortWindow) Text("What would you like to watch?", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (state.loading) TouchCatalogLoading("Loading your library…")
-                    TouchHomeNotice(notice, onWatchDownloads, onRetry)
+                    TouchHomeNotice(notice, onWatchDownloads, onRetry, state.error, onHeaderSettings)
                     if (!state.loading && rows.isEmpty() && state.error == null) {
                         Text("Your library is ready for something new.")
                         TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh") }
@@ -228,7 +229,8 @@ private fun TouchLibrariesGrid(
     onOpen: (MediaItem) -> Unit,
     onRetry: () -> Unit,
     onLiveTv: () -> Unit,
-    onWatchDownloads: (() -> Unit)?
+    onWatchDownloads: (() -> Unit)?,
+    onHeaderSettings: (() -> Unit)?
 ) {
     val shortWindow = isShortTouchWindow()
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
@@ -244,7 +246,7 @@ private fun TouchLibrariesGrid(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TouchCatalogHeading("Libraries")
                 if (state.loading) TouchCatalogLoading("Loading your library…")
-                TouchHomeNotice(notice, onWatchDownloads, onRetry)
+                TouchHomeNotice(notice, onWatchDownloads, onRetry, state.error, onHeaderSettings)
                 if (!state.loading && libraries.isEmpty() && state.error == null) {
                     Text("No libraries are available for this account.")
                     TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh") }
@@ -1306,7 +1308,25 @@ private fun TouchDownloadsOffer(text: String, onWatchDownloads: () -> Unit, onRe
 
 /** HOME-09's one notice: the read's error, ready downloads first, or the page kept from earlier with a way to them. */
 @Composable
-private fun TouchHomeNotice(notice: HomeNotice, onWatchDownloads: (() -> Unit)?, onRetry: () -> Unit) {
+private fun TouchHomeNotice(
+    notice: HomeNotice,
+    onWatchDownloads: (() -> Unit)?,
+    onRetry: () -> Unit,
+    error: String?,
+    onHeaderSettings: (() -> Unit)?
+) {
+    if (onHeaderSettings != null && error != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onWatchDownloads != null) {
+                    TextButton(onClick = onWatchDownloads, modifier = Modifier.heightIn(min = 48.dp)) { Text("Watch downloads") }
+                }
+                TextButton(onClick = onHeaderSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("Custom headers") }
+            }
+        }
+        return
+    }
     when (notice.kind) {
         HomeNoticeKind.None -> Unit
         HomeNoticeKind.Error -> TouchCatalogError(notice.text, onRetry)
