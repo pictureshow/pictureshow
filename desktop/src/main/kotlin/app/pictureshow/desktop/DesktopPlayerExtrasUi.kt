@@ -102,21 +102,17 @@ internal fun ChaptersMenu(p: DesktopPlaybackState, c: DesktopController, open: B
 @Composable
 internal fun SubtitleMenuFooter(p: DesktopPlaybackState, c: DesktopController, onDownload: () -> Unit) {
     val section = SubtitleTiming.section(p.subtitleIndex >= 0, desktopSubtitleBurnedIn(p.decision, p.subtitleIndex))
-    if (section != SubtitleTiming.Section.Hidden) {
+    if (section == SubtitleTiming.Section.Controls) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (section == SubtitleTiming.Section.BurnedIn) {
-                Text(SubtitleTiming.BURNED_IN, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val delay = p.extras.subtitleDelayMs
-                Text(SubtitleTiming.label(delay), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("subtitle-timing"), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { c.stepSubtitleDelay(-1) }, enabled = SubtitleTiming.canStep(delay, -1), modifier = Modifier.menuItemFocus().probe("subtitle-earlier")) { Text("Earlier") }
-                    OutlinedButton(onClick = { c.stepSubtitleDelay(0) }, enabled = delay != 0, modifier = Modifier.menuItemFocus().probe("subtitle-reset")) { Text("Reset") }
-                    OutlinedButton(onClick = { c.stepSubtitleDelay(1) }, enabled = SubtitleTiming.canStep(delay, 1), modifier = Modifier.menuItemFocus().probe("subtitle-later")) { Text("Later") }
-                }
-                Text(SubtitleTiming.HELP, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val delay = p.extras.subtitleDelayMs
+            Text(SubtitleTiming.label(delay), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("subtitle-timing"), style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { c.stepSubtitleDelay(-1) }, enabled = SubtitleTiming.canStep(delay, -1), modifier = Modifier.menuItemFocus().probe("subtitle-earlier")) { Text("Earlier") }
+                OutlinedButton(onClick = { c.stepSubtitleDelay(0) }, enabled = delay != 0, modifier = Modifier.menuItemFocus().probe("subtitle-reset")) { Text("Reset") }
+                OutlinedButton(onClick = { c.stepSubtitleDelay(1) }, enabled = SubtitleTiming.canStep(delay, 1), modifier = Modifier.menuItemFocus().probe("subtitle-later")) { Text("Later") }
             }
+            Text(SubtitleTiming.HELP, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (subtitleDownloadOffered(p)) {
