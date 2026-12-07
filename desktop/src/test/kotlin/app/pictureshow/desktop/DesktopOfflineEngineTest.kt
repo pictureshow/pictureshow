@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.Dispatcher
@@ -1080,12 +1081,12 @@ class DesktopOfflineEngineTest {
 
     @Test
     fun `online viewing past an undismissed conflict is what the next local viewing starts from`() = runBlocking<Unit> {
+        // Only the explicit fake remote drives reconciliation in this scenario.
+        network = OfflineNetwork.none
         signIn(viewerA)
         val engine = started()
         engine.enqueue(viewerA, item("1"), choice("1"))
         val store = engine.progressStore(viewerA)
-        // The engine syncs this outbox to the server on its own; only this test's sync may write here.
-        serverOff = true
         val server = ServerAt(OfflineUserData(positionTicks = 900))
         store.remember("1", OfflineUserData(positionTicks = 100))
         store.viewing("1", store.newSequence(), 500)
@@ -1102,12 +1103,12 @@ class DesktopOfflineEngineTest {
 
     @Test
     fun `a record that sync hasn't sent, then online viewing, isn't this device's own conflict`() = runBlocking<Unit> {
+        // Only the explicit fake remote drives reconciliation in this scenario.
+        network = OfflineNetwork.none
         signIn(viewerA)
         val engine = started()
         engine.enqueue(viewerA, item("1"), choice("1"))
         val store = engine.progressStore(viewerA)
-        // The engine syncs this outbox to the server on its own; only this test's sync may write here.
-        serverOff = true
         val server = ServerAt(OfflineUserData(positionTicks = 30_000))
         store.remember("1", OfflineUserData(positionTicks = 100))
         store.viewing("1", store.newSequence(), 500)
@@ -1119,13 +1120,16 @@ class DesktopOfflineEngineTest {
     }
 
     @Test
-    fun `online viewing that didn't move the server leaves the unsent place alone`() = runBlocking<Unit> {
+    fun `online viewing that didn't move the server leaves the unsent place alone`() = runTest {
+        // Only the explicit fake remote drives reconciliation in this scenario.
         signIn(viewerA)
-        val engine = started()
-        engine.enqueue(viewerA, item("1"), choice("1"))
+        val engine = DesktopOfflineEngine(base, accounts, identity, networkState = { OfflineNetwork.none }, scope = backgroundScope)
+        engine.start().join()
+        val download = item("1").copy(userData = DesktopOfflineUserData(positionTicks = 80))
+        assertTrue(engine.enqueue(viewerA, download, choice("1")))
         val store = engine.progressStore(viewerA)
-        // The engine syncs this outbox to the server on its own; only this test's sync may write here.
-        serverOff = true
+        // No background coroutine has run since enqueue returned.
+        assertEquals(80, store.resumeTicks("1"))
         val server = ServerAt(OfflineUserData(positionTicks = 100))
         store.remember("1", server.data)
         store.viewing("1", store.newSequence(), 500)
@@ -1137,12 +1141,12 @@ class DesktopOfflineEngineTest {
 
     @Test
     fun `a conflict's next local viewing starts at the place the notice says was kept`() = runBlocking<Unit> {
+        // Only the explicit fake remote drives reconciliation in this scenario.
+        network = OfflineNetwork.none
         signIn(viewerA)
         val engine = started()
         engine.enqueue(viewerA, item("1"), choice("1"))
         val store = engine.progressStore(viewerA)
-        // The engine syncs this outbox to the server on its own; only this test's sync may write here.
-        serverOff = true
         val server = ServerAt(OfflineUserData(positionTicks = 900))
         store.remember("1", OfflineUserData(positionTicks = 100))
         store.viewing("1", store.newSequence(), 500)

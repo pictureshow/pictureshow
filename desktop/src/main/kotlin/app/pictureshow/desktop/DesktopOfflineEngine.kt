@@ -377,7 +377,7 @@ internal class DesktopOfflineEngine(
     suspend fun enqueue(account: Account, item: DesktopOfflineItem, choice: DesktopOfflineChoice, warning: String? = null): Boolean =
         contained(false) { mutex.withLock { enqueueLocked(account, item, choice, warning) } }
 
-    private fun enqueueLocked(account: Account, item: DesktopOfflineItem, choice: DesktopOfflineChoice, warning: String?): Boolean {
+    private suspend fun enqueueLocked(account: Account, item: DesktopOfflineItem, choice: DesktopOfflineChoice, warning: String?): Boolean {
         val library = library(account.key) ?: run {
             loadLocked(account.key)
             library(account.key)
@@ -388,8 +388,9 @@ internal class DesktopOfflineEngine(
         if (library.manifest.entries.any { it.id == id }) return true
         val entry = desktopOfflineBuildEntry(item, choice, library.manifest.nextSequence, warning)
         val manifest = library.manifest.copy(entries = library.manifest.entries + entry, nextSequence = library.manifest.nextSequence + 1)
+        // Publish the entry only after its resume baseline is available to a local viewing.
+        item.userData?.let { progressStore(account).remember(item.id, it.core()) }
         saveLocked(account.key, manifest)
-        item.userData?.let { userData(account, item.id, it.core()) }
         pumpLocked()
         return true
     }
@@ -420,8 +421,10 @@ internal class DesktopOfflineEngine(
             }
             manifest = manifest.withCollection(collection.copy(createdSequence = manifest.nextSequence))
                 .copy(nextSequence = manifest.nextSequence + 1)
+            items.distinctBy(DesktopOfflineItem::id).forEach { item ->
+                item.userData?.let { progressStore(account).remember(item.id, it.core()) }
+            }
             saveLocked(account.key, manifest)
-            items.forEach { item -> item.userData?.let { userData(account, item.id, it.core()) } }
             pumpLocked()
             true
         }
@@ -1162,9 +1165,6 @@ internal class DesktopOfflineEngine(
             }.also { lastOnlineViewingRead = it }
         }
 
-    fun userData(account: Account, itemId: String, data: OfflineUserData) {
-        scope.launch { progressStore(account).remember(itemId, data) }
-    }
 }
 
 private fun File.existingParent(): File {

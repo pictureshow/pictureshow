@@ -424,7 +424,16 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         val dimensions=mpv?.get("osd-dimensions")?.let { Json.parseToJsonElement(it) } ?: return null
         val (top,bottom)=viewportMargins.get()
         val submitted = nativeReceipt()?.let { Json.parseToJsonElement(it).jsonObject["submittedFrames"] }
-        return buildJsonObject { put("topRatio",top);put("bottomRatio",bottom);put("dimensions",dimensions);put("submittedFrames",submitted ?: JsonNull) }.toString()
+        return buildJsonObject {
+            put("topRatio", top)
+            put("bottomRatio", bottom)
+            put("dimensions", dimensions)
+            put("submittedFrames", submitted ?: JsonNull)
+            val player = mpv ?: return@buildJsonObject
+            for (property in listOf("time-pos", "audio-pts", "pause", "paused-for-cache", "eof-reached", "seekable", "seeking", "aid")) {
+                player.get(property)?.let { put(property, it) }
+            }
+        }.toString()
     }
     private fun applyViewport() {
         if (Platform.isLinux() || stopped.get() || !viewportReady.get()) return
