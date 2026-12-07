@@ -824,7 +824,10 @@ internal fun PlayerItemScreen(
             Box(
                 Modifier.fillMaxSize().testTag("player:surface")
                     .focusProperties { canFocus = !restoringSeekFocus && !seekOpen && extraPanel == null }.focusRequester(rootFocus)
-                    .onFocusChanged { rootFocused = it.isFocused }
+                    .onFocusChanged {
+                        rootFocused = it.isFocused
+                        if (!it.isFocused) heldSeek.reset()
+                    }
                     .semantics {
                         // Back returns both input and accessibility focus here. Name that transition
                         // on the focused node; a sibling live region can be occluded by the video.

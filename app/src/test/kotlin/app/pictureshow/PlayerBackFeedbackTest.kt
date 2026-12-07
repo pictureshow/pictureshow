@@ -354,8 +354,8 @@ class PlayerBackFeedbackTest {
         compose.onNodeWithText("Back to details").assertExists()
     }
 
-    /** PLAY-11 (review finding 7): burned-in Encode subtitles explain in one line and offer no delay controls. */
-    @Test fun burnedInSubtitlesShowExplanationWithoutDelayRow() {
+    /** PLAY-11: burned-in subtitles have no timing control or explanatory caption. */
+    @Test fun burnedInSubtitlesKeepTheTrackListAndOmitDelayAndCaption() {
         launch(false, subtitleDeliveryMethod = "Encode")
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -366,8 +366,9 @@ class PlayerBackFeedbackTest {
         compose.onNodeWithText("Audio & subtitles").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            compose.onAllNodesWithText(app.pictureshow.core.playback.SubtitleTiming.BURNED_IN).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("track:-1").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText(app.pictureshow.core.playback.SubtitleTiming.BURNED_IN).assertDoesNotExist()
         compose.onNodeWithTag("player:subtitle-delay").assertDoesNotExist()
     }
 
