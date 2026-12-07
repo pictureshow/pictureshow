@@ -8,8 +8,23 @@ import {
     stillWatchingDue,
 } from "../core/src/continuation";
 import { useDialogue } from "./dialogue-controls";
-import { heldSeekStep,allowRepeat,playerBack,BackPressGate,restoreLastControl } from "../core/src/player-input";
-import { automaticQuality, chooseQuality, streamBitrate, qualityChoices, qualityContext, qualityLabel, type QualityNetwork } from "../core/src/player-quality";
+import {
+    heldSeekStep,
+    allowRepeat,
+    playerBack,
+    BackPressGate,
+    restoreLastControl,
+} from "../core/src/player-input";
+import {
+    automaticQuality,
+    chooseQuality,
+    streamBitrate,
+    qualityChoices,
+    qualityContext,
+    qualityLabel,
+    type QualityNetwork,
+} from "../core/src/player-quality";
+import * as tuning from "../core/src/playback-tuning";
 import { FindSubtitles } from "./find-subtitles";
 import {
     loadTrackHistory,
@@ -130,6 +145,12 @@ export type PlayerPreferences = {
     >;
     screenReader?: boolean;
     countdownSeconds?: number;
+    rewindSeconds?: number;
+    subtitleBurnIn?: tuning.SubtitleBurnIn;
+    postCredits?: "KeepScenes" | "NextEpisode";
+    remoteBitrateMbps?: number | null;
+    meteredBitrateMbps?: number | null;
+    autoAdjustQuality?: boolean;
     stillWatchingEpisodes?: number;
     /** SET-11; missing means On. Read once when the player opens. */
     conversionNotice?: boolean;
@@ -380,7 +401,12 @@ export function Player({
     }, [client, item.Id]);
     const [now, setNow] = useState(() => performance.now());
     const [watchingPrompt, setWatchingPrompt] = useState(false);
-    const manualNext = !!preferences.screenReader || countdownSeconds === 0;
+    const manualNext =
+        !!preferences.screenReader ||
+        !tuning.canAutoAdvance(true, {
+            nextEpisodeCountdownSeconds: countdownSeconds,
+            postCredits: preferences.postCredits,
+        });
     const reader =
         manualNext || watchingPrompt || !chain.timer.allowsNext(item.Id);
     const stillDue = () =>
@@ -435,9 +461,11 @@ export function Player({
             ? following
             : null;
     }
+    const resumeStart =
+        tuning.resumePosition(start * 1000, preferences.rewindSeconds) / 1000;
     const initialPosition = plausibleDuration(itemDuration)
-        ? Math.min(Math.max(0, start), itemDuration)
-        : Math.max(0, start);
+        ? Math.min(resumeStart, itemDuration)
+        : resumeStart;
     const video = useRef<HTMLVideoElement>(null),
         root = useRef<HTMLElement>(null),
         playButton = useRef<HTMLButtonElement>(null),
@@ -493,7 +521,11 @@ export function Player({
         stopped: false,
         queue: Promise.resolve(),
     });
-    const initial: Request = { position: start, hls: false, revision: 0 };
+    const initial: Request = {
+        position: initialPosition,
+        hls: false,
+        revision: 0,
+    };
     const desired = useRef<Request>(initial);
     const [request, setRequest] = useState(initial),
         [decision, setDecision] = useState<Decision>(),
@@ -592,6 +624,7 @@ export function Player({
                 "sami",
             ].includes(s.Codec?.toLowerCase() ?? ""));
     const localText = (s?: Stream) =>
+        preferences.subtitleBurnIn !== "Always" &&
         isText(s) &&
         !["Encode", "Embed", "Hls", "Drop"].includes(
             (s as Stream & { DeliveryMethod?: string })?.DeliveryMethod ?? "",
@@ -603,17 +636,47 @@ export function Player({
     const noticeEnabled = useRef(
         preferences.conversionNotice !== false,
     ).current;
-    const quality=useRef(chooseQuality(null));
-    const [network,setNetwork]=useState<QualityNetwork>(()=>(navigator as Navigator & { connection?:{saveData?:boolean} }).connection?.saveData ? "Metered":"Home");
-    const [qualityMessage,setQualityMessage]=useState("");
-    const configuredMbps=network==="Home" ? (preferences.bitrateMbps??200) : network==="Remote"?20:4;
-    const activeCap=useRef(configuredMbps);
-    function requestQuality(mbps:number|null,profile=network) {
-        quality.current=chooseQuality(mbps);
-        const ceiling=profile==="Home"?(preferences.bitrateMbps??200):profile==="Remote"?20:4;
-        activeCap.current=mbps??ceiling;
-        setQualityMessage("");setNetwork(profile);
-        change(desired.current.audio,desired.current.subtitle,viewing.current.position,desired.current.hls);
+    const quality = useRef(chooseQuality(null));
+    const [network, setNetwork] = useState<QualityNetwork>(() => {
+        const server = new URL(client.server.url);
+        const local =
+            server.origin === location.origin ||
+            !!localAddressSpace("http://" + server.host);
+        return tuning.classifyNetwork(
+            !!(navigator as Navigator & { connection?: { saveData?: boolean } })
+                .connection?.saveData,
+            local,
+        );
+    });
+    const [qualityMessage, setQualityMessage] = useState("");
+    const configuredMbps =
+        tuning.qualityCap(
+            preferences.bitrateMbps,
+            network,
+            undefined,
+            null,
+            preferences,
+        ) / 1_000_000;
+    const activeCap = useRef(configuredMbps);
+    function requestQuality(mbps: number | null, profile = network) {
+        quality.current = chooseQuality(mbps);
+        const ceiling =
+            tuning.qualityCap(
+                preferences.bitrateMbps,
+                profile,
+                undefined,
+                null,
+                preferences,
+            ) / 1_000_000;
+        activeCap.current = mbps ?? ceiling;
+        setQualityMessage("");
+        setNetwork(profile);
+        change(
+            desired.current.audio,
+            desired.current.subtitle,
+            viewing.current.position,
+            desired.current.hls,
+        );
     }
     const [speed, setSpeed] = useState(1),
         [speedMessage, setSpeedMessage] = useState(""),
@@ -891,21 +954,40 @@ export function Player({
         await barrier.catch(() => {});
         onBack(stopError.current || undefined);
     }
-    const controlsHiddenAt=useRef<number|null>(null);
-    const lastControl=useRef<string|null>(null);
-    function focusKey(node:HTMLElement){
-        return node.getAttribute("aria-label")??node.textContent?.trim()??"";
+    const controlsHiddenAt = useRef<number | null>(null);
+    const lastControl = useRef<string | null>(null);
+    function focusKey(node: HTMLElement) {
+        return (
+            node.getAttribute("aria-label") ?? node.textContent?.trim() ?? ""
+        );
     }
     function reveal(focus = true) {
         setControls(true);
         lastActivity.current = Date.now();
         if (focus) {
-            const original=document.activeElement;
-            requestAnimationFrame(()=>{
-                if(document.activeElement!==original || !alive.current || panelElement.current?.open)return;
-                const candidates=root.current?.querySelectorAll<HTMLElement>(".player-controls button:not(:disabled),.player-controls input:not(:disabled)");
-                const prior=restoreLastControl(controlsHiddenAt.current,performance.now()) && candidates ? [...candidates].find(node=>node.getClientRects().length && focusKey(node)===lastControl.current):undefined;
-                (prior??playButton.current)?.focus();
+            const original = document.activeElement;
+            requestAnimationFrame(() => {
+                if (
+                    document.activeElement !== original ||
+                    !alive.current ||
+                    panelElement.current?.open
+                )
+                    return;
+                const candidates = root.current?.querySelectorAll<HTMLElement>(
+                    ".player-controls button:not(:disabled),.player-controls input:not(:disabled)",
+                );
+                const prior =
+                    restoreLastControl(
+                        controlsHiddenAt.current,
+                        performance.now(),
+                    ) && candidates
+                        ? [...candidates].find(
+                              (node) =>
+                                  node.getClientRects().length &&
+                                  focusKey(node) === lastControl.current,
+                          )
+                        : undefined;
+                (prior ?? playButton.current)?.focus();
             });
         }
     }
@@ -917,19 +999,26 @@ export function Player({
                 setNotice((value) => (value === CONTROLS_HIDDEN ? "" : value));
         }, ms);
     }
-    const autoHiddenAt = useRef<number|null>(null);
+    const autoHiddenAt = useRef<number | null>(null);
     const backGate = useRef(new BackPressGate());
-    const heldSeek = useRef<{key:string;start:number;last:number|null}>({key:"",start:0,last:null});
-    function keySeek(key:string,repeat:boolean,sign:number) {
-        const now=performance.now();
-        if(!repeat || heldSeek.current.key!==key)heldSeek.current={key,start:now,last:null};
-        const held=heldSeek.current;
-        if(!allowRepeat(+repeat,held.last,now))return;
-        held.last=now;
-        seekStep(sign*heldSeekStep(now-held.start,duration*1000)/1000);
+    const heldSeek = useRef<{
+        key: string;
+        start: number;
+        last: number | null;
+    }>({ key: "", start: 0, last: null });
+    function keySeek(key: string, repeat: boolean, sign: number) {
+        const now = performance.now();
+        if (!repeat || heldSeek.current.key !== key)
+            heldSeek.current = { key, start: now, last: null };
+        const held = heldSeek.current;
+        if (!allowRepeat(+repeat, held.last, now)) return;
+        held.last = now;
+        seekStep(
+            (sign * heldSeekStep(now - held.start, duration * 1000)) / 1000,
+        );
     }
     function hide() {
-        controlsHiddenAt.current=performance.now();
+        controlsHiddenAt.current = performance.now();
         autoHiddenAt.current = null;
         pendingPanel.current = undefined;
         setPanel(undefined);
@@ -937,8 +1026,8 @@ export function Player({
         hiddenHint(1800);
         video.current?.focus();
     }
-    function back(path:"Key"|"System"="Key") {
-        if(!backGate.current.admit(path,performance.now()))return;
+    function back(path: "Key" | "System" = "Key") {
+        if (!backGate.current.admit(path, performance.now())) return;
         if (pendingPanel.current) {
             pendingPanel.current = undefined;
             setNotice("");
@@ -952,9 +1041,19 @@ export function Player({
             closePanel();
             return;
         }
-        const action=playerBack(controls,autoHiddenAt.current,performance.now());
-        if (!error && action==="HideControls") {hide();return;}
-        if (!error && action==="ShowControls") {reveal();return;}
+        const action = playerBack(
+            controls,
+            autoHiddenAt.current,
+            performance.now(),
+        );
+        if (!error && action === "HideControls") {
+            hide();
+            return;
+        }
+        if (!error && action === "ShowControls") {
+            reveal();
+            return;
+        }
         void leave(!!error);
     }
     function openPanel(value: Panel, opener?: HTMLElement) {
@@ -1240,7 +1339,8 @@ export function Player({
             ) {
                 const active = document.activeElement;
                 if (active === video.current || active === document.body) {
-                    autoHiddenAt.current=controlsHiddenAt.current=performance.now();
+                    autoHiddenAt.current = controlsHiddenAt.current =
+                        performance.now();
                     setControls(false);
                     video.current?.focus();
                     // A pointer brings them back by moving; a keyboard viewer
@@ -1256,7 +1356,7 @@ export function Player({
             }
         }, 500);
         return () => clearInterval(t);
-    }, [controls,panel, reader, buffering]);
+    }, [controls, panel, reader, buffering]);
     const [fullscreen, setFullscreen] = useState(
         () => !!document.fullscreenElement,
     );
@@ -1332,7 +1432,7 @@ export function Player({
         if (action === "toggle") {
             if (live) toggle();
         } else if (action === "back" || action === "forward") {
-            if (live) keySeek(e.key,e.repeat,action === "back" ? -1 : 1);
+            if (live) keySeek(e.key, e.repeat, action === "back" ? -1 : 1);
         } else if (action === "fullscreen") toggleFullscreen();
         else if (action === "mute") toggleMute();
         else openPanel("Shortcuts", node ?? video.current ?? undefined);
@@ -1783,20 +1883,99 @@ export function Player({
             void physicalEndRef.current();
             return true;
         }
-        let fragmentBitrate:number|undefined;
+        let fragmentBitrate: number | undefined;
+        let sampleCount = 0,
+            sampleBytes = 0,
+            shortageSince: number | undefined;
+        let previousSample: number | undefined,
+            previousEnd = 0,
+            previousAhead = 0;
+        const preparedAt = performance.now();
+        function checkConnection() {
+            const now = performance.now();
+            if (
+                !current ||
+                !hls ||
+                !viewing.current.started ||
+                preferences.autoAdjustQuality === false ||
+                quality.current.overrideMbps !== null ||
+                replacing.current ||
+                pauseIntent.current ||
+                el.seeking ||
+                !el.buffered.length
+            ) {
+                shortageSince = previousSample = undefined;
+                return;
+            }
+            let end = el.currentTime;
+            for (let n = 0; n < el.buffered.length; n++)
+                if (
+                    el.buffered.start(n) <= el.currentTime + 0.05 &&
+                    el.buffered.end(n) >= el.currentTime
+                )
+                    end = el.buffered.end(n);
+            const ahead = Math.max(0, end - el.currentTime) * 1000;
+            if (
+                previousSample !== undefined &&
+                tuning.fallingBehind(
+                    ahead,
+                    (end - previousEnd) * 1000,
+                    now - previousSample,
+                    el.playbackRate,
+                )
+            ) {
+                shortageSince ??= tuning.shortageStart(
+                    previousSample,
+                    previousAhead,
+                    now,
+                );
+            } else shortageSince = undefined;
+            previousSample = now;
+            previousEnd = end;
+            previousAhead = ahead;
+            if (
+                shortageSince === undefined ||
+                !tuning.sustainedShortage(now - shortageSince)
+            )
+                return;
+            const sample = quality.current.estimatedBandwidth;
+            const currentCap = activeCap.current * 1_000_000;
+            const reduction =
+                sample &&
+                automaticQuality(
+                    sample,
+                    fragmentBitrate ??
+                        streamBitrate(
+                            current.method,
+                            current.source,
+                            current.url,
+                        ),
+                    currentCap,
+                );
+            if (
+                reduction &&
+                reduction.reroute &&
+                tuning.canReduceQuality(
+                    currentCap,
+                    reduction.cap,
+                    sampleCount,
+                    sampleBytes,
+                    now - preparedAt,
+                )
+            ) {
+                activeCap.current = reduction.cap / 1_000_000;
+                setQualityMessage(reduction.notice ?? "");
+                change(
+                    desired.current.audio,
+                    desired.current.subtitle,
+                    viewing.current.position,
+                    true,
+                );
+            }
+        }
         function waiting() {
             if (disposed || pauseIntent.current || deadline) return;
             if (naturalEnd()) return;
-            if (current && hls && viewing.current.started && quality.current.overrideMbps===null && !replacing.current) {
-                const sample=quality.current.estimatedBandwidth;
-                const reduced=sample && automaticQuality(sample,fragmentBitrate??streamBitrate(current.method,current.source,current.url),activeCap.current*1_000_000);
-                if(reduced && reduced.reroute){
-                    activeCap.current=reduced.cap/1_000_000;
-                    setQualityMessage(reduced.notice??"");
-                    change(desired.current.audio,desired.current.subtitle,viewing.current.position,true);
-                    return;
-                }
-            }
             setBuffering(true);
             clearWaiting();
             slow = setTimeout(() => {
@@ -2127,7 +2306,10 @@ export function Player({
         el.addEventListener("error", onError);
         el.addEventListener("waiting", waiting);
         el.addEventListener("stalled", waiting);
-        const timer = setInterval(update, 1000);
+        const timer = setInterval(() => {
+            update();
+            if (!disposed) checkConnection();
+        }, 1000);
         waiting();
         void (async () => {
             await cleanup.current;
@@ -2169,6 +2351,7 @@ export function Player({
                         !!localAddressSpace(client.server.url)),
                 activeCap.current,
                 source?.Id,
+                preferences.subtitleBurnIn,
             );
             if (disposed || leaving.current) {
                 await client.stopEncoding(d);
@@ -2207,6 +2390,7 @@ export function Player({
                                         !!localAddressSpace(client.server.url)),
                                 activeCap.current,
                                 d.source.Id,
+                                preferences.subtitleBurnIn,
                             )
                             .catch(() => undefined);
                         if (
@@ -2350,9 +2534,20 @@ export function Player({
                     },
                 });
                 hls.on(Hls.Events.FRAG_BUFFERED, (_event, data) => {
-                    if(!disposed && hls && data.frag.stats.loaded>0 && data.frag.duration>0 && quality.current.overrideMbps===null) {
-                        quality.current.estimatedBandwidth=hls.bandwidthEstimate;
-                        fragmentBitrate=Math.round(8*data.frag.stats.loaded/data.frag.duration);
+                    if (
+                        !disposed &&
+                        hls &&
+                        data.frag.stats.loaded > 0 &&
+                        data.frag.duration > 0 &&
+                        quality.current.overrideMbps === null
+                    ) {
+                        sampleCount++;
+                        sampleBytes += data.frag.stats.loaded;
+                        quality.current.estimatedBandwidth =
+                            hls.bandwidthEstimate;
+                        fragmentBitrate = Math.round(
+                            (8 * data.frag.stats.loaded) / data.frag.duration,
+                        );
                     }
                     if (data.frag.endList) {
                         finalFragmentBuffered = true;
@@ -2697,6 +2892,10 @@ export function Player({
                 s.StartTicks / 1e7 < duration,
         )
         .sort((a, b) => a.StartTicks - b.StartTicks)[0];
+    const allowAtCredits = tuning.allowEarlyNext(
+        !!credits && credits.EndTicks / 1e7 < duration - 1,
+        preferences.postCredits,
+    );
     const nextEligible =
         !!next &&
         !cancelNext &&
@@ -2724,6 +2923,7 @@ export function Player({
         }
         if (
             !credits ||
+            !allowAtCredits ||
             reader ||
             paused ||
             buffering ||
@@ -2750,6 +2950,7 @@ export function Player({
     useEffect(() => {
         if (
             countdown === 0 &&
+            allowAtCredits &&
             willAdvance &&
             nextEligible &&
             !reader &&
@@ -2905,7 +3106,7 @@ export function Player({
             e.preventDefault();
             e.stopPropagation();
             lastActivity.current = Date.now();
-            keySeek(e.key,e.repeat,e.key === "ArrowRight" ? 1 : -1);
+            keySeek(e.key, e.repeat, e.key === "ArrowRight" ? 1 : -1);
         } else if (e.key === " " || e.key === "MediaPlayPause") {
             e.preventDefault();
             e.stopPropagation();
@@ -3229,7 +3430,9 @@ export function Player({
                 ))}
             </dl>
         );
-        const subtitles = subtitleDelivery(source, subtitleIndex);
+        const subtitles = burned
+            ? "Burned in"
+            : subtitleDelivery(source, subtitleIndex);
         const kind = conversionKind(
             d.method,
             d.url,
@@ -3388,7 +3591,19 @@ export function Player({
             </div>
         );
     }
-    const playingMethod = decision && playbackReady ? explainedMethod(conversionKind(decision.method,decision.url,transcodeReasons(decision.url),burned), decision.method,decision.url).method : null;
+    const playingMethod =
+        decision && playbackReady
+            ? explainedMethod(
+                  conversionKind(
+                      decision.method,
+                      decision.url,
+                      transcodeReasons(decision.url),
+                      burned,
+                  ),
+                  decision.method,
+                  decision.url,
+              ).method
+            : null;
     const preview = seekPreview !== undefined && tp && frame !== undefined && (
         <aside
             className="trickplay-preview"
@@ -3425,7 +3640,9 @@ export function Player({
     const dialogueControls = useDialogue(video, playbackReady && !error);
     const secondaryTools = (
         <>
-            <button onClick={e=>openPanel("Quality",e.currentTarget)}>Quality</button>
+            <button onClick={(e) => openPanel("Quality", e.currentTarget)}>
+                Quality
+            </button>
             <button
                 onClick={(e) => openPanel("Dialogue boost", e.currentTarget)}
             >
@@ -3725,7 +3942,7 @@ export function Player({
                             {watchingPrompt
                                 ? "Are you still watching?"
                                 : nextHeading}
-                            {willAdvance ? (
+                            {willAdvance && (allowAtCredits || !credits) ? (
                                 <span aria-hidden="true">
                                     {" "}
                                     ·{" "}
@@ -3739,7 +3956,7 @@ export function Player({
                                 </span>
                             ) : null}
                         </h2>
-                        {willAdvance && (
+                        {willAdvance && (allowAtCredits || !credits) && (
                             <progress
                                 aria-label="Time before next episode"
                                 max={1}
@@ -3806,7 +4023,10 @@ export function Player({
             {controls && (
                 <div
                     className="player-controls"
-                    onFocusCapture={e=>{if(e.target instanceof HTMLElement) lastControl.current=focusKey(e.target);}}
+                    onFocusCapture={(e) => {
+                        if (e.target instanceof HTMLElement)
+                            lastControl.current = focusKey(e.target);
+                    }}
                     onClick={(e) => e.stopPropagation()}
                 >
                     <div className="player-heading">
@@ -3814,10 +4034,23 @@ export function Player({
                             <p className="eyebrow">
                                 {item.SeriesName ?? "NOW PLAYING"}
                             </p>
-                            {item.ImageTags?.Logo && <MediaImage client={client} className="playing-logo" path={"Items/"+encode(item.Id)+"/Images/Logo?maxWidth=260&tag="+encode(item.ImageTags.Logo)} />}
+                            {item.ImageTags?.Logo && (
+                                <MediaImage
+                                    client={client}
+                                    className="playing-logo"
+                                    path={
+                                        "Items/" +
+                                        encode(item.Id) +
+                                        "/Images/Logo?maxWidth=260&tag=" +
+                                        encode(item.ImageTags.Logo)
+                                    }
+                                />
+                            )}
                             <h1>{item.Name}</h1>
                             <span className="viewing-clock">
-                                {playingMethod && <span>{playingMethod} · </span>}
+                                {playingMethod && (
+                                    <span>{playingMethod} · </span>
+                                )}
                                 <time>
                                     {new Date().toLocaleTimeString([], {
                                         hour: "numeric",
@@ -3938,23 +4171,29 @@ export function Player({
                         />
                     </div>
                     <div className="track-controls">
-                        <div className="track-entry" role="group" aria-label="Audio & subtitles">
-                        <button
-                            aria-label="Audio"
-                            onClick={(e) => openPanel("Audio", e.currentTarget)}
-                            disabled={!!error}
+                        <div
+                            className="track-entry"
+                            role="group"
+                            aria-label="Audio & subtitles"
                         >
-                            Audio <span aria-hidden="true">&amp;</span>
-                        </button>
-                        <button
-                            aria-label="Subtitles"
-                            onClick={(e) =>
-                                openPanel("Subtitles", e.currentTarget)
-                            }
-                            disabled={!!error}
-                        >
-                            Subtitles
-                        </button>
+                            <button
+                                aria-label="Audio"
+                                onClick={(e) =>
+                                    openPanel("Audio", e.currentTarget)
+                                }
+                                disabled={!!error}
+                            >
+                                Audio <span aria-hidden="true">&amp;</span>
+                            </button>
+                            <button
+                                aria-label="Subtitles"
+                                onClick={(e) =>
+                                    openPanel("Subtitles", e.currentTarget)
+                                }
+                                disabled={!!error}
+                            >
+                                Subtitles
+                            </button>
                         </div>
                         <button
                             className="more-control"
@@ -3981,7 +4220,11 @@ export function Player({
                     Sleep timer ended · Wake screen
                 </button>
             )}
-            {controls && qualityMessage && !panel && <p className="quality-reduction" role="status">{qualityMessage}</p>}
+            {controls && qualityMessage && !panel && (
+                <p className="quality-reduction" role="status">
+                    {qualityMessage}
+                </p>
+            )}
             {!panel && preview}
             <dialog
                 ref={panelElement}
@@ -3995,8 +4238,16 @@ export function Player({
                     if (e.target === e.currentTarget) closePanel();
                 }}
                 onKeyDownCapture={(e) => {
-                    if(e.target instanceof HTMLSelectElement && e.key.startsWith("Arrow"))return;
-                    if (e.target instanceof Element && e.target.closest("dialog")!==e.currentTarget) return;
+                    if (
+                        e.target instanceof HTMLSelectElement &&
+                        e.key.startsWith("Arrow")
+                    )
+                        return;
+                    if (
+                        e.target instanceof Element &&
+                        e.target.closest("dialog") !== e.currentTarget
+                    )
+                        return;
                     if (e.key === "Escape" || e.key === "Backspace") {
                         e.preventDefault();
                         e.stopPropagation();
@@ -4099,10 +4350,52 @@ export function Player({
                 )}
                 {/* The body scrolls; the title and Done stay in view. */}
                 <div className="player-panel-body">
-                    {panel==="Quality" && <section>
-                        <label>Connection profile <select value={network} onChange={e=>requestQuality(quality.current.overrideMbps,e.target.value as QualityNetwork)}>{(["Home","Remote","Metered"] as const).map(n=><option key={n}>{n}</option>)}</select></label>
-                        <p>{qualityContext(network,configuredMbps*1_000_000)}</p>
-                        <div role="radiogroup" aria-label="Quality">{qualityChoices.map(mbps=><button role="radio" key={mbps??"auto"} aria-checked={quality.current.overrideMbps===mbps} onClick={()=>{requestQuality(mbps);closePanel();}}>{qualityLabel(mbps)}</button>)}</div></section>}
+                    {panel === "Quality" && (
+                        <section>
+                            <label>
+                                Connection profile{" "}
+                                <select
+                                    value={network}
+                                    onChange={(e) =>
+                                        requestQuality(
+                                            quality.current.overrideMbps,
+                                            e.target.value as QualityNetwork,
+                                        )
+                                    }
+                                >
+                                    {(
+                                        ["Home", "Remote", "Metered"] as const
+                                    ).map((n) => (
+                                        <option key={n}>{n}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <p>
+                                {qualityContext(
+                                    network,
+                                    configuredMbps * 1_000_000,
+                                )}
+                            </p>
+                            <div role="radiogroup" aria-label="Quality">
+                                {qualityChoices.map((mbps) => (
+                                    <button
+                                        role="radio"
+                                        key={mbps ?? "auto"}
+                                        aria-checked={
+                                            quality.current.overrideMbps ===
+                                            mbps
+                                        }
+                                        onClick={() => {
+                                            requestQuality(mbps);
+                                            closePanel();
+                                        }}
+                                    >
+                                        {qualityLabel(mbps)}
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+                    )}
                     {panel === "Dialogue boost" && dialogueControls}
                     {panel === "Sleep timer" && (
                         <div role="radiogroup" aria-label="Sleep timer">

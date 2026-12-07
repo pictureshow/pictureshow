@@ -33,7 +33,41 @@ export function useDialogue(
             if (graph.current) void graph.current.ctx.close().catch(() => {});
         };
     }, []);
+    const [speaker, setSpeaker] = useState("System output");
+    const devices = navigator.mediaDevices as
+        | (MediaDevices & {
+              selectAudioOutput?: () => Promise<MediaDeviceInfo>;
+          })
+        | undefined;
     const el = media.current;
+    const sink = graph.current?.ctx as
+        | (AudioContext & { setSinkId?: (id: string) => Promise<void> })
+        | undefined;
+    const routeTarget = sink ?? el;
+    async function chooseSpeaker(useDefault: boolean) {
+        if (!routeTarget?.setSinkId || busy) return;
+        setBusy(true);
+        setMessage("");
+        try {
+            const selected = useDefault
+                ? undefined
+                : await devices?.selectAudioOutput?.();
+            if (!live.current || (!useDefault && !selected)) return;
+            await routeTarget.setSinkId(selected?.deviceId ?? "");
+            if (live.current)
+                setSpeaker(
+                    selected?.label ||
+                        (selected ? "Selected speaker" : "System output"),
+                );
+        } catch {
+            if (live.current)
+                setMessage(
+                    "Couldn’t switch audio output. Choose System output to use the device default.",
+                );
+        } finally {
+            if (live.current) setBusy(false);
+        }
+    }
     const hasRoute =
         !!el &&
         ready &&
@@ -61,6 +95,14 @@ export function useDialogue(
                 pending = ctx;
                 await ctx.resume();
                 await ctx.audioWorklet.addModule(moduleUrl);
+                if (el.sinkId) {
+                    const routed = ctx as AudioContext & {
+                        setSinkId?: (id: string) => Promise<void>;
+                    };
+                    if (!routed.setSinkId)
+                        throw new Error("Speaker route unavailable");
+                    await routed.setSinkId(el.sinkId);
+                }
                 if (!live.current || operation.current !== ticket) {
                     await ctx.close();
                     return;
@@ -113,6 +155,30 @@ export function useDialogue(
     }
     return (
         <section>
+            <div aria-label="Audio output">
+                <h3>Audio output</h3>
+                <p>{speaker}</p>
+                {devices?.selectAudioOutput && routeTarget?.setSinkId ? (
+                    <>
+                        <button
+                            disabled={busy}
+                            onClick={() => void chooseSpeaker(false)}
+                        >
+                            Choose speaker
+                        </button>
+                        {speaker !== "System output" && (
+                            <button
+                                disabled={busy}
+                                onClick={() => void chooseSpeaker(true)}
+                            >
+                                System output
+                            </button>
+                        )}
+                    </>
+                ) : (
+                    <p>Choose a speaker in your device’s sound settings.</p>
+                )}
+            </div>
             <h3>Dialogue boost</h3>
             <div role="radiogroup" aria-label="Dialogue boost">
                 {dialogueModes.map((value) => (

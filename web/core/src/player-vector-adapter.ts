@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import {heldSeekStep,allowRepeat,playerBack,BackPressGate,restoreLastControl} from "./player-input";
+import {
+    heldSeekStep,
+    allowRepeat,
+    playerBack,
+    BackPressGate,
+    restoreLastControl,
+} from "./player-input";
+import * as tuning from "./playback-tuning";
 import * as quality from "./player-quality";
 import * as remote from "./remote-subtitles";
 import * as timing from "../../src/player-subtitles";
@@ -18,15 +25,32 @@ import {
     boostAvailability,
 } from "./dialogue-boost";
 
+export const tuningOperations = [
+    "subtitle-policy",
+    "quality-cap",
+    "quality-reduction",
+    "quality-falling-behind",
+    "quality-shortage-start",
+    "quality-shortage-sustained",
+    "network-classification",
+    "resume-position",
+    "early-next",
+    "automatic-next",
+];
 export const playerSuites = [
-    "player-quality","quality-auto-floor",
+    "player-quality",
+    "quality-auto-floor",
     "subtitle-download",
     "subtitle-timing",
     "player-finish",
     "track-lists",
 ];
 export const playerOperations = [
-    "controls-restore-last-action","held-seek-step","held-seek-repeat","tv-player-back","tv-player-back-gate",
+    "controls-restore-last-action",
+    "held-seek-step",
+    "held-seek-repeat",
+    "tv-player-back",
+    "tv-player-back-gate",
     "track-carry",
     "track-carry-source",
     "track-menu-empty",
@@ -35,17 +59,87 @@ export const playerOperations = [
 ];
 export function playerVector(suite: string, operation: string, i: any) {
     switch (suite) {
+        case "playback-settings":
+            switch (operation) {
+                case "subtitle-policy":
+                    return tuning.subtitlePolicy(i.tuning?.subtitleBurnIn);
+                case "quality-cap":
+                    return tuning.qualityCap(
+                        i.homeMbps,
+                        i.network,
+                        i.estimatedBandwidth,
+                        i.overrideMbps,
+                        i.tuning,
+                    );
+                case "quality-reduction":
+                    return tuning.canReduceQuality(
+                        i.currentCap,
+                        i.proposedCap,
+                        i.sampleCount,
+                        i.sampleBytes,
+                        i.elapsedSinceAdjustmentMs,
+                    );
+                case "quality-falling-behind":
+                    return tuning.fallingBehind(
+                        i.bufferedAheadMs,
+                        i.bufferedGainMs,
+                        i.elapsedMs,
+                        i.speed ?? 1,
+                    );
+                case "quality-shortage-start":
+                    return tuning.shortageStart(
+                        i.previousSampleMs,
+                        i.previousBufferedAheadMs,
+                        i.nowMs,
+                    );
+                case "quality-shortage-sustained":
+                    return tuning.sustainedShortage(i.shortageMs);
+                case "network-classification":
+                    return tuning.classifyNetwork(i.metered, i.localEndpoint);
+                case "resume-position":
+                    return tuning.resumePosition(
+                        i.savedPositionMs,
+                        i.tuning?.rewindSeconds,
+                    );
+                case "early-next":
+                    return tuning.allowEarlyNext(
+                        i.hasPostCreditsScene,
+                        i.tuning?.postCredits,
+                    );
+                case "automatic-next":
+                    return tuning.canAutoAdvance(i.ended, i.tuning ?? {});
+            }
+            break;
         case "quality-auto-floor":
-            if(operation==="stream-bitrate")return quality.streamBitrate(i.method,i.source,i.url);
-            return quality.automaticQuality(i.estimate,i.streamBitrate,i.ceiling);
+            if (operation === "stream-bitrate")
+                return quality.streamBitrate(i.method, i.source, i.url);
+            return quality.automaticQuality(
+                i.estimate,
+                i.streamBitrate,
+                i.ceiling,
+            );
         case "player-quality":
-            switch(operation){
-                case "choices":return quality.qualityChoices.map(quality.qualityLabel);
-                case "label":return quality.qualityLabel(i.overrideMbps);
-                case "context":return quality.qualityContext(i.network,i.configuredBitrate);
-                case "notice":return quality.qualityNotice(i.overrideMbps,i.activeBitrate,i.configuredBitrate,i.streamBitrate);
-                case "choose":return quality.chooseQuality(i.chooseMbps);
-            }break;
+            switch (operation) {
+                case "choices":
+                    return quality.qualityChoices.map(quality.qualityLabel);
+                case "label":
+                    return quality.qualityLabel(i.overrideMbps);
+                case "context":
+                    return quality.qualityContext(
+                        i.network,
+                        i.configuredBitrate,
+                    );
+                case "notice":
+                    return quality.qualityNotice(
+                        i.overrideMbps,
+                        i.activeBitrate,
+                        i.configuredBitrate,
+                        i.streamBitrate,
+                    );
+                case "choose":
+                    return quality.chooseQuality(i.chooseMbps);
+            }
+            break;
         case "subtitle-download":
             switch (operation) {
                 case "access":
@@ -154,13 +248,28 @@ export function playerVector(suite: string, operation: string, i: any) {
             break;
         case "application":
             switch (operation) {
-                case "controls-restore-last-action":return restoreLastControl(i.hiddenAtMs,i.nowMs);
-                case "held-seek-step":return heldSeekStep(i.heldMs,i.durationMs);
-                case "held-seek-repeat":return allowRepeat(i.repeatCount,i.lastStepAtMs,i.eventTimeMs);
-                case "tv-player-back":return playerBack(i.controlsVisible,i.autoHiddenAtMs,i.nowMs);
+                case "controls-restore-last-action":
+                    return restoreLastControl(i.hiddenAtMs, i.nowMs);
+                case "held-seek-step":
+                    return heldSeekStep(i.heldMs, i.durationMs);
+                case "held-seek-repeat":
+                    return allowRepeat(
+                        i.repeatCount,
+                        i.lastStepAtMs,
+                        i.eventTimeMs,
+                    );
+                case "tv-player-back":
+                    return playerBack(
+                        i.controlsVisible,
+                        i.autoHiddenAtMs,
+                        i.nowMs,
+                    );
                 case "tv-player-back-gate": {
-                    const gate=new BackPressGate();
-                    return i.events.map((e:{path:"Key"|"System";nowMs:number})=>gate.admit(e.path,e.nowMs));
+                    const gate = new BackPressGate();
+                    return i.events.map(
+                        (e: { path: "Key" | "System"; nowMs: number }) =>
+                            gate.admit(e.path, e.nowMs),
+                    );
                 }
                 case "track-carry":
                     return carryTracks(i);

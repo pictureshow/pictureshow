@@ -53,7 +53,7 @@ import * as playbackInformation from "./playback-information";
 import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
 import { controlProjection, controlSuites, runControlCase } from "./control";
-import { playerSuites, playerOperations, playerVector } from "./player-vector-adapter";
+import { playerSuites, playerOperations, tuningOperations, playerVector } from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
 import { browseSliceVectors } from "./browse-slice-vectors.test-support";
 import {discoveryRequest,photoRequest} from "./discovery";
@@ -98,7 +98,6 @@ const pendingPortSuites = new Set([
     // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
     "playback-engine",
     "playback-start",
-    "playback-settings",
     "playback-info-reasons",
     "settings-presentation",
     "playback-settings-layout",
@@ -372,7 +371,7 @@ for (const file of files) {
             "catalog-return",
             ...controlSuites,
             ...pendingPortSuites,
-            ...playerSuites,
+            ...playerSuites, "playback-settings",
             "sync-stay",
         ].includes(suite.suite) ||
         !Array.isArray(suite.cases)
@@ -389,6 +388,15 @@ for (const file of files) {
                 it(c.id, () =>
                     expect(runSyncStayVector(c)).toEqual(c.expected),
                 );
+        });
+        continue;
+    }
+    if (suite.suite==="playback-settings") {
+        describe("shared "+file,()=>{
+            for(const c of suite.cases) {
+                if(tuningOperations.includes(c.operation)) it(c.id,()=>expect(playerVector(suite.suite,c.operation,c.input)).toEqual(c.expected));
+                else it.todo(c.id+" (web settings port owed)");
+            }
         });
         continue;
     }
