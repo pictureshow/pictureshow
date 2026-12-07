@@ -125,7 +125,9 @@ export function LiveTelevision({
             }
             if (current) {
                 setData(listing);
-                setUpdated(Date.now());
+                const receivedAt = Date.now();
+                setUpdated(receivedAt);
+                setNow(receivedAt);
             }
         };
         void read()
