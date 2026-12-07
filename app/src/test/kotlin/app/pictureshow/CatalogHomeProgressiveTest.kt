@@ -7,11 +7,13 @@ import androidx.lifecycle.ViewModelStore
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.HomePreferences
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
+import app.pictureshow.core.homePreferencesDocument
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -26,6 +28,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
 import org.junit.Rule
 
 /** HOME-14: Home shows its top rows while slower rows below them are still being read. */
@@ -110,6 +113,31 @@ class CatalogHomeProgressiveTest {
         heldResume.complete(Unit)
         runCurrent()
         assertEquals(listOf("watching", "latest:movies", "libraries"), vm.state.value.rows.map { it.key })
+    }
+
+    @Test fun latestStartsAtViewsButPublishesInPreferenceOrder() = runTest(dispatcher) {
+        holdLatest = false
+        val latestStarted = CompletableDeferred<Unit>()
+        val preferences = CompletableDeferred<Unit>()
+        val orderedService = object : app.pictureshow.core.CatalogService by service {
+            override suspend fun latest(account: Account, parentId: String): ClientResult<List<MediaItem>> {
+                latestStarted.complete(Unit)
+                return fake.latest(account, parentId)
+            }
+
+            override suspend fun displayPreferences(account: Account): ClientResult<JsonObject> {
+                preferences.await()
+                val layout = HomePreferences(order = listOf("latest:movies", "watching"))
+                return ClientResult.Success(homePreferencesDocument(JsonObject(emptyMap()), layout))
+            }
+        }
+        val vm = CatalogHomeViewModel(account, CatalogSession(orderedService, AccountStore(NoPersistence))).also { store.put("home", it) }
+        runCurrent()
+        assertTrue(latestStarted.isCompleted)
+        assertTrue(vm.state.value.rows.isEmpty())
+        preferences.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("latest:movies", "watching", "libraries"), vm.state.value.rows.map { it.key })
     }
 
     @Test fun aPageThatShowsRowsIsReplacedOnceWhenEveryReadHasAnswered() = runTest(dispatcher) {

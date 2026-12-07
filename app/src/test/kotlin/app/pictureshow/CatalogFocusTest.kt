@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,7 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
@@ -57,6 +60,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
@@ -625,6 +629,129 @@ class CatalogFocusTest {
     }
 
     @Test
+    fun coldHomeFocusesTheOrderedRowBeforeThePendingShelvesAnswer() {
+        var page by mutableStateOf(CatalogHomeState())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val nav = rememberNavController()
+                NavHost(
+                    nav,
+                    startDestination = "waiting",
+                    enterTransition = { catalogEnterTransition(false, initialState.destination.route, targetState.destination.route) },
+                    exitTransition = { catalogExitTransition(false, initialState.destination.route, targetState.destination.route) }
+                ) {
+                    composable("waiting") {
+                        LaunchedEffect(Unit) { nav.navigate("home") }
+                    }
+                    composable("home") { CatalogHome(page, account, {}, {}, {}, {}) }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(64)
+        compose.runOnIdle {
+            page = home.copy(rows = home.rows.take(1), settling = true)
+        }
+        // Six frames after publishing. The lower rows are still pending and the old 700 ms transition is still running
+        // if it was accidentally left in this route.
+        compose.mainClock.advanceTimeBy(96)
+        compose.onNodeWithTag("home:resume:film-0").assertIsDisplayed().assertIsFocused()
+        assertTrue(page.settling)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun focusedWatchingCardKeepsItsSlotAndCaptionThroughLaterRowsAndMerge() {
+        fun episode(id: String, season: Int, lastPlayedDate: String) = kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+        }.decodeFromString<MediaItem>(
+            """{"Id":"$id","Type":"Episode","Name":"Episode","SeriesId":"$id-series","SeriesName":"Show",
+                "ParentIndexNumber":$season,"IndexNumber":1,"UserData":{"LastPlayedDate":"$lastPlayedDate","PlaybackPositionTicks":1000}}"""
+        )
+        val first = episode("newer", 2, "2026-12-06T12:00:00Z")
+        val selected = episode("older", 1, "2026-12-01T10:00:00Z")
+        val library = MediaItem("drama", "Drama", "CollectionFolder", collectionType = "tvshows")
+        val laterRows = CompletableDeferred<Unit>()
+        val merge = CompletableDeferred<Unit>()
+        val delivered = CompletableDeferred<Unit>()
+        val fake = CatalogModelsTest.FakeCatalog().apply {
+            libraryViews = ClientResult.Success(ItemPage(listOf(library)))
+            resumeItems = ClientResult.Success(ItemPage(listOf(selected)))
+            nextItems = ClientResult.Success(ItemPage(listOf(first)))
+            latestItems = mapOf(library.id to ClientResult.Success(movies.take(1)))
+            pageBlock = { query ->
+                if (query.ids.isEmpty()) {
+                    ClientResult.Success(ItemPage())
+                } else {
+                    merge.await()
+                    val series = query.ids.map { MediaItem(it, "Show", "Series", providerIds = mapOf("Tvdb" to "1234")) }
+                    delivered.complete(Unit)
+                    ClientResult.Success(ItemPage(series))
+                }
+            }
+        }
+        val service = object : app.pictureshow.core.CatalogService by fake {
+            override suspend fun latest(account: Account, parentId: String): ClientResult<List<MediaItem>> {
+                laterRows.await()
+                return fake.latest(account, parentId)
+            }
+        }
+        val accounts = AccountStore(object : TextPersistence {
+            override suspend fun read(): String? = null
+            override suspend fun write(value: String) = Unit
+        })
+        lateinit var vm: CatalogHomeViewModel
+        compose.runOnIdle {
+            vm = CatalogHomeViewModel(account, CatalogSession(service, accounts))
+            stores += ViewModelStore().also { it.put("home", vm) }
+        }
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val screen by vm.state.collectAsStateWithLifecycle()
+                CatalogHome(
+                    screen,
+                    account,
+                    {},
+                    {},
+                    {},
+                    {},
+                    onWatchingInView = vm::watchingInView,
+                    onRowsInView = vm::rowsInView
+                )
+            }
+        }
+        compose.onNodeWithTag("home:watching:newer").assertIsFocused()
+        key(Key.DirectionRight)
+        val card = compose.onNodeWithTag("home:watching:older").assertIsFocused()
+        val bounds = card.getUnclippedBoundsInRoot()
+        val caption = vm.state.value.rows.first().captions[selected.id]
+        laterRows.complete(Unit)
+        compose.waitUntil { !vm.state.value.settling }
+        merge.complete(Unit)
+        compose.waitUntil { delivered.isCompleted }
+        compose.waitForIdle()
+        assertEquals(1, vm.state.value.rows.first().items.indexOfFirst { it.id == selected.id })
+        assertEquals(caption, vm.state.value.rows.first().captions[selected.id])
+        assertEquals(bounds, card.assertIsFocused().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun backFromSettingsKeepsTheLastShelfsOriginalTop() {
+        val lastShelf = HomeRow("final-wide", "One last shelf", movies.take(4), wide = true)
+        compose.setContent { Harness(state = home.copy(rows = home.rows.dropLast(1) + lastShelf)) }
+        repeat(3) { key(Key.DirectionDown) }
+        val anchor = compose.onNodeWithTag("home:final-wide:film-0").assertIsFocused()
+        val before = anchor.getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("home:settings").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        key(Key.Back)
+        compose.onNodeWithTag("home:settings").assertIsFocused()
+        assertEquals(before.top.value, anchor.assertIsDisplayed().getUnclippedBoundsInRoot().top.value, 1f)
+    }
+
+    @Test
     fun backFromARailDestinationLeavesHomeWhereItWasScrolled() {
         compose.setContent { Harness() }
         repeat(8) {
@@ -643,6 +770,37 @@ class CatalogFocusTest {
         // top (it used to scroll Home to its header first, a visible jump on every return from Settings).
         val back = compose.onNodeWithTag("home:switch-user").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertEquals(footer.top.value, back.top.value, 1f)
+    }
+
+    @Test
+    fun returningFromRequestsFocusesSearchWhenSeerrWasDisconnected() {
+        var connected by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = "home") {
+                    composable("home") {
+                        val openRequests: (() -> Unit)? = if (connected) ({ nav.navigate("requests") }) else null
+                        CatalogHome(home, account, {}, {}, {}, {}, onRequests = openRequests)
+                    }
+                    composable("requests") {
+                        Button(onClick = {
+                            connected = false
+                            nav.popBackStack()
+                        }) { Text("Disconnect") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("home:requests").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("home:requests").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Disconnect").performSemanticsAction(SemanticsActions.OnClick)
+        // Allow the return transition to finish, before the stale requester's 1.5 s retry can time out.
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithTag("home:requests").assertDoesNotExist()
+        compose.onNodeWithTag("home:search").assertIsFocused()
     }
 
     @Test

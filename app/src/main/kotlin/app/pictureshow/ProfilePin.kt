@@ -476,6 +476,7 @@ internal fun profileLockGate(
         PinSurface(tv) {}
         return true
     }
+    if (tv) StartupProbe.first("lock:ready")
     val account = snapshot.currentAccount?.takeUnless { it.expired || it.signedOut }
     val needed = remember(unlocked, locks, account?.key) { store.gateNeeded(account?.key) }
     // Past the gate the current viewer is the open one, so leaving it locks it again behind its PIN.

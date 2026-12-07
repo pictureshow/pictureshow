@@ -316,7 +316,9 @@ data class CatalogHomeState(
     /** A read the viewer asked for by pulling the page down is in flight (touch pull-to-refresh). */
     val refreshing: Boolean = false,
     /** HOME-14: the first rows are on the page while later rows are still being read. */
-    val settling: Boolean = false
+    val settling: Boolean = false,
+    /** Rails can use the configured library list even while the Libraries shelf waits for the rows above it. */
+    val railLibraries: List<MediaItem>? = null
 )
 
 internal fun catalogUnreachable(results: List<ClientResult<*>>): Boolean =
@@ -335,7 +337,8 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
      */
     private var evidence = app.pictureshow.core.HomeWatchingEvidence()
     private var watchingShown = false
-    private var heldWatching: Pair<HomeRow, HomeRow>? = null
+    private var visibleRows = emptySet<String>()
+    private var heldWatching: Pair<HomeRow, HomeRow?>? = null
 
     init {
         viewModelScope.launch {
@@ -355,9 +358,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
         if (!shown) heldWatching?.let { (original, revised) -> replaceWatching(original, revised) }
     }
 
-    private fun replaceWatching(original: HomeRow, revised: HomeRow) {
+    fun rowsInView(keys: Set<String>) {
+        visibleRows = keys
+    }
+
+    private fun replaceWatching(original: HomeRow, revised: HomeRow?) {
         heldWatching = null
-        mutableState.update { current -> current.copy(rows = current.rows.map { if (it == original) revised else it }) }
+        mutableState.update { current -> current.copy(rows = current.rows.mapNotNull { if (it == original) revised else it }) }
     }
 
     fun resumed() {
@@ -427,7 +434,6 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
      */
     private fun reload(pulled: Boolean) {
         job?.cancel()
-        heldWatching = null
         job = viewModelScope.launch {
             // A read that replaces a pulled one still answers that pull.
             mutableState.update {
@@ -445,7 +451,17 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 val resume = async { session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
                 val next = async { session.call(account) { nextUp(account) }.also { StartupProbe.mark("home:nextUp") } }
                 val viewsRead = async { session.call(account) { views(account) } }
-                val libraryRead = async { (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty() }
+                val libraryRead = async {
+                    (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty().also { StartupProbe.mark("home:views") }
+                }
+                // Preferences control publication order, not these library-scoped requests.
+                val latestRead = async {
+                    libraryRead.await().filter { it.collectionType in listOf("movies", "tvshows") }.associate { library ->
+                        library.id to this@coroutineScope.async {
+                            session.call(account) { latest(account, library.id) }.also { StartupProbe.mark("home:latest") }
+                        }
+                    }
+                }
                 val preferences = session.homePreferences.read(account)
                 StartupProbe.mark("home:preferences")
                 val context = HomeRowContext(account, session, preferences.preferences, libraryRead)
@@ -460,10 +476,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 }
                 val views = viewsRead.await()
                 val libraries = libraryRead.await()
-                StartupProbe.mark("home:views")
-                val latest = libraries.filter { it.collectionType in listOf("movies", "tvshows") }.associate { library ->
-                    library.id to async { session.call(account) { latest(account, library.id) }.also { StartupProbe.mark("home:latest") } }
-                }
+                val latest = latestRead.await()
                 val reads: List<Deferred<*>> = listOf(configuration, resume, next) + latest.values + sourceReads.values
 
                 suspend fun <T> Deferred<ClientResult<T>>.answer(): T? =
@@ -501,10 +514,15 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     while (true) {
                         val (rows, pending) = answered()
                         val shown = app.pictureshow.core.homeRowsSoFar(rows, pending, preferences.preferences)
-                        // Never fewer rows than the screen shows: a reload's early answers must not take rows away.
-                        if (shown.isNotEmpty() && shown.size >= state.value.rows.size && shown != state.value.rows) {
-                            mutableState.update { it.copy(rows = shown, loading = false, settling = true) }
-                            if (StartupProbe.enabled) StartupProbe.mark("home:rows-so-far n=${shown.size} pending=${pending.size}")
+                        val current = state.value
+                        val committed = current.rows
+                        val completed = committed + shown.filter { row -> committed.none { it.key == row.key } }
+                        if (completed.size > committed.size) {
+                            val rail = rows.firstOrNull { it.library }?.items.takeIf {
+                                app.pictureshow.core.isHomeRowVisible("libraries", preferences.preferences)
+                            }.orEmpty()
+                            mutableState.update { it.copy(rows = completed, loading = false, settling = true, railLibraries = rail) }
+                            if (StartupProbe.enabled) StartupProbe.mark("home:rows-so-far n=${completed.size} pending=${pending.size}")
                         }
                         // The last answer shows its rows here too, before HOME-13's library names are read.
                         if (out.isEmpty()) break
@@ -521,16 +539,45 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
                     sourceReads.values.map { it.await() }
                 val unreachable = catalogUnreachable(failures)
+                // HOME-09: a server out of reach keeps what the page showed rather than blanking it.
+                val keepRows = unreachable && rows.none { row -> row.items.isNotEmpty() }
+                val keepLibraries = unreachable && views is ClientResult.Failure
+                val displayedWatching = state.value.rows.firstOrNull { row -> row.key == "watching" }
+                val watching = customized.firstOrNull { row -> row.key == "watching" }
+                val watchingEnabled = preferences.preferences.mergeWatching &&
+                    app.pictureshow.core.isHomeRowVisible("watching", preferences.preferences)
+                val held = if (watchingShown && watchingEnabled && displayedWatching != null && watching != displayedWatching) {
+                    displayedWatching to watching
+                } else {
+                    null
+                }
+                if (!keepRows) heldWatching = held
                 mutableState.update {
-                    // HOME-09: a server out of reach keeps what the page showed rather than blanking it, so the
-                    // viewer sees it with one line saying it is from earlier. A server that answered replaces it.
-                    val keepRows = unreachable && rows.none { row -> row.items.isNotEmpty() }
-                    val keepLibraries = unreachable && views is ClientResult.Failure
+                    val published = if (!progressive || it.rows.none { row -> row.key in visibleRows }) {
+                        customized
+                    } else {
+                        // Keep published placement and visible captions. Full library names can come in on the next read.
+                        val settled = customized.associateBy { row -> row.key }
+                        it.rows.map { row -> if (row.key in visibleRows) row else settled[row.key] ?: row } +
+                            customized.filter { row -> it.rows.none { shown -> shown.key == row.key } }
+                    }
                     it.copy(
                         loading = false,
                         settling = false,
                         refreshing = false,
-                        rows = if (keepRows) it.rows else customized,
+                        rows = when {
+                            keepRows -> it.rows
+                            held != null -> published.toMutableList().apply {
+                                val index = indexOfFirst { row -> row.key == "watching" }
+                                if (index >= 0) {
+                                    set(index, held.first)
+                                } else {
+                                    add(it.rows.indexOf(held.first).coerceIn(0, size), held.first)
+                                }
+                            }
+                            else -> published
+                        },
+                        railLibraries = if (keepRows) it.railLibraries else customized.firstOrNull { row -> row.library }?.items,
                         availableRows = if (keepRows) it.availableRows else rows,
                         libraries = if (keepLibraries) it.libraries else libraries,
                         preferences = preferences.preferences,
@@ -557,7 +604,10 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                             val names = original.libraryNames.filterKeys { id -> watching.items.any { it.id == id } }
                             val revised = watching.copy(libraryNames = names)
                             currentCoroutineContext().ensureActive()
-                            if (watchingShown) heldWatching = original to revised else replaceWatching(original, revised)
+                            val displayed = state.value.rows.firstOrNull { it.key == "watching" }
+                            if (displayed != null) {
+                                if (watchingShown) heldWatching = displayed to revised else replaceWatching(displayed, revised)
+                            }
                         }
                     }
                 }
