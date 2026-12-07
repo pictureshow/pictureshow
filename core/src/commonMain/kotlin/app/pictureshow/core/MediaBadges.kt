@@ -75,21 +75,39 @@ fun detailPlaysAgain(item: MediaItem, finished: Boolean): Boolean = finished && 
 
 /**
  * CAT-06b: the TV Detail primary pill. A Season page's header already names the episode it plays, so its pill says
- * only the verb and the time left ("Resume · 6m left", "Play"); a Series page names the episode and adds the time left
- * when it is in progress, ahead of the episode's name ("Resume S3 E6 · 6m left · Fiona"). Every other page reads [detailPlayLabel].
+ * only the verb and the time left ("Resume · 7m left", "Play"); a Series page names the episode by its code and name
+ * ("Play S1 E1 · Slumber Party Panic") and, once it is in progress, by its code and the time left instead of the name
+ * ("Resume S3 E6 · 7m left"), so the pill never ends in a cut-off name. The time is whole minutes rounded up
+ * ([detailPillTimeLeft]). Every other page reads [detailPlayLabel].
  */
+/**
+ * CAT-05d: the time left on a Detail pill in whole minutes, rounded up so the pill never promises less than is left
+ * ("7m left" for 6m 48s, "1h 12m left", "1h left"). Null when nothing is in progress or the runtime is unknown.
+ */
+fun detailPillTimeLeft(item: MediaItem): String? {
+    val position = item.userData.playbackPositionTicks
+    if (position <= 0 || item.isMissing) return null
+    val ticks = item.runTimeTicks?.takeIf { it in 1..864_000_000_000L } ?: return null
+    val left = (ticks - position.coerceAtMost(ticks)).coerceAtLeast(0)
+    val minutes = ((left + 599_999_999L) / 600_000_000L).coerceAtLeast(1)
+    val h = minutes / 60
+    val m = minutes % 60
+    val words = when {
+        h == 0L -> "${m}m"
+        m == 0L -> "${h}h"
+        else -> "${h}h ${m}m"
+    }
+    return "$words left"
+}
+
 fun detailPrimaryLabel(item: MediaItem, playItem: MediaItem?, finished: Boolean = false): String {
     val base = detailPlayLabel(item, playItem, finished)
     if (item.isMissing || detailPlaysAgain(item, finished) || playItem?.type != "Episode") return base
-    val left = resumeProgress(playItem)?.remaining
+    val left = detailPillTimeLeft(playItem)
     return when (item.type) {
         "Season" -> listOfNotNull(if (playItem.userData.playbackPositionTicks > 0) "Resume" else "Play", left).joinToString(" · ")
-        // The time left goes right after the episode code: the episode's name is the part a narrow pill cuts.
-        "Series" -> if (left == null) {
-            base
-        } else {
-            listOf(base.substringBefore(" · "), left, base.substringAfter(" · ", "")).filter { it.isNotEmpty() }.joinToString(" · ")
-        }
+        // In progress, the time left replaces the episode's name: the name is what a narrow pill would cut.
+        "Series" -> if (left == null) base else listOf(base.substringBefore(" · "), left).joinToString(" · ")
         else -> base
     }
 }

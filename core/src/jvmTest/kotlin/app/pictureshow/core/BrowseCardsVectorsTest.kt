@@ -90,6 +90,11 @@ class BrowseCardsVectorsTest {
                 put("count", count?.let(::JsonPrimitive) ?: JsonNull)
             }
 
+            "playlist-collage" -> buildJsonObject {
+                put("needsCollage", playlistNeedsCollage(item()))
+                val children = wire.decodeFromJsonElement<List<MediaItem>>(input.getValue("children"))
+                put("tiles", JsonArray(playlistCollage(children).map { JsonPrimitive("${it.itemId}/${it.type}/${it.tag}") }))
+            }
             "letter-rail-shown" -> buildJsonObject {
                 put(
                     "shown",

@@ -4,6 +4,49 @@
   "description": "CAT-02a and BROWSE-08: the one corner badge a card wears, its progress line, the quiet line under its title, which tabs a library page shows, and when the letter rail shows (BROWSE-05). Items are Jellyfin wire items (PascalCase). Progress is compared to 1e-6.",
   "cases": [
     {
+      "id": "playlist-collage-four-distinct-posters",
+      "operation": "playlist-collage",
+      "input": {
+        "item": { "Id": "pl", "Type": "Playlist" },
+        "children": [
+          { "Id": "e1", "Type": "Episode", "SeriesId": "s1", "SeriesPrimaryImageTag": "st1" },
+          { "Id": "e2", "Type": "Episode", "SeriesId": "s1", "SeriesPrimaryImageTag": "st1" },
+          { "Id": "m1", "Type": "Movie", "ImageTags": { "Primary": "mt1" } },
+          { "Id": "m2", "Type": "Movie" },
+          { "Id": "m3", "Type": "Movie", "ImageTags": { "Primary": "mt3" } },
+          { "Id": "m4", "Type": "Movie", "ImageTags": { "Primary": "mt4" } },
+          { "Id": "m5", "Type": "Movie", "ImageTags": { "Primary": "mt5" } }
+        ]
+      },
+      "expected": { "needsCollage": true, "tiles": ["s1/Primary/st1", "m1/Primary/mt1", "m3/Primary/mt3", "m4/Primary/mt4"] },
+      "note": "BROWSE-09: one show's episodes give one tile; entries without art are skipped; at most four."
+    },
+    {
+      "id": "playlist-collage-server-collage-stays-withheld",
+      "operation": "playlist-collage",
+      "input": {
+        "item": { "Id": "pl", "Type": "Playlist", "ImageTags": { "Primary": "own" } },
+        "children": [ { "Id": "m1", "Type": "Movie", "ImageTags": { "Primary": "mt1" } } ]
+      },
+      "expected": { "needsCollage": true, "tiles": ["m1/Primary/mt1"] },
+      "note": "ACCESS-01: a playlist's server Primary is its generated collage of every entry, including ones this viewer may not see; the card is composed from the viewer's own read instead."
+    },
+    {
+      "id": "playlist-collage-only-playlists",
+      "operation": "playlist-collage",
+      "input": { "item": { "Id": "b", "Type": "BoxSet" }, "children": [] },
+      "expected": { "needsCollage": false, "tiles": [] }
+    },
+    {
+      "id": "playlist-collage-no-art-is-empty",
+      "operation": "playlist-collage",
+      "input": {
+        "item": { "Id": "pl", "Type": "Playlist" },
+        "children": [ { "Id": "m2", "Type": "Movie" } ]
+      },
+      "expected": { "needsCollage": true, "tiles": [] }
+    },
+    {
       "id": "card-badge.watched-movie-wears-the-check",
       "operation": "card-badge",
       "input": {

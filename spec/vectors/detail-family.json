@@ -4,6 +4,31 @@
   "description": "CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and CAT-02b on the Detail family (Android leg 199 Part L): a series' years and network, an episode's air date, a person's facts line and filmography rows, trailer thumbnails, chapter cards, and Play naming a date-numbered episode without a code. Fix round (leg 199 F1): server text decoding (CAT-34), episode markers and dated titles (CAT-02b), filmography folding episodes into their series (CAT-17a).",
   "cases": [
     {
+      "id": "person-credit-role-first",
+      "operation": "person-credit",
+      "input": { "person": { "Id": "p", "Name": "Tony Kushner", "Role": "Rabbi", "Type": "Actor" } },
+      "expected": "Rabbi"
+    },
+    {
+      "id": "person-credit-kind-in-words",
+      "operation": "person-credit",
+      "input": { "person": { "Id": "p", "Name": "P!nk", "Role": " ", "Type": "GuestStar" } },
+      "expected": "Guest star"
+    },
+    {
+      "id": "person-credit-unknown-type-shows-nothing",
+      "operation": "person-credit",
+      "input": { "person": { "Id": "p", "Name": "Michael Haley", "Type": "Unknown" } },
+      "expected": null,
+      "note": "The server's placeholder type is not a credit; the name stands alone."
+    },
+    {
+      "id": "person-credit-unknown-role-falls-to-kind",
+      "operation": "person-credit",
+      "input": { "person": { "Id": "p", "Name": "Mike Nichols", "Role": "Unknown", "Type": "Director" } },
+      "expected": "Director"
+    },
+    {
       "id": "series-years-ended",
       "operation": "series-years",
       "input": {
@@ -404,6 +429,31 @@
       "note": "CAT-06b: the Season header above names the episode, so the pill is the verb and the time left."
     },
     {
+      "id": "primary-label-season-rounds-time-up-to-minutes",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "s", "Type": "Season" },
+        "playItem": {
+          "Id": "e", "Type": "Episode", "Name": "Slumber Party Panic", "ParentIndexNumber": 1, "IndexNumber": 1,
+          "RunTimeTicks": 7080000000, "UserData": { "PlaybackPositionTicks": 3000000000 }
+        }
+      },
+      "expected": "Resume · 7m left",
+      "note": "CAT-05d: 6m 48s left reads 7m; never seconds."
+    },
+    {
+      "id": "primary-label-series-hours-and-minutes",
+      "operation": "detail-primary-label",
+      "input": {
+        "item": { "Id": "s", "Type": "Series" },
+        "playItem": {
+          "Id": "e", "Type": "Episode", "Name": "Millennium Approaches", "ParentIndexNumber": 1, "IndexNumber": 1,
+          "RunTimeTicks": 50000000000, "UserData": { "PlaybackPositionTicks": 6830000000 }
+        }
+      },
+      "expected": "Resume S1 E1 · 1h 12m left"
+    },
+    {
       "id": "primary-label-season-unstarted-plays",
       "operation": "detail-primary-label",
       "input": {
@@ -422,7 +472,8 @@
           "RunTimeTicks": 6600000000, "UserData": { "PlaybackPositionTicks": 3000000000 }
         }
       },
-      "expected": "Resume S3 E6 · 6m left · Fiona"
+      "expected": "Resume S3 E6 · 6m left",
+      "note": "CAT-05d: in progress, the time left replaces the episode name so the pill never ends in a cut-off name."
     },
     {
       "id": "primary-label-series-unstarted-names-episode",

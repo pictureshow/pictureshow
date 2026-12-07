@@ -767,7 +767,7 @@ internal fun TouchCatalogDetail(
                         ) {
                             items(people, key = MediaPerson::id) { person ->
                                 val linkedItem = person.touchPersonItem()
-                                val credit = person.role?.takeIf(String::isNotBlank) ?: person.type?.takeIf(String::isNotBlank)
+                                val credit = app.pictureshow.core.personCredit(person)
                                 Card(
                                     onClick = { onOpen(linkedItem) },
                                     modifier = Modifier.width(136.dp).heightIn(min = 48.dp)
