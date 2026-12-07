@@ -13,8 +13,8 @@ interface TextPersistence {
 
     suspend fun write(value: String)
 
-    /** Writes a snapshot that just completed a viewer sign-in (may commit staged per-server state in the same edit). */
-    suspend fun writeSignIn(value: String) = write(value)
+    /** Writes a snapshot that just completed a viewer sign-in (may commit the sign-in headers in the same edit). */
+    suspend fun writeSignIn(value: String, headers: SignInHeaders?) = write(value)
 }
 
 @Serializable
@@ -116,7 +116,8 @@ class AccountStore(private val persistence: TextPersistence) {
 
     suspend fun load(): AccountSnapshot = mutex.withLock { loadLocked() }
 
-    suspend fun remember(account: Account): Account? = mutex.withLock {
+    suspend fun remember(account: Account, headers: SignInHeaders? = null): Account? = mutex.withLock {
+        require(headers == null || headers.matches(account.server.url))
         val before = loadLocked()
         val previous = before.accounts.firstOrNull { it.key == account.key }
         val next = before.copy(
@@ -130,7 +131,7 @@ class AccountStore(private val persistence: TextPersistence) {
                 )
                 ).distinctBy { it.key to it.accessToken }
         )
-        persistence.writeSignIn(json.encodeToString(next))
+        persistence.writeSignIn(json.encodeToString(next), headers)
         mutableSnapshots.value = next
         previous
     }

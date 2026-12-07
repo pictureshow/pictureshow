@@ -39,6 +39,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -349,9 +351,12 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
     val infoFocus = remember { FocusRequester() }
     val watchTogetherFocus = remember { FocusRequester() }
     val stopFocus = remember { FocusRequester() }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    var placed by remember { mutableStateOf(false) }
+    var restored by remember(returnFrom) { mutableStateOf(false) }
     Column(
         Modifier.tvSheetSurface(TV_SHEET_WIDTH)
-            .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup(),
+            .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup().onGloballyPositioned { placed = true },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
@@ -399,8 +404,8 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
         )
         TvSheetLinkRow("Stop playback", onStop, Modifier.focusRequester(stopFocus).testTag("player:stop"), indent = false, chevron = false)
     }
-    LaunchedEffect(returnFrom) {
-        withFrameNanos { }
+    LaunchedEffect(returnFrom, windowFocused, placed, qualityEnabled, dialogueBoostEnabled, sleepTimer != null) {
+        if (!placed || !windowFocused || restored) return@LaunchedEffect
         val target = when (returnFrom) {
             "Playback speed" -> speedFocus
             "Quality" -> if (qualityEnabled) qualityFocus else speedFocus
@@ -409,7 +414,27 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
             "Playback info" -> infoFocus
             else -> speedFocus
         }
-        runCatching { target.requestFocus() }.onFailure { speedFocus.requestFocus() }
+        // A dialog can release native focus a layout before Compose will accept the request.
+        repeat(2) {
+            withFrameNanos { }
+            if (target.requestIfAttached()) {
+                restored = true
+                return@LaunchedEffect
+            }
+        }
+        restored = target != speedFocus && speedFocus.requestIfAttached()
+    }
+}
+
+@Composable
+internal fun TvSubtitleDelayRow(
+    subtitle: Int?,
+    delivery: app.pictureshow.core.playback.SubtitleDeliveryMethod?,
+    value: String,
+    onClick: () -> Unit
+) {
+    if (subtitle != null && subtitle >= 0 && delivery != app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode) {
+        TvSheetLinkRow("Subtitle delay", onClick, Modifier.testTag("player:subtitle-delay"), value = value)
     }
 }
 

@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -88,6 +86,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -378,6 +377,14 @@ internal fun leaveLogin(nav: NavHostController) {
 
 internal fun serverRoute(screen: String, server: Server) = "$screen?server=${Uri.encode(Json.encodeToString(server))}"
 
+internal fun navigateToSignIn(nav: NavHostController, connectEntry: NavBackStackEntry, connected: ConnectedServer) {
+    if (nav.currentBackStackEntry != connectEntry) return
+    nav.navigate(serverRoute("login", connected.server))
+    connected.sealedHeaders?.let {
+        checkNotNull(nav.currentBackStackEntry).savedStateHandle[SIGN_IN_HEADERS] = it
+    }
+}
+
 internal fun accountDestination(snapshot: AccountSnapshot): String {
     val account = snapshot.currentAccount
     return when {
@@ -598,24 +605,22 @@ internal fun Pictureshow(
         )
     ) {
         composable("waiting") { StartupMark() }
-        composable("servers") {
+        composable("servers") { entry ->
             val vm: ServerViewModel = koinViewModel()
             val screen by vm.state.collectAsStateWithLifecycle()
             var editingHeaders by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { vm.scan() }
-            DisposableEffect(Unit) { onDispose { vm.leave() } }
+            val activity = LocalActivity.current
+            DisposableEffect(vm, activity) { onDispose { vm.leave(preserveDrafts = activity?.isChangingConfigurations == true) } }
             LaunchedEffect(screen.connected) {
-                screen.connected?.let {
-                    vm.consumeConnected()
-                    nav.navigate(serverRoute("login", it)) { launchSingleTop = true }
-                }
+                if (screen.connected != null) vm.consumeConnected()?.let { navigateToSignIn(nav, entry, it) }
             }
             if (editingHeaders) {
                 TvServerHeadersDialog(
                     serverTitle = null,
                     savedNames = screen.draftHeaderNames,
-                    onAdd = vm::addDraftHeader,
-                    onRemove = vm::removeDraftHeader,
+                    onAdd = { vm.addDraftHeader(it) },
+                    onRemove = { vm.removeDraftHeader(it) },
                     onDismiss = { editingHeaders = false }
                 )
             }
@@ -627,7 +632,7 @@ internal fun Pictureshow(
                 remembered.forEachIndexed { index, server ->
                     val named = state.snapshot.serverDisplayName(server) ?: shortServerHost(server.url)
                     val label = if (server == state.snapshot.lastServer) "Sign in to $named" else "$named · remembered"
-                    Action(label, initial = index == 0 && state.snapshot.lastServer != null) {
+                    Action(label, initial = index == 0 && state.snapshot.lastServer != null, enabled = !screen.connecting) {
                         nav.navigate(serverRoute("login", server)) {
                             launchSingleTop =
                                 true
@@ -651,7 +656,7 @@ internal fun Pictureshow(
                         "${server.name} · ${server.address}",
                         enabled = !screen.connecting,
                         modifier = if (index == 0) discoveryFocus.firstServer else Modifier
-                    ) { vm.connect(server.address) }
+                    ) { vm.connectDiscovered(server.address) }
                 }
                 StatusLine(
                     if (screen.scanning) {
@@ -684,20 +689,20 @@ internal fun Pictureshow(
         composable("accounts") { entry ->
             val pinStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>() }
             val headersStore = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<ServerHeadersStore>() }
-            val headersScope = rememberCoroutineScope()
             val savedHeadersByOrigin by remember(headersStore) {
                 headersStore?.headerNames ?: kotlinx.coroutines.flow.flowOf(emptyMap())
             }.collectAsStateWithLifecycle(emptyMap())
             var headersForServer by remember { mutableStateOf<Server?>(null) }
-            headersForServer?.takeIf { headersStore != null }?.let { target ->
-                val origin = app.pictureshow.core.serverHeaderOrigin(target.url)
-                TvServerHeadersDialog(
-                    serverTitle = state.snapshot.serverDisplayName(target),
-                    savedNames = origin?.let { savedHeadersByOrigin[it] }.orEmpty(),
-                    onAdd = { header -> headersScope.launch { headersStore!!.addHeader(target.url, header) } },
-                    onRemove = { name -> headersScope.launch { headersStore!!.removeHeader(target.url, name) } },
-                    onDismiss = { headersForServer = null }
-                )
+            headersForServer?.let { target ->
+                if (headersStore != null) {
+                    SavedServerHeadersDialog(
+                        headersStore,
+                        target,
+                        state.snapshot.serverDisplayName(target),
+                        tv = true,
+                        onDismiss = { headersForServer = null }
+                    )
+                }
             }
             var pinFor by remember { mutableStateOf<app.pictureshow.core.Account?>(null) }
             val accountsVm: AccountsViewModel = koinViewModel()
@@ -1002,7 +1007,7 @@ internal fun Pictureshow(
             )
         ) { entry ->
             val server = remember(entry) { Json.decodeFromString<Server>(requireNotNull(entry.arguments?.getString("server"))) }
-            val vm: LoginViewModel = koinViewModel(parameters = { parametersOf(server) })
+            val vm: LoginViewModel = koinViewModel(parameters = { parametersOf(server, entry.savedStateHandle) })
             val screen by vm.state.collectAsStateWithLifecycle()
             SignInCompletion(screen.signedIn, entry.id, nav, state.snapshot, installedKey, installedExpired, accounts)
             LaunchedEffect(entry) { vm.prefillUsername(entry.arguments?.getString("username").orEmpty()) }
@@ -1052,6 +1057,7 @@ internal fun Pictureshow(
                 )
                 Message(screen.error)
                 Message(screen.notice)
+                if (screen.retryHeaders) Action("Try again", enabled = !screen.busy, onClick = vm::loadOptions)
                 if (sessionEnded) StatusLine("Your session ended. Sign in again.")
                 if (screen.loading) StatusLine("Loading sign-in options…")
                 if (screen.quickConnect) {
@@ -1120,7 +1126,7 @@ internal fun Pictureshow(
                         screen.error?.let { StatusLine(it, color = Color(0xFFFFCCB8), flushStart = true) }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (screen.error != null) Action("Try again", initial = screen.code == null, onClick = vm::start)
-                            Action("Back") { nav.popBackStack() }
+                            Action("Back", initial = screen.error == null || screen.code != null) { nav.popBackStack() }
                         }
                     }
                     if (qrUrl != null && !screen.disabled) {
@@ -1602,12 +1608,9 @@ internal fun Message(message: String?) {
 
 @Composable
 internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null) {
-    val accessible = rememberAssistiveServiceInUse()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val host = LocalView.current
     val announcer by rememberUpdatedState(announce)
-    val focus = remember { FocusRequester() }
-    var canFocus by remember { mutableStateOf(false) }
     var published by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     val label = "Quick Connect code ${code.toList().joinToString(" ")}"
@@ -1615,20 +1618,16 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
         code,
         style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 6.sp),
         color = Color.White,
-        modifier = Modifier.focusRequester(focus).focusProperties { this.canFocus = canFocus && !accessible }.then(
-            if (published) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-        ).focusable().semantics { contentDescription = label }
+        modifier = if (published) {
+            Modifier.semantics { contentDescription = label }
+        } else {
+            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+        }
     )
     LaunchedEffect(lifecycle) {
         do {
             published = false
             lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-            canFocus = true
-            withFrameNanos { }
-            // With a screen reader, retain its existing target and announce separately.
-            // A programmatic input-focus event can arrive late and repeat that speech.
-            // Without a reader, give the remote its normal code target while hidden.
-            if (!accessible) focus.requestFocus()
             published = true
             repeat(2) { withFrameNanos { } }
         } while (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -1642,7 +1641,7 @@ internal fun QuickConnectCode(code: String, announce: ((String) -> Unit)? = null
                 deliver(label)
             } else {
                 // A bounded announcement handles arrival and renewal without moving either
-                // cursor. Live-region delivery is unreliable for this focused TV code label.
+                // cursor. Live-region delivery is unreliable for this TV code label.
                 @Suppress("DEPRECATION")
                 host.announceForAccessibility(label)
             }
@@ -1666,7 +1665,7 @@ internal fun StatusLine(
         Modifier.widthIn(max = 360.dp).focusProperties { canFocus = !restoring }.then(
             if (restoring) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
         ).then(
-            if (flushStart) Modifier.focusable().padding(vertical = 4.dp) else Modifier.readableFocus().padding(12.dp)
+            if (flushStart) Modifier.padding(vertical = 4.dp) else Modifier.readableFocus().padding(12.dp)
         )
     ) {
         Text(

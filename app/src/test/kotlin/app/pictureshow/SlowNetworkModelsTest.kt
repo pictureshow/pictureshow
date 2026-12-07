@@ -111,13 +111,14 @@ class SlowNetworkModelsTest {
                     override suspend fun discover(): List<DiscoveredServer> = emptyList()
                 }
             ).also { store.put("test", it) }
-            vm.connect("https://example.test:8096")
+            vm.address("https://example.test:8096")
+            vm.connect()
             runCurrent()
             advanceTimeBy(30_000)
             runCurrent()
             assertFalse(vm.state.value.connecting)
             assertTrue(vm.state.value.error.orEmpty().contains("too long"))
-            vm.connect("https://example.test:8096")
+            vm.connect()
             advanceUntilIdle()
             assertNotNull(vm.state.value.connected)
             assertNull(vm.state.value.error)

@@ -41,11 +41,17 @@ internal suspend fun retireDeviceCredentials(accounts: AccountStore, service: Je
     }
 }
 
-internal suspend fun rememberSignedIn(accounts: AccountStore, service: JellyfinService, account: Account) = withContext(NonCancellable) {
-    // A password or Quick Connect sign-in proves who this is, so it opens a viewer with a PIN (AUTH-16), before
-    // the account becomes current and the app-wide lock would ask. It also allows a new PIN without the old one (AUTH-19).
+internal suspend fun rememberSignedIn(
+    accounts: AccountStore,
+    service: JellyfinService,
+    account: Account,
+    headers: app.pictureshow.core.SignInHeaders? = null,
+    onSaved: () -> Unit = {}
+) = withContext(NonCancellable) {
+    // A password or Quick Connect sign-in opens a viewer with a PIN before the account becomes current.
     org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>()?.provenByPassword(account.key)
-    accounts.remember(account)
+    accounts.remember(account, headers)
+    onSaved()
     retireDeviceCredentials(accounts, service)
 }
 

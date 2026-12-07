@@ -14,8 +14,11 @@ import app.pictureshow.core.playback.SeekSteps
 /** Throttles held D-pad seek repeats and computes time-held step tiers across recompositions. */
 internal class HeldSeekTracker {
     private var lastStepAtMs: Long? = null
+    var active = false
+        private set
 
     fun stepMs(repeatCount: Int, downTimeMs: Long, eventTimeMs: Long, durationMs: Long): Long? {
+        active = true
         if (!SeekSteps.allowRepeat(repeatCount, lastStepAtMs, eventTimeMs)) return null
         lastStepAtMs = eventTimeMs
         val heldMs = if (repeatCount <= 0) 0L else (eventTimeMs - downTimeMs).coerceAtLeast(0L)
@@ -24,8 +27,12 @@ internal class HeldSeekTracker {
 
     fun reset() {
         lastStepAtMs = null
+        active = false
     }
 }
+
+internal fun pauseFocusAllowed(rootFocused: Boolean, sheetOpen: Boolean, seeking: Boolean, restoring: Boolean): Boolean =
+    rootFocused && !sheetOpen && !seeking && !restoring
 
 /**
  * Direction keys seek only on the playback surface. OK on the surface shows the controls on Play/Pause without
@@ -49,6 +56,11 @@ internal fun Modifier.playerRemoteKeys(
         if (event.type == KeyEventType.KeyUp) back()
         return@onPreviewKeyEvent true
     }
+    val horizontal = key == Key.DirectionLeft || key == Key.DirectionRight
+    if (horizontal && event.type == KeyEventType.KeyUp && heldSeek.active) {
+        heldSeek.reset()
+        return@onPreviewKeyEvent true
+    }
     if (!enabled) return@onPreviewKeyEvent false
     if (BuildConfig.FIRE_TV && key == Key.Menu && menu != null) {
         if (event.type == KeyEventType.KeyUp) {
@@ -58,11 +70,7 @@ internal fun Modifier.playerRemoteKeys(
         return@onPreviewKeyEvent true
     }
     val center = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
-    if (rootFocused && (key == Key.DirectionLeft || key == Key.DirectionRight)) {
-        if (event.type == KeyEventType.KeyUp) {
-            heldSeek.reset()
-            return@onPreviewKeyEvent true
-        }
+    if (rootFocused && horizontal) {
         if (event.type == KeyEventType.KeyDown) {
             val native = event.nativeKeyEvent
             val step = heldSeek.stepMs(native.repeatCount, native.downTime, native.eventTime, durationMs)

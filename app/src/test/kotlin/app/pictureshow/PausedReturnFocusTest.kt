@@ -137,6 +137,19 @@ class PausedReturnFocusTest {
         compose.onNodeWithTag("player:go-live").assertIsFocused()
     }
 
+    @Test fun pausingDuringAHeldDirectionKeepsTheSurfaceFocused() {
+        launch(false)
+        compose.onNodeWithTag("player:surface").assertIsFocused()
+        compose.onRoot().performKeyInput { keyDown(Key.DirectionRight) }
+        try {
+            compose.runOnIdle { requireNotNull(output.player.value).pause() }
+            compose.onNodeWithText("Play").assertExists()
+            compose.onNodeWithTag("player:surface").assertIsFocused()
+        } finally {
+            compose.onRoot().performKeyInput { keyUp(Key.DirectionRight) }
+        }
+    }
+
     @Test fun nativeLivePausePreservesAnAlreadyFocusedAudioAction() {
         launch(false, live = true)
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }

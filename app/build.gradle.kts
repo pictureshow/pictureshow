@@ -173,6 +173,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.media3.test.utils)
     testImplementation(libs.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.turbine)

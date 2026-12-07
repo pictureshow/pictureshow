@@ -119,6 +119,12 @@ internal class PlaybackSettingsViewModel(
 }
 
 internal val preferenceLanguages = listOf("", "eng", "spa", "fra", "deu", "jpn", "zho", "kor", "por", "ita", "rus", "ara", "hin")
+internal fun preferenceLanguageOption(saved: String?): String =
+    app.pictureshow.core.playback.StreamDefaults.languagePreferenceOption(saved, preferenceLanguages)
+
+internal fun preferenceLanguageChoices(current: String): List<String> =
+    if (current in preferenceLanguages) preferenceLanguages else preferenceLanguages + current
+
 internal val subtitleModes = listOf("Default", "Always", "OnlyForced", "None", "Smart")
 internal fun <T> nextSetting(values: List<T>, current: T): T = values[(values.indexOf(current) + 1).mod(values.size)]
 internal fun preferenceLanguageLabel(value: String): String = if (value.isBlank()) "No preference" else trackLanguage(value) ?: value
@@ -357,18 +363,20 @@ internal fun PlaybackSettingsScreen(
             TvScreensaverSettingsRows()
             TvSettingsSectionHeader("Your server preferences")
             val enabled = !state.loading && !state.saving && configuration != null
+            val audioOption = preferenceLanguageOption(configuration?.audioLanguage)
+            val subtitleOption = preferenceLanguageOption(configuration?.subtitleLanguage)
             TvSettingsChoiceRow(
                 "Audio language",
-                configuration?.audioLanguage ?: "",
-                preferenceLanguages,
+                audioOption,
+                preferenceLanguageChoices(audioOption),
                 label = { if (configuration == null) "Loading…" else preferenceLanguageLabel(it) },
                 modifier = Modifier.testTag("settings:audio-language"),
                 enabled = enabled
             ) { value -> onServer("AudioLanguagePreference", value) }
             TvSettingsChoiceRow(
                 "Subtitle language",
-                configuration?.subtitleLanguage ?: "",
-                preferenceLanguages,
+                subtitleOption,
+                preferenceLanguageChoices(subtitleOption),
                 label = { if (configuration == null) "Loading…" else preferenceLanguageLabel(it) },
                 modifier = Modifier.testTag("settings:subtitle-language"),
                 enabled = enabled

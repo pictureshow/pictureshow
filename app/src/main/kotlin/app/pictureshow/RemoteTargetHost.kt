@@ -65,7 +65,9 @@ internal class OkHttpRemoteSocketFactory(
         val httpUrl = url.replaceFirst("ws", "http", ignoreCase = true)
         val requestBuilder = Request.Builder().url(httpUrl).header("Authorization", authorization)
         // OkHttp skips networkInterceptors on WebSocket upgrades, so origin-scoped custom headers attach here.
-        serverHeaders.headersFor(httpUrl).forEach(requestBuilder::safeHeader)
+        if (app.pictureshow.core.secureServerHeaderOrigin(httpUrl) != null) {
+            serverHeaders.headersFor(httpUrl).forEach(requestBuilder::safeHeader)
+        }
         val request = requestBuilder.build()
         val socket = client.newWebSocket(
             request,

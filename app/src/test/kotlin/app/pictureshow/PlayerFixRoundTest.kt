@@ -5,14 +5,22 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.pictureshow.core.playback.DialogueBoostMode
+import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,28 +69,76 @@ class PlayerFixRoundTest {
     }
 
     @Test
-    fun playbackSettingsFocusesSubSheetReturnRow() {
+    fun trackChoicesRevealsTheCurrentOffSelectionAfterLayout() {
+        val selected = mutableStateOf(20)
+        val choices = listOf(-1 to "Off") + (1..25).map { it to "Language $it · SRT" }
         compose.setContent {
             PictureshowTheme {
-                PlayerPanelScope { _, _ -> }.TvPlaybackSettingsSheet(
-                    speed = "1×",
-                    quality = "Auto",
-                    qualityDetail = null,
-                    qualityEnabled = true,
-                    watchTogether = "Watch together",
-                    onSpeed = {},
-                    onQuality = {},
-                    onInfo = {},
-                    onWatchTogether = {},
-                    onStop = {},
-                    returnFrom = "Dialogue boost",
-                    dialogueBoost = "Clear dialogue",
-                    dialogueBoostEnabled = true,
-                    sleepTimer = "Off"
-                )
+                TrackChoices(choices = choices, selectedIndex = selected.value, onSelect = {}, title = "Subtitles")
             }
         }
-        compose.waitForIdle()
+        compose.onNodeWithTag("track:20").assertIsDisplayed().assertIsFocused()
+        compose.runOnIdle { selected.value = -1 }
+        compose.onNodeWithTag("track:-1").assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test
+    fun pauseFocusWaitsForTheHeldSeekSheetAndOtherHandoffs() {
+        val held = HeldSeekTracker()
+        assertTrue(pauseFocusAllowed(rootFocused = true, sheetOpen = false, seeking = held.active, restoring = false))
+        held.stepMs(repeatCount = 0, downTimeMs = 100, eventTimeMs = 100, durationMs = 100_000)
+        assertFalse(pauseFocusAllowed(rootFocused = true, sheetOpen = false, seeking = held.active, restoring = false))
+        held.reset()
+        assertFalse(pauseFocusAllowed(rootFocused = true, sheetOpen = true, seeking = held.active, restoring = false))
+        assertFalse(pauseFocusAllowed(rootFocused = true, sheetOpen = false, seeking = held.active, restoring = true))
+        assertTrue(pauseFocusAllowed(rootFocused = true, sheetOpen = false, seeking = held.active, restoring = false))
+    }
+
+    @Test
+    fun subtitleDelayAppearsOnlyForAnAdjustableTrackWithoutABurnInCaption() {
+        val delivery = mutableStateOf(SubtitleDeliveryMethod.Encode)
+        compose.setContent {
+            PictureshowTheme {
+                TvSubtitleDelayRow(subtitle = 2, delivery = delivery.value, value = "0 ms", onClick = {})
+            }
+        }
+        compose.onNodeWithTag("player:subtitle-delay").assertDoesNotExist()
+        compose.onNodeWithText("These subtitles are encoded into the video.", substring = true).assertDoesNotExist()
+        compose.runOnIdle { delivery.value = SubtitleDeliveryMethod.External }
+        compose.onNodeWithTag("player:subtitle-delay").assertIsDisplayed()
+    }
+
+    @Test
+    fun playbackSettingsWaitsForTheWindowBeforeRestoringTheSubSheetRow() {
+        val focused = mutableStateOf(false)
+        compose.setContent {
+            val platformWindow = LocalWindowInfo.current
+            val window = object : WindowInfo by platformWindow {
+                override val isWindowFocused: Boolean get() = focused.value
+            }
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                PictureshowTheme {
+                    PlayerPanelScope { _, _ -> }.TvPlaybackSettingsSheet(
+                        speed = "1×",
+                        quality = "Auto",
+                        qualityDetail = null,
+                        qualityEnabled = true,
+                        watchTogether = "Watch together",
+                        onSpeed = {},
+                        onQuality = {},
+                        onInfo = {},
+                        onWatchTogether = {},
+                        onStop = {},
+                        returnFrom = "Dialogue boost",
+                        dialogueBoost = "Clear dialogue",
+                        dialogueBoostEnabled = true,
+                        sleepTimer = "Off"
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("player:dialogue-boost").assertIsNotFocused()
+        compose.runOnIdle { focused.value = true }
         compose.onNodeWithTag("player:dialogue-boost").assertIsFocused()
     }
 

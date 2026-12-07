@@ -4386,7 +4386,7 @@
     {
       "id": "home-merge-nextup-supersedes-stale-earlier-resume",
       "operation": "home-rows-captioned",
-      "note": "HOME-12: when Next up has moved on to a non-adjacent episode (S6 E2 after finishing S6 E1), it supersedes an older abandoned resume (S1 E1) for that series.",
+      "note": "HOME-12: activity on the verified predecessor (S6 E1) supersedes an older S1 E1 resume. The unstarted S6 E2 has no date of its own.",
       "input": {
         "rows": [
           {
@@ -4433,7 +4433,24 @@
             ]
           }
         ],
-        "preferences": {}
+        "preferences": {},
+        "watchingEvidence": {
+          "history": [
+            {
+              "Id": "s6e1",
+              "Type": "Episode",
+              "Name": "s6e1",
+              "SeriesId": "jojo",
+              "SeriesName": "Show",
+              "ParentIndexNumber": 6,
+              "IndexNumber": 1,
+              "UserData": {
+                "LastPlayedDate": "2026-12-06T12:00:00Z",
+                "Played": true
+              }
+            }
+          ]
+        }
       },
       "expected": [
         {
@@ -4562,9 +4579,9 @@
       ]
     },
     {
-      "id": "home-merge-unplayed-earlier-season-superseded-by-next-season",
+      "id": "home-merge-unproven-next-season-keeps-resume",
       "operation": "home-rows-captioned",
-      "note": "HOME-12: an unplayed earlier-season resume (S1 E1) is superseded when Next up has reached S2 E1.",
+      "note": "HOME-12: with no activity evidence for the season premiere, keep the earlier resume.",
       "input": {
         "rows": [
           {
@@ -4610,10 +4627,546 @@
           "key": "watching",
           "title": "Continue watching",
           "ids": [
-            "s2e1"
+            "s1e1"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-rewatch-newer-than-predecessor",
+      "operation": "home-rows-captioned",
+      "note": "A newer non-finale rewatch wins over a dated older Next Up predecessor.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "rewatch",
+                "Type": "Episode",
+                "Name": "rewatch",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 3,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 1000,
+                  "Played": true
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "s6e2",
+                "Type": "Episode",
+                "Name": "s6e2",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 6,
+                "IndexNumber": 2
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "series": [],
+          "history": [
+            {
+              "Id": "s6e1",
+              "Type": "Episode",
+              "Name": "s6e1",
+              "SeriesId": "show",
+              "SeriesName": "Show",
+              "ParentIndexNumber": 6,
+              "IndexNumber": 1,
+              "UserData": {
+                "LastPlayedDate": "2026-12-01T10:00:00Z",
+                "Played": true
+              }
+            }
+          ]
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "rewatch"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-resume-special-without-proof",
+      "operation": "home-rows-captioned",
+      "note": "Season-zero numbering supplies no recency evidence.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "special",
+                "Type": "Episode",
+                "Name": "special",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 0,
+                "IndexNumber": 5,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "s3e2",
+                "Type": "Episode",
+                "Name": "s3e2",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 3,
+                "IndexNumber": 2
+              }
+            ]
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "special"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-dated-next-up-is-older",
+      "operation": "home-rows-captioned",
+      "note": "A stale in-progress Next Up cannot supersede a later resume.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "fresh",
+                "Type": "Episode",
+                "Name": "fresh",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 3,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "older-next",
+                "Type": "Episode",
+                "Name": "older-next",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 6,
+                "IndexNumber": 2,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "fresh"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-compares-fractional-instants",
+      "operation": "home-rows-captioned",
+      "note": "Variable fraction width preserves chronological order.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "new",
+                "Type": "Episode",
+                "Name": "new",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00.1Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              },
+              {
+                "Id": "old",
+                "Type": "Episode",
+                "Name": "old",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": []
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "new"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-missing-resume-date-keeps-server-order",
+      "operation": "home-rows-captioned",
+      "note": "A missing date does not authorize demoting the first Resume entry.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "first",
+                "Type": "Episode",
+                "Name": "first",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 1,
+                "UserData": {
+                  "PlaybackPositionTicks": 1000
+                }
+              },
+              {
+                "Id": "second",
+                "Type": "Episode",
+                "Name": "second",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": []
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "first"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-trusted-cross-library-series",
+      "operation": "home-rows-captioned",
+      "note": "Matching validated series-level provider IDs identify one show across copies.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "copy-a",
+                "Type": "Episode",
+                "Name": "copy-a",
+                "SeriesId": "copy-a-series",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "copy-b",
+                "Type": "Episode",
+                "Name": "copy-b",
+                "SeriesId": "copy-b-series",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 2,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 2000
+                }
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "series": [
+            {
+              "Id": "copy-a-series",
+              "Type": "Series",
+              "Name": "Show",
+              "ProviderIds": {
+                "Tvdb": "1234"
+              }
+            },
+            {
+              "Id": "copy-b-series",
+              "Type": "Series",
+              "Name": "Show",
+              "ProviderIds": {
+                "tvdb": "1234"
+              }
+            }
+          ],
+          "history": []
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "copy-b"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-same-name-conflicting-identities",
+      "operation": "home-rows-captioned",
+      "note": "A common title and one shared provider are insufficient when another trusted provider conflicts.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "copy-a",
+                "Type": "Episode",
+                "Name": "copy-a",
+                "SeriesId": "copy-a-series",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "copy-b",
+                "Type": "Episode",
+                "Name": "copy-b",
+                "SeriesId": "copy-b-series",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 2,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 2000
+                }
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "series": [
+            {
+              "Id": "copy-a-series",
+              "Type": "Series",
+              "Name": "Show",
+              "ProviderIds": {
+                "Tvdb": "1234",
+                "Imdb": "tt1234"
+              }
+            },
+            {
+              "Id": "copy-b-series",
+              "Type": "Series",
+              "Name": "Show",
+              "ProviderIds": {
+                "Tvdb": "1234",
+                "Imdb": "tt4567"
+              }
+            }
+          ],
+          "history": []
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "copy-b",
+            "copy-a"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-resumable-replacement-keeps-activity-order",
+      "operation": "home-rows-captioned",
+      "note": "A newer replacement is still in the resume group and precedes a less recent film.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "movie",
+                "Type": "Movie",
+                "UserData": {
+                  "LastPlayedDate": "2026-12-03T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              },
+              {
+                "Id": "stale",
+                "Type": "Episode",
+                "Name": "stale",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "fresh",
+                "Type": "Episode",
+                "Name": "fresh",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 3,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-06T12:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              },
+              {
+                "Id": "unstarted",
+                "Type": "Episode",
+                "Name": "unstarted",
+                "SeriesId": "another",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              }
+            ]
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "fresh",
+            "movie",
+            "unstarted"
           ],
           "captions": {
-            "s2e1": "Next \u00b7 S2 E1"
+            "unstarted": "Next \u00b7 S1 E2"
           }
         }
       ]

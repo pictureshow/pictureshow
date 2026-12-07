@@ -27,9 +27,12 @@ import app.pictureshow.core.ResumeTrickplayTarget
 import app.pictureshow.core.resumeTrickplayTarget
 import app.pictureshow.core.trickplaySheetUrl
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
+import io.ktor.utils.io.readAvailable
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -38,7 +41,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
@@ -98,36 +104,40 @@ internal class CardFrames(
         val key = key(item, target)
         tiles.get(key)?.let { return it.asImageBitmap() }
         val entry = synchronized(pending) {
-            (
-                pending[key] ?: run {
-                    val created = scope.async(start = CoroutineStart.LAZY) {
-                        downloads.withPermit { tiles.get(key) ?: download(item, target)?.also { tiles.put(key, it) } }
-                    }
-                    PendingTile(created).also { holder ->
-                        pending[key] = holder
-                        created.invokeOnCompletion { synchronized(pending) { pending.remove(key, holder) } }
-                    }
-                }
-                ).also { holder ->
-                holder.waiters++
-            }
+            if (!scope.isActive) return null
+            val holder = pending[key]?.takeUnless { it.deferred.isCancelled } ?: newDownload(key, item, target)
+            holder.waiters++
+            holder
         }
         entry.deferred.start()
         return try {
             entry.deferred.await()?.asImageBitmap()
-        } catch (cancelled: CancellationException) {
-            // Release the download slot and abort queued/in-flight work when the last visible card scrolls away.
-            val shouldCancel = synchronized(pending) {
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } finally {
+            val last = synchronized(pending) {
                 entry.waiters--
-                if (entry.waiters <= 0 && pending[key] === entry) {
-                    pending.remove(key, entry)
-                    true
-                } else {
-                    false
+                entry.waiters == 0 && pending.remove(key, entry)
+            }
+            if (last) entry.deferred.cancel()
+        }
+    }
+
+    private fun newDownload(key: String, item: MediaItem, target: ResumeTrickplayTarget): PendingTile {
+        val deferred = scope.async(start = CoroutineStart.LAZY) {
+            downloads.withPermit {
+                tiles.get(key) ?: download(item, target)?.also { bitmap ->
+                    synchronized(pending) {
+                        if (isActive) tiles.put(key, bitmap) else bitmap.recycle()
+                    }
+                    ensureActive()
                 }
             }
-            if (shouldCancel) entry.deferred.cancel()
-            throw cancelled
+        }
+        return PendingTile(deferred).also { entry ->
+            pending[key] = entry
+            deferred.invokeOnCompletion { synchronized(pending) { pending.remove(key, entry) } }
         }
     }
 
@@ -135,11 +145,12 @@ internal class CardFrames(
         val viewer = identity ?: identify().also { identity = it }
         withTimeout(DOWNLOAD_TIMEOUT_MILLIS) {
             val url = trickplaySheetUrl(account.server, item.id, target.sourceId, target.tile.info.width, target.tile.sheet)
-            val response = http.get(url) {
+            http.prepareGet(url) {
                 headers.append(HttpHeaders.Authorization, AuthorizationHeader.build(viewer.forAccount(account), account.accessToken))
+            }.execute { response ->
+                if (response.status.value != 200) return@execute null
+                response.boundedTrickplayBytes()?.let { decodeTrickplayTile(it, target.tile) }
             }
-            if (response.status.value != 200) return@withTimeout null
-            decodeTrickplayTile(response.body<ByteArray>(), target.tile)
         }
     } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
         null
@@ -149,7 +160,7 @@ internal class CardFrames(
         null
     }
 
-    fun close() {
+    fun close() = synchronized(pending) {
         scope.cancel()
         tiles.evictAll()
     }
@@ -168,6 +179,22 @@ internal class CardFrames(
     }
 }
 
+internal const val MAX_TRICKPLAY_SHEET_BYTES = 8 * 1024 * 1024
+
+internal suspend fun HttpResponse.boundedTrickplayBytes(limit: Int = MAX_TRICKPLAY_SHEET_BYTES): ByteArray? {
+    val length = headers[HttpHeaders.ContentLength]?.toLongOrNull()
+    if (length != null && length > limit) return null
+    val channel = bodyAsChannel()
+    val bytes = ByteArrayOutputStream(length?.takeIf { it in 1..limit.toLong() }?.toInt() ?: 8192)
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = channel.readAvailable(buffer, 0, minOf(buffer.size, limit - bytes.size() + 1))
+        if (count == -1) return bytes.toByteArray()
+        if (count > limit - bytes.size()) return null
+        bytes.write(buffer, 0, count)
+    }
+}
+
 internal val LocalCardFrames = staticCompositionLocalOf<CardFrameSource?> { null }
 
 /**
@@ -182,8 +209,8 @@ internal fun BoxScope.ResumeFrameOverlay(item: MediaItem) {
     } ?: return
     val cached = remember(frames, item.id, target) { frames.cachedResumeFrame(item) }
     val image by produceState(cached, frames, item.id, target) {
-        if (value == null) {
-            // Cancelled with the card if it scrolls away before its turn.
+        value = cached
+        if (cached == null) {
             if (frames.settleMillis > 0) delay(frames.settleMillis)
             value = frames.resumeFrame(item)
         }
