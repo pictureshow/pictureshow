@@ -37,5 +37,4 @@ fun captionSubtitleIndex(source: MediaSourceInfo, preferredLanguage: String): In
 private val textCaptionCodecs = setOf("subrip", "srt", "ass", "ssa", "webvtt", "vtt", "ttml", "mov_text", "tx3g", "text", "smi", "sami")
 
 // StreamDefaults.language already canonicalises all 20 ISO 639-2 B/T pairs to their terminology codes.
-private fun captionLanguageKey(value: String?): String? =
-    StreamDefaults.language(value)?.takeIf(String::isNotBlank)
+private fun captionLanguageKey(value: String?): String? = StreamDefaults.language(value)?.takeIf(String::isNotBlank)

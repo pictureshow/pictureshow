@@ -175,7 +175,6 @@
     <string name="player_playing_download">Playing the download on %1$s</string>
     <string name="sync_download_unavailable">Watch together isn\'t available for downloads. Stream it from your server to watch together.</string>
     <!-- Leg 162: approving another device's Quick Connect code (AUTH-05, AUTH-15) -->
-    <string name="quick_connect_where_tv">Scan the QR code with your phone, or open Pictureshow → Settings → Approve a TV sign-in (or another Jellyfin app’s Quick Connect) and enter this code.</string>
     <string name="quick_connect_where_touch">On another device signed in to this server, open Pictureshow → Settings → Approve a TV sign-in, or Settings → Quick Connect in another Jellyfin app, and enter this code.</string>
     <string name="qc_approve_title">Approve a TV sign-in</string>
     <string name="qc_approve_row_supporting">Enter the code a TV shows to sign it in as you</string>

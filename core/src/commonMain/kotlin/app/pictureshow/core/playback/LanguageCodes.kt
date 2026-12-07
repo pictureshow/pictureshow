@@ -59,8 +59,7 @@ internal val iso6392TerminologyToPart1: Map<String, String> = mapOf(
 )
 
 /** Canonicalises the primary language subtag (case-insensitive) from ISO 639-2/B to ISO 639-2/T. */
-internal fun canonicalIso6392Primary(code: String): String =
-    iso6392BibliographicToTerminology[code.lowercase()] ?: code.lowercase()
+internal fun canonicalIso6392Primary(code: String): String = iso6392BibliographicToTerminology[code.lowercase()] ?: code.lowercase()
 
 /** Maps any ISO 639-2 B or T code in the 20-pair set to its ISO 639-1 tag; leaves all other tags unchanged. */
 internal fun iso6392ToPart1(tag: String): String {
