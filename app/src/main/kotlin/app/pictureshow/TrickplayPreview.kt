@@ -169,16 +169,21 @@ internal class TrickplayCache(
 
 /**
  * Decodes only [tile]'s rectangle out of a trickplay sheet's JPEG [bytes], so a single frame never costs the whole
- * decoded sheet (a default 10x10 sheet at 320 px is about 23 MB). Falls back to decoding the sheet, cropping and
- * releasing it at once when the region decoder can't read the file. Null when the tile lies outside the sheet.
+ * decoded sheet (a default 10x10 sheet at 320 px is about 23 MB). Decodes as RGB_565 (JPEGs carry no alpha) and
+ * downsamples tiles larger than [maxTileDimension] so non-default trickplay widths (640 px, 1080p) never thrash
+ * the card cache or spike memory on a 2 GB TV. Falls back to decoding the sheet, cropping and releasing it at once
+ * when the region decoder can't read the file. Null when the tile lies outside the sheet.
  */
-internal fun decodeTrickplayTile(bytes: ByteArray, tile: TrickplayTile): Bitmap? {
+internal fun decodeTrickplayTile(bytes: ByteArray, tile: TrickplayTile, maxTileDimension: Int = 480): Bitmap? {
     val info = tile.info
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     val rect = Rect(tile.column * info.width, tile.row * info.height, (tile.column + 1) * info.width, (tile.row + 1) * info.height)
     if (rect.right > bounds.outWidth || rect.bottom > bounds.outHeight) return null
+    var tileSample = 1
+    val largestTileSide = maxOf(info.width, info.height)
+    while (maxTileDimension > 0 && largestTileSide / tileSample > maxTileDimension) tileSample *= 2
     val region = runCatching {
         val decoder = if (Build.VERSION.SDK_INT >= 31) {
             BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
@@ -187,7 +192,11 @@ internal fun decodeTrickplayTile(bytes: ByteArray, tile: TrickplayTile): Bitmap?
             BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
         }
         try {
-            decoder?.decodeRegion(rect, BitmapFactory.Options())
+            val regionOptions = BitmapFactory.Options().apply {
+                inSampleSize = tileSample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            decoder?.decodeRegion(rect, regionOptions)
         } finally {
             decoder?.recycle()
         }
@@ -197,8 +206,9 @@ internal fun decodeTrickplayTile(bytes: ByteArray, tile: TrickplayTile): Bitmap?
     val pixels = bounds.outWidth.toLong() * bounds.outHeight
     if (pixels > 100_000_000) return null
     val options = BitmapFactory.Options().apply {
-        inSampleSize = 1
-        while (pixels / (inSampleSize * inSampleSize) > 8_000_000) inSampleSize *= 2
+        inSampleSize = tileSample
+        inPreferredConfig = Bitmap.Config.RGB_565
+        while (pixels / (inSampleSize.toLong() * inSampleSize.toLong()) > 8_000_000) inSampleSize *= 2
     }
     val sheet = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
     val sample = options.inSampleSize
