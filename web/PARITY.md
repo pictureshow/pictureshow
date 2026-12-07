@@ -1,5 +1,9 @@
 # Web Android-parity ledger
 
+## Browse, Search and title pages
+
+The rc47 browse slice adds scoped library tabs, accessible card navigation, title and season actions, playlist art, photo viewing and return to the exact Search result. The signed-in Jellyfin 12 pilot opened a film from Search and returned focus to its movie result. The targeted Chromium catalog run passed 23 cases, including navigation between seasons. The combined runner reports 1,517 passing and 3,150 pending. Additional Home recommendations and external trailer playback evidence remain outstanding.
+
 ## Home, resume and the navigation rail
 
 The rc47 Home slice loads shelves independently, combines resumable titles with Next Up, and keeps responses scoped to the viewer and server. The focused title drives the hero artwork, facts and resume preview. Authorized library reads power Latest and the rail. The TV destination uses the server’s Live TV offer. The Home editor and remaining browse and playback features are tracked separately.
