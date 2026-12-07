@@ -16,6 +16,13 @@ object StreamDefaults {
             ?: if (type == MediaStreamType.Audio) streams.firstOrNull { it.type == type }?.index ?: -1 else -1
     }
 
+    /** Select the equivalent option without rewriting the saved server preference. */
+    fun languagePreferenceOption(saved: String?, options: List<String>): String {
+        val raw = saved?.trim().orEmpty()
+        val key = language(raw) ?: return ""
+        return options.firstOrNull { language(it) == key } ?: raw
+    }
+
     fun language(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", ignoreCase = true) }?.let {
         val tag = iso6392ToPart1(it)
         val iso3 = runCatching { Locale.forLanguageTag(tag).isO3Language }.getOrDefault(it.lowercase())

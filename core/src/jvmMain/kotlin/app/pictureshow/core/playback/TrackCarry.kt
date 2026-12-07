@@ -89,11 +89,10 @@ object TrackCarry {
     private data object Off : Intent
     private data class Track(val language: String?, val forced: Boolean, val hearingImpaired: Boolean) : Intent
 
-    private fun intent(stream: MediaStream): Track = Track(
-        StreamDefaults.language(stream.language),
-        stream.type == MediaStreamType.Subtitle && stream.isForced,
-        stream.type == MediaStreamType.Subtitle && stream.isHearingImpaired
-    )
+    private fun intent(stream: MediaStream): Track {
+        val roles = stream.takeIf { it.type == MediaStreamType.Subtitle }?.let { subtitleTrackRoles(it, ::trackMetadataNames) }
+        return Track(StreamDefaults.language(stream.language), roles?.forced == true, roles?.hearingImpaired == true)
+    }
 
     private fun stream(media: MediaSourceInfo, type: MediaStreamType, index: Int): MediaStream? =
         media.mediaStreams.firstOrNull { it.type == type && it.index == index }
@@ -142,7 +141,13 @@ object TrackCarry {
         // A target default worked out for audio that no longer plays is no evidence either way.
         if (!staleTarget && current is Track && !offered(source, MediaStreamType.Subtitle, current)) return Silent
         if (wanted.language == null) return Decided(null)
-        return Decided(match(source, picked, target, MediaStreamType.Subtitle, wanted))
+        val match = match(source, picked, target, MediaStreamType.Subtitle, wanted)
+        // When this episode offers only the same-language role the viewer passed over, keep it off.
+        val rejectedRole = current is Track &&
+            current.language == wanted.language &&
+            (current.forced != wanted.forced || current.hearingImpaired != wanted.hearingImpaired) &&
+            offered(source, MediaStreamType.Subtitle, current)
+        return Decided(match ?: (-1).takeIf { rejectedRole })
     }
 
     private fun match(source: MediaSourceInfo, picked: MediaStream, target: MediaSourceInfo, type: MediaStreamType, wanted: Track): Int? {

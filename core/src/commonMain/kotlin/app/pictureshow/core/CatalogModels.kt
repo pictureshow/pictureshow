@@ -53,6 +53,7 @@ data class MediaItem(
     @SerialName("SeriesId") val seriesId: String? = null,
     @SerialName("SeasonId") val seasonId: String? = null,
     @SerialName("IndexNumber") val indexNumber: Int? = null,
+    @SerialName("IndexNumberEnd") val indexNumberEnd: Int? = null,
     @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
     @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
     @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
@@ -93,6 +94,7 @@ data class MediaItem(
     /** Present on the single-item detail read; catalog lists don't request it. Feeds [mediaBadges]. */
     @SerialName("MediaSources") val mediaSources: List<app.pictureshow.core.playback.MediaSourceInfo> = emptyList(),
     @SerialName("ParentId") val parentId: String? = null,
+    @SerialName("ProviderIds") val providerIds: Map<String, String> = emptyMap(),
     /** Set on special features and local trailers: what kind of extra this is (CAT-31). */
     @SerialName("ExtraType") val extraType: String? = null,
     /** Present on the single-item detail read (CAT-30). */
@@ -136,7 +138,8 @@ data class BrowseQuery(
     val startIndex: Int = 0,
     val limit: Int = 60,
     val ids: List<String> = emptyList(),
-    val filters: LibraryFilters = LibraryFilters()
+    val filters: LibraryFilters = LibraryFilters(),
+    val fields: String? = null
 )
 
 data class HomeRow(

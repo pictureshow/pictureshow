@@ -44,6 +44,39 @@ class HomePreferencesTest {
         )
     }
 
+    @Test fun homeEvidenceLimitsMetadataAndHistoryAndDropsTimedOutReads() = runTest {
+        val resumes = (1..16).map { i ->
+            film("resume-$i", "first-$i").copy(
+                seriesName = "Show $i",
+                userData = ItemUserData(lastPlayedDate = "2026-12-01T00:00:00Z")
+            )
+        }
+        val suggestions = (1..16).map { i ->
+            film("next-$i", "second-$i").copy(seriesName = "Show $i", parentIndexNumber = 2, indexNumber = 2)
+        }
+        val queries = mutableListOf<BrowseQuery>()
+        val evidence = readHomeWatchingEvidence(
+            listOf(HomeRow("resume", "Resume", resumes), HomeRow("nextup", "Next", suggestions)),
+            HomePreferences(mergeWatching = true)
+        ) { query ->
+            queries += query
+            if (query.ids.isNotEmpty()) {
+                query.ids.map { id ->
+                    MediaItem(id, id, "Series", providerIds = mapOf("Tvdb" to id.substringAfter('-')))
+                }
+            } else {
+                kotlinx.coroutines.delay(2_000)
+                error("The history query should have timed out")
+            }
+        }
+        assertEquals(24, evidence.series.size)
+        assertTrue(evidence.history.isEmpty())
+        assertEquals(5, queries.size)
+        assertEquals("ProviderIds", queries.first().fields)
+        assertTrue(queries.drop(1).all { it.limit == 12 && it.sortBy == "DatePlayed" && it.descending && it.fields == "" })
+        assertEquals(850, testScheduler.currentTime)
+    }
+
     @Test fun hiddenAndOrderedRowsKeepUnknownNewRowsInOriginalOrderAndNeverInventContents() {
         val rows = listOf("a", "b", "c", "d").map { HomeRow(it, it, listOf(film(it))) } + HomeRow("empty", "Empty", emptyList())
         assertEquals(

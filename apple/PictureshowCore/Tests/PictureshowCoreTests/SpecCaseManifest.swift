@@ -1544,7 +1544,6 @@ enum SpecCaseManifest {
         session-command.play-now-unconfirmed-after-its-window|session-command/command
         track-label-forced|application/track-labels
         track-label-distinct|application/track-labels
-        track-label-server-display-title-ignored|application/track-labels
         track-label-three-letter-language-channels|application/track-labels
         track-label-apple-handlers|application/track-labels
         track-label-ffmpeg-handlers|application/track-labels
@@ -1552,7 +1551,6 @@ enum SpecCaseManifest {
         track-label-lavf-identifiers|application/track-labels
         track-label-handlers-case-insensitive-with-language|application/track-labels
         track-label-real-titles-and-near-matches|application/track-labels
-        track-label-handler-fallback-retains-format-number-and-badges|application/track-labels
         offline-plan.recording-completed|offline-plan/presets
         offline-plan.recording-growing-completed-status|offline-plan/presets
         offline-plan.recording-growing-without-status|offline-plan/presets

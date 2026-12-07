@@ -215,9 +215,14 @@ internal fun DesktopPlaybackSections(state: DesktopState, c: DesktopController) 
         val config = server.configuration
         when {
             config != null -> {
-                val languages = DESKTOP_PREFERENCE_LANGUAGES.map { it to desktopLanguageLabel(it) }
-                ChoiceRow("Audio language", "Preferred when a title has several.", languages, config.audioLanguage.takeIf { it in DESKTOP_PREFERENCE_LANGUAGES } ?: "", "audio-language") { c.serverPreferences.save("AudioLanguagePreference", it) }
-                ChoiceRow("Subtitle language", "Preferred when a title has several.", languages, config.subtitleLanguage.takeIf { it in DESKTOP_PREFERENCE_LANGUAGES } ?: "", "subtitle-language") { c.serverPreferences.save("SubtitleLanguagePreference", it) }
+                fun current(saved: String) =
+                    app.pictureshow.core.playback.StreamDefaults.languagePreferenceOption(saved, DESKTOP_PREFERENCE_LANGUAGES)
+                fun choices(current: String) =
+                    (DESKTOP_PREFERENCE_LANGUAGES + current).distinct().map { it to desktopLanguageLabel(it) }
+                val audioOption = current(config.audioLanguage)
+                val subtitleOption = current(config.subtitleLanguage)
+                ChoiceRow("Audio language", "Preferred when a title has several.", choices(audioOption), audioOption, "audio-language") { c.serverPreferences.save("AudioLanguagePreference", it) }
+                ChoiceRow("Subtitle language", "Preferred when a title has several.", choices(subtitleOption), subtitleOption, "subtitle-language") { c.serverPreferences.save("SubtitleLanguagePreference", it) }
                 ChoiceRow("Subtitle mode", "When the server turns subtitles on by itself.", DESKTOP_SUBTITLE_MODES.map { it to desktopSubtitleModeLabel(it) }, config.subtitleMode.takeIf { it in DESKTOP_SUBTITLE_MODES } ?: "Default", "subtitle-mode") { c.serverPreferences.save("SubtitleMode", it) }
             }
             server.loading -> Text("Loading your server preferences…")
