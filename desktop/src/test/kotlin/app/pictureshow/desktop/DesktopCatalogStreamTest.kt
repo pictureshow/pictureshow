@@ -10,6 +10,8 @@ import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*
@@ -38,6 +40,7 @@ class DesktopCatalogStreamTest {
     private class Server : AutoCloseable {
         data class Request(val method: String, val path: String, val query: Map<String, String>, val body: String)
         val requests = CopyOnWriteArrayList<Request>()
+        @Volatile var beforeResponse: ((Request) -> Unit)? = null
         val executor = Executors.newCachedThreadPool()
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val url get() = "http://127.0.0.1:${http.address.port}"
@@ -83,7 +86,9 @@ class DesktopCatalogStreamTest {
                 val query = e.requestURI.rawQuery.orEmpty().split("&").filter { "=" in it }
                     .associate { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), "UTF-8") }
                 val body = e.requestBody.bufferedReader().use { it.readText() }
-                requests += Request(e.requestMethod, path, query, body)
+                val request = Request(e.requestMethod, path, query, body)
+                requests += request
+                beforeResponse?.invoke(request)
                 var status = 200
                 val response = when {
                     path in failing -> { status = 500; "" }
@@ -283,6 +288,51 @@ class DesktopCatalogStreamTest {
     }
 
     // ------------------------------------------------------------ HOME-01..13
+
+    @Test fun coldHomeShowsOnlyTheCompletedPrefixOfTheSavedOrder(): Unit = runBlocking {
+        Server().use { s ->
+            moviesLibrary(s)
+            s.resume = listOf("m1")
+            s.displayPreferences = homePreferencesDocument(s.displayPreferences,
+                HomePreferences(order = listOf("watching", "latest:movies", "libraries")))
+            val releaseLatest = CountDownLatch(1)
+            s.beforeResponse = { request ->
+                if (request.path == "/Items" && request.query["parentId"] == "movies" && request.query["sortBy"] == "DateCreated") {
+                    releaseLatest.await(15, TimeUnit.SECONDS)
+                }
+            }
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                val signIn = async { c.login(s) }
+                try {
+                    val partial = c.await { it.catalog.homeSettling && it.homeRows.any { row -> row.key == "watching" } }
+                    assertEquals(listOf("watching"), partial.homeRows.map { it.key })
+                } finally {
+                    releaseLatest.countDown()
+                }
+                signIn.await()
+                assertEquals(listOf("watching", "latest:movies", "libraries"), c.state.value.homeRows.map { it.key })
+            }
+        }
+    }
+
+    @Test fun anEmptyWatchingRefreshKeepsTheVisibleRowUntilTheViewerLeavesIt(): Unit = runBlocking {
+        Server().use { s ->
+            moviesLibrary(s)
+            s.resume = listOf("m1")
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(s)
+                val accountKey = c.state.value.account!!.key
+                c.homeViewport(accountKey, setOf("watching"))
+                s.resume = emptyList()
+                c.home()
+                val held = c.await { !it.busy && it.catalog.pendingWatching != null }
+                assertEquals(listOf("m1"), held.homeRows.single { it.key == "watching" }.items.map { it.id })
+                assertNull(held.catalog.pendingWatching?.replacement)
+                c.homeViewport(accountKey, emptySet())
+                assertTrue(c.state.value.homeRows.none { it.key == "watching" })
+            }
+        }
+    }
 
     @Test fun homeAppliesSavedLayoutPinsSeparateNextUpAndServerExclusions(): Unit = runBlocking {
         Server().use { s ->

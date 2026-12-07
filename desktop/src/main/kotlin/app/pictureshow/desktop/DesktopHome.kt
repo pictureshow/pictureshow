@@ -48,8 +48,6 @@ internal fun DesktopState.settleDesktopHome(
     return copy(homeRows = rows, catalog = catalog.copy(pendingWatching = hold))
 }
 
-private fun ClientResult<ItemPage>.itemsOrEmpty() = (this as? ClientResult.Success)?.value?.items.orEmpty()
-
 /** Home's optional reads start independently. Only the two rows that use hydrated history share it. */
 internal class DesktopPersonalHome(
     private val account: Account,
@@ -57,8 +55,14 @@ internal class DesktopPersonalHome(
     private val preferences: HomePreferences,
     scope: CoroutineScope,
     private val resume: Deferred<ClientResult<ItemPage>>,
-    private val next: Deferred<ClientResult<ItemPage>>
+    private val next: Deferred<ClientResult<ItemPage>>,
+    private val checkSession: suspend (ClientResult<*>) -> Unit
 ) {
+    private suspend fun ClientResult<ItemPage>.itemsOrEmpty(): List<MediaItem> {
+        checkSession(this)
+        return (this as? ClientResult.Success)?.value?.items.orEmpty()
+    }
+
     private suspend fun played(type: String, limit: Int) = catalog.historyItems(account, includeItemTypes = type, limit = limit)
     private suspend fun favorites(type: String, limit: Int) = catalog.historyItems(account, includeItemTypes = type,
         filters = "IsFavorite", sortBy = "DateCreated", limit = limit).itemsOrEmpty()
@@ -102,6 +106,7 @@ internal class DesktopPersonalHome(
 
     private suspend fun because(key: String): ClientResult<HomeRow?> = coroutineScope {
         val recs = catalog.movieRecommendations(account, categoryLimit = 3, itemLimit = 12)
+        checkSession(recs)
         val server = movieRecommendationRows((recs as? ClientResult.Success)?.value.orEmpty(), keyPrefix = key, maxRows = 1)
         server.firstOrNull()?.let { return@coroutineScope ClientResult.Success(it.copy(key = key)) }
         val movies = async { played("Movie", 6).itemsOrEmpty() }
