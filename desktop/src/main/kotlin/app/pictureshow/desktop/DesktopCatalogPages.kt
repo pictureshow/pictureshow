@@ -94,7 +94,14 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                                 .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
                             announcement = catalogAnnouncement(item), tag = "card:${row.key}:${item.id}",
                             subtitle = homeSubtitle(row, item),
-                            artwork = frame?.let { target -> { modifier -> DesktopResumeArt(frames, account, item, target, wide, modifier) } })
+                            artwork = when {
+                                frame != null -> { modifier -> DesktopResumeArt(frames, account, item, frame, wide, modifier) }
+                                row.key == "personal:people" -> { _ ->
+                                    CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
+                                        .padding(8.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                                }
+                                else -> null
+                            })
 
                     }
                 }
