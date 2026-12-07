@@ -89,7 +89,7 @@ class PictureshowApplication :
                 module {
                     single { preferences }
                     single { ServerHeadersStore(get()) }
-                    single { AccountStore(AccountPersistence(get()) { get<ServerHeadersStore>().syncRetained(it) }) }
+                    single { AccountStore(AccountPersistence(get(), get<ServerHeadersStore>())) }
                     single {
                         app.pictureshow.core.ProfileLockStore(ProfileLockPersistence(get()), app.pictureshow.core.JvmProfilePinHasher())
                     }
@@ -140,8 +140,11 @@ class PictureshowApplication :
                         suspend fun identity(account: Account) =
                             app.pictureshow.core.ClientIdentity(name, store.getOrCreate(), BuildConfig.VERSION_NAME).forAccount(account)
                         val headers = get<ServerHeadersStore>()
+                        // Custom headers ride on the upgrade request (network interceptors don't run for WebSockets);
+                        // never follow a redirect with them (OkHttpRemoteSocketFactory enforces this too).
                         val wsHttp = OkHttpClient.Builder()
-                            .addNetworkInterceptor(ServerHeadersInterceptor(headers))
+                            .followRedirects(false)
+                            .followSslRedirects(false)
                             .build()
                         RemoteTargetHost(
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
