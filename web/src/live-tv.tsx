@@ -34,9 +34,13 @@ import {
     timeRange,
     programTimeState,
 } from "../core/src/live-presentation";
+import {
+    liveEmpty,
+    type LiveTab as Tab,
+    type recoveryActions,
+} from "../core/src/live-empty";
 import { LivePlayback } from "./live-playback";
 import "./live-tv.css";
-type Tab = "Channels" | "Guide" | "Recordings" | "Schedules";
 type Rule = { schedule: Schedule; series: boolean };
 type Listing = {
     channels: Channel[];
@@ -110,6 +114,10 @@ export function LiveTelevision({
             if (tab === "Recordings")
                 listing.recordings = await api.recordings();
             else if (tab === "Schedules") {
+                if (!result.policy.EnableLiveTvManagement) {
+                    setData(blank());
+                    return;
+                }
                 const [one, series] = await Promise.all([
                     api.schedules(false),
                     api.schedules(true),
@@ -274,6 +282,34 @@ export function LiveTelevision({
         setNotice("");
         setFailure("");
     }
+    const empty = liveEmpty({
+        tab,
+        loading: reading,
+        offline: !!failure,
+        access:
+            availability === "loading" ? undefined : availability !== "denied",
+        manage:
+            availability === "loading"
+                ? undefined
+                : !!policy.EnableLiveTvManagement,
+        tuner: availability !== "no-tuner",
+        channels: data.channels.length,
+        programs: data.programs.length,
+        filtered: filtered.length,
+        recordings: data.recordings.length,
+        schedules: data.rules.length,
+        search,
+        favorites,
+    });
+    function recover(action: keyof typeof recoveryActions) {
+        if (action === "Retry") setReload((n) => n + 1);
+        if (action === "Channels") dest("Channels");
+        if (action === "Guide") dest("Guide");
+        if (action === "AllChannels" || action === "ClearFilters") {
+            setSearch("");
+            setFavorites(false);
+        }
+    }
     return (
         <section className="live-tv">
             <h1>Live TV</h1>
@@ -300,7 +336,7 @@ export function LiveTelevision({
                 </nav>
             )}
             {reading && <p role="status">Updating {tab.toLowerCase()}…</p>}
-            {failure && (
+            {failure && !empty && (
                 <div role="status">
                     <p>{failure}</p>
                     <button onClick={() => setReload((n) => n + 1)}>
@@ -308,23 +344,16 @@ export function LiveTelevision({
                     </button>
                 </div>
             )}
-            {availability === "denied" && (
-                <>
-                    <h2>Live TV access is off</h2>
-                    <p>
-                        Ask the server administrator to enable Live TV for this
-                        viewer.
-                    </p>
-                </>
-            )}
-            {availability === "no-tuner" && (
-                <>
-                    <h2>No tuner available</h2>
-                    <p>
-                        Ask the server administrator to check the tuners in the
-                        Jellyfin Live TV dashboard.
-                    </p>
-                </>
+            {empty && (
+                <section className="live-empty" aria-live="polite">
+                    <h2>{empty.title}</h2>
+                    <p>{empty.body}</p>
+                    {empty.action !== "Back" && (
+                        <button onClick={() => recover(empty.action)}>
+                            {empty.label}
+                        </button>
+                    )}
+                </section>
             )}
             {permitted && (
                 <>
@@ -398,13 +427,6 @@ export function LiveTelevision({
                                         )}
                                     </strong>
                                 </div>
-                            )}
-                            {!reading && !failure && !filtered.length && (
-                                <p>
-                                    {data.channels.length
-                                        ? "No channels match."
-                                        : "Your server returned no channels for this viewer."}
-                                </p>
                             )}
                             {updated != null && (
                                 <p>{freshnessLabel(updated, !!failure)}</p>
@@ -520,14 +542,6 @@ export function LiveTelevision({
                     )}
                     {tab === "Recordings" && (
                         <>
-                            {!reading &&
-                                !failure &&
-                                !data.recordings.length && (
-                                    <p>
-                                        No recordings on this server for this
-                                        viewer.
-                                    </p>
-                                )}
                             <div className="live-recordings">
                                 {data.recordings.map((i) => {
                                     const r = recordingMetadata(i, now);
@@ -559,11 +573,8 @@ export function LiveTelevision({
                             </div>
                         </>
                     )}
-                    {tab === "Schedules" && (
+                    {tab === "Schedules" && policy.EnableLiveTvManagement && (
                         <>
-                            {!reading && !failure && !data.rules.length && (
-                                <p>No scheduled recordings.</p>
-                            )}
                             {scheduleGroups.map((group) => {
                                 const rules = data.rules.filter(
                                     (r) =>

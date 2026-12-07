@@ -1572,7 +1572,14 @@ test("Live guide places overlaps in separate lanes and Now returns to the select
     ) => ({ Id, Name, ChannelId, StartDate: at(start), EndDate: at(end) });
     await start(page, (url) => {
         if (url.pathname === "/Users/catalog-viewer")
-            return { body: { Policy: { EnableLiveTvAccess: true } } };
+            return {
+                body: {
+                    Policy: {
+                        EnableLiveTvAccess: true,
+                        EnableLiveTvManagement: true,
+                    },
+                },
+            };
         if (url.pathname === "/LiveTv/Info")
             return { body: { IsEnabled: true, Services: [{ Tuners: [{}] }] } };
         if (url.pathname === "/UserViews")
@@ -1660,6 +1667,18 @@ test("Live guide places overlaps in separate lanes and Now returns to the select
     await page.getByRole("button", { name: "Guide", exact: true }).click();
     const current = page.getByRole("button", { name: /^News hour ·/ }),
         short = page.getByRole("button", { name: /^Local report ·/ });
+    await page.getByRole("button", { name: "Favorite channels" }).click();
+    await expect(
+        page.getByRole("heading", { name: "No favorite channels yet" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Show all channels" }).click();
+    await page
+        .getByRole("searchbox", { name: "Find a channel" })
+        .fill("no match");
+    await expect(
+        page.getByRole("heading", { name: "No matching channels" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(short).toBeVisible();
     const first = await current.boundingBox(),
         second = await short.boundingBox();

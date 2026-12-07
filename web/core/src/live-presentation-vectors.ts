@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { liveEmpty } from "./live-empty";
 import * as live from "./live-presentation";
 
 // The shared envelope uses operation-specific input shapes. Each adapter calls the browser implementation.
@@ -9,6 +10,31 @@ const clockSettings = (i: Input) => ({
     hour24: i.twentyFour,
 });
 export const livePresentationVectors: Record<string, (i: Input) => unknown> = {
+    "empty-state": (i) => {
+        const value = liveEmpty({
+            tab: i.tab ?? "Channels",
+            loading: i.loading ?? false,
+            offline: i.offline ?? false,
+            tuner: i.tuner,
+            access: i.policyKnown === false ? undefined : (i.access ?? true),
+            manage: i.policyKnown === false ? undefined : (i.manage ?? true),
+            channels: i.channels ?? 0,
+            filtered: i.filtered ?? i.channels ?? 0,
+            programs: i.programs ?? 0,
+            recordings: 0,
+            schedules: 0,
+            favorites: i.favorites ?? false,
+            search: i.search ?? "",
+        });
+        return value
+            ? [
+                  value.title,
+                  value.label,
+                  ...(i.includeAction ? [value.action] : []),
+                  ...(i.includeBody ? [value.body] : []),
+              ]
+            : null;
+    },
     "guide-scroll": (i) => live.revealDistance(i.offset, i.size, i.container),
     "guide-viewport-focus": (i) =>
         live.viewportFocus(
