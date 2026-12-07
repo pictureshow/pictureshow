@@ -1,5 +1,11 @@
 # Web Android-parity ledger
 
+## Live TV and DVR
+
+Opening an authorized Live TV library now reads the server's channels and guide. Viewers can tune a channel without guide listings, navigate airings by time, and open schedules and recordings. Recording controls follow the viewer's permissions. On Jellyfin 12 the M3U provider returned channels even with an empty physical tuner array. Explicit library entry checks a viewer-scoped channel page before showing “No tuner.” The rail follows the rc47 offer rule. The browser plays the same-origin HLS master returned by Jellyfin, and Jellyfin supplies the upstream M3U User-Agent.
+
+An isolated live pilot opened two real channels, decoded a 320×180 stream and stopped playback. The server returned 392 guide programs after its XMLTV source was available. Simulated provider tests exercise create, edit, cancel and deletion. The pilot account lacks recording management. The combined runner passes 2,059 tests with 2,608 pending, including 142 remaining live-presentation cases. Hardware output, the remaining platform modes and unexecuted vectors are still open.
+
 ## Playback and track continuity
 
 The web player carries the chosen language or Off into the next episode, can search the server for subtitles from a title or player, adopts a downloaded track, and exposes playback speed, sleep, dialogue boost and supported speaker outputs. Playback preferences include resume rewind, post-credit behavior, subtitle burn-in and automatic quality reduction for sustained shortages. The integrated build passes 1,761 shared/runner tests with 2,906 pending. Chromium and WebKit checks exercise the first next-episode start report and subtitle adoption through a real player element. Device-dependent output selection and playback on personal media still depend on the browser and server.
@@ -16,7 +22,7 @@ The original shared vectors now report 1,247 passing and 3,420 pending, includin
 
 ## rc47 port baseline
 
-At Android reference `9e825f67`, the web production build passes and the shared vector runner reports 1,100 passing tests and 3,567 pending. This includes 3,160 cases in 90 pending suites. A Chromium pilot against Jellyfin 12.0.0 signed in, opened a resumed movie from Home, decoded 1280×720 video at its saved position and stopped back on its detail page. This baseline uses an isolated demo account. Live TV currently opens a placeholder even when the server offers channels. The table below records the earlier rc28 qualification.
+At Android reference `9e825f67`, the web production build passes and the shared vector runner reports 1,100 passing tests and 3,567 pending. This includes 3,160 cases in 90 pending suites. A Chromium pilot against Jellyfin 12.0.0 signed in, opened a resumed movie from Home, decoded 1280×720 video at its saved position and stopped back on its detail page. This baseline uses an isolated demo account. At this baseline Live TV opened a placeholder even when the server offered channels. The table below records the earlier rc28 qualification.
 
 Reference: the 94 Android-implemented table IDs plus the rc28 prose-defined PLAY-24 in [`spec/features`](../spec/features/README.md), integrated from the pinned Android TV and additive touch snapshots. This ledger records the web implementation and its evidence; it does not promote Android’s explicitly unimplemented inventory into web scope.
 
