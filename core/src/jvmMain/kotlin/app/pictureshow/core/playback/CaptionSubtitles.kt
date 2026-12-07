@@ -36,27 +36,6 @@ fun captionSubtitleIndex(source: MediaSourceInfo, preferredLanguage: String): In
 
 private val textCaptionCodecs = setOf("subrip", "srt", "ass", "ssa", "webvtt", "vtt", "ttml", "mov_text", "tx3g", "text", "smi", "sami")
 
-// Jellyfin accepts ISO 639-2 bibliographic codes as well as the terminology codes returned by Locale.
-private fun captionLanguageKey(value: String?): String? = when (val language = StreamDefaults.language(value?.trim()?.lowercase())) {
-    "alb" -> "sqi"
-    "arm" -> "hye"
-    "baq" -> "eus"
-    "bur" -> "mya"
-    "chi" -> "zho"
-    "cze" -> "ces"
-    "dut" -> "nld"
-    "fre" -> "fra"
-    "geo" -> "kat"
-    "ger" -> "deu"
-    "gre" -> "ell"
-    "ice" -> "isl"
-    "mac" -> "mkd"
-    "mao" -> "mri"
-    "may" -> "msa"
-    "per" -> "fas"
-    "rum" -> "ron"
-    "slo" -> "slk"
-    "tib" -> "bod"
-    "wel" -> "cym"
-    else -> language?.takeIf(String::isNotBlank)
-}
+// StreamDefaults.language already canonicalises all 20 ISO 639-2 B/T pairs to their terminology codes.
+private fun captionLanguageKey(value: String?): String? =
+    StreamDefaults.language(value)?.takeIf(String::isNotBlank)

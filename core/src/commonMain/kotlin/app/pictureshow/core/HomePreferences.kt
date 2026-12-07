@@ -80,17 +80,71 @@ fun readHomePreferences(document: JsonObject): HomePreferences? = try {
     null
 }
 
-/** Resume wins by item and series; hiding Next Up never removes a resumable item or marks it played. */
+/**
+ * Whether [next] from Jellyfin's `/Shows/NextUp` supersedes an older [resume] entry for the same series.
+ *
+ * Jellyfin's NextUp follows the series' most recent play activity (and with `EnableResumable=true`, returns an
+ * in-progress episode itself when that episode is the latest activity). A different, non-adjacent episode in NextUp
+ * (for example S6 E2 while S1 E1 still has an abandoned resume) means the viewer moved on; the immediate next
+ * episode (S1 E3 -> S1 E4, or a played season finale S1 E10 -> S2 E1) keeps the active resume.
+ */
+private fun nextSupersedesResume(resume: MediaItem, next: MediaItem): Boolean {
+    if (resume.id == next.id) return false
+    val resumeDate = resume.userData.lastPlayedDate?.takeIf(String::isNotBlank)
+    val nextDate = next.userData.lastPlayedDate?.takeIf(String::isNotBlank)
+    if (resumeDate != null && nextDate != null && resumeDate != nextDate) return nextDate > resumeDate
+    val rSeason = resume.parentIndexNumber
+    val rEpisode = resume.indexNumber
+    val nSeason = next.parentIndexNumber
+    val nEpisode = next.indexNumber
+    if (rSeason != null && rEpisode != null && nSeason != null && nEpisode != null) {
+        val immediateNext = (nSeason == rSeason && nEpisode == rEpisode + 1) ||
+            (resume.userData.played && nSeason == rSeason + 1 && nEpisode == 1)
+        return !immediateNext
+    }
+    return false
+}
+
+/** Keeps the most recently played resume per series (latest `lastPlayedDate`, breaking ties by server order). */
+private fun latestResumePerSeries(resume: List<MediaItem>): List<MediaItem> {
+    val winnerBySeries = mutableMapOf<String, MediaItem>()
+    resume.forEach { item ->
+        val sid = item.seriesId ?: return@forEach
+        val current = winnerBySeries[sid]
+        if (current == null) {
+            winnerBySeries[sid] = item
+        } else {
+            val curDate = current.userData.lastPlayedDate?.takeIf(String::isNotBlank)
+            val candDate = item.userData.lastPlayedDate?.takeIf(String::isNotBlank)
+            if (candDate != null && (curDate == null || candDate > curDate)) {
+                winnerBySeries[sid] = item
+            }
+        }
+    }
+    return resume.filter { item ->
+        val sid = item.seriesId ?: return@filter true
+        winnerBySeries[sid]?.id == item.id
+    }
+}
+
+/** Most recent activity per series wins; hiding Next Up never removes a resumable item or marks it played. */
 fun customizedHome(rows: List<HomeRow>, preferences: HomePreferences): List<HomeRow> {
     val resume = rows.firstOrNull { it.key == "resume" }?.items.orEmpty()
     val next = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty().filterNot { it.seriesId in preferences.hiddenSeries }
     val prepared = if (preferences.mergeWatching) {
-        val resumedSeries = resume.mapNotNull { it.seriesId }.toSet()
-        val candidates = next.filterNot { it.seriesId in resumedSeries || it.id in resume.map(MediaItem::id) }
+        val nextBySeries = next.mapNotNull { item -> item.seriesId?.let { it to item } }.toMap()
+        val activeResume = latestResumePerSeries(resume).filterNot { resumed ->
+            val sid = resumed.seriesId
+            val upcoming = sid?.let(nextBySeries::get)
+            upcoming != null && nextSupersedesResume(resumed, upcoming)
+        }
+        val resumedSeries = activeResume.mapNotNull { it.seriesId }.toSet()
+        val resumedIds = activeResume.map(MediaItem::id).toSet()
+        val candidates = next.filterNot { it.seriesId in resumedSeries || it.id in resumedIds }
         // Next up also lists an episode the viewer has started (beyond the resume read's limit, or saved after it). It
         // is still a resume: it joins the resumed group, uncaptioned, so its card reads like the others with progress.
         val (resumable, upcoming) = candidates.partition(MediaItem::isResumable)
-        val combined = (resume + resumable + upcoming).distinctBy { it.id }
+        val combined = (activeResume + resumable + upcoming).distinctBy { it.id }
         val captions = upcoming.associate { it.id to nextCaption(it) }
         listOf(HomeRow("watching", "Continue watching", combined, wide = true, captions = captions)) +
             rows.filterNot { it.key in listOf("resume", "nextup") }

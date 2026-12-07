@@ -55,19 +55,57 @@ private val redundantTitleNoise = Regex(
         "e-?ac-?3|ac-?3|ddp|dd\\+|dd|dts|truehd|aac|flac|opus|mp3|mp2|pcm|lpcm|vorbis|alac|" +
         "subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|" +
         "mono|stereo|surround|7\\.1|5\\.1|2\\.1|2\\.0|1\\.0|[1-8]ch|" +
-        "default|forced|sdh|external|audio|subtitle|subtitles|track" +
+        "audio|subtitle|subtitles|track" +
         ")\\b"
 )
 
 private val titleSeparators = Regex("[\\s\\-·•()\\[\\]{}/,:|+]+")
 
-private fun isRedundantTrackTitle(title: String, language: String, rawLanguage: String?, format: String): Boolean {
+private fun stripWord(text: String, word: String): String =
+    text.replace(Regex("(?i)(?<![\\p{L}\\p{N}])(?<!\\bnon\\p{Pd})${Regex.escape(word)}(?![\\p{L}\\p{N}])"), " ")
+
+private fun isRedundantTrackTitle(
+    title: String,
+    language: String,
+    rawLanguage: String?,
+    format: String,
+    stripDefault: Boolean,
+    stripForced: Boolean,
+    stripSdh: Boolean,
+    stripExternal: Boolean
+): Boolean {
     var rest = title
     listOfNotNull(language, rawLanguage?.takeIf(String::isNotBlank), format).forEach { token ->
         rest = rest.replace(Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(token)}(?![\\p{L}\\p{N}])"), " ")
     }
     rest = redundantTitleNoise.replace(rest, " ")
+    if (stripDefault) rest = stripWord(rest, "default")
+    if (stripForced) rest = stripWord(rest, "forced")
+    if (stripSdh) rest = stripWord(rest, "sdh")
+    if (stripExternal) rest = stripWord(rest, "external")
     return titleSeparators.replace(rest, "").isEmpty()
+}
+
+private fun audioChannelLabel(stream: MediaStream): String {
+    if (stream.type != MediaStreamType.Audio) return ""
+    // Prefer ChannelLayout when it names a surround/stereo/mono layout: Jellyfin's transcode PlaybackInfo
+    // rewrites `Channels` on the selected stream (e.g. 6 -> 2) while leaving `ChannelLayout` ("5.1") intact.
+    val layout = stream.channelLayout?.trim()?.lowercase().orEmpty()
+    return when {
+        layout.startsWith("7.1") -> " 7.1"
+        layout.startsWith("5.1") -> " 5.1"
+        layout == "2.1" -> " 2.1"
+        layout == "stereo" || layout == "2.0" -> " stereo"
+        layout == "mono" || layout == "1.0" -> " mono"
+        else -> when (stream.channels) {
+            1 -> " mono"
+            2 -> " stereo"
+            6 -> " 5.1"
+            8 -> " 7.1"
+            null -> ""
+            else -> " ${stream.channels} channels"
+        }
+    }
 }
 
 /**
@@ -98,28 +136,33 @@ fun trackLabelPolicy(
         "opus" -> "Opus"
         else -> stream.codec?.uppercase() ?: "Unknown format"
     }
-    val channels = if (stream.type == MediaStreamType.Audio) {
-        when (stream.channels) {
-            1 -> " mono"
-            2 -> " stereo"
-            6 -> " 5.1"
-            8 -> " 7.1"
-            null -> ""
-            else -> " ${stream.channels} channels"
-        }
-    } else {
-        ""
-    }
-    val format = codec + channels
+    val format = codec + audioChannelLabel(stream)
     val language = languageName(stream.language)
     val title = stream.title?.takeIf { it.isNotBlank() && !isMuxerHandlerName(it) }
+    // Files often label Forced/SDH tracks only in Title without setting the container flag; promote those words
+    // to badges rather than stripping them as redundant noise (which would collapse distinct tracks into Track 1/2/3).
+    val titleForced = language != null && title != null && !stream.isForced && names(title, "Forced")
+    val titleSdh = language != null && title != null && !stream.isHearingImpaired && names(title, "SDH")
+    val titleExternal = language != null && title != null && !(stream.isExternal || stream.isExternalUrl) && names(title, "External")
+    val isForced = stream.isForced || titleForced
+    val isSdh = stream.isHearingImpaired || titleSdh
+    val isExternal = stream.isExternal || stream.isExternalUrl || titleExternal
     val descriptiveTitle = title?.takeIf { candidate ->
         if (language == null) {
             true
         } else {
             !candidate.equals(language, true) &&
                 !candidate.equals(format, true) &&
-                !isRedundantTrackTitle(candidate, language, stream.language, format)
+                !isRedundantTrackTitle(
+                    candidate,
+                    language,
+                    stream.language,
+                    format,
+                    stripDefault = stream.isDefault,
+                    stripForced = isForced,
+                    stripSdh = isSdh,
+                    stripExternal = isExternal
+                )
         }
     }
     if (language != null) {
@@ -138,9 +181,9 @@ fun trackLabelPolicy(
         if (enabled && !alreadyNamed) add(word)
     }
     badge("Default", showDefault && stream.isDefault)
-    badge("Forced", stream.isForced)
-    badge("SDH", stream.isHearingImpaired)
-    badge("External", stream.isExternal || stream.isExternalUrl)
+    badge("Forced", isForced)
+    badge("SDH", isSdh)
+    badge("External", isExternal)
 }.joinToString(" · ")
 
 /**

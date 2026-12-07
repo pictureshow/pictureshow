@@ -8,41 +8,20 @@ import app.pictureshow.core.playback.MediaStreamType
 import java.util.Locale
 import java.util.regex.Pattern
 
-// ISO-639-2/T codes that OpenJDK Locale.forLanguageTag echoes instead of mapping to English names.
-private val iso6392TerminologyToPart1 = mapOf(
-    "bod" to "bo",
-    "ces" to "cs",
-    "cym" to "cy",
-    "deu" to "de",
-    "ell" to "el",
-    "eus" to "eu",
-    "fas" to "fa",
-    "fra" to "fr",
-    "hye" to "hy",
-    "isl" to "is",
-    "kat" to "ka",
-    "mkd" to "mk",
-    "mri" to "mi",
-    "msa" to "ms",
-    "mya" to "my",
-    "nld" to "nl",
-    "ron" to "ro",
-    "slk" to "sk",
-    "sqi" to "sq",
-    "zho" to "zh"
-)
-
 fun trackLanguage(language: String?): String? {
-    if (language.isNullOrBlank() || language == "und") return null
-    // Try the server's tag first: the JDK maps "fr" to "French" but echoes some ISO-639-2 codes ("fra" -> "fra").
-    val rawTag = language.replace('_', '-')
-    val tag = iso6392TerminologyToPart1[rawTag.lowercase()] ?: rawTag
+    val trimmed = language?.trim()
+    if (trimmed.isNullOrEmpty() || trimmed.equals("und", ignoreCase = true)) return null
+    // Try the server's tag first: map ISO 639-2 B and T codes to ISO 639-1 so JDK/ICU never echoes them.
+    val tag = iso6392ToPart1(trimmed)
     val display = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH)
-    if (display.isNotBlank() && !display.equals(tag, ignoreCase = true)) return display
-    val normalized = StreamDefaults.language(language) ?: language
-    val normalizedDisplay = Locale.forLanguageTag(normalized).getDisplayLanguage(Locale.ENGLISH)
-    if (normalizedDisplay.isNotBlank() && !normalizedDisplay.equals(normalized, ignoreCase = true)) return normalizedDisplay
-    return language
+    if (display.isNotBlank() && !display.equals(tag.substringBefore('-'), ignoreCase = true)) return display
+    val normalized = StreamDefaults.language(trimmed) ?: trimmed
+    val normalizedTag = iso6392ToPart1(normalized)
+    val normalizedDisplay = Locale.forLanguageTag(normalizedTag).getDisplayLanguage(Locale.ENGLISH)
+    if (normalizedDisplay.isNotBlank() && !normalizedDisplay.equals(normalizedTag.substringBefore('-'), ignoreCase = true)) {
+        return normalizedDisplay
+    }
+    return trimmed
 }
 
 // Keep native assertions: ICU case folding expands category sets (for example U+0345), and word

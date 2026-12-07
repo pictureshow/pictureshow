@@ -4382,6 +4382,241 @@
           ]
         }
       ]
+    },
+    {
+      "id": "home-merge-nextup-supersedes-stale-earlier-resume",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: when Next up has moved on to a non-adjacent episode (S6 E2 after finishing S6 E1), it supersedes an older abandoned resume (S1 E1) for that series.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "2046",
+                "UserData": {
+                  "PlaybackPositionTicks": 17099760000,
+                  "LastPlayedDate": "2026-12-06T08:15:00Z"
+                }
+              },
+              {
+                "Id": "s1e1",
+                "Type": "Episode",
+                "Name": "Dio the Invader",
+                "SeriesId": "jojo",
+                "SeriesName": "JoJo",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "PlaybackPositionTicks": 3000000000,
+                  "LastPlayedDate": "2026-12-01T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "s6e2",
+                "Type": "Episode",
+                "Name": "Prisoner FE40536",
+                "SeriesId": "jojo",
+                "SeriesName": "JoJo",
+                "ParentIndexNumber": 6,
+                "IndexNumber": 2
+              }
+            ]
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "film",
+            "s6e2"
+          ],
+          "captions": {
+            "s6e2": "Next \u00b7 S6 E2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-resume-dedupes-series-to-most-recent",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: when a series has two resumable episodes, the most recently played one wins.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "s1e1",
+                "Type": "Episode",
+                "Name": "Ep 1",
+                "SeriesId": "jojo",
+                "SeriesName": "JoJo",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "PlaybackPositionTicks": 1000000000,
+                  "LastPlayedDate": "2026-12-01T10:00:00Z"
+                }
+              },
+              {
+                "Id": "s6e1",
+                "Type": "Episode",
+                "Name": "Stone Ocean",
+                "SeriesId": "jojo",
+                "SeriesName": "JoJo",
+                "ParentIndexNumber": 6,
+                "IndexNumber": 1,
+                "UserData": {
+                  "PlaybackPositionTicks": 2000000000,
+                  "LastPlayedDate": "2026-12-06T12:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": []
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "s6e1"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-rewatch-finale-keeps-resume-over-next-season-premiere",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: rewatching a played season finale (S1 E10) keeps the resume over S2 E1 in Next up.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "s1e10",
+                "Type": "Episode",
+                "Name": "Finale",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 10,
+                "UserData": {
+                  "Played": true,
+                  "PlaybackPositionTicks": 3000000000,
+                  "LastPlayedDate": "2026-12-06T12:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "s2e1",
+                "Type": "Episode",
+                "Name": "Premiere",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 1
+              }
+            ]
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "s1e10"
+          ],
+          "captions": {}
+        }
+      ]
+    },
+    {
+      "id": "home-merge-unplayed-earlier-season-superseded-by-next-season",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: an unplayed earlier-season resume (S1 E1) is superseded when Next up has reached S2 E1.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "s1e1",
+                "Type": "Episode",
+                "Name": "Pilot",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "Played": false,
+                  "PlaybackPositionTicks": 3000000000,
+                  "LastPlayedDate": "2026-12-01T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "s2e1",
+                "Type": "Episode",
+                "Name": "Season 2",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 1
+              }
+            ]
+          }
+        ],
+        "preferences": {}
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "s2e1"
+          ],
+          "captions": {
+            "s2e1": "Next \u00b7 S2 E1"
+          }
+        }
+      ]
     }
   ]
 }

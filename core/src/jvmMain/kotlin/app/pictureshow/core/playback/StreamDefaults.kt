@@ -16,7 +16,10 @@ object StreamDefaults {
             ?: if (type == MediaStreamType.Audio) streams.firstOrNull { it.type == type }?.index ?: -1 else -1
     }
 
-    fun language(value: String?): String? = value?.takeIf { it.isNotBlank() && it != "und" }?.let {
-        runCatching { Locale.forLanguageTag(it.replace('_', '-')).isO3Language }.getOrDefault(it.lowercase())
+    fun language(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", ignoreCase = true) }?.let {
+        val tag = iso6392ToPart1(it)
+        val iso3 = runCatching { Locale.forLanguageTag(tag).isO3Language }.getOrDefault(it.lowercase())
+            .takeIf(String::isNotBlank) ?: it.lowercase()
+        canonicalIso6392Primary(iso3)
     }
 }

@@ -168,6 +168,87 @@
         { "index": 2, "label": "English · AC-3 5.1" },
         { "index": 1, "label": "Spanish · AC-3 stereo" }
       ]
+    },
+    {
+      "id": "track-lists.iso6392-bt-synonyms-order-and-labels",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/LanguageCodes.kt",
+      "note": "ISO 639-2 B and T codes are one language in preferred-language order and track labels.",
+      "input": {
+        "type": "Audio",
+        "preferredLanguages": ["fre", "ger"],
+        "streams": [
+          { "Type": "Audio", "Index": 1, "Language": "tib", "Codec": "aac", "Channels": 2 },
+          { "Type": "Audio", "Index": 2, "Language": "fra", "Codec": "ac3", "Channels": 6 },
+          { "Type": "Audio", "Index": 3, "Language": "dut", "Codec": "aac", "Channels": 2 },
+          { "Type": "Audio", "Index": 4, "Language": "deu", "Codec": "eac3", "Channels": 6 },
+          { "Type": "Audio", "Index": 5, "Language": "chi", "Codec": "aac", "Channels": 2 },
+          { "Type": "Audio", "Index": 6, "Language": "wel", "Codec": "aac", "Channels": 2 },
+          { "Type": "Audio", "Index": 7, "Language": "gre", "Codec": "aac", "Channels": 2 },
+          { "Type": "Audio", "Index": 8, "Language": "cze", "Codec": "aac", "Channels": 2 }
+        ]
+      },
+      "expected": [
+        { "index": 2, "label": "French · AC-3 5.1" },
+        { "index": 4, "label": "German · E-AC-3 5.1" },
+        { "index": 5, "label": "Chinese · AAC stereo" },
+        { "index": 8, "label": "Czech · AAC stereo" },
+        { "index": 3, "label": "Dutch · AAC stereo" },
+        { "index": 7, "label": "Greek · AAC stereo" },
+        { "index": 1, "label": "Tibetan · AAC stereo" },
+        { "index": 6, "label": "Welsh · AAC stereo" }
+      ]
+    },
+    {
+      "id": "track-lists.subtitles-untitled-pgs-and-flag-titles",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt",
+      "note": "Untitled PGS subtitles and tracks carrying Forced/SDH only in Title keep real language/flag/codec labels instead of collapsing into Track 1/2/3.",
+      "input": {
+        "type": "Subtitle",
+        "preferredLanguages": ["eng"],
+        "streams": [
+          { "Type": "Subtitle", "Index": 1, "Language": "eng", "Codec": "PGSSUB" },
+          { "Type": "Subtitle", "Index": 2, "Language": "eng", "Codec": "PGSSUB", "IsForced": true },
+          { "Type": "Subtitle", "Index": 3, "Language": "eng", "Codec": "PGSSUB", "IsHearingImpaired": true },
+          { "Type": "Subtitle", "Index": 4, "Language": "eng", "Codec": "ass" },
+          { "Type": "Subtitle", "Index": 5, "Language": "eng", "Codec": "ass", "Title": "Forced" },
+          { "Type": "Subtitle", "Index": 6, "Language": "eng", "Codec": "ass", "Title": "SDH" },
+          { "Type": "Subtitle", "Index": 7, "Language": "fre", "Codec": "PGSSUB", "Title": "French (Forced)" }
+        ]
+      },
+      "expected": [
+        { "index": -1, "label": "Off" },
+        { "index": 1, "label": "English · PGS" },
+        { "index": 2, "label": "English · PGS · Forced" },
+        { "index": 3, "label": "English · PGS · SDH" },
+        { "index": 4, "label": "English · ASS" },
+        { "index": 5, "label": "English · ASS · Forced" },
+        { "index": 6, "label": "English · ASS · SDH" },
+        { "index": 7, "label": "French · PGS · Forced" }
+      ]
+    },
+    {
+      "id": "track-lists.audio-transcoded-51-channel-layout-not-stereo",
+      "operation": "track-menu-rows",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/playback/TrackLabelPolicy.kt",
+      "note": "Jellyfin transcode PlaybackInfo rewrites Channels on the selected track while leaving ChannelLayout intact; a 5.1 or 7.1 track must not be labelled stereo.",
+      "input": {
+        "type": "Audio",
+        "preferredLanguages": ["eng"],
+        "streams": [
+          { "Type": "Audio", "Index": 1, "Language": "eng", "Codec": "eac3", "Channels": 2, "ChannelLayout": "5.1", "IsDefault": true },
+          { "Type": "Audio", "Index": 2, "Language": "swe", "Codec": "eac3", "Channels": 6, "ChannelLayout": "5.1" },
+          { "Type": "Audio", "Index": 3, "Language": "jpn", "Codec": "dts", "Channels": 2, "ChannelLayout": "7.1(wide)" },
+          { "Type": "Audio", "Index": 4, "Language": "fra", "Codec": "aac", "Channels": 2, "ChannelLayout": "stereo" }
+        ]
+      },
+      "expected": [
+        { "index": 1, "label": "English · E-AC-3 5.1 · Default" },
+        { "index": 4, "label": "French · AAC stereo" },
+        { "index": 3, "label": "Japanese · DTS 7.1" },
+        { "index": 2, "label": "Swedish · E-AC-3 5.1" }
+      ]
     }
   ]
 }
