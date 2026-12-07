@@ -173,6 +173,12 @@ internal fun decodeSavedServerHeaders(values: Preferences): Map<String, SavedSer
     return serverHeadersJson.decodeFromString<Map<String, SavedServerHeaders>>(raw)
 }
 
+private fun decodeSavedServerHeadersOrNull(values: Preferences): Map<String, SavedServerHeaders>? = try {
+    decodeSavedServerHeaders(values)
+} catch (_: SerializationException) {
+    null
+}
+
 internal fun decodeReentryOrigins(values: Preferences): Set<String> = values[SERVER_HEADERS_REENTRY_PREF].orEmpty()
 
 private fun writeReentryOrigins(values: MutablePreferences, origins: Set<String>) {
@@ -184,9 +190,11 @@ private fun writeReentryOrigins(values: MutablePreferences, origins: Set<String>
 }
 
 /** Called in the same DataStore transaction as [AccountPersistence.write] when servers are removed. */
-internal fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSnapshot) {
-    if (values[SERVER_HEADERS_PREF] != null) {
-        val saved = decodeSavedServerHeaders(values)
+private fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSnapshot): Boolean {
+    val saved = decodeSavedServerHeadersOrNull(values)
+    if (saved == null) {
+        values.remove(SERVER_HEADERS_PREF)
+    } else if (saved.isNotEmpty()) {
         val kept = retainedServerHeaderOrigins(saved.keys, snapshot.rememberedServers)
         if (kept.size != saved.size) writeSavedServerHeaders(values, saved.filterKeys { it in kept })
     }
@@ -195,6 +203,7 @@ internal fun retainServerHeaders(values: MutablePreferences, snapshot: AccountSn
         val keptReentry = retainedServerHeaderOrigins(reentry, snapshot.rememberedServers)
         if (keptReentry.size != reentry.size) writeReentryOrigins(values, keptReentry)
     }
+    return saved == null
 }
 
 private fun writeSavedServerHeaders(values: MutablePreferences, entries: Map<String, SavedServerHeaders>) {
@@ -268,6 +277,27 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             } finally {
                 scheduleRetryLocked()
             }
+        }
+    }
+
+    internal suspend fun reloadIfRetryable() {
+        if (!needsRetry()) return
+        withContext(Dispatchers.IO) {
+            serializeWrite {
+                if (needsRetry()) reloadForRecoveryLocked()
+            }
+        }
+    }
+
+    private suspend fun reloadForRecoveryLocked() {
+        try {
+            reloadLocked()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The published failure continues to block requests.
+        } finally {
+            scheduleRetryLocked()
         }
     }
 
@@ -459,6 +489,7 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
         serializeWrite {
             if (attempt != null) ensureLoadedLocked()
             var committed: List<CustomHeader>? = null
+            var resetCorruption = false
             val after = preferences.edit { prefs ->
                 write(prefs)
                 if (attempt != null) {
@@ -466,7 +497,11 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
                         attempt.headers.fold(existing, ::mergeCustomHeader)
                     }
                 }
-                retainServerHeaders(prefs, snapshot)
+                resetCorruption = retainServerHeaders(prefs, snapshot)
+            }
+            if (resetCorruption) {
+                reloadForRecoveryLocked()
+                return@serializeWrite
             }
             val current = memory.value ?: return@serializeWrite
             val active = retainedServerHeaderOrigins(
@@ -516,6 +551,7 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
             // Clear is a recovery path even when reading or decrypting the old entry has failed.
             if (!replace) ensureLoadedLocked()
             var headers = emptyList<CustomHeader>()
+            var resetCorruption = false
             try {
                 val after = preferences.edit { prefs ->
                     if (requireRemembered &&
@@ -526,13 +562,14 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
                     ) {
                         throw HeaderEditException(HeaderProblem.SERVER_REMOVED)
                     }
-                    headers = updateHeaders(prefs, origin, replace, removedName = removedName, change = change)
+                    val saved = if (replace) decodeSavedServerHeadersOrNull(prefs) else decodeSavedServerHeaders(prefs)
+                    resetCorruption = saved == null
+                    headers = updateHeaders(prefs, origin, replace, removedName = removedName, saved = saved.orEmpty(), change = change)
                 }
                 val before = memory.value
-                if (before == null || before.issues.unavailable) {
+                if (resetCorruption || before == null || before.issues.unavailable) {
                     // Rebuild other origins too when startup could not read their entries.
-                    runCatching { reloadLocked() }
-                    scheduleRetryLocked()
+                    reloadForRecoveryLocked()
                 } else {
                     val all = if (headers.isEmpty() || secureServerHeaderOrigin(origin) == null) {
                         before.headers - origin
@@ -567,9 +604,9 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
         replace: Boolean = false,
         suppliedNames: List<String> = emptyList(),
         removedName: String? = null,
+        saved: Map<String, SavedServerHeaders> = decodeSavedServerHeaders(prefs),
         change: (List<CustomHeader>) -> List<CustomHeader>
     ): List<CustomHeader> {
-        val saved = decodeSavedServerHeaders(prefs).toMutableMap()
         val stored = canonicalEntries(saved)[origin]
         val previous = stored?.value
         val missing = if (replace) mutableSetOf() else previous?.missingNames.orEmpty().toMutableSet()
@@ -598,9 +635,9 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
         val updated = change(existing)
         missing.removeAll { name -> name.equals(removedName, ignoreCase = true) || updated.any { it.name.equals(name, ignoreCase = true) } }
         if (suppliedNames.isNotEmpty() && missing.isNotEmpty()) throw HeaderEditException(HeaderProblem.NEEDS_REENTRY)
-        saved.keys.removeAll { serverHeaderOrigin(it) == origin }
-        if (updated.isEmpty() && missing.isEmpty()) saved.remove(origin) else saved[origin] = encode(origin, updated, missing)
-        writeSavedServerHeaders(prefs, saved)
+        val entries = saved.filterKeys { serverHeaderOrigin(it) != origin }.toMutableMap()
+        if (updated.isNotEmpty() || missing.isNotEmpty()) entries[origin] = encode(origin, updated, missing)
+        writeSavedServerHeaders(prefs, entries)
         val reentry = decodeReentryOrigins(prefs).filterNot { serverHeaderOrigin(it) == origin }.toSet()
         writeReentryOrigins(prefs, if (missing.isEmpty() || secureServerHeaderOrigin(origin) == null) reentry else reentry + origin)
         return updated

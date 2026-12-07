@@ -45,6 +45,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -54,6 +55,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
@@ -801,6 +803,169 @@ class ServerHeadersHardeningTest {
                 assertEquals(sealed, handle.get<String>(SIGN_IN_HEADERS))
             }
         }
+    }
+
+    @Test
+    fun malformedIpv6WithDraftsShowsInvalidAddressAndKeepsTheDraft() = withViewModels { models ->
+        val prefs = newDataStore()
+        val store = ServerHeadersStore(prefs)
+        createApiHttpClient(store).use { http ->
+            val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV")
+            val connect = ServerViewModel(service, noDiscovery, store)
+            models.put("connect", connect)
+            connect.addDraftHeader(accessSecret)
+            for (address in listOf("[2001:db8::1::2]", "[1:2:3:4:5:6:7:8:9]", "[a:b]", "http://[a:b]")) {
+                connect.address(address)
+                connect.connect()
+                assertEquals("Enter a valid server address.", connect.state.value.error, address)
+                assertEquals(listOf(accessSecret.name), connect.state.value.draftHeaderNames)
+                assertNull(connect.consumeConnected())
+            }
+        }
+    }
+
+    @Test
+    fun connectReloadsSavedHeadersAfterTheAutomaticRetryBudgetEnds() = withViewModels { models ->
+        val tls = HeaderTestTls()
+        MockWebServer().use { server ->
+            tls.secure(server)
+            server.start()
+            val endpoint = server.url("/").toString().trimEnd('/')
+            val prefs = newDataStore()
+            val key = testKey()
+            writeLegacy(prefs, ServerHeadersCipher { key }, endpoint, listOf(accessSecret))
+            val unavailable = AtomicBoolean(true)
+            val reads = AtomicInteger()
+            val blockedPreferences = object : DataStore<Preferences> by prefs {
+                override val data = flow {
+                    reads.incrementAndGet()
+                    if (unavailable.get()) throw IOException("preferences temporarily unavailable")
+                    emitAll(prefs.data)
+                }
+            }
+            val store = ServerHeadersStore(blockedPreferences, ServerHeadersCipher { key })
+            tls.api(store).use { http ->
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val connect = ServerViewModel(service, noDiscovery, store)
+                models.put("connect", connect)
+                connect.address(endpoint)
+                connect.connect()
+                withTimeout(8_000) { connect.state.first { !it.connecting && it.error != null } }
+                assertEquals(0, server.requestCount)
+                withTimeout(6_000) { while (reads.get() < 4) delay(20) }
+
+                unavailable.set(false)
+                server.enqueue(publicInfo())
+                connect.connect()
+                val result = withTimeout(8_000) { connect.state.dropWhile { !it.connecting }.first { !it.connecting } }
+                assertEquals(endpoint, result.connected?.url, result.error)
+                assertEquals(accessSecret.value, server.takeRequest(2, TimeUnit.SECONDS)?.getHeader(accessSecret.name))
+            }
+        }
+    }
+
+    @Test
+    fun passwordSignInOffersRetryAndReloadsSavedHeadersAfterTheBudgetEnds() = withViewModels { models ->
+        val tls = HeaderTestTls()
+        MockWebServer().use { server ->
+            tls.secure(server)
+            server.start()
+            val target = account("srv1", server.url("/").toString().trimEnd('/'))
+            val prefs = newDataStore()
+            val key = testKey()
+            writeLegacy(prefs, ServerHeadersCipher { key }, target.server.url, listOf(accessSecret))
+            val unavailable = AtomicBoolean(false)
+            val failedReads = AtomicInteger()
+            val store = ServerHeadersStore(
+                prefs,
+                ServerHeadersCipher {
+                    if (unavailable.get()) {
+                        failedReads.incrementAndGet()
+                        throw ProviderException("keystore busy")
+                    }
+                    key
+                }
+            )
+            tls.api(store).use { http ->
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val accounts = AccountStore(AccountPersistence(prefs, store))
+                server.enqueue(MockResponse().setBody("[]"))
+                server.enqueue(MockResponse().setBody("false"))
+                val login = LoginViewModel(target.server, service, accounts, store)
+                models.put("login", login)
+                assertFalse(withTimeout(8_000) { login.state.first { !it.loading } }.retryHeaders)
+                repeat(2) { assertNotNull(server.takeRequest(2, TimeUnit.SECONDS)) }
+
+                unavailable.set(true)
+                store.load()
+                login.username("Viewer")
+                login.password("password")
+                login.signIn()
+                val blocked = withTimeout(8_000) { login.state.first { !it.busy && it.error != null } }
+                assertEquals(HeaderProblem.RETRY.message, blocked.error)
+                assertTrue(blocked.retryHeaders)
+                assertEquals("password", blocked.password)
+                assertEquals(2, server.requestCount)
+                withTimeout(6_000) { while (failedReads.get() < 5) delay(20) }
+
+                unavailable.set(false)
+                server.enqueue(authenticated())
+                login.signIn()
+                val result = withTimeout(8_000) { login.state.dropWhile { !it.busy }.first { !it.busy } }
+                assertTrue(result.signedIn, result.error)
+                assertEquals(accessSecret.value, server.takeRequest(2, TimeUnit.SECONDS)?.getHeader(accessSecret.name))
+            }
+        }
+    }
+
+    @Test
+    fun corruptHeaderJsonBlocksRequestsUntilClear() = runBlocking {
+        val prefs = newDataStore()
+        val target = account("srv1", "https://a.example.com")
+        val store = ServerHeadersStore(prefs)
+        val accounts = AccountStore(AccountPersistence(prefs, store))
+        accounts.remember(target)
+        val corrupt = """{"https://a.example.com":{"names":"""
+        prefs.edit { it[SERVER_HEADERS_PREF] = corrupt }
+
+        assertFailsWith<SerializationException> { store.load() }
+        assertEquals(HeaderProblem.RETRY, assertFailsWith<HeaderRequestBlocked> { store.headersFor(target.server.url) }.problem)
+        assertEquals(corrupt, prefs.data.first()[SERVER_HEADERS_PREF])
+
+        store.clearHeaders(target.server.url)
+        assertNull(prefs.data.first()[SERVER_HEADERS_PREF])
+        assertEquals(target.key, accounts.load().currentAccount?.key)
+        assertTrue(store.headersFor(target.server.url).isEmpty())
+    }
+
+    @Test
+    fun corruptHeaderJsonCannotBlockSigningOutOrRemovingAServer() = runBlocking {
+        val prefs = newDataStore()
+        val target = account("srv1", "https://a.example.com")
+        val store = ServerHeadersStore(prefs)
+        val accounts = AccountStore(AccountPersistence(prefs, store))
+        accounts.remember(target)
+        suspend fun corruptHeaders() {
+            prefs.edit {
+                it[SERVER_HEADERS_PREF] = "{broken"
+                it[SERVER_HEADERS_REENTRY_PREF] = setOf(target.server.url)
+            }
+            assertFailsWith<SerializationException> { store.load() }
+            assertFailsWith<HeaderRequestBlocked> { store.headersFor(target.server.url) }
+        }
+
+        corruptHeaders()
+        accounts.signOutKeepingAccount(target.key)
+        assertTrue(accounts.snapshots.value.accounts.single().signedOut)
+        assertNull(prefs.data.first()[SERVER_HEADERS_PREF])
+        assertEquals(HeaderProblem.NEEDS_REENTRY, assertFailsWith<HeaderRequestBlocked> { store.headersFor(target.server.url) }.problem)
+
+        corruptHeaders()
+        accounts.removeServer(target.server)
+        assertTrue(accounts.load().rememberedServers.isEmpty())
+        assertNull(prefs.data.first()[SERVER_HEADERS_PREF])
+        assertTrue(decodeReentryOrigins(prefs.data.first()).isEmpty())
+        assertTrue(store.headersFor(target.server.url).isEmpty())
     }
 
     private val testKeyForLegacyOrigin by lazy { testKey() }
