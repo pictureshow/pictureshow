@@ -281,8 +281,11 @@ class ServerHeadersStore(private val preferences: DataStore<Preferences>, privat
     }
 
     internal suspend fun reloadIfRetryable() {
-        serializeWrite {
-            if (needsRetry()) reloadForRecoveryLocked()
+        if (!needsRetry()) return
+        withContext(Dispatchers.IO) {
+            serializeWrite {
+                if (needsRetry()) reloadForRecoveryLocked()
+            }
         }
     }
 

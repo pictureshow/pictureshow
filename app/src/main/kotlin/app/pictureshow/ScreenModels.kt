@@ -191,7 +191,7 @@ class ServerViewModel(
         connectJob = viewModelScope.launch {
             mutableState.update { it.copy(connecting = true, connected = null, error = null) }
             try {
-                withContext(Dispatchers.IO) { headersStore?.reloadIfRetryable() }
+                headersStore?.reloadIfRetryable()
                 when (val result = service.withSignInHeaders(headersStore, origins, drafts) { it.probe(target) }) {
                     is ClientResult.Success -> {
                         val sealed = if (drafts.isEmpty()) {
