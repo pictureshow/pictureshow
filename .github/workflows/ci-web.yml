@@ -100,12 +100,11 @@ jobs:
         if: always() && steps.web-source.outputs.available == 'true' && steps.npm-deps.outcome == 'success' && steps.browsers.outcome == 'success'
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/web/artifacts/browser-tests.xml
-        run: |
-          set -o pipefail
-          timeout 22m npm run test:e2e -- \
-            --project=chromium \
-            --project=webkit \
-            --reporter=list 2>&1 | tee artifacts/browser-output.log
+        run: >-
+          npm run test:e2e --
+          --project=chromium
+          --project=webkit
+          --reporter=junit
 
       - name: Report runtime dependency audit
         if: always() && steps.web-source.outputs.available == 'true' && steps.npm-deps.outcome == 'success'

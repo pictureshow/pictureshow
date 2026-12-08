@@ -1062,6 +1062,12 @@ function App() {
                 <nav
                     className="root-navigation"
                     aria-label="Main navigation"
+                    onPointerMove={(event) => {
+                        if (event.pointerType !== "touch")
+                            event.currentTarget.classList.add(
+                                "rail-hover-ready",
+                            );
+                    }}
                     onPointerDown={(event) => {
                         if (
                             event.target instanceof Element &&
@@ -1070,10 +1076,16 @@ function App() {
                             event.currentTarget.classList.add("rail-returning");
                     }}
                     onPointerLeave={(event) =>
-                        event.currentTarget.classList.remove("rail-returning")
+                        event.currentTarget.classList.remove(
+                            "rail-returning",
+                            "rail-hover-ready",
+                        )
                     }
                     onKeyDown={(event) =>
-                        event.currentTarget.classList.remove("rail-returning")
+                        event.currentTarget.classList.remove(
+                            "rail-returning",
+                            "rail-hover-ready",
+                        )
                     }
                 >
                     <button

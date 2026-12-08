@@ -730,14 +730,18 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
     }
     body:has(.root-navigation) .root-navigation:focus-within,
     body:has(.root-navigation)
-        .root-navigation:not(.rail-returning):hover:not(:focus-within) {
+        .root-navigation.rail-hover-ready:not(.rail-returning):hover:not(
+            :focus-within
+        ) {
         width: var(--rail-expanded-width);
         background: #080a10;
         box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35);
     }
     body:has(.root-navigation:focus-within)::after,
     body:has(
-            .root-navigation:not(.rail-returning):hover:not(:focus-within)
+            .root-navigation.rail-hover-ready:not(.rail-returning):hover:not(
+                    :focus-within
+                )
         )::after {
         content: "";
         position: fixed;
@@ -774,7 +778,9 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         transition: opacity 120ms ease;
     }
     .root-navigation:focus-within button > span:not(.rail-avatar),
-    .root-navigation:not(.rail-returning):hover:not(:focus-within)
+    .root-navigation.rail-hover-ready:not(.rail-returning):hover:not(
+            :focus-within
+        )
         button
         > span:not(.rail-avatar) {
         opacity: 1;

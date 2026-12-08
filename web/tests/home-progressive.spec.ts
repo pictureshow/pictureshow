@@ -61,6 +61,7 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
             }),
         }),
     );
+    await page.mouse.move(0, 0);
     await signIn(page);
     await expect(page.locator(".app-header.home-header")).toBeHidden();
     await expect(page.locator(".catalog-home-heading")).toHaveCount(0);
@@ -152,6 +153,14 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
     });
     expect(Math.abs(railAlignment)).toBeLessThanOrEqual(1);
     await page.locator('[data-focus="resume:movie-0"]').focus();
+    await expect
+        .poll(() => rail.evaluate((node) => node.getBoundingClientRect().width))
+        .toBeLessThanOrEqual(80);
+    await rail.hover();
+    await expect
+        .poll(() => rail.evaluate((node) => node.getBoundingClientRect().width))
+        .toBeGreaterThan(200);
+    await page.mouse.move(1349, 899);
     await expect
         .poll(() => rail.evaluate((node) => node.getBoundingClientRect().width))
         .toBeLessThanOrEqual(80);
