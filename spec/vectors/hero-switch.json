@@ -1,0 +1,615 @@
+{
+  "schemaVersion": 1,
+  "suite": "hero-switch",
+  "description": "HOME-29: a TV hero (title or logo, facts, summary and backdrop) changes as one unit. State: the shown item, a pending item with the time focus reached it, and the pending item's art refs that have settled (loaded or failed). Defaults: settle 150 ms, budget 600 ms. Each step applies its event at time `at` ('focus' an item id, 'art' an image ref that settled, or no event: just time passing), then reports the shown and pending item ids, the art wanted now (the pending item's backdrop then logo per HOME-20, minus settled refs, only once now >= since + settle), and when to call again ('wake': since + settle before the settle, since + budget after it, null with nothing pending). A pending item is shown once now >= since + settle and all its art has settled, or once now >= since + budget. Focus on the shown item (by id) cancels the pending one and takes the fresher copy; focus on the pending item (by id) keeps its clock and settled art; any other focus restarts the clock with nothing settled. Art for anything but the pending item is ignored.",
+  "items": {
+    "a": {
+      "Id": "a",
+      "Name": "Film A",
+      "Type": "Movie",
+      "ImageTags": {
+        "Logo": "la"
+      },
+      "BackdropImageTags": [
+        "ba"
+      ]
+    },
+    "b": {
+      "Id": "b",
+      "Name": "Film B",
+      "Type": "Movie",
+      "ImageTags": {
+        "Logo": "lb"
+      },
+      "BackdropImageTags": [
+        "bb"
+      ]
+    },
+    "c": {
+      "Id": "c",
+      "Name": "Film C",
+      "Type": "Movie",
+      "ImageTags": {},
+      "BackdropImageTags": [
+        "bc"
+      ]
+    },
+    "t": {
+      "Id": "t",
+      "Name": "Film T",
+      "Type": "Movie",
+      "ImageTags": {}
+    }
+  },
+  "cases": [
+    {
+      "id": "hero-switch-first-focus-shows-at-once",
+      "description": "With nothing shown yet (a cold start, or a page coming back), the focused item is shown from the first frame; nothing waits for art.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-waits-for-backdrop-and-logo-then-switches-whole",
+      "description": "A new focus keeps the old hero whole; after the settle its backdrop and logo are wanted; once both have settled the whole hero switches at once.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "b"
+          },
+          {
+            "at": 1150
+          },
+          {
+            "at": 1200,
+            "art": {
+              "itemId": "b",
+              "type": "Backdrop",
+              "tag": "bb"
+            }
+          },
+          {
+            "at": 1250,
+            "art": {
+              "itemId": "b",
+              "type": "Logo",
+              "tag": "lb"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Backdrop",
+                "tag": "bb"
+              },
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "b",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-art-ready-early-still-waits-the-settle",
+      "description": "Art that settles before focus has rested (already cached) does not switch early: the switch happens at the settle.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "b"
+          },
+          {
+            "at": 1010,
+            "art": {
+              "itemId": "b",
+              "type": "Backdrop",
+              "tag": "bb"
+            }
+          },
+          {
+            "at": 1020,
+            "art": {
+              "itemId": "b",
+              "type": "Logo",
+              "tag": "lb"
+            }
+          },
+          {
+            "at": 1150
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "b",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-budget-switches-without-the-missing-art",
+      "description": "When the art isn't ready by the budget (600 ms after focus), the hero switches anyway; the UI then fades the backdrop in through its placeholder.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "b"
+          },
+          {
+            "at": 1150
+          },
+          {
+            "at": 1300,
+            "art": {
+              "itemId": "b",
+              "type": "Backdrop",
+              "tag": "bb"
+            }
+          },
+          {
+            "at": 1599
+          },
+          {
+            "at": 1600
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Backdrop",
+                "tag": "bb"
+              },
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "b",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-travel-restarts-the-clock-and-ignores-stale-art",
+      "description": "Focus moving on before a switch restarts the settle for the new item; art settling for an item focus already left is ignored.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "b"
+          },
+          {
+            "at": 1100,
+            "focus": "c"
+          },
+          {
+            "at": 1150,
+            "art": {
+              "itemId": "b",
+              "type": "Backdrop",
+              "tag": "bb"
+            }
+          },
+          {
+            "at": 1250
+          },
+          {
+            "at": 1300,
+            "art": {
+              "itemId": "c",
+              "type": "Backdrop",
+              "tag": "bc"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "c",
+            "wanted": [],
+            "wake": 1250
+          },
+          {
+            "shown": "a",
+            "pending": "c",
+            "wanted": [],
+            "wake": 1250
+          },
+          {
+            "shown": "a",
+            "pending": "c",
+            "wanted": [
+              {
+                "itemId": "c",
+                "type": "Backdrop",
+                "tag": "bc"
+              }
+            ],
+            "wake": 1700
+          },
+          {
+            "shown": "c",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-focus-back-to-shown-cancels",
+      "description": "Focus returning to the item already shown cancels the pending switch.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "b"
+          },
+          {
+            "at": 1100,
+            "focus": "a"
+          },
+          {
+            "at": 1700
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-same-pending-keeps-its-clock-and-art",
+      "description": "A fresher copy of the pending item keeps its settle clock and the art that already settled.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "b"
+          },
+          {
+            "at": 1150
+          },
+          {
+            "at": 1160,
+            "art": {
+              "itemId": "b",
+              "type": "Backdrop",
+              "tag": "bb"
+            }
+          },
+          {
+            "at": 1200,
+            "focus": "b"
+          },
+          {
+            "at": 1210,
+            "art": {
+              "itemId": "b",
+              "type": "Logo",
+              "tag": "lb"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Backdrop",
+                "tag": "bb"
+              },
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "a",
+            "pending": "b",
+            "wanted": [
+              {
+                "itemId": "b",
+                "type": "Logo",
+                "tag": "lb"
+              }
+            ],
+            "wake": 1600
+          },
+          {
+            "shown": "b",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "hero-switch-item-without-art-switches-at-the-settle",
+      "description": "An item with no backdrop and no logo has nothing to wait for: it switches when focus has rested.",
+      "operation": "hero-switch",
+      "input": {
+        "steps": [
+          {
+            "at": 0,
+            "focus": "a"
+          },
+          {
+            "at": 1000,
+            "focus": "t"
+          },
+          {
+            "at": 1149
+          },
+          {
+            "at": 1150
+          }
+        ]
+      },
+      "expected": {
+        "steps": [
+          {
+            "shown": "a",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          },
+          {
+            "shown": "a",
+            "pending": "t",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "a",
+            "pending": "t",
+            "wanted": [],
+            "wake": 1150
+          },
+          {
+            "shown": "t",
+            "pending": null,
+            "wanted": [],
+            "wake": null
+          }
+        ]
+      }
+    }
+  ]
+}
