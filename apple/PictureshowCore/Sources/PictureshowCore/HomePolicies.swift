@@ -48,19 +48,12 @@ public struct HomePreferences: Codable, Equatable, Sendable {
 }
 
 extension Catalog {
-    public static func customizedHome(rows: [HomeRow], preferences p: HomePreferences) -> [HomeRow] {
+    public static func customizedHome(rows: [HomeRow], preferences p: HomePreferences, evidence: HomeWatchingEvidence = .init()) -> [HomeRow] {
         let resume = rows.first { $0.id == "resume" }?.items ?? []
         let next = (rows.first { $0.id == "nextup" }?.items ?? []).filter { !p.hiddenSeries.contains($0.seriesId ?? "") }
         var prepared: [HomeRow]
         if p.mergeWatching {
-            let series = Set(resume.compactMap(\.seriesId)), ids = Set(resume.map(\.id))
-            let candidates = next.filter { !ids.contains($0.id) && !($0.seriesId.map(series.contains) ?? false) }
-            let upcoming = candidates.filter { !$0.isResumable }
-            var seen = Set<String>()
-            let combined = (resume + candidates.filter(\.isResumable) + upcoming).filter { seen.insert($0.id).inserted }
-            var captions: [String: String] = [:]
-            for item in upcoming { captions[item.id] = item.type == "Episode" ? "Next · \(item.episodeLabel)" : "Next" }
-            prepared = [HomeRow(id: "watching", title: "Continue watching", items: combined, wide: true, captions: captions)] + rows.filter { !["resume", "nextup"].contains($0.id) }
+            prepared = [mergedWatching(resume: resume, next: next, evidence: evidence)] + rows.filter { !["resume", "nextup"].contains($0.id) }
         } else {
             prepared = rows.map { $0.id == "nextup" ? HomeRow(id: $0.id, title: $0.title, items: next, library: $0.library, wide: $0.wide, captions: $0.captions, libraryNames: $0.libraryNames) : $0 }
         }
@@ -69,6 +62,28 @@ extension Catalog {
             return a == b ? $0.offset < $1.offset : (a.0, a.1) < (b.0, b.1)
         }.map(\.element)
     }
+    /// Only expose the settled prefix of the viewer's saved layout. Empty answered shelves do not block it.
+    public static func homeRowsSoFar(rows: [HomeRow], pending: Set<String>, preferences: HomePreferences,
+                                     evidence: HomeWatchingEvidence = .init()) -> [HomeRow] {
+        let shown = customizedHome(rows: rows.filter { !pending.contains($0.id) }, preferences: preferences, evidence: evidence)
+        guard !pending.isEmpty else { return shown }
+        func displayedKey(_ id: String) -> String {
+            preferences.mergeWatching && ["resume", "nextup"].contains(id) ? "watching" : id
+        }
+        var sourceOrder = preferences.mergeWatching ? ["watching"] : []
+        for row in rows {
+            let key = displayedKey(row.id)
+            if !sourceOrder.contains(key) { sourceOrder.append(key) }
+        }
+        func position(_ id: String) -> (Int, Int, Int) {
+            let slot = homeRowSlot(id, preferences.order)
+            return (slot.0, slot.1, sourceOrder.firstIndex(of: id) ?? Int.max)
+        }
+        let waiting = pending.map(displayedKey).filter { !preferences.hidden.contains($0) }
+        guard let first = waiting.map(position).min(by: { $0 < $1 }) else { return shown }
+        return shown.filter { position($0.id) < first }
+    }
+
     /// A layout saved in one watching mode lacks the other mode's rows: they take the place of their counterpart
     /// (resume then nextup where "watching" was; "watching" where the first of them was), not the end (HOME-12).
     static func homeRowSlot(_ key: String, _ order: [String]) -> (Int, Int) {
@@ -93,7 +108,7 @@ extension Catalog {
         return Set(episodes.values.filter { Set($0.compactMap(\.seriesId)).count > 1 }.flatMap { $0 }.map(\.id) + titles.values.filter { $0.count > 1 }.flatMap { $0 }.map(\.id))
     }
     public static func homeCardSubtitle(item: MediaItem, caption: String?, library: String?) -> String? {
-        let parts = item.type == "Episode" ? [item.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, library, caption ?? item.episodeLabel] : [caption, library]
+        let parts = item.type == "Episode" ? [item.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, library, caption ?? item.episodeMarker] : [caption, library]
         return parts.compactMap { $0 }.joined(separator: " · ").nilIfEmpty
     }
     public static func detailPlayItem(item: MediaItem?, nextUp: [MediaItem], episodes: [MediaItem]) -> MediaItem? {
@@ -116,7 +131,12 @@ extension Catalog {
     public static func homePreferencesDocument(before: [String: JSONValue], preferences: HomePreferences) throws -> [String: JSONValue] {
         var result = before, custom: [String: JSONValue] = [:]
         if case .object(let value) = before["CustomPrefs"] { custom = value }
-        custom["pictureshow.home.v1"] = .string(String(decoding: try JSONEncoder().encode(preferences), as: UTF8.self))
+        // Preserve layout fields from newer clients when updating the fields this version knows.
+        let encoder = JSONEncoder()
+        var layout = custom["pictureshow.home.v1"]?.string.flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: Data($0.utf8)) } ?? [:]
+        let changed = try JSONDecoder().decode([String: JSONValue].self, from: encoder.encode(preferences))
+        layout.merge(changed) { _, new in new }
+        custom["pictureshow.home.v1"] = .string(String(decoding: try encoder.encode(layout), as: UTF8.self))
         result["CustomPrefs"] = .object(custom); result["Client"] = .string("pictureshow")
         return result
     }
@@ -143,5 +163,58 @@ extension Catalog {
         return (order + visible).filter { seen.insert($0).inserted }.map { value in
             guard visible.contains(value) else { return value }; defer { index += 1 }; return active[index]
         }
+    }
+}
+
+public struct HomeNotice: Equatable, Sendable {
+    public enum Kind: String, Sendable { case none = "None", showingEarlier = "ShowingEarlier", downloadsFirst = "DownloadsFirst", error = "Error" }
+    public var kind: Kind
+    public var text: String?
+    public var watchDownloads: Bool
+    public var retry: Bool { kind != .none }
+
+    public init(unreachable: Bool, error: String?, hasContent: Bool, hasDownloads: Bool, serverName: String?) {
+        watchDownloads = unreachable && hasDownloads
+        if unreachable && hasContent {
+            kind = .showingEarlier
+            let name = serverName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            text = "Can't reach \(name.flatMap { $0.isEmpty ? nil : $0 } ?? "the server"). Showing what was loaded earlier."
+        } else if watchDownloads {
+            kind = .downloadsFirst
+            text = "Could not reach the server. Your downloads still play."
+        } else {
+            kind = error == nil ? .none : .error
+            text = error
+        }
+    }
+}
+
+extension Server {
+    /// A viewer choosing between accounts needs a host only when the saved names would be ambiguous.
+    public func displayName(among servers: [Server]) -> String? {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^(?:[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$"#
+        let named = !title.isEmpty && title.lowercased().range(of: pattern, options: .regularExpression) == nil
+        var seen = Set<String>()
+        let others = servers.filter { $0.id != id && seen.insert($0.id).inserted }
+        if named && !others.contains(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(title) == .orderedSame }) { return title }
+        if !named && others.isEmpty { return nil }
+        func short(_ host: String) -> String {
+            if host.contains(":") || host.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }) { return host }
+            return host.components(separatedBy: ".").first ?? host
+        }
+        let host = url.host ?? url.absoluteString
+        let label = short(host)
+        let collision = others.contains { short($0.url.host ?? "").caseInsensitiveCompare(label) == .orderedSame }
+        let address = collision ? host : label
+        let display = address.contains(":") && !address.hasPrefix("[") ? "[\(address)]" : address
+        return named ? title + " · " + display : display
+    }
+}
+
+extension Catalog {
+    public static func offersRestoreAllSeries(hidden: [String], available: [String]) -> Bool {
+        let removed = Set(hidden)
+        return removed.count > 1 || !removed.isSubset(of: available)
     }
 }

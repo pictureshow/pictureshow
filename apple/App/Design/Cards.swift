@@ -38,19 +38,7 @@ extension MediaItem {
     }
 
     /// Second line under a card title.
-    var cardSubtitle: String? {
-        switch type {
-        case "Episode":
-            let label = Format.episode(self)
-            return [seriesName, label.nilIfBlank].compactMap { $0 }.joined(separator: " · ").nilIfBlank
-        case "Series":
-            return productionYear.map(String.init)
-        case "Season":
-            return seriesName
-        default:
-            return productionYear.map(String.init)
-        }
-    }
+    var cardSubtitle: String? { type == "Season" ? seriesName : cardCaption }
 
     var symbol: String {
         switch type {
@@ -72,14 +60,14 @@ extension MediaItem {
 struct WatchBadge: View {
     let item: MediaItem
     var body: some View {
-        if let unplayed = item.userData.unplayedItemCount, unplayed > 0, ["Series", "Season", "BoxSet"].contains(item.type) {
+        if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
             Text("\(unplayed)")
                 .font(.caption.weight(.bold)).monospacedDigit()
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .foregroundStyle(Theme.onAccent)
                 .background(Capsule().fill(Theme.accent))
                 .accessibilityLabel("\(unplayed) unwatched")
-        } else if item.isWatched, item.musicRoute == nil {
+        } else if item.cardBadge == .watched, item.musicRoute == nil {
             // A played song or album isn't "watched"; music cards carry no watched mark.
             Image(systemName: "checkmark")
                 .font(.caption.weight(.bold))
@@ -108,7 +96,7 @@ struct PosterCard: View {
             if showsText {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    if let subtitle = isHome ? homeSubtitle : item.cardSubtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
+                    if let subtitle = isHome ? (homeSubtitle ?? item.cardCaption) : item.cardSubtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
                 }
                 .frame(width: width, alignment: .leading)
             }
@@ -121,7 +109,7 @@ struct PosterCard: View {
             .frame(width: width, height: width * aspect)
             .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(8) }
             .overlay(alignment: .bottom) {
-                if item.progress > 0, item.isResumable { ProgressStrip(value: item.progress).padding(8) }
+                if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(8) }
             }
         #if os(tvOS)
         image
@@ -165,7 +153,7 @@ struct WideCard: View {
     }
 
     private var subtitle: String? {
-        if isHome { return homeSubtitle }
+        if isHome { return homeSubtitle ?? item.cardCaption }
         if item.type == "Episode" {
             let label = Format.episode(item)
             let detail = compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.name]
@@ -175,11 +163,11 @@ struct WideCard: View {
     }
 
     @ViewBuilder private var artwork: some View {
-        let image = ArtworkImage(url: url, placeholderSymbol: item.symbol)
+        let image = ResumeCardImage(item: item, width: width)
             .frame(width: width, height: width * 9 / 16)
             .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(8) }
             .overlay(alignment: .bottom) {
-                if item.progress > 0, item.isResumable { ProgressStrip(value: item.progress).padding(10) }
+                if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(10) }
             }
         #if os(tvOS)
         image
@@ -199,6 +187,7 @@ struct WideCard: View {
 /// that Apple TV viewers expect; the title sits outside the button so it doesn't scale with the art.
 struct CardLink<Label: View, Below: View>: View {
     let route: Route
+    let spokenTitle: String
     @ViewBuilder var label: () -> Label
     @ViewBuilder var below: () -> Below
 
@@ -207,7 +196,8 @@ struct CardLink<Label: View, Below: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             NavigationLink(value: route) { label() }
                 .buttonStyle(.card)
-            below()
+                .accessibilityLabel(spokenTitle)
+            below().accessibilityHidden(true)
         }
         #else
         NavigationLink(value: route) {
@@ -233,7 +223,7 @@ struct ItemCard: View {
 
     var body: some View {
         #if os(tvOS)
-        CardLink(route: route ?? item.route) {
+        CardLink(route: route ?? item.route, spokenTitle: [item.name, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }.joined(separator: ", ")) {
             if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
         } below: {
             CardCaption(item: item, wide: wide, width: width ?? (wide ? Theme.wideWidth : Theme.posterWidth), compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome)
@@ -259,7 +249,7 @@ struct PosterArtworkOnly: View {
         ArtworkImage(url: app.account.flatMap { a in app.client?.artworkURL(account: a, item: item, kind: .poster, width: Int(width * 2)) }, placeholderSymbol: item.symbol)
             .frame(width: width, height: width * aspect)
             .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(10) }
-            .overlay(alignment: .bottom) { if item.progress > 0, item.isResumable { ProgressStrip(value: item.progress).padding(12) } }
+            .overlay(alignment: .bottom) { if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(12) } }
     }
 }
 
@@ -268,10 +258,10 @@ struct WideArtworkOnly: View {
     let item: MediaItem
     let width: CGFloat
     var body: some View {
-        ArtworkImage(url: app.account.flatMap { a in app.client?.artworkURL(account: a, item: item, kind: .wide, width: Int(width * 2)) }, placeholderSymbol: item.symbol)
+        ResumeCardImage(item: item, width: width)
             .frame(width: width, height: width * 9 / 16)
             .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(10) }
-            .overlay(alignment: .bottom) { if item.progress > 0, item.isResumable { ProgressStrip(value: item.progress).padding(14) } }
+            .overlay(alignment: .bottom) { if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(14) } }
     }
 }
 
@@ -291,7 +281,7 @@ struct CardCaption: View {
     }
     private var title: String { (wide && item.type == "Episode" && !compactTitle && !isHome) ? (item.seriesName ?? item.name) : item.name }
     private var subtitle: String? {
-        if isHome { return homeSubtitle }
+        if isHome { return homeSubtitle ?? item.cardCaption }
         if wide && item.type == "Episode" {
             let label = Format.episode(item)
             return (compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.name]).compactMap { $0 }.joined(separator: " · ").nilIfBlank
@@ -356,14 +346,31 @@ struct Shelf: View {
     var isHome = false
     var square = false
 
+    var headingRoute: Route?
+    var initialFocus = false
+    var onFocusItem: ((MediaItem) -> Void)?
+    #if os(tvOS)
+    @FocusState private var focusedID: String?
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: title).padding(.horizontal, Theme.gutter)
+            if let headingRoute {
+                NavigationLink(value: headingRoute) { Label(title, systemImage: "chevron.forward") }
+                    .accessibilityLabel("Open " + title).padding(.horizontal, Theme.gutter)
+            } else { SectionHeader(title: title).padding(.horizontal, Theme.gutter) }
             ScrollView(.horizontal, showsIndicators: false) {
                 // Plain HStack: inside a lazy vertical stack, a LazyHStack measured 0 tall before it had
                 // realised any card, so on Apple TV whole rows (Next up, Libraries) never appeared.
                 HStack(alignment: .top, spacing: Theme.cardSpacing) {
-                    ForEach(items) { item in ItemCard(item: item, wide: wide, compactTitle: compactTitle, homeSubtitle: Catalog.homeCardSubtitle(item: item, caption: captions[item.id], library: libraryNames[item.id]), isHome: isHome, square: square) }
+                    ForEach(items) { item in
+                        ItemCard(item: item, wide: wide, width: isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil, compactTitle: compactTitle,
+                                 homeSubtitle: Catalog.homeCardSubtitle(item: item, caption: captions[item.id], library: libraryNames[item.id]),
+                                 isHome: isHome, square: square)
+                            #if os(tvOS)
+                            .focused($focusedID, equals: item.id)
+                            #endif
+                    }
                 }
                 .padding(.horizontal, Theme.gutter)
                 #if os(tvOS)
@@ -373,6 +380,10 @@ struct Shelf: View {
             .scrollClipDisabled()
             #if os(tvOS)
             .focusSection()
+            .task { if initialFocus { focusedID = items.first?.id } }
+            .onChange(of: focusedID) { _, id in
+                if let item = items.first(where: { $0.id == id }) { onFocusItem?(item) }
+            }
             #endif
         }
     }

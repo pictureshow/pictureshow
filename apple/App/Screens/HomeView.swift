@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import SwiftUI
+import Combine
 import PictureshowCore
 
 /// Loads something from the viewer's server, keeping the last good value while refreshing.
@@ -9,17 +10,25 @@ import PictureshowCore
     @Published private(set) var phase: Phase = .loading
     var value: Value? { if case .loaded(let v) = phase { return v }; return nil }
 
-    func load(app: AppModel, _ work: @escaping (Account, JellyfinClient) async throws -> Value) async {
+    private var latestLoad = UUID()
+
+    func publish(_ value: Value) { phase = .loaded(value) }
+
+    func load(app: AppModel, discardFailedValue: Bool = false, _ work: @escaping (Account, JellyfinClient) async throws -> Value) async {
         guard let account = app.account, let client = app.client else { return }
+        let request = UUID()
+        latestLoad = request
         if value == nil { phase = .loading }
         do {
             let result = try await work(account, client)
+            guard latestLoad == request, !Task.isCancelled, app.account == account else { return }
             phase = .loaded(result)
         } catch is CancellationError {
         } catch ClientError.invalidCredentials {
             app.expire(account)
         } catch {
-            if value == nil { phase = .failed(error.localizedDescription) }
+            guard latestLoad == request, !Task.isCancelled, app.account == account else { return }
+            if discardFailedValue || value == nil { phase = .failed(error.localizedDescription) }
         }
     }
 }
@@ -27,6 +36,13 @@ import PictureshowCore
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var home = Loader<HomeContent>()
+    @State private var focusedTitle: MediaItem?
+    @State private var generation = UUID()
+    @State private var focusedShelf: String?
+    @State private var firstLoadSettled = false
+    @State private var initialFocusSent = false
+    var layoutReady: (HomePreferences, [MediaItem]) -> Void = { _, _ in }
+    var openLibraries: () -> Void = {}
 
     var body: some View {
         Group {
@@ -34,10 +50,10 @@ struct HomeView: View {
             case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message):
                 #if os(iOS)
-                if app.downloads.hasReady(app.account) {
+                if message == ClientError.network.localizedDescription && app.downloads.hasReady(app.account) {
                     // Saved films come first when the server is out of reach: Watch downloads, then Retry.
                     VStack(spacing: 12) {
-                        MessageView(symbol: "wifi.exclamationmark", title: "Could not reach the server. Your downloads still play.",
+                        MessageView(symbol: "wifi.exclamationmark", title: HomeNotice(unreachable: true, error: message, hasContent: false, hasDownloads: true, serverName: app.account?.server.name).text ?? message,
                                     actionTitle: "Watch downloads") { app.showingDownloads = true }
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Try again") { Task { await reload() } }.secondaryAction()
@@ -50,7 +66,9 @@ struct HomeView: View {
                 MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload() } }
                 #endif
             case .loaded(let content):
-                if content.rows.isEmpty {
+                if content.rows.isEmpty && !content.warnings.isEmpty {
+                    MessageView(symbol: "exclamationmark.triangle", title: "Couldn’t load every shelf", message: content.warnings.first, actionTitle: "Try again") { Task { await reload() } }
+                } else if content.rows.isEmpty {
                     MessageView(symbol: "film.stack", title: "Nothing here yet", message: "Your libraries are empty, or this account can't see any of them.")
                 } else {
                     rows(content)
@@ -64,12 +82,55 @@ struct HomeView: View {
         #endif
         .task(id: app.catalogRevision) { await reload() }
         .refreshable { await reload() }
+        #if os(iOS)
+        .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
+        #endif
     }
 
     private func reload() async {
-        await home.load(app: app) { account, client in
-            await app.loadHomeLayout(account: account, client: client)
-            let content = try await client.homeContent(account: account)
+        let request = UUID()
+        generation = request
+        await home.load(app: app, discardFailedValue: true) { account, client in
+            let prior = home.value
+            var content: HomeContent
+            do {
+                content = try await client.homeContent(account: account, loadPreferences: {
+                    await app.loadHomeLayout(account: account, client: client)
+                    try Task.checkCancellation()
+                    guard generation == request, app.account == account else { throw CancellationError() }
+                    return app.homeLayouts[account.key] ?? .init()
+                }) { snapshot in
+                    guard generation == request, app.account == account, !Task.isCancelled else { return }
+                    let layout = app.homeLayouts[account.key] ?? .init()
+                    let rows = Catalog.homeRowsSoFar(rows: snapshot.rows, pending: snapshot.pending, preferences: layout)
+                    if app.homeLayouts[account.key] != nil, snapshot.confirmedLibraries {
+                        layoutReady(layout, snapshot.rows.first(where: { $0.library })?.items ?? [])
+                    }
+                    if !firstLoadSettled && !rows.isEmpty {
+                        let old = prior.map { Catalog.homeRowsSoFar(rows: $0.rows, pending: $0.pending, preferences: layout) } ?? []
+                        if rows.starts(with: old, by: { $0.id == $1.id }) || snapshot.pending.isEmpty { home.publish(snapshot) }
+                    }
+                }
+            } catch ClientError.network {
+                guard generation == request else { throw CancellationError() }
+                guard let prior, firstLoadSettled else { throw ClientError.network }
+                let notice = HomeNotice(unreachable: true, error: ClientError.network.localizedDescription, hasContent: !prior.rows.isEmpty,
+                                        hasDownloads: app.downloads.hasReady(account), serverName: account.server.displayName(among: app.servers))
+                return HomeContent(rows: prior.rows, warnings: [notice.text ?? ClientError.network.localizedDescription], evidence: prior.evidence)
+            } catch {
+                guard generation == request else { throw CancellationError() }
+                throw error
+            }
+            guard generation == request, app.account == account else { throw CancellationError() }
+            content = content.restoringUnavailable(from: prior)
+            home.publish(content)
+            firstLoadSettled = true
+            let layout = app.homeLayouts[account.key] ?? .init()
+            if layout.mergeWatching && !layout.hidden.contains("watching") {
+                content.evidence = try await client.watchingEvidence(rows: content.rows, account: account)
+            }
+            guard generation == request, app.account == account else { throw CancellationError() }
+            home.publish(content)
             let duplicates = Catalog.homeDuplicateIds(rows: content.rows)
             let libraries = content.rows.filter(\.library).flatMap(\.items)
             var names: [String: String] = [:]
@@ -83,41 +144,87 @@ struct HomeView: View {
                 HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
                         captions: row.captions, libraryNames: names.filter { id, _ in row.items.contains { $0.id == id } })
             }
-            return HomeContent(rows: rows, warnings: content.warnings)
+            guard generation == request else { throw CancellationError() }
+            return HomeContent(rows: rows, warnings: content.warnings, evidence: content.evidence)
         }
     }
 
     private func rows(_ content: HomeContent) -> some View {
         let named = content.rows.reduce(into: [String: String]()) { $0.merge($1.libraryNames) { first, _ in first } }
-        let rows = Catalog.customizedHome(rows: content.rows, preferences: app.homeLayout).map { row in
+        let rows = Catalog.homeRowsSoFar(rows: content.rows, pending: content.pending, preferences: app.homeLayout, evidence: content.evidence).map { row in
             HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
                     captions: row.captions, libraryNames: named)
         }
-        return ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: Theme.shelfSpacing) {
-                if let featured = featured(content) { HomeHero(item: featured) }
-                SyncStayBanner(sync: app.syncPlay)
-                ForEach(rows) { row in
-                    if row.library {
-                        LibraryShelf(libraries: row.items)
-                    } else {
-                        Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames, isHome: true)
-                    }
+        let featured = focusedTitle.flatMap { title in rows.lazy.flatMap(\.items).first { $0.id == title.id } }
+            ?? rows.first(where: { !$0.library })?.items.first
+        #if os(tvOS)
+        return VStack(spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                if let featured { HomeHero(item: featured) }
+                TimelineView(.periodic(from: .now, by: 60)) { tick in
+                    Text(tick.date, style: .time).font(.callout.monospacedDigit())
+                        .padding(.horizontal, Theme.gutter).padding(.top, 42)
                 }
             }
-            .padding(.bottom, 40)
+            GeometryReader { viewport in
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Theme.shelfSpacing) {
+                            SyncStayBanner(sync: app.syncPlay)
+                            ForEach(rows) { row in
+                                shelf(row, content: content, first: row.id == rows.first?.id)
+                                    .frame(minHeight: row.id == rows.last?.id ? viewport.size.height : nil, alignment: .top)
+                                    .id(row.id)
+                            }
+                            homeFooter(content)
+                        }
+                    }
+                    .onChange(of: focusedShelf) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
+                }
+            }
+        }.ignoresSafeArea(edges: .top)
+        #else
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.shelfSpacing) {
+                if let featured { HomeHero(item: featured) }
+                SyncStayBanner(sync: app.syncPlay)
+                ForEach(rows) { shelf($0, content: content, first: false) }
+                homeFooter(content)
+            }.padding(.bottom, 40)
         }
-        #if os(tvOS)
-        .ignoresSafeArea(edges: .top)
         #endif
     }
 
-    /// The hero shows what the viewer is most likely to want: the thing they were watching, else the newest arrival.
-    private func featured(_ content: HomeContent) -> MediaItem? {
-        content.rows.first { $0.id == "resume" }?.items.first
-            ?? content.rows.first { $0.id == "nextup" }?.items.first
-            ?? content.rows.first { $0.id.hasPrefix("latest:") }?.items.first
+    @ViewBuilder private func shelf(_ row: HomeRow, content: HomeContent, first: Bool) -> some View {
+        if row.library {
+            LibraryShelf(libraries: row.items, openLibraries: openLibraries, initialFocus: first && !initialFocusSent) {
+                focusedShelf = row.id; initialFocusSent = true
+            }
+        } else {
+            let library = row.id.hasPrefix("latest:") ? content.rows.first(where: { $0.library })?.items.first(where: { "latest:" + $0.id == row.id }) : nil
+            Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames,
+                  isHome: true, headingRoute: library?.route, initialFocus: first && !initialFocusSent,
+                  onFocusItem: { item in focusedTitle = item; focusedShelf = row.id; initialFocusSent = true })
+        }
     }
+
+    private func homeFooter(_ content: HomeContent) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let warning = content.warnings.first {
+                Text(warning).foregroundStyle(.secondary)
+                Button("Try again") { Task { await reload() } }
+                #if os(iOS)
+                if app.downloads.hasReady(app.account) { Button("Watch downloads") { app.showingDownloads = true } }
+                #endif
+            }
+            HStack {
+            NavigationLink("Customize Home") { HomeEditor() }
+            AccountMenu()
+            }
+        }.padding(.horizontal, Theme.gutter)
+    }
+
+
 }
 
 /// Large backdrop with the featured title and its main actions.
@@ -127,11 +234,11 @@ struct HomeHero: View {
     @State private var full: MediaItem?
 
     var body: some View {
-        let shown = full ?? item
+        let shown = full?.id == item.id ? (full ?? item) : item
         ZStack(alignment: .bottomLeading) {
-            ArtworkImage(url: backdropURL(shown), placeholderSymbol: shown.symbol)
+            ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 720, touch: 420))
+                .frame(height: platformValue(tv: 426, touch: 370))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
@@ -144,13 +251,26 @@ struct HomeHero: View {
                 #endif
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
-                TitleLogo(item: shown.type == "Episode" ? nil : shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name)
+                    #if os(tvOS)
+                    // The native collapsed sidebar shows its Home button in the top leading corner.
+                    .padding(.leading, 92)
+                    #endif
+                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 126)
                 if shown.type == "Episode" {
                     Text([Format.episode(shown).nilIfBlank, shown.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 }
-                if let overview = shown.overview?.nilIfBlank {
-                    Text(overview).font(platformValue(tv: .callout, touch: .subheadline)).foregroundStyle(Theme.muted).lineLimit(platformValue(tv: 3, touch: 2)).frame(maxWidth: platformValue(tv: 900, touch: 560), alignment: .leading)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let facts = shown.heroFacts(nowMillis: Int64(context.date.timeIntervalSince1970 * 1000))
+                    if shown.showsHomeFacts(facts) {
+                        let end = facts.endsAtEpochMillis.map { Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .omitted, time: .shortened) }
+                        let values = [facts.year.map(String.init), facts.runtime, facts.officialRating, facts.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) }, end.map { "Ends at " + $0 }].compactMap { $0 }
+                        if !values.isEmpty { Text(values.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.muted) }
+                    }
                 }
+                if let overview = shown.homeSummary {
+                    Text(overview).font(platformValue(tv: .callout, touch: .subheadline)).foregroundStyle(Theme.muted).lineLimit(2).frame(maxWidth: platformValue(tv: 900, touch: 560), alignment: .leading)
+                }
+                #if os(iOS)
                 HStack(spacing: 14) {
                     if CatalogPresentation.offersPlayback(shown) { Button { app.play(shown) } label: {
                         Label(shown.userData.playbackPositionTicks > 0 ? "Resume" : "Play", systemImage: "play.fill")
@@ -160,18 +280,20 @@ struct HomeHero: View {
                         .secondaryAction()
                 }
                 .padding(.top, 6)
-                #if os(tvOS)
-                .focusSection()
                 #endif
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.bottom, platformValue(tv: 40, touch: 20))
+            .padding(.bottom, platformValue(tv: 26, touch: 20))
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(iOS)
             .heroScrim()
+            #endif
         }
         .task(id: item.id) {
             guard let account = app.account, let client = app.client else { return }
-            full = try? await client.item(account: account, id: item.id)
+            let detail = try? await client.item(account: account, id: item.id)
+            guard !Task.isCancelled, app.account == account else { return }
+            full = detail
         }
     }
 
@@ -184,7 +306,7 @@ struct HomeHero: View {
     private func backdropURL(_ item: MediaItem) -> URL? {
         guard let account = app.account, let client = app.client else { return nil }
         return client.artworkURL(account: account, item: item, kind: .backdrop, width: platformValue(tv: 1920, touch: 1280))
-            ?? client.artworkURL(account: account, item: item, kind: .wide, width: 1280)
+
     }
 }
 
@@ -193,10 +315,11 @@ struct TitleLogo: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem?
     let fallback: String
+    var televisionHeight: CGFloat = 200
     var body: some View {
         if let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
-                .frame(maxWidth: platformValue(tv: 640, touch: 300), maxHeight: platformValue(tv: 200, touch: 96), alignment: .leading)
+                .frame(maxWidth: platformValue(tv: 640, touch: 300), maxHeight: platformValue(tv: televisionHeight, touch: 96), alignment: .leading)
                 .accessibilityLabel(fallback)
         } else {
             Text(fallback).font(platformValue(tv: .system(size: 64, weight: .bold), touch: .largeTitle.weight(.bold))).lineLimit(2).minimumScaleFactor(0.7)
@@ -206,17 +329,29 @@ struct TitleLogo: View {
 
 /// The viewer's libraries as wide tiles.
 struct LibraryShelf: View {
+    @EnvironmentObject private var app: AppModel
     let libraries: [MediaItem]
+    var openLibraries: () -> Void = {}
+    var initialFocus = false
+    var onFocus: () -> Void = {}
+    #if os(tvOS)
+    @FocusState private var focusedID: String?
+    #endif
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: "Libraries").padding(.horizontal, Theme.gutter)
+            Button(action: openLibraries) { Label("Libraries", systemImage: "chevron.forward") }.accessibilityLabel("Open Libraries").padding(.horizontal, Theme.gutter)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.cardSpacing) {
                     // Apple TV reaches Live TV from Home, first in the row like the Libraries card on touch.
                     #if os(tvOS)
-                    LiveTVTile()
+                    if app.liveTVOffered { LiveTVTile().focused($focusedID, equals: "live") }
                     #endif
-                    ForEach(libraries.filter { !$0.isLiveTvLibrary }) { library in LibraryTile(library: library) }
+                    ForEach(libraries.filter { !$0.isLiveTvLibrary }) { library in
+                        LibraryTile(library: library)
+                            #if os(tvOS)
+                            .focused($focusedID, equals: library.id)
+                            #endif
+                    }
                 }
                 .padding(.horizontal, Theme.gutter)
                 #if os(tvOS)
@@ -226,6 +361,8 @@ struct LibraryShelf: View {
             .scrollClipDisabled()
             #if os(tvOS)
             .focusSection()
+            .task { if initialFocus { focusedID = app.liveTVOffered ? "live" : libraries.first(where: { !$0.isLiveTvLibrary })?.id } }
+            .onChange(of: focusedID) { _, id in if id != nil { onFocus() } }
             #endif
         }
     }
@@ -279,10 +416,11 @@ struct AccountMenu: View {
     var body: some View {
         Menu {
             ForEach(app.accounts, id: \.key) { account in
+                let name = [account.username, account.server.displayName(among: app.servers)].compactMap { $0 }.joined(separator: " · ")
                 Button { app.select(account) } label: {
-                    if account.key == app.account?.key { Label("\(account.username) · \(account.server.name)", systemImage: "checkmark") }
+                    if account.key == app.account?.key { Label(name, systemImage: "checkmark") }
                     else if !account.isSignedIn { Text("\(account.username) · Signed out · Sign in again") }
-                    else { Text("\(account.username) · \(account.server.name)") }
+                    else { Text(name) }
                 }
             }
             Divider()
@@ -297,3 +435,37 @@ struct AccountMenu: View {
         .confirmSignOut(account: $signOutAccount)
     }
 }
+
+#if os(tvOS)
+struct ViewerAccounts: View {
+    @EnvironmentObject private var app: AppModel
+    @State private var signOutAccount: Account?
+    let settings: () -> Void
+    var body: some View {
+        List {
+            Section("Switch viewer") {
+                ForEach(app.accounts, id: \.key) { viewer in
+                    Button { app.select(viewer) } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(viewer.username)
+                                if let title = viewer.server.displayName(among: app.servers) { Text(title).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            if !viewer.isSignedIn { Text("Signed out").foregroundStyle(.secondary) }
+                            Spacer()
+                            if viewer.key == app.account?.key { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+                Button("Add account") { app.addingAccount = true }
+            }
+            Button("Settings", action: settings)
+            if let account = app.account {
+                Button("Sign out of " + account.username, role: .destructive) { signOutAccount = account }
+            }
+        }
+        .navigationTitle("Who's watching?")
+        .confirmSignOut(account: $signOutAccount)
+    }
+}
+#endif

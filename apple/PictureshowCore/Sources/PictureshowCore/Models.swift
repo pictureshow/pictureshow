@@ -50,6 +50,7 @@ public struct QuickConnectState: Decodable, Sendable, CustomStringConvertible, C
 
 public struct ItemUserData: Codable, Equatable, Sendable {
     public var playbackPositionTicks: Int64
+    public var lastPlayedDate: String?
     public var played: Bool
     public var isFavorite: Bool
     public var playedPercentage: Double?
@@ -58,9 +59,10 @@ public struct ItemUserData: Codable, Equatable, Sendable {
         self.playbackPositionTicks = playbackPositionTicks; self.played = played; self.isFavorite = isFavorite
         self.playedPercentage = playedPercentage; self.unplayedItemCount = unplayedItemCount
     }
-    enum CodingKeys: String, CodingKey { case playbackPositionTicks = "PlaybackPositionTicks", played = "Played", isFavorite = "IsFavorite", playedPercentage = "PlayedPercentage", unplayedItemCount = "UnplayedItemCount" }
+    enum CodingKeys: String, CodingKey { case lastPlayedDate = "LastPlayedDate", playbackPositionTicks = "PlaybackPositionTicks", played = "Played", isFavorite = "IsFavorite", playedPercentage = "PlayedPercentage", unplayedItemCount = "UnplayedItemCount" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastPlayedDate = try c.decodeIfPresent(String.self, forKey: .lastPlayedDate)
         playbackPositionTicks = try c.decodeIfPresent(Int64.self, forKey: .playbackPositionTicks) ?? 0
         played = try c.decodeIfPresent(Bool.self, forKey: .played) ?? false
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
@@ -87,6 +89,8 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public var communityRating: Double?
     public var runTimeTicks: Int64?
     public var genres: [String]
+    public var providerIds: [String: String]?
+    public var indexNumberEnd: Int?
     public var seriesName: String?
     public var seriesId: String?
     public var seasonId: String?
@@ -97,6 +101,10 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public var parentBackdropItemId: String?
     public var parentBackdropImageTags: [String]
     public var seriesPrimaryImageTag: String?
+    public var parentLogoItemId: String?
+    public var parentLogoImageTag: String?
+    public var lockData: Bool?
+    public var imageBlurHashes: [String: [String: String]]?
     public var parentThumbItemId: String?
     public var parentThumbImageTag: String?
     public var userData: ItemUserData
@@ -134,6 +142,8 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         isFolder = false; genres = []; imageTags = [:]; backdropImageTags = []; parentBackdropImageTags = []; mediaSources = []; people = []; chapters = []; trickplay = [:]
     }
     enum CodingKeys: String, CodingKey {
+        case parentLogoItemId = "ParentLogoItemId", parentLogoImageTag = "ParentLogoImageTag", lockData = "LockData", imageBlurHashes = "ImageBlurHashes"
+        case providerIds = "ProviderIds", indexNumberEnd = "IndexNumberEnd"
         case locationType = "LocationType", premiereDate = "PremiereDate"
         case id = "Id", name = "Name", type = "Type", collectionType = "CollectionType", isFolder = "IsFolder", childCount = "ChildCount", recursiveItemCount = "RecursiveItemCount", overview = "Overview", productionYear = "ProductionYear", officialRating = "OfficialRating", communityRating = "CommunityRating", runTimeTicks = "RunTimeTicks", genres = "Genres", seriesName = "SeriesName", seriesId = "SeriesId", seasonId = "SeasonId", indexNumber = "IndexNumber", parentIndexNumber = "ParentIndexNumber", imageTags = "ImageTags", backdropImageTags = "BackdropImageTags", parentBackdropItemId = "ParentBackdropItemId", parentBackdropImageTags = "ParentBackdropImageTags", seriesPrimaryImageTag = "SeriesPrimaryImageTag", parentThumbItemId = "ParentThumbItemId", parentThumbImageTag = "ParentThumbImageTag", userData = "UserData", mediaSources = "MediaSources", people = "People", chapters = "Chapters", trickplay = "Trickplay", extraType = "ExtraType", remoteTrailers = "RemoteTrailers", parentId = "ParentId"
     }
@@ -154,6 +164,8 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         communityRating = try c.decodeIfPresent(Double.self, forKey: .communityRating)
         runTimeTicks = try c.decodeIfPresent(Int64.self, forKey: .runTimeTicks)
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
+        providerIds = try c.decodeIfPresent([String:String].self, forKey: .providerIds)
+        indexNumberEnd = try c.decodeIfPresent(Int.self, forKey: .indexNumberEnd)
         seriesName = try c.decodeIfPresent(String.self, forKey: .seriesName)
         seriesId = try c.decodeIfPresent(String.self, forKey: .seriesId)
         seasonId = try c.decodeIfPresent(String.self, forKey: .seasonId)
@@ -164,6 +176,10 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         parentBackdropItemId = try c.decodeIfPresent(String.self, forKey: .parentBackdropItemId)
         parentBackdropImageTags = try c.decodeIfPresent([String].self, forKey: .parentBackdropImageTags) ?? []
         seriesPrimaryImageTag = try c.decodeIfPresent(String.self, forKey: .seriesPrimaryImageTag)
+        parentLogoItemId = try c.decodeIfPresent(String.self, forKey: .parentLogoItemId)
+        parentLogoImageTag = try c.decodeIfPresent(String.self, forKey: .parentLogoImageTag)
+        lockData = try c.decodeIfPresent(Bool.self, forKey: .lockData)
+        imageBlurHashes = try c.decodeIfPresent([String:[String:String]].self, forKey: .imageBlurHashes)
         parentThumbItemId = try c.decodeIfPresent(String.self, forKey: .parentThumbItemId)
         parentThumbImageTag = try c.decodeIfPresent(String.self, forKey: .parentThumbImageTag)
         userData = try c.decodeIfPresent(ItemUserData.self, forKey: .userData) ?? ItemUserData()
@@ -196,12 +212,8 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         guard let ticks = runTimeTicks, ticks > 0 else { return 0 }
         return min(1, max(0, Double(userData.playbackPositionTicks) / Double(ticks)))
     }
-    public var episodeLabel: String {
-        let season = parentIndexNumber.map { $0 == 0 ? "Special" : "S\($0)" }
-        let episode = indexNumber.map { "E\($0)" }
-        if parentIndexNumber == 0 { return [season, episode].compactMap { $0 }.joined(separator: " ") }
-        return [season, episode].compactMap { $0 }.joined(separator: " ").nilIfEmpty ?? "Episode"
-    }
+    public var episodeLabel: String { episodeCode ?? "Episode" }
+
 }
 
 public struct ItemPage: Decodable, Sendable {
@@ -231,7 +243,28 @@ public struct HomeRow: Identifiable, Equatable, Sendable {
 public struct HomeContent: Equatable, Sendable {
     public let rows: [HomeRow]
     public let warnings: [String]
-    public init(rows: [HomeRow], warnings: [String]) { self.rows = rows; self.warnings = warnings }
+    public let pending: Set<String>
+    public var evidence: HomeWatchingEvidence
+    public let unavailable: Set<String>
+    public let confirmedLibraries: Bool
+    public init(rows: [HomeRow], warnings: [String], pending: Set<String> = [], evidence: HomeWatchingEvidence = .init(),
+                unavailable: Set<String> = [], confirmedLibraries: Bool = true) {
+        self.rows = rows
+        self.warnings = warnings
+        self.pending = pending
+        self.evidence = evidence
+        self.unavailable = unavailable
+        self.confirmedLibraries = confirmedLibraries
+    }
+
+    public func restoringUnavailable(from previous: HomeContent?) -> HomeContent {
+        guard let previous, !unavailable.isEmpty else { return self }
+        let prior = Dictionary(uniqueKeysWithValues: previous.rows.map { ($0.id, $0) })
+        let restored = rows.compactMap { row in
+            unavailable.contains(row.id) ? prior[row.id] : row
+        }
+        return HomeContent(rows: restored, warnings: warnings, evidence: evidence, confirmedLibraries: confirmedLibraries)
+    }
 }
 
 public enum Catalog {

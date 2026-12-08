@@ -6,6 +6,12 @@
 > from "Remote control, Now Playing and AirPlay" on, and "Current state (2026-11-17)" at the end, describe the app as
 > it is now; where they disagree with an older row, they win.
 
+## Home and the Apple TV sidebar · 2026-12-07
+
+Home follows the viewer’s saved shelf order. Continue watching combines resume positions and next episodes, including rewatch and cross-library conflicts. Apple TV updates the masthead as focus moves. On touch the masthead includes Play or Resume. Latest headings open their library. Customize Home controls row order, visibility, pins and the opening destination for this viewer. Artwork requests and stored images are scoped to the signed-in viewer. The StoreKit expiry regression uses a signed historical transaction and a controlled entitlement change during a screen refresh.
+
+The shared runner covers the Home hero, progressive ordering, recent activity, card badges, captions, resume preview selection, Live TV availability and server labels. The simulator pilot used a real Jellyfin 12 viewer and exercised five Siri Remote Down presses. Physical hardware and release verification are pending.
+
 The original Apple slice inventory below covers **95 baseline feature IDs**: **66 Implemented**, **29 Platform-dependent**, **0 Gap** at that baseline. Newer main-branch scope and pending Apple integration are recorded in the catch-up ledgers below. It is a source and acceptance inventory for the Apple follow-up, not a claim of complete release acceptance. The reference is [the shared feature contract](../spec/features/README.md), including the main-branch recovery semantics and additive phone/tablet behavior.
 
 - **Implemented** means a production path exists and the row identifies its source plus a specific test or observable check. It does not mean every acceptance clause has passed on every Apple device. The last column records known limits and missing verification explicitly.

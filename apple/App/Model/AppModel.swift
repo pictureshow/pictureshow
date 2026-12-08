@@ -34,10 +34,14 @@ import PictureshowCore
     /// The viewing on screen, which remote commands (REM-02) act on.
     weak var activeController: PlaybackController? { didSet { remoteTarget.viewingChanged() } }
     @Published var homeLayouts: [String: HomePreferences] = HomeLayoutCache.load()
-    var homeLayoutGeneration = 0
+    @Published var liveTVOffered = true
+    var homeLayoutGenerations: [String: Int] = [:]
+    var homeLayoutBase = HomeLayoutCache.load(key: "home-layouts.base.v1")
     @Published var homeLayoutPending: Set<String> = HomeLayoutCache.pending()
-    @Published var homeLayoutSaving = false
-    @Published var homeLayoutError: String?
+    @Published var savingLayouts: Set<String> = []
+    @Published var layoutErrors: [String: String] = [:]
+    var homeLayoutSaving: Bool { account.map { savingLayouts.contains($0.key) } ?? false }
+    var homeLayoutError: String? { account.flatMap { layoutErrors[$0.key] } }
 
     private let store: AccountStore
     private var clients: [String: JellyfinClient] = [:]
@@ -156,11 +160,15 @@ import PictureshowCore
         }
         // OFF-09: the viewer's downloads, their place and the download set's token go with the sign-in.
         if player?.account.key == account.key { player = nil }
+        Task { await ArtworkLoader.shared.clear(account) }
         downloads.removeViewer(account)
         // SEERR-02: the account's Seerr connection goes with its sign-in.
         seerr.remove(account.key)
-        homeLayoutGeneration += 1
+        homeLayoutGenerations[account.key, default: 0] += 1
+        layoutErrors[account.key] = nil
         homeLayouts.removeValue(forKey: account.key)
+        homeLayoutBase.removeValue(forKey: account.key)
+        HomeLayoutCache.save(homeLayoutBase, key: "home-layouts.base.v1")
         homeLayoutPending.remove(account.key)
         HomeLayoutCache.savePending(homeLayoutPending)
         HomeLayoutCache.save(homeLayouts)
@@ -173,8 +181,11 @@ import PictureshowCore
         signOut(account)
         pins.forget(account.key)
         clients[account.key] = nil
-        homeLayoutGeneration += 1
+        homeLayoutGenerations[account.key, default: 0] += 1
+        layoutErrors[account.key] = nil
         homeLayouts.removeValue(forKey: account.key)
+        homeLayoutBase.removeValue(forKey: account.key)
+        HomeLayoutCache.save(homeLayoutBase, key: "home-layouts.base.v1")
         homeLayoutPending.remove(account.key)
         HomeLayoutCache.savePending(homeLayoutPending)
         HomeLayoutCache.save(homeLayouts)
@@ -183,7 +194,6 @@ import PictureshowCore
 
     func forget(_ server: Server) {
         for account in snapshot.accounts where account.server.url == server.url { signOut(account); pins.forget(account.key) }
-        homeLayoutGeneration += 1
         for account in snapshot.accounts where account.server.url == server.url {
             homeLayouts.removeValue(forKey: account.key)
             homeLayoutPending.remove(account.key)
@@ -243,6 +253,7 @@ import PictureshowCore
     @Published var storageError: String?
 
     private func update(_ next: AccountSnapshot) {
+        if next.selected != snapshot.selected { liveTVOffered = true }
         snapshot = next
         persist()
         socket.follow(account)

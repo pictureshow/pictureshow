@@ -9,43 +9,61 @@ import PictureshowCore
 /// decodes it off the main thread and keeps it in memory and on disk.
 actor ArtworkLoader {
     static let shared = ArtworkLoader()
-    private let memory = NSCache<NSURL, UIImage>()
-    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
-    private let directory: URL = {
-        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("artwork", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }()
+    private final class ViewerCache {
+        let memory = NSCache<NSURL, UIImage>()
+        var requests: [URL: Task<UIImage?, Never>] = [:]
+        let directory: URL
+        init(directory: URL) {
+            self.directory = directory
+            memory.totalCostLimit = 40 * 1024 * 1024
+        }
+    }
 
-    init() { memory.totalCostLimit = 160 * 1024 * 1024 }
+    private var viewers: [String: ViewerCache] = [:]
+    private let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("viewer-artwork", isDirectory: true)
 
-    func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
+    private func scope(_ account: Account) -> String {
+        Self.digest(account.key + "\u{0}" + account.deviceID)
+    }
+
+    func clear(_ account: Account) {
+        let key = scope(account)
+        if let cache = viewers.removeValue(forKey: key) {
+            cache.requests.values.forEach { $0.cancel() }
+        }
+        try? FileManager.default.removeItem(at: root.appendingPathComponent(key, isDirectory: true))
+    }
 
     func image(_ url: URL, account: Account, client: JellyfinClient) async -> UIImage? {
-        if let image = memory.object(forKey: url as NSURL) { return image }
-        // A downloaded track's saved cover (MUS-10): read from this device, never sent anywhere.
-        if url.isFileURL {
-            guard let data = try? Data(contentsOf: url), let image = Self.decode(data) else { return nil }
-            memory.setObject(image, forKey: url as NSURL)
-            return image
-        }
-        if let task = inFlight[url] { return await task.value }
-        let file = directory.appendingPathComponent(Self.name(url))
+        guard url.isFileURL || ServerURLs.isSameOrigin(account.server.url, url) else { return nil }
+        let key = scope(account)
+        let cache = viewers[key] ?? ViewerCache(directory: root.appendingPathComponent(key, isDirectory: true))
+        viewers[key] = cache
+        if let image = cache.memory.object(forKey: url as NSURL) { return image }
+        if let task = cache.requests[url] { return await task.value }
+        let file = cache.directory.appendingPathComponent(Self.digest(url.absoluteString))
         let task = Task<UIImage?, Never> {
+            if url.isFileURL { return (try? Data(contentsOf: url)).flatMap(Self.decode) }
             if let data = try? Data(contentsOf: file), let image = Self.decode(data) { return image }
-            guard let data = try? await client.imageData(account: account, url: url), let image = Self.decode(data) else { return nil }
+            guard let data = try? await client.imageData(account: account, url: url),
+                  !Task.isCancelled, let image = Self.decode(data) else { return nil }
+            try? FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)
             try? data.write(to: file, options: .atomic)
             return image
         }
-        inFlight[url] = task
+        cache.requests[url] = task
         let image = await task.value
-        inFlight[url] = nil
-        if let image { memory.setObject(image, forKey: url as NSURL, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4)) }
+        guard viewers[key] === cache else { return nil }
+        cache.requests[url] = nil
+        if let image {
+            cache.memory.setObject(image, forKey: url as NSURL, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
+        }
         return image
     }
 
-    private static func name(_ url: URL) -> String {
-        SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+    private static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func decode(_ data: Data) -> UIImage? {
@@ -66,13 +84,9 @@ extension JellyfinClient {
         switch kind {
         case .poster: return imageURL(account: account, item: item, maxWidth: width)
         case .wide, .thumb: return imageURL(account: account, item: item, maxWidth: width, wide: true)
-        case .backdrop:
-            if let tag = item.backdropImageTags.first { return image(account: account, id: item.id, type: "Backdrop/0", tag: tag, width: width) }
-            if let parent = item.parentBackdropItemId, let tag = item.parentBackdropImageTags.first { return image(account: account, id: parent, type: "Backdrop/0", tag: tag, width: width) }
-            return nil
-        case .logo:
-            if let tag = item.imageTags["Logo"] { return image(account: account, id: item.id, type: "Logo", tag: tag, width: width) }
-            return nil
+        case .backdrop, .logo:
+            guard let ref = kind == .logo ? item.heroLogo : item.heroBackdrop else { return nil }
+            return image(account: account, id: ref.itemId, type: ref.type == "Backdrop" ? "Backdrop/0" : ref.type, tag: ref.tag, width: width)
         }
     }
 
@@ -86,6 +100,7 @@ extension JellyfinClient {
 struct ArtworkImage: View {
     @EnvironmentObject private var app: AppModel
     let url: URL?
+    var blurHash: String?
     var placeholderSymbol: String = "film"
     var contentMode: ContentMode = .fill
     /// Shown instead of the grey placeholder (used for title logos, where a tile would look broken).
@@ -93,6 +108,9 @@ struct ArtworkImage: View {
     /// Set when real art arrives, so a caller can drop a scrim that only makes sense over a picture.
     var loaded: Binding<Bool>?
     @State private var image: UIImage?
+    @State private var preview: UIImage?
+    @State private var presentedKey: String?
+    private var key: String { (app.account?.key ?? "") + "\u{0}" + (url?.absoluteString ?? "") }
 
     var body: some View {
         // A filled image reports its overflowing size to the layout, which widened whole screens
@@ -108,13 +126,13 @@ struct ArtworkImage: View {
             }
             .clipped()
             .contentShape(Rectangle())
-            .task(id: url) { await load() }
+            .task(id: key) { await load() }
     }
 
     @ViewBuilder private var content: some View {
         ZStack {
-            if let image {
-                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+            if presentedKey == key, let shown = image ?? preview {
+                Image(uiImage: shown).resizable().aspectRatio(contentMode: contentMode)
                     .transition(.opacity)
             } else if let fallbackText {
                 Text(fallbackText).font(platformValue(tv: .system(size: 64, weight: .bold), touch: .largeTitle.weight(.bold)))
@@ -128,9 +146,27 @@ struct ArtworkImage: View {
 
     private func load() async {
         guard let url, let account = app.account, let client = app.client else { image = nil; loaded?.wrappedValue = false; return }
-        if let cached = await ArtworkLoader.shared.cached(url) { image = cached; loaded?.wrappedValue = true; return }
+        let request = key
+        presentedKey = request
+        image = nil
+        preview = nil
+        loaded?.wrappedValue = false
+        if let blurHash {
+            let decoded = await Task.detached(priority: .utility) {
+                guard let colors = ArtworkBlurHash(blurHash)?.pixels(width: 32, height: 18) else { return nil as UIImage? }
+                let bytes: [UInt8] = colors.flatMap { [UInt8(($0 >> 16) & 255), UInt8(($0 >> 8) & 255), UInt8($0 & 255), UInt8(255)] }
+                guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+                      let cg = CGImage(width: 32, height: 18, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 128,
+                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+                return UIImage(cgImage: cg)
+            }.value
+            guard !Task.isCancelled, presentedKey == request else { return }
+            preview = decoded
+        }
+        guard !Task.isCancelled, presentedKey == request else { return }
         let result = await ArtworkLoader.shared.image(url, account: account, client: client)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, presentedKey == request, app.account == account else { return }
         withAnimation(.easeOut(duration: 0.2)) { image = result; loaded?.wrappedValue = result != nil }
     }
 }

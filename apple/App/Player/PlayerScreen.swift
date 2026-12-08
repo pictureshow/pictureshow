@@ -364,9 +364,10 @@ struct SystemPlayer: UIViewControllerRepresentable {
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let controller: PlaybackController
         init(controller: PlaybackController) { self.controller = controller }
-        func playerViewControllerShouldDismiss(_ playerViewController: AVPlayerViewController) -> Bool { true }
-        func playerViewControllerDidEndDismissalTransition(_ playerViewController: AVPlayerViewController) {
+        func playerViewControllerShouldDismiss(_ playerViewController: AVPlayerViewController) -> Bool {
+            // SwiftUI presents the cover. The embedded AVKit controller can request dismissal but cannot dismiss it.
             Task { @MainActor in controller.close() }
+            return false
         }
     }
 }

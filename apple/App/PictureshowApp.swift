@@ -111,21 +111,48 @@ struct RootView: View {
     }
 }
 
-enum MainTab: Hashable { case home, libraries, requests, search, downloads, settings }
+enum MainTab: Hashable { case home, libraries, requests, search, downloads, settings, accounts, customize, live, library(String) }
 
 /// Tab bar on iPhone and Apple TV; on iPad the same tabs adapt into a sidebar.
 struct MainShell: View {
     @EnvironmentObject private var app: AppModel
     @State private var tab: MainTab = .home
+    @State private var libraries: [MediaItem] = []
+    @State private var consumedLanding = false
+    @State private var landingItem: MediaItem?
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: Binding(get: { tab }, set: { chosen in
+            consumedLanding = true
+            tab = chosen
+        })) {
+            #if os(tvOS)
+            Tab(app.account?.username ?? "Account", systemImage: "person.crop.circle", value: MainTab.accounts) {
+                RoutedStack { ViewerAccounts(settings: { tab = .settings }) }
+            }
+            Tab("Search", systemImage: "magnifyingglass", value: MainTab.search) { RoutedStack { SearchView() } }
+            #endif
             Tab("Home", systemImage: "house", value: MainTab.home) {
-                RoutedStack { HomeView() }
+                RoutedStack {
+                    HomeView(layoutReady: receiveLayout, openLibraries: { tab = .libraries })
+                        .navigationDestination(item: $landingItem) { library in LibraryDestination(library: library) }
+                }
             }
             Tab("Libraries", systemImage: "rectangle.stack", value: MainTab.libraries) {
                 RoutedStack { LibrariesView() }
             }
+            #if os(tvOS)
+            ForEach(libraries.filter { !$0.isLiveTvLibrary }) { library in
+                Tab(library.name, systemImage: library.symbol, value: MainTab.library(library.id)) {
+                    RoutedStack {
+                        LibraryDestination(library: library)
+                    }
+                }
+            }
+            if app.liveTVOffered {
+                Tab("Live TV", systemImage: "antenna.radiowaves.left.and.right", value: MainTab.live) { RoutedStack { LiveTVRoute() } }
+            }
+            #endif
             // SEERR-05: only while this account has connected Seerr. On iOS it's hidden rather than left out, so
             // connecting doesn't rebuild the other tabs; tvOS has no hidden tabs.
             #if os(iOS)
@@ -140,20 +167,22 @@ struct MainShell: View {
                 }
             }
             #endif
+            #if os(iOS)
             Tab(value: MainTab.search, role: .search) {
                 RoutedStack { SearchView() }
             }
-            #if os(iOS)
             Tab("Downloads", systemImage: "arrow.down.circle", value: MainTab.downloads) {
                 RoutedStack { DownloadsView() }
             }
+            #else
+            Tab("Customize Home", systemImage: "slider.horizontal.3", value: MainTab.customize) { RoutedStack { HomeEditor() } }
             #endif
             Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
                 RoutedStack { SettingsView() }
             }
         }
-        #if os(iOS)
         .tabViewStyle(.sidebarAdaptable)
+        #if os(iOS)
         .modifier(RemoteSheets(remote: app.remote))
         // With no network at all, a cold start goes straight to what still plays (OFF-04).
         .task {
@@ -163,7 +192,36 @@ struct MainShell: View {
         .onChange(of: app.showingDownloads) { _, show in if show { tab = .downloads; app.showingDownloads = false } }
         #endif
         .onChange(of: app.seerr.config(app.account?.key) == nil) { _, gone in if gone && tab == .requests { tab = .home } }
+        .task {
+            guard let account = app.account, let client = app.client else { return }
+            let info = try? await LiveTVClient(client: client).info(account: account)
+            guard !Task.isCancelled, app.account == account else { return }
+            app.liveTVOffered = LiveInfo.offered(info, to: account.userId)
+        }
         .modifier(MusicChrome(music: app.music))
+    }
+
+    private func receiveLayout(_ layout: HomePreferences, _ views: [MediaItem]) {
+        if libraries != views { libraries = views }
+        guard !consumedLanding else { return }
+        consumedLanding = true
+        if layout.landing == "libraries" { tab = .libraries; return }
+        if let library = views.first(where: { "library:" + $0.id == layout.landing }) {
+            #if os(tvOS)
+            tab = library.isLiveTvLibrary ? .live : .library(library.id)
+            #else
+            landingItem = library
+            #endif
+        }
+    }
+}
+
+private struct LibraryDestination: View {
+    let library: MediaItem
+    var body: some View {
+        if library.isLiveTvLibrary { LiveTVRoute() }
+        else if let music = library.musicRoute { MusicRouteView(route: music) }
+        else { LibraryView(library: library) }
     }
 }
 
@@ -201,7 +259,7 @@ struct RoutedStack<Root: View>: View {
                         switch route {
                         case .item(let item): DetailView(seed: item)
                         case .library(let library):
-                            if let music = library.musicRoute { MusicRouteView(route: music) } else { LibraryView(library: library) }
+                            LibraryDestination(library: library)
                         case .person(let id, let name): PersonView(personID: id, name: name)
                         case .photo(let photo, let sortBy, let descending): PhotoViewer(photo: photo, sortBy: sortBy, descending: descending)
                         case .liveTV: LiveTVRoute()

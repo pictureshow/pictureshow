@@ -155,6 +155,7 @@ final class ClientTests: XCTestCase {
     func testFailedResumeShelfDoesNotHideLibrariesNextUpOrLatest() async throws {
         StubProtocol.handler = { request in
             switch request.url!.lastPathComponent {
+            case self.account.userId: return (200, self.json(#"{"Configuration":{}}"#))
             case "UserViews": return (200, self.json(#"{"Items":[{"Id":"library","Name":"Movies","CollectionType":"movies"}]}"#))
             case "Resume": return (503, Data())
             case "NextUp": return (200, self.json(#"{"Items":[{"Id":"episode","Name":"Episode"}]}"#))
@@ -166,6 +167,30 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(content.rows.map(\.id), ["nextup", "latest:library", "libraries"])
         XCTAssertEqual(content.warnings.count, 1); XCTAssertTrue(content.warnings[0].hasPrefix("Continue watching:"))
     }
+    func testResumeReadStartsWhileSavedShelfOrderIsStillLoading() async throws {
+        let began = expectation(description: "Resume request sent")
+        StubProtocol.handler = { request in
+            switch request.url?.lastPathComponent {
+            case "Resume":
+                began.fulfill()
+                return (200, self.json(#"{"Items":[{"Id":"movie","Name":"Movie"}]}"#))
+            case self.account.userId: return (200, self.json(#"{"Configuration":{}}"#))
+            default: return (200, self.json(#"{"Items":[]}"#))
+            }
+        }
+        let content = try await client.homeContent(account: account, loadPreferences: {
+            await self.fulfillment(of: [began], timeout: 5)
+            return HomePreferences(mergeWatching: false)
+        })
+        XCTAssertEqual(content.rows.map(\.id), ["resume"])
+    }
+
+    func testEveryHomeRowRefusedDoesNotBecomeEmptyHome() async throws {
+        StubProtocol.handler = { _ in (403, Data()) }
+        do { _ = try await client.homeContent(account: account); XCTFail("A refusal must reach Home") }
+        catch { XCTAssertEqual(error as? ClientError, .server(403)) }
+    }
+
     func testStopEncodingOnlyTouchesThisAccountsDeviceAndPlaySession() async throws {
         let decision = try PlayDecisions.decide(account: account, itemID: "i", response: PlaybackInfo(mediaSources: [MediaSource(transcodingUrl: "/videos/i/master.m3u8")], playSessionId: "ours"))
         var called = false

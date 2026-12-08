@@ -2,6 +2,7 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 import Network
+import Combine
 import AVFoundation
 import Security
 import os
@@ -98,6 +99,8 @@ struct DownloadOptions {
     private var hlsSession: AVAssetDownloadURLSession!
     #endif
     private let monitor = NWPathMonitor()
+    let networkChanges = PassthroughSubject<Void, Never>()
+    private var previousNetwork: Set<String>?
     private var rests: [String: Task<Void, Never>] = [:]
     private var restDelay: [String: TimeInterval] = [:]
     private struct JobKey: Hashable { let viewer: String; let entry: String }
@@ -138,7 +141,14 @@ struct DownloadOptions {
         hlsSession = AVAssetDownloadURLSession(configuration: hls, assetDownloadDelegate: self, delegateQueue: .main)
         #endif
         monitor.pathUpdateHandler = { [weak self] path in
-            Task { @MainActor in self?.pathChanged(up: path.status == .satisfied, expensive: path.isExpensive) }
+            let active = Set(path.availableInterfaces.filter { path.usesInterfaceType($0.type) }.map(\.name))
+            let network = path.status == .satisfied ? active : []
+            Task { @MainActor in
+                guard let self else { return }
+                if let previous = self.previousNetwork, previous != network { self.networkChanges.send() }
+                self.previousNetwork = network
+                self.pathChanged(up: path.status == .satisfied, expensive: path.isExpensive)
+            }
         }
         monitor.start(queue: .main)
         Task { await reattach() }
