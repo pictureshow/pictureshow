@@ -53,7 +53,7 @@ Snapshot 2026-11-13 after merging main `81f73948`: all 45 shared JSON contracts 
 | `playback-engine.json` | 29 | `PlaybackEngineVectorsTest` |
 | `playback-settings-layout.json` | 7 | `ReferenceParityVectorsTest` |
 | `playback-settings.json` | 68 | `PlaybackSettingsVectorsTest` |
-| `playback-start.json` | 4 | `FrameRateMatchVectorsTest` |
+| `playback-start.json` | 10 | `FrameRateMatchVectorsTest` |
 | `player-quality.json` | 14 | `PlaybackQualityPresentationVectorsTest` |
 | `settings-presentation.json` | 65 | `SettingsPresentationVectorsTest` |
 | `seerr.json` | 95 | `SeerrVectorsTest` |

@@ -727,7 +727,7 @@ internal fun TouchCatalogDetail(
                         // resumed from its saved point (as Jellyfin plays a season; CAT-06, CAT-21).
                         touchSeasonPlay(state)?.let { (season, episode) ->
                             OutlinedButton(
-                                onClick = { onPlay(episode, episode.userData.playbackPositionTicks > 0) },
+                                onClick = { onPlay(episode, true) },
                                 modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp)
                                     .testTag("touch:detail:season-play")
                             ) { Text(app.pictureshow.core.detailPlayLabel(season, episode)) }

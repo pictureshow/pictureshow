@@ -38,6 +38,17 @@ class FrameRateMatchVectorsTest {
                             PlaybackTuning(rewindSeconds = input.getValue("rewindSeconds").jsonPrimitive.int)
                         )
                     )
+                    "press-start" -> JsonPrimitive(
+                        app.pictureshow.core.pressStartPositionMs(
+                            when (val action = input.getValue("action").jsonPrimitive.content) {
+                                "resume" -> false
+                                "from-start" -> true
+                                else -> error("Unknown press-start action $action")
+                            },
+                            input.getValue("cardTicks").jsonPrimitive.long,
+                            input.getValue("freshTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
+                        )
+                    )
                     else -> error("Unhandled frame/start vector operation")
                 }
                 assertEquals(case.getValue("expected"), actual, case.getValue("id").jsonPrimitive.content)

@@ -115,6 +115,17 @@ except that a passthrough format that stalled is decoded from then on: the devic
 forgets it when the app's version changes (on the projector AC-3 passes through, E-AC-3 stalls).
 `playback-engine` vectors (operation `first-frame`, and `mpvFailed` on `engine`) freeze the rule.
 
+**PLAY-62 (resume from where the viewer really stopped, Android leg 206).** A page that stays open keeps the positions
+it read when it opened, and another device (a phone, the web) may move them meanwhile. So every resume-style press (OK
+on an episode card on a Season page or a Series page's Episodes and Next up shelves, Play/Resume or the Media Play key
+on Detail, an extra, the next episode the player opens itself) starts from the server's position for that item read at
+press time; the page's copy is used only when that read fails or takes longer than 2.5 s. "Play from start" and "Play
+again" start at zero. A download playing from this device keeps its own offline progress rules, and Live TV has no
+position. The rewind setting then applies as for any saved resume. `playback-start` vectors (operation `press-start`)
+freeze the rule. Open pages also apply the server's `UserDataChanged` socket message for the signed-in viewer, so a
+card's progress, a Resume pill and Detail's button follow changes made elsewhere without leaving the page; an item
+whose own playback report is still settling on this device ignores it until that settles.
+
 
 PLAY-01/09 use SET-13/14/16/19/21 in each PlaybackInfo request and local output selection. A player Quality action
 renegotiates within the same viewing, preserving full-media position, paused state, tracks, and one Start/Stop pair.

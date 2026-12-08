@@ -166,6 +166,28 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         }
     }
 
+    /**
+     * PLAY-62: the server's `UserDataChanged` socket message (another device, or the web, changed watch state). Open
+     * pages apply it as they apply a change made here. An item whose own playback report or completion is still
+     * settling on this device keeps that path's answer; the fresh read after it settles is the authority.
+     */
+    internal fun userDataChanged(items: Map<String, ItemUserData>) {
+        val current = changes.value
+        val accepted = items.filterKeys { id ->
+            id !in current.pendingPlayback && id !in unresolvedPlayback && id !in current.completionIntents &&
+                activeCompletions[id].isNullOrEmpty()
+        }
+        if (accepted.isEmpty()) return
+        onRefresh()
+        mutableChanges.update {
+            it.copy(
+                revision = it.revision + 1,
+                users = it.users + accepted,
+                userRevisions = it.userRevisions + accepted.keys.associateWith { _ -> it.revision + 1 }
+            )
+        }
+    }
+
     private data class CompletionRead(val revision: Long, val fresh: CompletableDeferred<MediaItem>)
     private var itemReadRevision = 0L
     private val completionReads = mutableMapOf<Pair<String, String>, MutableSet<CompletionRead>>()

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import app.pictureshow.core.Account
+import app.pictureshow.core.AccountStore
+import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
@@ -144,7 +146,8 @@ class SeasonPlayTest {
         compose.onNodeWithText("Play").assertExists()
         compose.onNodeWithTag("detail:episode-title").assertTextEquals("S2 E4 · Episode 4")
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
-        compose.runOnIdle { assertEquals(listOf("e4" to false), played) }
+        // PLAY-62: Play on a not-started episode is still a saved resume, so the player reads the server's position.
+        compose.runOnIdle { assertEquals(listOf("e4" to true), played) }
     }
 
     @Config(qualifiers = "w600dp-h3000dp-port-xhdpi")
@@ -173,5 +176,51 @@ class SeasonPlayTest {
         }
         compose.onNodeWithTag("touch:detail:season-play").performClick()
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
+    }
+
+    /**
+     * PLAY-62 (leg 205's reproduction): the page read E4 as not started; another device then watched 10 minutes of it.
+     * OK on the card must start at the server's 10:00, not the page's 0:00, and fall back to the page's copy only
+     * when that read fails.
+     */
+    @Test fun okOnASeasonEpisodeCardStartsWhereAnotherDeviceLeftIt() {
+        val routes = mutableListOf<String>()
+        compose.setContent {
+            PictureshowTheme {
+                CatalogDetail(
+                    CatalogDetailState(account, season2, loading = false, selectedSeasonId = "s2", episodes = episodes, readSucceeded = true),
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    onPlay = { item, resume -> routes += playerRoute(item, resume) }
+                )
+            }
+        }
+        compose.onNodeWithTag("detail:episodes:e4").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(1, routes.size) }
+        val route = android.net.Uri.parse(routes.single())
+        val item = kotlinx.serialization.json.Json.decodeFromString<MediaItem>(route.getQueryParameter("item")!!)
+        val start = route.getQueryParameter("start")!!.toLong()
+        val origin = playbackStartOrigin(route.getQueryParameter("savedResume").toBoolean())
+        val service = CatalogModelsTest.FakeCatalog()
+        val catalog = CatalogSession(
+            service,
+            AccountStore(object : TextPersistence {
+                override suspend fun read(): String? = null
+                override suspend fun write(value: String) = Unit
+            })
+        )
+        service.detail = app.pictureshow.core.ClientResult.Success(
+            episode("e4", 4, ItemUserData(playbackPositionTicks = 6_000_000_000L))
+        )
+        val moved = kotlinx.coroutines.runBlocking { freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) }
+        assertEquals(600_000L, moved, "the server's position at press time, not the page's")
+        service.detail = app.pictureshow.core.ClientResult.Failure(
+            app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "Offline")
+        )
+        val offline = kotlinx.coroutines.runBlocking { freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) }
+        assertEquals(0L, offline, "a failed read falls back to the page's copy")
     }
 }

@@ -111,9 +111,41 @@ internal data class EpisodeLookup(val attempt: Int, val result: ClientResult<Med
  * A presentation adds buttons, focus and speech, and tells the host only what it must react to through the
  * `on...` hooks. New player behaviour belongs here unless it is about one mode's input or layout.
  */
+/** How long a resume press waits for the server's current position before trusting the page's copy (PLAY-62). */
+internal const val FRESH_START_TIMEOUT_MS = 2_500L
+
+/**
+ * PLAY-62: where a viewing opened from a page starts. A saved resume reads the item's position from the server now, since
+ * another device may have moved it while the page sat open; the route's value (the page's copy) is only the fallback when
+ * that read fails or is slow. Exact positions, Live TV and this device's own downloads keep the route's value.
+ */
+internal suspend fun freshStartPositionMs(
+    account: Account,
+    catalog: CatalogSession,
+    item: MediaItem,
+    routeStartMs: Long,
+    origin: PlaybackStartOrigin,
+    localCopy: Boolean,
+    timeoutMs: Long = FRESH_START_TIMEOUT_MS
+): Long {
+    if (origin != PlaybackStartOrigin.SavedResume || localCopy || item.type == "TvChannel") return routeStartMs
+    val id = item.id
+    val fresh = try {
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { catalog.call(account) { this.item(account, id) } }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    val freshTicks = ((fresh as? ClientResult.Success)?.value)
+        ?.takeIf { it.id.equals(item.id, ignoreCase = true) }
+        ?.userData?.playbackPositionTicks
+    return app.pictureshow.core.pressStartPositionMs(false, routeStartMs * 10_000, freshTicks)
+}
+
 internal class PlaybackHostState(
     val item: MediaItem,
-    val startMs: Long,
+    startMs: Long,
     val output: Media3PlaybackOutput,
     private val onNext: (MediaItem) -> Unit,
     private val onExit: () -> Unit,
@@ -123,6 +155,9 @@ internal class PlaybackHostState(
     /** The bytes belong to this device's download, regardless of current network availability. */
     val localCopy: Boolean = false
 ) {
+    /** The route's start until PLAY-62's press-time read replaces it, just before the session starts. */
+    var startMs by mutableLongStateOf(startMs)
+
     /** Final Stopped/DELETE requests must outlive navigation disposal, then this finite scope cancels itself. */
     val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var sync: SyncPlayHost? = null
@@ -689,6 +724,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             onDispose { active?.removeListener(listener) }
         }
         LaunchedEffect(Unit) {
+            // PLAY-62: read the server's position beside the setup below, not before it.
+            val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy) }
             try {
                 localPreferences = preferences.read()
                 network = playbackNetwork(context, account.server.url)
@@ -850,7 +887,10 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     }
                 }
                 activeProbe.observe(notifyInitial = false) { capabilityChanges.observed(it.revision) }
-                PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs")
+                val routeStartMs = startMs
+                startMs = freshStart.await()
+                if (startMs != routeStartMs) position = startMs
+                PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
                 session.start(initialPositionMs, handoff?.tracks)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled

@@ -49,7 +49,7 @@ core suites and resources, so the same Home/browse cases run on Android's JVM ga
 | `settings-presentation.json` | Viewer-facing labels, distinct HDR/Dolby Vision consequences, passthrough permission/detection/downmix truth table and stable receiver-format summary order (Dolby Digital, Dolby Digital Plus, Dolby Atmos, Dolby TrueHD, DTS, DTS-HD), independent of the platform enum or detection-set order. |
 | `playback-settings.json` | SET-13..21: network caps and IPv6 unique-local classification, adaptation guards and progressive active-read windows (excluding inter-read idle), subtitle style normalization and burn policy, audio/HDR profiles and request channels, credits/resume preferences, tolerant persistence and truthful conversion information. |
 | `frame-rate-match.json` | Same-resolution integer cadence selection, fractional timing tolerance, preserving known HDR support and refusing unknown frame rates. A selected mode is a request, not proof the display switched. |
-| `playback-start.json` | Rewind only initial saved resume, preserving exact explicit handoff positions and clamping at zero. |
+| `playback-start.json` | Rewind only initial saved resume, preserving exact explicit handoff positions and clamping at zero. Operation `press-start` (PLAY-62): input `action` (`resume` or `from-start`), `cardTicks` (the page's copy), `freshTicks` (the server's position read at press time, null when the read failed); expected the start in ms before rewind. |
 
 `ProfileEvaluator` is the existing Kotlin test model of the relevant Jellyfin direct-play conditions; it is not a
 production negotiation engine. `compatibility` runs the real `DeviceProfileBuilder`, then that reduced independent

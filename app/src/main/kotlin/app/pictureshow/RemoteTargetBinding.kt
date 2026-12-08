@@ -43,6 +43,13 @@ internal fun RemoteTargetBinding(account: Account?, catalog: CatalogSession, nav
                 }
             }
         }
+        // PLAY-62: watch state changed elsewhere reaches the open pages of the viewer it belongs to.
+        launch {
+            remoteTarget.userDataChanges.collect { change ->
+                val viewer = remoteAccount?.takeUnless { it.expired } ?: return@collect
+                if (change.userId == app.pictureshow.core.normalizedItemId(viewer.user.id)) remoteCatalog.userDataChanged(change.items)
+            }
+        }
         remoteTarget.navigation.collect { name ->
             val code = remoteKeyCode(name)
             if (code != null) {

@@ -51,6 +51,56 @@
         "rewindSeconds": 30
       },
       "expected": 90000
+    },
+    {
+      "id": "playback-start.press-server-moved-from-unstarted-card",
+      "operation": "press-start",
+      "input": {
+        "action": "resume",
+        "cardTicks": 0,
+        "freshTicks": 6000000000
+      },
+      "expected": 600000
+    },
+    {
+      "id": "playback-start.press-server-reset-a-started-card",
+      "operation": "press-start",
+      "input": {
+        "action": "resume",
+        "cardTicks": 6000000000,
+        "freshTicks": 0
+      },
+      "expected": 0
+    },
+    {
+      "id": "playback-start.press-read-failed-uses-card",
+      "operation": "press-start",
+      "input": {
+        "action": "resume",
+        "cardTicks": 3000000000,
+        "freshTicks": null
+      },
+      "expected": 300000
+    },
+    {
+      "id": "playback-start.press-from-start-ignores-both",
+      "operation": "press-start",
+      "input": {
+        "action": "from-start",
+        "cardTicks": 6000000000,
+        "freshTicks": 6000000000
+      },
+      "expected": 0
+    },
+    {
+      "id": "playback-start.press-server-ahead-of-started-card",
+      "operation": "press-start",
+      "input": {
+        "action": "resume",
+        "cardTicks": 3000000000,
+        "freshTicks": 9000000000
+      },
+      "expected": 900000
     }
   ]
 }

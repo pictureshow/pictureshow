@@ -208,6 +208,10 @@ internal class RemoteTargetHost(
     var queueRevision by mutableLongStateOf(0L)
         private set
 
+    private val mutableUserData = MutableSharedFlow<app.pictureshow.core.UserDataChange>(extraBufferCapacity = 16)
+
+    /** PLAY-62: the server's UserDataChanged messages, for the open pages to apply. */
+    val userDataChanges = mutableUserData.asSharedFlow()
     val opens = mutableOpens.asSharedFlow()
     val navigation = mutableNavigation.asSharedFlow()
     val upcoming: String? get() = queue?.upcoming
@@ -376,6 +380,7 @@ internal class RemoteTargetHost(
                     scope.launch {
                         if (!live) return@launch
                         groupReceiver(text)
+                        app.pictureshow.core.parseUserDataChanged(text)?.let { mutableUserData.tryEmit(it) }
                         val inbound = parseRemoteMessage(text)
                         inbound.keepAliveSeconds?.let { seconds ->
                             beat(seconds)

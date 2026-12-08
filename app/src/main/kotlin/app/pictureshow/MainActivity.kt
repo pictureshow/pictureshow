@@ -282,6 +282,10 @@ internal fun itemRoute(item: MediaItem) = when {
 }
 internal fun liveRecordingItemRoute(item: MediaItem) = itemRoute(item) + if (item.isMusic()) "" else "&liveRecording=true"
 
+/**
+ * [resume] is a resume-style press: a saved resume, whose start the player reads from the server at press time (PLAY-62),
+ * with this item's copy only as the fallback. False is "Play from start", an exact zero.
+ */
 internal fun playerRoute(item: MediaItem, resume: Boolean) = playerRoute(
     item,
     app.pictureshow.core.resumeStartPositionMs(item.userData.playbackPositionTicks, resume),
