@@ -256,7 +256,9 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         val revision = changes.value.revision
         synchronized(this) {
             val stored = homePrefetch
-            if (stored != null && stored.accountKey == account.key && stored.revision == revision &&
+            if (stored != null &&
+                stored.accountKey == account.key &&
+                stored.revision == revision &&
                 nowMillis - stored.startedAtMillis <= HOME_PREFETCH_MAX_AGE_MILLIS
             ) {
                 return
@@ -286,22 +288,21 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     }
 
     /** Home's first load takes the reads started for it, once, and only while they are still its own. */
-    internal fun takeHomePrefetch(account: Account, nowMillis: Long = System.currentTimeMillis()): HomePrefetch? =
-        synchronized(this) {
-            val stored = homePrefetch
-            // A different viewer's Home must not consume this viewer's reads.
-            if (stored == null || stored.accountKey != account.key) {
-                null
-            } else {
-                homePrefetch = null
-                stored.takeIf {
-                    it.revision == changes.value.revision &&
-                        nowMillis - it.startedAtMillis <= HOME_PREFETCH_MAX_AGE_MILLIS &&
-                        listOf(it.configuration, it.resume, it.nextUp, it.views, it.preferences)
-                            .none { read -> read.isCancelled }
-                }
+    internal fun takeHomePrefetch(account: Account, nowMillis: Long = System.currentTimeMillis()): HomePrefetch? = synchronized(this) {
+        val stored = homePrefetch
+        // A different viewer's Home must not consume this viewer's reads.
+        if (stored == null || stored.accountKey != account.key) {
+            null
+        } else {
+            homePrefetch = null
+            stored.takeIf {
+                it.revision == changes.value.revision &&
+                    nowMillis - it.startedAtMillis <= HOME_PREFETCH_MAX_AGE_MILLIS &&
+                    listOf(it.configuration, it.resume, it.nextUp, it.views, it.preferences)
+                        .none { read -> read.isCancelled }
             }
         }
+    }
 }
 
 /** Refresh only retained cards, independently of paging. Never replace IDs, order or metadata.
@@ -530,15 +531,16 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 // A taken read can have been cancelled out from under Home (its scope ended at an activity
                 // recreation). Await it, but if it is cancelled while this reload is still alive, read afresh
                 // instead of letting the cancellation end the reload.
-                suspend fun <T> takeOrRead(taken: Deferred<T>?, fresh: suspend () -> T): T =
-                    if (taken == null) fresh()
-                    else
-                        try {
-                            taken.await()
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            if (!currentCoroutineContext().isActive) throw e
-                            fresh()
-                        }
+                suspend fun <T> takeOrRead(taken: Deferred<T>?, fresh: suspend () -> T): T = if (taken == null) {
+                    fresh()
+                } else {
+                    try {
+                        taken.await()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        if (!currentCoroutineContext().isActive) throw e
+                        fresh()
+                    }
+                }
 
                 val configuration = async {
                     takeOrRead(prefetched?.configuration) {

@@ -35,7 +35,5 @@ internal fun warmImageDiskCache(diskCache: () -> DiskCache?): Boolean {
 }
 
 /** Runs [warmImageDiskCache] on [scope] (never on the caller's thread) and returns its Job. */
-internal fun startImageDiskCacheWarmup(
-    scope: CoroutineScope,
-    diskCache: () -> DiskCache?
-): Job = scope.launch { warmImageDiskCache(diskCache) }
+internal fun startImageDiskCacheWarmup(scope: CoroutineScope, diskCache: () -> DiskCache?): Job =
+    scope.launch { warmImageDiskCache(diskCache) }
