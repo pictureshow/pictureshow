@@ -83,6 +83,9 @@ class PictureshowApplication :
         super.onCreate()
         StartupProbe.mark("app:onCreate")
         if (StartupProbe.enabled) probeImageLoader()
+        // The first image lookup reads Coil's whole disk-cache journal under a lock (~1.1 s on the projector); do it now,
+        // off the main thread, so Home's first cards don't wait on it.
+        startImageDiskCacheWarmup(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { SingletonImageLoader.get(this).diskCache }
         val dependencyGraph = startKoin {
             androidContext(this@PictureshowApplication)
             modules(
