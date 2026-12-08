@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -58,6 +59,7 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.BlurHash
 import app.pictureshow.core.HeroFacts
+import app.pictureshow.core.HeroSwitch
 import app.pictureshow.core.ImageRef
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.blurHashFor
@@ -66,11 +68,107 @@ import app.pictureshow.core.heroFacts
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * HOME-29: the screen-side holder around core's [HeroSwitch] — the switch itself plus the art reports the screen makes.
+ * Plain state, no clock of its own: the caller passes every wall clock through [focus], [settled] and [tick].
+ */
+@Stable
+internal class HeroSwitchState(private val clock: () -> Long = { android.os.SystemClock.uptimeMillis() }) {
+    /** The switch's own state (shown, pending, settled art); screens read it, only [focus], [settled] and [tick] change it. */
+    var switch by mutableStateOf(HeroSwitch())
+        private set
+
+    /** Art that loaded (not failed) for the hero, so the screen can show the logo without the name flashing first. */
+    val loaded = mutableStateMapOf<ImageRef, Unit>()
+
+    /** The hero currently on screen: the shown item, or nothing before the first focus. */
+    val shown: MediaItem? get() = switch.shown
+
+    /** Focus moved to [item]. With nothing shown yet, [fallback] (the hero the page already draws) counts as shown. */
+    fun focus(item: MediaItem, fallback: MediaItem? = null) {
+        val base = if (switch.shown == null && fallback != null) switch.copy(shown = fallback) else switch
+        switch = base.focus(item, clock())
+    }
+
+    /** The art request for [ref] finished; [loaded] false when it failed. */
+    fun settled(ref: ImageRef, loaded: Boolean) {
+        if (loaded) {
+            if (this.loaded.size >= 64) this.loaded.clear()
+            this.loaded[ref] = Unit
+        }
+        switch = switch.artSettled(ref, clock())
+    }
+
+    /** A moment has passed: re-check the switch against the clock (settle, art budget). */
+    fun tick() {
+        switch = switch.tick(clock())
+    }
+}
+
+@Composable
+internal fun rememberHeroSwitchState(): HeroSwitchState = remember { HeroSwitchState() }
+
+/** The one URL per art kind for a hero, so the prefetch and the drawn image hit the same cache entry. */
+internal fun heroArtUrl(account: Account, ref: ImageRef): String =
+    if (ref.type == "Logo") imageRefUrl(account.server, ref, 800) else imageRefUrl(account.server, ref, 1280, quality = 85)
+
+/**
+ * The effect that feeds a [HeroSwitchState]: it requests the art the switch waits for and wakes the switch at its
+ * deadlines (HOME-29). Call once per screen that has a hero.
+ */
+@Composable
+internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
+    val context = LocalContext.current
+    LaunchedEffect(state, account.server) {
+        val pending = HashMap<ImageRef, coil3.request.Disposable>()
+        var pendingItem: MediaItem? = null
+        try {
+            while (true) {
+                val s = state.switch
+                val now = android.os.SystemClock.uptimeMillis()
+                if (s.pending !== pendingItem) {
+                    // A new hero waits: drop its predecessor's requests so they stop counting as wanted art.
+                    pending.values.forEach { runCatching { it.dispose() } }
+                    pending.clear()
+                    pendingItem = s.pending
+                }
+                s.wantedArt(now).forEach { ref ->
+                    if (ref !in pending) {
+                        pending[ref] = SingletonImageLoader.get(context).enqueue(
+                            ImageRequest.Builder(context)
+                                .data(heroArtUrl(account, ref))
+                                .listener(
+                                    onSuccess = { _, _ -> state.settled(ref, true) },
+                                    onError = { _, _ -> state.settled(ref, false) }
+                                )
+                                .build()
+                        )
+                    }
+                }
+                val wake = s.nextWakeMillis(now)
+                // Wake at the deadline, or as soon as the switch changes (focus moved, art settled), whichever first.
+                if (wake == null) {
+                    snapshotFlow { state.switch }.first { it != s }
+                } else {
+                    withTimeoutOrNull(wake - now) { snapshotFlow { state.switch }.first { it != s } }
+                }
+                state.tick()
+            }
+        } catch (e: CancellationException) {
+            pending.values.forEach { runCatching { it.dispose() } }
+            pending.clear()
+            throw e
+        }
+    }
+}
 
 /**
  * HOME-23: a BlurHash drawn small and scaled up; null for a malformed hash, so the caller keeps its tint.
@@ -139,7 +237,16 @@ internal fun placeholderTint(seed: String): Brush {
  * hasn't loaded in time fades through its BlurHash as before.
  */
 @Composable
-internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color, modifier: Modifier = Modifier) {
+internal fun HeroBackdrop(
+    item: MediaItem?,
+    account: Account,
+    background: Color,
+    modifier: Modifier = Modifier,
+    /** How long focus must rest before a change swaps the picture; a HeroSwitch-driven screen passes 0. */
+    settleMillis: Long = BACKDROP_SETTLE_MILLIS,
+    /** How long a change waits for its picture; a HeroSwitch-driven screen passes [HERO_SWITCH_READY_MILLIS]. */
+    readyMillis: Long = BACKDROP_READY_MILLIS
+) {
     val ref = item?.let(::heroBackdrop)
     val target = ref?.let { BackdropArt(it, blurHashFor(item, it)) }
     // Keyed on the image, not the item: a fresher copy of the same title must not fade its own picture out and in.
@@ -154,7 +261,7 @@ internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color,
             // While focus travels the picture waits for it to rest, so a shelf crossed at key-repeat speed loads no
             // backdrops it would only throw away (each swap of a full-screen image crashed the TV emulator's renderer at
             // three moves a second, OBSERVED leg 188). The first picture comes at once.
-            if (current != null) delay(BACKDROP_SETTLE_MILLIS)
+            if (current != null) delay(settleMillis)
             // Interrupted halfway, the change keeps whichever picture was the more visible as the outgoing one.
             if (previous == null || progress.value >= .5f) previous = current
             current = target
@@ -166,7 +273,7 @@ internal fun HeroBackdrop(item: MediaItem?, account: Account, background: Color,
         if (progress.value < 1f) {
             val incoming = current
             if (previous != null && incoming != null && progress.value == 0f) {
-                over = withTimeoutOrNull(BACKDROP_READY_MILLIS) { snapshotFlow { incoming.ref in loaded }.first { it } } != null
+                over = withTimeoutOrNull(readyMillis) { snapshotFlow { incoming.ref in loaded }.first { it } } != null
             }
             progress.animateTo(1f, tween(450))
             previous = null
@@ -203,6 +310,12 @@ internal const val BACKDROP_SETTLE_MILLIS = 300L
 /** How long a change waits for its picture before fading through the BlurHash instead. */
 internal const val BACKDROP_READY_MILLIS = 700L
 
+/**
+ * How long a HeroSwitch-driven backdrop waits for its picture: the switch already waited for the art, so the backdrop
+ * only waits for it to come out of the cache.
+ */
+internal const val HERO_SWITCH_READY_MILLIS = 250L
+
 private data class BackdropArt(val ref: ImageRef, val blurHash: String?)
 
 @Composable
@@ -216,7 +329,7 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
         Image(blur, contentDescription = null, contentScale = ContentScale.Crop, alpha = .7f * alpha, modifier = Modifier.fillMaxSize())
     }
     AsyncImage(
-        model = heroImageRequest(imageRefUrl(account.server, art.ref, 1280, quality = 85)),
+        model = heroImageRequest(heroArtUrl(account, art.ref)),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,
@@ -312,11 +425,16 @@ internal fun HeroTitleBlock(
     /** How many lines a title without a logo may take; Home keeps one so the summary is never pushed out. */
     titleMaxLines: Int = 2,
     /** False hides the facts line (Home: a bare "TV-14" with nothing else, HOME-28). */
-    showFacts: Boolean = true
+    showFacts: Boolean = true,
+    /** True when the switch already loaded the logo, so the name starts hidden instead of flashing for a frame. */
+    logoReady: Boolean = false
 ) {
     val facts = remember(item, nowEpochMillis / 60_000) { heroFacts(item, nowEpochMillis) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HeroLogoOrTitle(item, account, logoHeight, Modifier.testTag("home:hero:title"), compact = compact, maxLines = titleMaxLines)
+        HeroLogoOrTitle(
+            item, account, logoHeight, Modifier.testTag("home:hero:title"), compact = compact,
+            maxLines = titleMaxLines, logoReady = logoReady
+        )
         subtitle?.let {
             Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -354,10 +472,12 @@ internal fun HeroLogoOrTitle(
     modifier: Modifier = Modifier,
     title: String = if (item.type == "Episode") item.seriesName ?: item.name else item.name,
     compact: Boolean = false,
-    maxLines: Int = 2
+    maxLines: Int = 2,
+    /** True when the switch already loaded the logo, so the name starts hidden instead of flashing for a frame. */
+    logoReady: Boolean = false
 ) {
     val logo = heroLogo(item)
-    var logoShown by remember(logo) { mutableStateOf(false) }
+    var logoShown by remember(logo) { mutableStateOf(logoReady) }
     Box(modifier.heightIn(min = if (logo != null) logoHeight else 0.dp), contentAlignment = Alignment.BottomStart) {
         Text(
             title,
@@ -370,7 +490,7 @@ internal fun HeroLogoOrTitle(
         )
         if (logo != null) {
             AsyncImage(
-                model = heroImageRequest(imageRefUrl(account.server, logo, 800)),
+                model = heroImageRequest(heroArtUrl(account, logo)),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.BottomStart,
