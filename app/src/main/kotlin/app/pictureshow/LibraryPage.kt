@@ -717,7 +717,8 @@ internal fun RecommendedLibraryContent(
                 CatalogBackground,
                 Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
                 settleMillis = 0,
-                readyMillis = HERO_SWITCH_READY_MILLIS
+                readyMillis = HERO_SWITCH_READY_MILLIS,
+                fadeMillis = HERO_SWITCH_FADE_MILLIS
             )
         }
         Column(Modifier.fillMaxSize().padding(top = LibraryTabBarReserve)) {
