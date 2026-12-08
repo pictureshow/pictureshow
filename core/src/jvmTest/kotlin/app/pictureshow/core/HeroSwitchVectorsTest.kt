@@ -49,10 +49,12 @@ class HeroSwitchVectorsTest {
                 state = when {
                     "focus" in step -> state.focus(items.getValue(step.getValue("focus").jsonPrimitive.content), now)
                     "art" in step -> step.getValue("art").jsonObject.let {
-                        state.artSettled(
-                            ImageRef(it.getValue("itemId").jsonPrimitive.content, it.getValue("type").jsonPrimitive.content, it.getValue("tag").jsonPrimitive.content),
-                            now
+                        val art = ImageRef(
+                            it.getValue("itemId").jsonPrimitive.content,
+                            it.getValue("type").jsonPrimitive.content,
+                            it.getValue("tag").jsonPrimitive.content
                         )
+                        state.artSettled(art, now)
                     }
                     else -> state.tick(now)
                 }
@@ -70,7 +72,10 @@ class HeroSwitchVectorsTest {
     private fun normalize(value: JsonElement): JsonElement = when (value) {
         is JsonObject -> JsonObject(value.mapValues { normalize(it.value) })
         is JsonArray -> JsonArray(value.map(::normalize))
-        is JsonPrimitive -> if (!value.isString && value.content.toDoubleOrNull() != null) JsonPrimitive(value.content.toDouble()) else value
-        else -> value
+        is JsonPrimitive -> {
+            val number = if (value.isString) null else value.content.toDoubleOrNull()
+            if (number != null) JsonPrimitive(number) else value
+        }
+        JsonNull -> value
     }
 }
