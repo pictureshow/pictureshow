@@ -106,6 +106,9 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.shortServerHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -471,6 +474,12 @@ internal fun Pictureshow(
     // Who an outside entry (Watch Next, a link, Assistant) arrived for, noted before the lock can change who is current.
     val entryHeldFor by rememberSaveable(entrySequence) { mutableStateOf(state.snapshot.currentKey) }
     if (profileLockGate(state.snapshot, accounts, tv = true) { pendingPassword = it }) return
+    // Home's first reads start now, while navigation and Home's first frame are still being built (~0.4 s on the
+    // projector); Home's first load takes them (CatalogSession.takeHomePrefetch). The reads are short and must
+    // outlive this composition, because Home's view model may take them after an activity recreation.
+    val prefetchScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    val homeAccount = state.snapshot.currentAccount?.takeIf { accountDestination(state.snapshot) == "home" }
+    remember(catalog, homeAccount?.key) { homeAccount?.let { catalog.prefetchHome(it, prefetchScope) } }
     // Navigation restores its own stack. Save the identity that installed it too: the first
     // composition after recreation is not an account change. Do not put credentials in saved state.
     var landingApplied by rememberSaveable(state.snapshot.currentKey) { mutableStateOf(false) }

@@ -10,6 +10,7 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.HomeRow
+import app.pictureshow.core.ItemPage
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.isEmptyContainer
@@ -28,8 +29,24 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+
+/** How long reads started for Home stay usable: past this, Home reads afresh. */
+internal const val HOME_PREFETCH_MAX_AGE_MILLIS = 10_000L
+
+/** Home's first server reads, started before Home opens (see CatalogSession.prefetchHome). */
+internal class HomePrefetch(
+    val accountKey: String,
+    val revision: Long,
+    val startedAtMillis: Long,
+    val configuration: Deferred<ClientResult<app.pictureshow.core.UserConfiguration>?>,
+    val resume: Deferred<ClientResult<ItemPage>>,
+    val nextUp: Deferred<ClientResult<ItemPage>>,
+    val views: Deferred<ClientResult<ItemPage>>,
+    val preferences: Deferred<app.pictureshow.core.HomePreferencesStore.Read>
+)
 
 /** Shared across an account's back stack so detail changes immediately reach existing screens. */
 class CatalogSession(val service: CatalogService, private val accounts: AccountStore, private val onRefresh: () -> Unit = {}) {
@@ -225,6 +242,66 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         }
         return result
     }
+
+    // Touched from the main thread in the app and from tests; keep it visible to both.
+    @Volatile
+    private var homePrefetch: HomePrefetch? = null
+
+    /**
+     * Home's first server reads, started while navigation and Home's first frame are still being built (on the
+     * projector the app knows the viewer is going to Home ~0.4 s before Home's view model exists). One set of
+     * reads per viewer: an untaken prefetch for the same account that is still young is kept as it is.
+     */
+    internal fun prefetchHome(account: Account, scope: CoroutineScope, nowMillis: Long = System.currentTimeMillis()) {
+        val revision = changes.value.revision
+        synchronized(this) {
+            val stored = homePrefetch
+            if (stored != null && stored.accountKey == account.key && stored.revision == revision &&
+                nowMillis - stored.startedAtMillis <= HOME_PREFETCH_MAX_AGE_MILLIS
+            ) {
+                return
+            }
+        }
+        StartupProbe.mark("home:prefetch")
+        val configuration = scope.async {
+            (service as? app.pictureshow.core.UserConfigurationService)?.configuration(account)
+                .also { StartupProbe.mark("home:configuration") }
+        }
+        val resume = scope.async { call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
+        val next = scope.async { call(account) { nextUp(account) }.also { StartupProbe.mark("home:nextUp") } }
+        val views = scope.async { call(account) { views(account) } }
+        val preferences = scope.async { homePreferences.read(account) }
+        synchronized(this) {
+            homePrefetch = HomePrefetch(
+                account.key,
+                revision,
+                nowMillis,
+                configuration,
+                resume,
+                next,
+                views,
+                preferences
+            )
+        }
+    }
+
+    /** Home's first load takes the reads started for it, once, and only while they are still its own. */
+    internal fun takeHomePrefetch(account: Account, nowMillis: Long = System.currentTimeMillis()): HomePrefetch? =
+        synchronized(this) {
+            val stored = homePrefetch
+            // A different viewer's Home must not consume this viewer's reads.
+            if (stored == null || stored.accountKey != account.key) {
+                null
+            } else {
+                homePrefetch = null
+                stored.takeIf {
+                    it.revision == changes.value.revision &&
+                        nowMillis - it.startedAtMillis <= HOME_PREFETCH_MAX_AGE_MILLIS &&
+                        listOf(it.configuration, it.resume, it.nextUp, it.views, it.preferences)
+                            .none { read -> read.isCancelled }
+                }
+            }
+        }
 }
 
 /** Refresh only retained cards, independently of paging. Never replace IDs, order or metadata.
@@ -328,6 +405,9 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     private val mutableState = MutableStateFlow(CatalogHomeState())
     val state = mutableState.asStateFlow()
     private var job: Job? = null
+
+    /** Only the first load may take reads that started before Home opened; every later one reads afresh. */
+    private var prefetchTaken = false
 
     /**
      * The series evidence read after Home is published (F2b) can change Continue watching while the viewer is looking
@@ -443,14 +523,40 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
             // start) carries on filling it in rather than holding the missing rows for the slowest read.
             val progressive = state.value.rows.isEmpty() || state.value.settling
             StartupProbe.mark("home:reload")
+            // The first load takes the reads that started before Home opened, if nothing has changed since; every
+            // later load starts its own.
+            val prefetched = if (prefetchTaken) null else session.takeHomePrefetch(account).also { prefetchTaken = true }
             coroutineScope {
+                // A taken read can have been cancelled out from under Home (its scope ended at an activity
+                // recreation). Await it, but if it is cancelled while this reload is still alive, read afresh
+                // instead of letting the cancellation end the reload.
+                suspend fun <T> takeOrRead(taken: Deferred<T>?, fresh: suspend () -> T): T =
+                    if (taken == null) fresh()
+                    else
+                        try {
+                            taken.await()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            if (!currentCoroutineContext().isActive) throw e
+                            fresh()
+                        }
+
                 val configuration = async {
-                    (session.service as? app.pictureshow.core.UserConfigurationService)?.configuration(account)
-                        .also { StartupProbe.mark("home:configuration") }
+                    takeOrRead(prefetched?.configuration) {
+                        (session.service as? app.pictureshow.core.UserConfigurationService)?.configuration(account)
+                            .also { StartupProbe.mark("home:configuration") }
+                    }
                 }
-                val resume = async { session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
-                val next = async { session.call(account) { nextUp(account) }.also { StartupProbe.mark("home:nextUp") } }
-                val viewsRead = async { session.call(account) { views(account) } }
+                val resume = async {
+                    takeOrRead(prefetched?.resume) {
+                        session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") }
+                    }
+                }
+                val next = async {
+                    takeOrRead(prefetched?.nextUp) {
+                        session.call(account) { nextUp(account) }.also { StartupProbe.mark("home:nextUp") }
+                    }
+                }
+                val viewsRead = async { takeOrRead(prefetched?.views) { session.call(account) { views(account) } } }
                 val libraryRead = async {
                     (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty().also { StartupProbe.mark("home:views") }
                 }
@@ -462,7 +568,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         }
                     }
                 }
-                val preferences = session.homePreferences.read(account)
+                val preferences = takeOrRead(prefetched?.preferences) { session.homePreferences.read(account) }
                 StartupProbe.mark("home:preferences")
                 val context = HomeRowContext(account, session, preferences.preferences, libraryRead)
                 val sources = (preferences.preferences.pins.distinctBy { it.key }.map(::pinRowSource) + homeRowSources())
