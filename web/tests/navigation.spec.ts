@@ -57,7 +57,7 @@ test("a navigation press opens the root's top page from anywhere, and Back retur
     await expect(lit(page)).toHaveText("Libraries");
     // Leaving and coming back does not restore the inner page.
     await nav(page, "Home").click();
-    await expect(heading(page, "Home")).toBeVisible();
+    await expect(page.locator(".home-hero")).toBeVisible();
     await nav(page, "Libraries").click();
     await expect(heading(page, "Libraries")).toBeVisible();
     await expect(lit(page)).toHaveText("Libraries");
@@ -87,7 +87,7 @@ test("a page opened from Home stays under Home, and pressing Home returns to Hom
     await openFilmsThenMovie(page);
     await expect(lit(page)).toHaveText("Home");
     await nav(page, "Home").click();
-    await expect(heading(page, "Home")).toBeVisible();
+    await expect(page.locator(".home-hero")).toBeVisible();
     await expect(lit(page)).toHaveText("Home");
     // The sidebar's Settings button opens Settings, and Settings is lit there.
     await page
@@ -100,7 +100,7 @@ test("a page opened from Home stays under Home, and pressing Home returns to Hom
     await expect(heading(page, "Settings")).toBeVisible();
     await expect(lit(page)).toHaveText("Settings");
     await page.goBack();
-    await expect(heading(page, "Home")).toBeVisible();
+    await expect(page.locator(".home-hero")).toBeVisible();
     await expect(lit(page)).toHaveText("Home");
 });
 test("one Main navigation landmark is exposed at every width", async ({
@@ -143,11 +143,12 @@ for (const zoom of [1, 2])
         await expect(heading(page, "Films")).toBeVisible();
         // Poster first: the library opens on its first title.
         await expect.poll(focused).toBe("grid:library:movie");
-        // Tab order continues from there, not from where the pressed card used to
-        // be: the letter rail (BROWSE-05, one tab stop) comes just before the
-        // posters, and the sort controls before it.
+        // Library Play and Shuffle are intentional tab stops before the grid.
         await page.keyboard.press("Shift+Tab");
-        await expect(page.locator(":focus")).toHaveAccessibleName(/^Jump to/);
+        await expect(page.locator(":focus")).toHaveAttribute(
+            "data-focus",
+            "queue-shuffle",
+        );
         await page.locator('[data-focus="grid:library:movie"]').focus();
         await page.keyboard.press("Enter");
         await expect(heading(page, "The Test Picture")).toBeVisible();

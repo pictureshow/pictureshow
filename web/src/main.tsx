@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { LiveTelevision } from "./live-tv";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -48,7 +49,7 @@ import { restorePageFocus } from "./page-focus";
 type Route =
     | CatalogRoute
     | InformationRoute
-    | { kind: "settings" | "accounts" }
+    | { kind: "settings" | "accounts" | "live-tv" }
     | {
           kind: "player";
           item: Item;
@@ -184,7 +185,10 @@ function App() {
             setStack(entries);
             setError("");
         },
-        () => player || !!confirmation,
+        () =>
+            player ||
+            !!confirmation ||
+            !!document.querySelector(".photo-viewer[open]"),
         () => {
             if (confirmation && !busy) {
                 document
@@ -193,6 +197,10 @@ function App() {
                 const opener = confirmation.opener;
                 setConfirmation(undefined);
                 opener?.focus();
+            } else if (document.querySelector(".photo-viewer[open]")) {
+                document
+                    .querySelector<HTMLDialogElement>(".photo-viewer[open]")
+                    ?.close();
             } else if (player) {
                 (
                     document.querySelector(".player-overlay dialog[open]") ??
@@ -320,6 +328,25 @@ function App() {
         };
     }, [account?.accessToken, verifyAttempt]);
     function navigate(next: Route) {
+        if (
+            next.kind === "detail" &&
+            next.replaceSeason &&
+            route.kind === "detail"
+        ) {
+            const replacement = [
+                ...stack.slice(0, -1),
+                {
+                    route: { kind: "detail" as const, id: next.id },
+                    root: stack.at(-1)?.root,
+                },
+            ];
+            setReturnBarrier(undefined);
+            setReturnReportRetry(undefined);
+            appHistory.publish(replacement, true);
+            setStack(replacement);
+            setError("");
+            return;
+        }
         setReturnBarrier(undefined);
         setReturnReportRetry(undefined);
         const current = document.activeElement as HTMLElement;
@@ -890,8 +917,6 @@ function App() {
                         label={shortServer ?? ""}
                         navigate={navigate}
                         onError={fail}
-                        onSearch={() => navigate({ kind: "search" })}
-                        onSettings={() => navigate({ kind: "settings" })}
                         onSwitchUser={() => navigate({ kind: "accounts" })}
                         onSignOut={logout}
                     />
@@ -908,6 +933,21 @@ function App() {
                         client={client}
                         navigate={navigate}
                         onError={fail}
+                    />
+                ) : route.kind === "live-tv" ? (
+                    <LiveTelevision
+                        key={accountKey(account)}
+                        client={client}
+                        onError={fail}
+                        openRecording={(item) =>
+                            navigate({
+                                kind: "player",
+                                item,
+                                start:
+                                    (item.UserData?.PlaybackPositionTicks ??
+                                        0) / 10000,
+                            })
+                        }
                     />
                 ) : route.kind === "detail" ? (
                     <Detail
@@ -1019,27 +1059,53 @@ function App() {
                 {announcement}
             </p>
             {account && !player && !chooser && (
-                <nav className="root-navigation" aria-label="Main navigation">
+                <nav
+                    className="root-navigation"
+                    aria-label="Main navigation"
+                    onPointerMove={(event) => {
+                        if (event.pointerType !== "touch")
+                            event.currentTarget.classList.add(
+                                "rail-hover-ready",
+                            );
+                    }}
+                    onPointerDown={(event) => {
+                        if (
+                            event.target instanceof Element &&
+                            event.target.closest("button")
+                        )
+                            event.currentTarget.classList.add("rail-returning");
+                    }}
+                    onPointerLeave={(event) =>
+                        event.currentTarget.classList.remove(
+                            "rail-returning",
+                            "rail-hover-ready",
+                        )
+                    }
+                    onKeyDown={(event) =>
+                        event.currentTarget.classList.remove(
+                            "rail-returning",
+                            "rail-hover-ready",
+                        )
+                    }
+                >
                     <button
                         className="rail-account"
                         data-focus="rail-account"
                         onClick={() => navigate({ kind: "accounts" })}
                         title={viewerLabel}
                     >
-                        <svg
-                            className="navigation-icon"
-                            aria-hidden="true"
-                            viewBox="0 0 24 24"
-                        >
-                            <circle cx="12" cy="8" r="4" />
-                            <path d="M4 21a8 8 0 0 1 16 0" />
-                        </svg>
-                        <span>{account.user.Name}</span>
+                        <span className="rail-avatar" aria-hidden="true">
+                            {account.user.Name.trim().charAt(0).toUpperCase() ||
+                                "?"}
+                        </span>
+                        <span className="rail-account-label">
+                            {viewerLabel}
+                        </span>
                     </button>
                     {rootKinds.map((kind) => (
                         <React.Fragment key={kind}>
                             {kind === "settings" && verified && (
-                                <RailLibraries
+                                <RailLibraries onLiveTv={()=>navigate({kind:"live-tv"})}
                                     key={accountKey(account)}
                                     client={client}
                                     open={(id) =>

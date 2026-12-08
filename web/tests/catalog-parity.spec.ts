@@ -131,13 +131,13 @@ async function start(
     await page.goto("/");
     await expect(
         page.getByRole("heading", { name: "Home", exact: true, level: 1 }),
-    ).toBeVisible();
-    // The signed-in user is named once, in the header, not again above "Home".
-    await expect(page.locator("header .connection")).toContainText(
-        "Catalog Viewer",
+    ).toHaveCount(0);
+    await expect(page.locator(".home-hero")).toBeVisible();
+    await expect(page.locator(".app-header.home-header")).toBeHidden();
+    await expect(page.locator(".rail-account .rail-account-label")).toHaveText(
+        "Catalog Viewer · Catalog Cinema",
     );
-    // On a wide screen the account line above "Home" stays hidden.
-    await expect(page.locator(".catalog-home-account")).toBeHidden();
+    await expect(page.locator(".catalog-home-heading")).toHaveCount(0);
     await expect(
         page.locator('[data-focus="libraries:library"]'),
     ).toBeVisible();
@@ -269,10 +269,10 @@ test("catalog partial rows survive, library labels are friendly, paging deduplic
     ).toBeVisible();
     await expect(page.locator('[data-focus^="grid:library:"]')).toHaveCount(1);
     expect(browseQueries.at(-1)?.get("startIndex")).toBe("0");
-    await page.getByRole("button", { name: /Sort ascending/ }).click();
+    await page.getByRole("button", { name: /Sort descending/ }).click();
     await expect
         .poll(() => browseQueries.at(-1)?.get("sortOrder"))
-        .toBe("Descending");
+        .toBe("Ascending");
     await scan(page);
 });
 
@@ -600,6 +600,8 @@ test("rc28 cold detail starts plain, then announces Ready only after the same fo
     await page.keyboard.press("ArrowRight");
     await expect(page.locator('[data-focus="restart"]')).toBeFocused();
     await page.keyboard.press("ArrowRight");
+    await expect(page.locator('[data-focus="favorite"]')).toBeFocused();
+    await page.keyboard.press("ArrowRight");
     const watched = page.locator('[data-focus="watched"]');
     await expect(watched).toBeFocused();
     await expect(watched).toHaveAccessibleName("Watched");
@@ -614,9 +616,9 @@ test("rc28 cold detail starts plain, then announces Ready only after the same fo
         "Ready. Mark watched",
     );
     await captureRecovery(page, "ready");
-    await page.keyboard.press("ArrowRight");
-    await expect(page.locator("[data-detail-feedback]")).toHaveText("");
     await page.keyboard.press("ArrowLeft");
+    await expect(page.locator("[data-detail-feedback]")).toHaveText("");
+    await page.keyboard.press("ArrowRight");
     await expect(watched).toBeFocused();
     await expect(page.locator("[data-detail-feedback]")).toHaveText("");
 });
@@ -1034,10 +1036,28 @@ test("leaving the item while a save is in flight drops its queued presses", asyn
     expect(state.writes).toEqual(["favorite POST"]);
 });
 
-test("W-5/W-15: library tiles are wide with no repeated type, and Live TV says where to watch it", async ({
+test("W-5/W-15: library tiles are wide with no repeated type, and a configured tuner opens its authorized channels and guide", async ({
     page,
 }) => {
     await start(page, (url) => {
+        if (url.pathname === "/Users/catalog-viewer")
+            return { body: { Policy: { EnableLiveTvAccess: true } } };
+        if (url.pathname === "/LiveTv/Info")
+            return { body: { IsEnabled: true, Services: [{ Tuners: [{}] }] } };
+        if (url.pathname === "/LiveTv/Channels")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "station-one",
+                            ChannelNumber: "1",
+                            Name: "Station One",
+                        },
+                    ],
+                    TotalRecordCount: 1,
+                },
+            };
+        if (url.pathname === "/LiveTv/Programs") return { body: { Items: [] } };
         if (url.pathname === "/UserViews")
             return {
                 body: {
@@ -1090,10 +1110,16 @@ test("W-5/W-15: library tiles are wide with no repeated type, and Live TV says w
     expect(art.width / art.height).toBeCloseTo(16 / 9, 1);
     await page.locator('[data-focus="libraries:live"]').click();
     await expect(
-        page.getByRole("heading", { name: "Live TV is coming to the web app" }),
+        page.getByRole("button", { name: "Watch Station One" }),
     ).toBeVisible();
     await expect(page.getByText("This library is empty.")).toHaveCount(0);
-    await expect(page.getByText(/Pictureshow app for Android/)).toBeVisible();
+    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    await expect(
+        page.getByText("No guide listings for this time."),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Watch Station One" }),
+    ).toBeVisible();
     // One way back: the shell's Back, not a second button on the page.
     await expect(page.getByRole("button", { name: /Back/ })).toHaveCount(1);
     await page.getByRole("button", { name: /Back/ }).click();
@@ -1368,4 +1394,332 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
     await expect.poll(() => queues.length).toBe(2);
     expect(queues[1].get("sortBy")).toBe("SortName");
     await expect(page.locator('[data-focus="queue-play"]')).toHaveCount(0);
+});
+
+test("a dated virtual episode keeps its facts and watched action without opening a player", async ({
+    page,
+}) => {
+    const item = {
+        ...movie("absent", "2010-12-22 - A missing episode"),
+        Type: "Episode",
+        LocationType: "Virtual",
+        PremiereDate: "2010-12-22",
+        ParentIndexNumber: 2010,
+        IndexNumber: 122201,
+    };
+    await start(page, (url) => {
+        if (isHomeLatest(url)) return { body: { Items: [item] } };
+        if (url.pathname === "/Items/absent") return { body: item };
+        if (url.pathname === "/Items" && url.searchParams.has("ids"))
+            return { body: { Items: [item] } };
+        return {};
+    });
+    await page.locator('[data-focus="latest:library:absent"]').click();
+    await expect(
+        page.getByRole("heading", { name: "A missing episode", exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByText("Not in your library · Aired Dec 22, 2010", {
+            exact: true,
+        }),
+    ).toBeVisible();
+    await expect(page.locator('[data-focus="play"]')).toHaveCount(0);
+    await expect(page.locator('[data-focus="watched"]')).toBeEnabled();
+});
+test("a photo opens in grid order and Escape restores the exact card", async ({
+    page,
+}) => {
+    const library = {
+        Id: "library",
+        Name: "Pictures",
+        Type: "CollectionFolder",
+        CollectionType: "photos",
+    };
+    const photos = ["First", "Second", "Third"].map((name, index) => ({
+        Id: "photo" + index,
+        Name: name,
+        Type: "Photo",
+        ImageTags: { Primary: "t" },
+    }));
+    await start(page, (url) => {
+        if (url.pathname === "/UserViews")
+            return { body: { Items: [library] } };
+        if (url.pathname === "/Items/library") return { body: library };
+        if (url.pathname === "/Items" && url.searchParams.has("ids"))
+            return { body: { Items: [library] } };
+        if (
+            url.pathname === "/Items" &&
+            url.searchParams.get("parentId") === "library"
+        )
+            return { body: { Items: photos, TotalRecordCount: 3 } };
+        return {};
+    });
+    await page.locator('[data-focus="libraries:library"]').click();
+    const opener = page.locator('[data-focus="grid:library:photo1"]');
+    await opener.click();
+    const viewer = page.getByRole("dialog", { name: "Photo viewer" });
+    await expect(viewer.getByRole("heading")).toContainText("Second");
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer.getByRole("heading")).toContainText("Third");
+    await expect(
+        viewer.getByRole("button", { name: "Next", exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(opener).toBeFocused();
+});
+
+test("search to season keeps the selected episode and returns to the title that opened it", async ({
+    page,
+}) => {
+    const series = { Id: "show", Type: "Series", Name: "Night Watch" };
+    const seasons = [1, 2].map((n) => ({
+        Id: "s" + n,
+        Type: "Season",
+        Name: "Season " + n,
+        IndexNumber: n,
+        SeriesId: "show",
+        SeriesName: series.Name,
+    }));
+    const episodes = [1, 2].map((n) => ({
+        ...movie("ep" + n, "The bell " + n),
+        Type: "Episode",
+        SeasonId: "s" + n,
+        ParentIndexNumber: n,
+        IndexNumber: 1,
+        SeriesId: series.Id,
+        SeriesName: series.Name,
+    }));
+    const all = [series, ...seasons, ...episodes];
+    await start(page, (url) => {
+        const q = url.searchParams;
+        if (q.has("searchTerm"))
+            return {
+                body: {
+                    Items:
+                        q.get("includeItemTypes") === "Series" ? [series] : [],
+                },
+            };
+        if (q.has("ids"))
+            return {
+                body: { Items: all.filter((i) => i.Id === q.get("ids")) },
+            };
+        if (url.pathname === "/Shows/show/Seasons")
+            return { body: { Items: seasons } };
+        if (url.pathname === "/Shows/show/Episodes")
+            return {
+                body: {
+                    Items: episodes.filter(
+                        (i) =>
+                            !q.has("seasonId") ||
+                            q.get("seasonId") === i.SeasonId,
+                    ),
+                },
+            };
+        const item = all.find((i) => url.pathname === "/Items/" + i.Id);
+        return item ? { body: item } : {};
+    });
+    await page
+        .getByRole("navigation", { name: "Main navigation" })
+        .getByRole("button", { name: "Search", exact: true })
+        .click();
+    const search = page.getByRole("searchbox");
+    await search.fill(series.Name);
+    await search.press("Enter");
+    const result = page.locator('[data-focus="search:SHOWS:show"]');
+    await expect(result).toBeFocused();
+    await result.press("Enter");
+    await page
+        .getByRole("button", { name: "Open Season 1", exact: true })
+        .click();
+    await page.locator('[data-focus="season-tab:s2"]').click();
+    await expect(
+        page.getByRole("heading", { name: "Season 2", exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("heading", { name: "S2 E1 · The bell 2" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-focus="season-details"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(result).toBeFocused();
+});
+
+test("Live guide places overlaps in separate lanes and Now returns to the selected channel", async ({
+    page,
+}) => {
+    const now = Date.parse("2026-11-10T18:12:00Z"),
+        at = (offset: number) => new Date(now + offset * 60000).toISOString();
+    await page.clock.setFixedTime(now);
+    const library = {
+            Id: "library",
+            Name: "Films",
+            Type: "CollectionFolder",
+            CollectionType: "movies",
+        },
+        live = {
+            Id: "live",
+            Name: "Live TV",
+            Type: "UserView",
+            CollectionType: "livetv",
+        };
+    const airing = (
+        Id: string,
+        Name: string,
+        ChannelId: string,
+        start: number,
+        end: number,
+    ) => ({ Id, Name, ChannelId, StartDate: at(start), EndDate: at(end) });
+    await start(page, (url) => {
+        if (url.pathname === "/Users/catalog-viewer")
+            return {
+                body: {
+                    Policy: {
+                        EnableLiveTvAccess: true,
+                        EnableLiveTvManagement: true,
+                    },
+                },
+            };
+        if (url.pathname === "/LiveTv/Info")
+            return { body: { IsEnabled: true, Services: [{ Tuners: [{}] }] } };
+        if (url.pathname === "/UserViews")
+            return { body: { Items: [library, live] } };
+        if (url.pathname === "/Items/live") return { body: live };
+        if (url.pathname === "/Items" && url.searchParams.get("ids") === "live")
+            return { body: { Items: [live] } };
+        if (url.pathname === "/LiveTv/Channels")
+            return {
+                body: {
+                    Items: [
+                        { Id: "a", Name: "Arts" },
+                        { Id: "b", Name: "Broadcast" },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/Programs")
+            return {
+                body: {
+                    Items: [
+                        airing("a1", "Matinee", "a", -12, 90),
+                        airing("b1", "News hour", "b", -12, 48),
+                        {
+                            ...airing("short", "Local report", "b", 8, 18),
+                            TimerId: "timer",
+                            SeasonNumber: 1,
+                            EpisodeNumber: 3,
+                        },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/Recordings")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "growing",
+                            Type: "Recording",
+                            Name: "Evening show",
+                            EpisodeTitle: "Streetlights",
+                            IsInProgress: true,
+                            StartDate: at(-5),
+                            EndDate: at(25),
+                            CompletionPercentage: 0,
+                        },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/Timers")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "ongoing",
+                            Name: "Orchestra",
+                            StartDate: at(-5),
+                            EndDate: at(25),
+                            Status: "InProgress",
+                        },
+                    ],
+                },
+            };
+        if (url.pathname === "/LiveTv/SeriesTimers")
+            return {
+                body: {
+                    Items: [
+                        {
+                            Id: "weekday",
+                            Name: "Headlines",
+                            Days: [
+                                "Monday",
+                                "Tuesday",
+                                "Wednesday",
+                                "Thursday",
+                                "Friday",
+                            ],
+                            Priority: 1,
+                        },
+                    ],
+                },
+            };
+        return {};
+    });
+    await page.locator('[data-focus="libraries:live"]').click();
+    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    const current = page.getByRole("button", { name: /^News hour ·/ }),
+        short = page.getByRole("button", { name: /^Local report ·/ });
+    await page.getByRole("button", { name: "Favorite channels" }).click();
+    await expect(
+        page.getByRole("heading", { name: "No favorite channels yet" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Show all channels" }).click();
+    await page
+        .getByRole("searchbox", { name: "Find a channel" })
+        .fill("no match");
+    await expect(
+        page.getByRole("heading", { name: "No matching channels" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(short).toBeVisible();
+    const first = await current.boundingBox(),
+        second = await short.boundingBox();
+    expect(second!.y).toBeGreaterThan(first!.y);
+    expect(second!.x).toBeGreaterThan(first!.x);
+    expect(first!.width).toBeGreaterThan(second!.width * 5);
+    await short.click();
+    await expect(page.getByRole("dialog")).toContainText("S1 E3");
+    await expect(page.getByRole("dialog")).toContainText("Recording scheduled");
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Back" })
+        .click();
+    await expect(short).toBeFocused();
+    await page.getByRole("button", { name: "Later", exact: true }).click();
+    await expect(short).toHaveCount(0);
+    await page.getByRole("button", { name: "Now", exact: true }).click();
+    await expect(current).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(
+        page.getByRole("button", { name: /^Matinee ·/ }),
+    ).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(current).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(short).toBeFocused();
+    await page.getByRole("button", { name: "List view" }).click();
+    await expect(short).toContainText("Local report");
+    await page.getByRole("button", { name: "Recordings", exact: true }).click();
+    await expect(
+        page.getByRole("button", { name: /Streetlights/ }),
+    ).toContainText("Ends");
+    await expect(
+        page.getByRole("progressbar", { name: "Recording progress" }),
+    ).toHaveAttribute("value", "0");
+    await page.getByRole("button", { name: "Schedules", exact: true }).click();
+    await expect(
+        page.getByRole("heading", { name: "Recording now" }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("heading", { name: "Series rules" }),
+    ).toBeVisible();
+    await expect(page.getByText(/Weekdays.*Priority: High/)).toBeVisible();
 });

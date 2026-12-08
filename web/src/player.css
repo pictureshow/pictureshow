@@ -993,3 +993,90 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
         display: none;
     }
 }
+.track-tabs,
+.subtitle-results {
+    display: flex;
+    gap: 0.5rem;
+}
+.track-tabs button[aria-pressed="true"] {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+}
+.subtitle-search {
+    background: #17191d;
+    color: #fff;
+    border: 1px solid #737780;
+    border-radius: 0.8rem;
+    width: min(36rem, 90vw);
+    max-height: 82dvh;
+    overflow: auto;
+    padding: 1.3rem;
+}
+.subtitle-search::backdrop {
+    background: #000a;
+}
+.subtitle-results {
+    flex-direction: column;
+    max-height: 48dvh;
+    overflow: auto;
+    margin-bottom: 0.8rem;
+}
+.subtitle-results button {
+    text-align: start;
+}
+.subtitle-results small {
+    display: block;
+    opacity: 0.8;
+}
+.viewing-clock {
+    font-size: 0.85rem;
+    color: #ddd;
+    font-variant-numeric: tabular-nums;
+}
+.player-overlay .sleep-curtain {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    background: rgb(0 0 0 / 92%);
+    color: #bbb;
+    border: 0;
+    width: 100%;
+    height: 100%;
+}
+.track-entry {
+    display: inline-flex;
+    align-items: stretch;
+    background: rgba(24, 26, 30, 0.9);
+    border-radius: 2rem;
+}
+.track-entry button {
+    background: transparent;
+}
+.track-entry button:first-child {
+    padding-right: 0.2rem;
+}
+.track-entry button:last-child {
+    padding-left: 0.15rem;
+}
+.quality-reduction {
+    position: absolute;
+    right: 1rem;
+    top: 1rem;
+    max-width: min(28rem, 80%);
+    background: #17191deb;
+    padding: 0.6rem 1rem;
+    border-radius: 0.6rem;
+}
+.playing-logo {
+    display: block;
+    max-width: 8rem;
+    max-height: 2rem;
+    object-fit: contain;
+    margin-bottom: 0.25rem;
+}
+@media (max-height: 480px) {
+    .playing-logo {
+        display: none;
+    }
+}

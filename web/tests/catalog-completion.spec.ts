@@ -232,12 +232,7 @@ test("a later accepted unwatch choice wins while the completion read remains hel
     // The report barrier will schedule a fresh read, so Watched accepts.
     await expect(watched).toHaveAttribute("data-state", "pending");
     await expect(watched).toHaveAttribute("aria-disabled", "false");
-    const watchedBox = await watched.boundingBox();
-    expect(watchedBox).not.toBeNull();
-    await page.mouse.click(
-        watchedBox!.x + watchedBox!.width / 2,
-        watchedBox!.y + watchedBox!.height / 2,
-    );
+    await watched.click();
     await expect(watched).toContainText("already requested");
     releaseOld();
     await expect.poll(() => reads).toBeGreaterThanOrEqual(3);

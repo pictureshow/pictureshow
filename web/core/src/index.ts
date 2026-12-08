@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { decodeCatalog } from "./server-text";
+import {subtitlePolicy,type SubtitleBurnIn} from "./playback-tuning";
 import { audioTrackIndex } from "./audio-track-selection";
 import type { PlaybackHttpOutcome } from "./rc26";
 export type Server = { id: string; name: string; url: string; version: string };
@@ -13,6 +15,12 @@ export type Stream = {
     Index: number;
     Codec?: string;
     DisplayTitle?: string;
+    Title?: string;
+    IsDefault?: boolean;
+    IsForced?: boolean;
+    IsHearingImpaired?: boolean;
+    IsExternalUrl?: boolean;
+    ChannelLayout?: string;
     Language?: string;
     IsExternal?: boolean;
     IsTextSubtitleStream?: boolean;
@@ -57,6 +65,7 @@ export type Item = {
     UserData?: {
         PlaybackPositionTicks?: number;
         PlayedPercentage?: number;
+        LastPlayedDate?: string;
         Played?: boolean;
         IsFavorite?: boolean;
         UnplayedItemCount?: number;
@@ -503,6 +512,7 @@ export function browserProfile(
     probe: Probe,
     bitrate = 200_000_000,
     source?: Source,
+    burnIn:SubtitleBurnIn="Automatic",
 ) {
     const video = Object.entries(videoCodecs)
         .filter(([, v]) => probe(`video/mp4; codecs="${v}"`))
@@ -545,11 +555,10 @@ export function browserProfile(
                   ]
                 : []),
         ],
+        // The web player loads text as WebVTT and asks the server to render image tracks.
         SubtitleProfiles: [
-            { Format: "vtt", Method: "External" },
-            { Format: "srt", Method: "External" },
-            { Format: "ass", Method: "Encode" },
-            { Format: "pgssub", Method: "Encode" },
+            ...["vtt","srt"].map(Format=>({Format,Method:subtitlePolicy(burnIn).textMethods.includes("External")?"External":"Encode"})),
+            { Format:"ass", Method:"Encode" },{ Format:"pgssub", Method:"Encode" }
         ],
     };
 }
@@ -655,7 +664,7 @@ export class Jellyfin {
                 throw new ClientError(
                     r.status === 401
                         ? "EXPIRED"
-                        : r.status === 404
+                        : r.status === 403 ? "FORBIDDEN" : r.status === 404
                           ? "NOT_FOUND"
                           : "SERVER",
                     r.status === 401
@@ -781,7 +790,7 @@ export class Jellyfin {
                 (path.includes("?") ? "&" : "?") +
                 "userId=" +
                 encode(this.account!.user.Id),
-        );
+        ).then(decodeCatalog);
     }
     async detail(id: string) {
         const d = await this.catalog<Item>("Items/" + encode(id));
@@ -832,6 +841,7 @@ export class Jellyfin {
         forceHls = false,
         bitrateMbps: number | null = null,
         mediaSourceId?: string,
+        burnIn:SubtitleBurnIn="Automatic",
     ): Promise<Decision> {
         audio = audio != null && audio >= 0 ? audio : undefined;
         const bitrate = [4, 10, 20, 40, 80, 120].includes(bitrateMbps ?? 0)
@@ -854,7 +864,7 @@ export class Jellyfin {
             );
             return (
                 !!stream &&
-                (stream.DeliveryMethod?.toLowerCase() === "encode" ||
+                (burnIn==="Always" || stream.DeliveryMethod?.toLowerCase() === "encode" ||
                     !["srt", "subrip", "vtt", "webvtt"].includes(
                         stream.Codec?.toLowerCase() ?? "",
                     ))
@@ -882,7 +892,7 @@ export class Jellyfin {
             AllowVideoStreamCopy: true,
             AllowAudioStreamCopy: true,
             DeviceProfile: {
-                ...browserProfile(probe, bitrate, metadata),
+                ...browserProfile(probe, bitrate, metadata,burnIn),
                 DirectPlayProfiles: direct
                     ? [
                           {
@@ -961,6 +971,7 @@ export class Jellyfin {
                     forceHls,
                     bitrateMbps,
                     source.Id,
+                    burnIn,
                 );
         }
         if (audio != null && (source.DefaultAudioStreamIndex ?? 0) < 0) {

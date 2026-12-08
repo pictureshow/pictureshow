@@ -1,5 +1,18 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { homeVectorOperations } from "./home-vector-adapter";
+import { runDvrVector } from "./live-dvr-vectors";
+import { livePresentationVectors } from "./live-presentation-vectors";
+import { livePosition } from "./live-player";
+import {
+    guidePrograms,
+    sortedChannels,
+    onAir,
+    guidePreview,
+    programQuery,
+    refreshDue,
+    acceptGuidePage,
+    guideActionAllowed,
+} from "./live-guide";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
@@ -53,7 +66,11 @@ import * as playbackInformation from "./playback-information";
 import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
 import { controlProjection, controlSuites, runControlCase } from "./control";
+import { playerSuites, playerOperations, tuningOperations, playerVector } from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
+import { browseSliceVectors } from "./browse-slice-vectors.test-support";
+import {discoveryRequest,photoRequest} from "./discovery";
+import * as family from "./detail-family";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 const spec =
@@ -75,10 +92,6 @@ const pendingPortSuites = new Set([
     "detail-facts",
     // CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and dated Play labels on the Detail family (Android leg 199 Part L): web port owed.
     "detail-family",
-    // PLAY-08 uniform track labels and subtitle ordering (Android leg 199 Part F2), PLAY-32 audio ordering (leg 203): web port owed.
-    "track-lists",
-    // PLAY-34 sleep timer and PLAY-35 dialogue boost (Android leg 203 Part P): web port owed.
-    "player-finish",
     // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
     "personal-discovery",
     // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
@@ -98,9 +111,6 @@ const pendingPortSuites = new Set([
     // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
     "playback-engine",
     "playback-start",
-    "playback-settings",
-    "player-quality",
-    "quality-auto-floor",
     "playback-info-reasons",
     "settings-presentation",
     "playback-settings-layout",
@@ -166,31 +176,13 @@ const pendingPortSuites = new Set([
     "sync-tv-structure-discovery",
     "sync-group-social-summary-and-picker-role",
 
-    "live-guide",
     "live-dvr",
-    "live-source",
     "live-presentation",
     "player-overlay-layout",
     // Native player paint/geometry and clearance adapter remain owed.
     "touch-player-director-clearance-paint-edges",
     // Native seek/orientation ink and TV overflow paint remain owed UI adapters.
     "player-control-affordances",
-    // SUB-DL-01..04 remote subtitle search and stream adoption (Android leg 163): web port owed.
-    "subtitle-download",
-    // PLAY-11 subtitle timing wording and steps (core SubtitleTiming): web's player-subtitles.ts port of the runner owed.
-    "subtitle-timing",
-]);
-// PLAY player chrome (Android leg 188 Part B): web port owed.
-const pendingPortOperations = new Set([
-    // PLAY-31 track carry (Android leg 203 Part P): web port owed.
-    "track-carry",
-    "track-carry-source",
-    "held-seek-step",
-    "held-seek-repeat",
-    "next-episode-countdown-progress",
-    "next-episode-will-auto-advance",
-    "tv-player-back",
-    "tv-player-back-gate",
 ]);
 // Desktop slice 1 added these shared application policies. Their web adapters/UI
 // are still owed; list exact case IDs rather than accepting unknown operations.
@@ -198,34 +190,17 @@ const pendingPortOperations = new Set([
 // Android leg 160 catalog reads (CAT-30..32, PHOTO-01, SAVER-01): web client port owed.
 // Exact case ID -> HTTP action, so a changed vector cannot hide behind a todo.
 const pendingReferenceHttpCases = new Map([
-    ["catalog-local-trailers", "catalog.localTrailers"],
-    ["catalog-special-features", "catalog.specialFeatures"],
-    ["catalog-similar", "catalog.similar"],
     ["catalog-screensaver-items", "catalog.screensaverItems"],
     ["catalog-parental-ratings", "catalog.parentalRatings"],
-    ["catalog-photos", "catalog.photos"],
     // BROWSE-05 letter rail sort-name read (desktop leg 172): web client port owed.
-    ["catalog-sort-names-letter-rail", "catalog.sortNames"],
     // MUS-01 music search groups (Android and Apple): web search port owed.
-    ["search-albums", "search"],
-    ["search-artists", "search"],
-    ["search-songs", "search"],
-    ["search-playlists", "search"],
 ]);
 const pendingApplicationCases = new Map([
-    // PLAY-08: subtitle labels use source codec and roles before assigning a number.
-    ["track-label-server-display-title-ignored", "track-labels"],
-    ["track-label-handler-fallback-uses-format-or-subtitle-roles", "track-labels"],
     // PLAY-17 finished line wording (Android leg android-live-rules): web shows the line; its core rule is owed.
     ["detail-finished-line-title", "detail-finished-line"],
     ["detail-finished-line-trimmed", "detail-finished-line"],
     ["detail-finished-line-blank", "detail-finished-line"],
     ["detail-finished-line-missing", "detail-finished-line"],
-    ["detail-primary-next", "detail-play-item"],
-    ["detail-primary-unplayed", "detail-play-item"],
-    ["detail-primary-all-played", "detail-play-item"],
-    ["detail-primary-empty", "detail-play-item"],
-    ["detail-primary-container", "detail-play-item"],
     ["catalog-announcement-episode", "catalog-announcement"],
     ["catalog-announcement-season-count", "catalog-announcement"],
     ["catalog-announcement-empty", "catalog-announcement"],
@@ -245,11 +220,6 @@ const pendingApplicationCases = new Map([
     ["placeholder-kind-boxset", "catalog-placeholder-kind"],
     ["placeholder-kind-title", "catalog-placeholder-kind"],
     // PLAY-03 last focused action on D-pad re-show (Android TV review T-3): web TV-mode port owed.
-    ["controls-last-action-soon", "controls-restore-last-action"],
-    ["controls-last-action-at-window", "controls-restore-last-action"],
-    ["controls-last-action-too-late", "controls-restore-last-action"],
-    ["controls-last-action-never-hidden", "controls-restore-last-action"],
-    ["controls-last-action-clock-backwards", "controls-restore-last-action"],
     // TOUCH-11 Back and TOUCH-15 picture-in-picture (Android phone leg 162): web touch port owed.
     ["touch-back-sheet-first", "touch-player-back"],
     ["touch-back-menu-next", "touch-player-back"],
@@ -284,11 +254,6 @@ const pendingApplicationCases = new Map([
   ["quick-connect-approval-token-refused", "quick-connect-approval-result"],
   ["quick-connect-approval-server-error", "quick-connect-approval-result"],
   ["quick-connect-approval-unreadable-body", "quick-connect-approval-result"],
-    // PLAY-08 empty track menus (Android TV review T-10): web port owed.
-    ["track-menu-empty-no-subtitles", "track-menu-empty"],
-    ["track-menu-empty-no-audio", "track-menu-empty"],
-    ["track-menu-empty-subtitles-present", "track-menu-empty"],
-    ["track-menu-empty-audio-present", "track-menu-empty"],
     // Detail media badges and the series Play label (Android TV review T-11/T-13): web port owed.
     ["media-badges-uhd-hdr10-51", "media-badges"],
     ["media-badges-sdr-stereo-empty", "media-badges"],
@@ -392,6 +357,8 @@ const homeBrowse: Record<string, (i: any) => unknown> = {
     "collection-play-scope": (i) =>
         browse.collectionPlayScope(i.type, i.collectionType),
     "queue-limit": () => browse.QUEUE_LIMIT,
+    "missing-item-label": i=>family.missingLabel(i.item,i.today),
+    "detail-play-item":i=>family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null,
 };
 const files = readdirSync(spec + "/vectors", { recursive: true })
     .filter((p) => String(p).endsWith(".json"))
@@ -413,8 +380,11 @@ for (const file of files) {
             "home-browse",
             "playback-formats",
             "catalog-return",
+            "live-guide",
+            "live-source",
             ...controlSuites,
             ...pendingPortSuites,
+            ...playerSuites, "playback-settings",
             "sync-stay",
         ].includes(suite.suite) ||
         !Array.isArray(suite.cases)
@@ -434,11 +404,154 @@ for (const file of files) {
         });
         continue;
     }
+    if (suite.suite==="playback-settings") {
+        describe("shared "+file,()=>{
+            for(const c of suite.cases) {
+                if(tuningOperations.includes(c.operation)) it(c.id,()=>expect(playerVector(suite.suite,c.operation,c.input)).toEqual(c.expected));
+                else it.todo(c.id+" (web settings port owed)");
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "live-source") {
+        describe(suite.suite, () => {
+            for (const c of suite.cases)
+                it(c.id, () =>
+                    expect(
+                        livePosition(
+                            c.window,
+                            c.positionMs,
+                            c.pausedAbsoluteMs,
+                        ),
+                    ).toEqual(c.expected),
+                );
+        });
+        continue;
+    }
+    if (suite.suite === "live-guide") {
+        describe(suite.suite, () => {
+            for (const c of suite.cases)
+                it(c.id, () => {
+                    const i = c.input;
+                    const guide = () =>
+                        guidePrograms(i.programs, i.channels, i.start, i.end);
+                    let value;
+                    switch (c.operation) {
+                        case "guide":
+                            value = guide().map((p) => p.Id);
+                            break;
+                        case "guide-metadata":
+                            value = guide().map((p) => ({
+                                id: p.Id,
+                                name: p.Name,
+                                start: p.StartDate,
+                                end: p.EndDate,
+                            }));
+                            break;
+                        case "program-query":
+                            value = {
+                                query: {
+                                    path: "/LiveTv/Programs",
+                                    ...programQuery(
+                                        "viewer",
+                                        i.channels,
+                                        i.start,
+                                        i.end,
+                                        i.startIndex,
+                                        i.limit,
+                                    ),
+                                },
+                                overview: guidePrograms(
+                                    [
+                                        {
+                                            Id: "preview",
+                                            Name: "Guide",
+                                            ChannelId: i.channels[0],
+                                            StartDate: i.start,
+                                            EndDate: i.end,
+                                            Overview: i.overview,
+                                        },
+                                    ],
+                                    i.channels,
+                                    i.start,
+                                    i.end,
+                                )[0]?.Overview,
+                            };
+                            break;
+                        case "sort":
+                            value = sortedChannels(i.channels).map((c) => c.Id);
+                            break;
+                        case "tune":
+                            value = onAir(i.program, i.now);
+                            break;
+                        case "preview-line":
+                            value = guidePreview(i.program, i.channel, i.now);
+                            break;
+                        case "quiet-refresh":
+                            value = refreshDue(i, i.now);
+                            break;
+                        case "cache": {
+                            const accepted =
+                                i.account === i.responseAccount &&
+                                i.generation === i.responseGeneration;
+                            const items = acceptGuidePage(
+                                i.account,
+                                i.generation,
+                                i.responseAccount,
+                                i.responseGeneration,
+                                i.channels,
+                                [],
+                                i.programs,
+                            );
+                            value = {
+                                ids: items.map((p) => p.Id),
+                                actionAllowed: guideActionAllowed(
+                                    {
+                                        ...i,
+                                        fetchedAt: accepted
+                                            ? i.fetchedAt
+                                            : null,
+                                    },
+                                    i.channels,
+                                    i.candidate,
+                                    i.now,
+                                ),
+                            };
+                            break;
+                        }
+                        default:
+                            throw new Error(
+                                "Unknown live guide operation: " + c.operation,
+                            );
+                    }
+                    expect(value).toEqual(c.expected);
+                });
+        });
+        continue;
+    }
+    if (suite.suite === "live-dvr") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) it(c.id, async () => expect(await runDvrVector(c)).toEqual(c.expected));
+        });
+        continue;
+    }
+    if (suite.suite === "live-presentation") {
+        describe(suite.suite, () => {
+            for (const c of suite.cases) {
+                const run = livePresentationVectors[c.operation];
+                if (run)
+                    it(c.id, () => expect(run(c.input)).toEqual(c.expected));
+                else it.todo(c.id);
+            }
+        });
+        continue;
+    }
     if (pendingPortSuites.has(suite.suite)) {
         describe("owed " + file, () => {
             for (const c of suite.cases) {
-                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) && homeVectorOperations[c.operation];
-                if (homePort) it(c.id, () => expect(homePort(c.input)).toEqual(c.expected));
+                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) ? homeVectorOperations[c.operation] : undefined;
+                const execute = browseSliceVectors[suite.suite]?.[c.operation] ?? homePort;
+                if(execute) it(c.id,()=>expect(execute(c.input)).toEqual(c.expected));
                 else it.todo(c.id);
             }
         });
@@ -501,13 +614,6 @@ for (const file of files) {
         for (const c of runnable) {
             if (
                 suite.suite === "application" &&
-                pendingPortOperations.has(c.operation)
-            ) {
-                it.todo(c.id);
-                continue;
-            }
-            if (
-                suite.suite === "application" &&
                 pendingApplicationCases.has(c.id)
             ) {
                 if (pendingApplicationCases.get(c.id) !== c.operation)
@@ -530,6 +636,10 @@ for (const file of files) {
                 const i = c.input,
                     ctx = suite.context;
                 let value: unknown;
+                if(playerSuites.includes(suite.suite) || suite.suite==="application" && playerOperations.includes(c.operation)){
+                    expect(playerVector(suite.suite,c.operation,i)).toEqual(c.expected);
+                    return;
+                }
                 if (suite.suite === "catalog-return") {
                     if (c.operation === "refresh") expect(catalogReturn.catalogReturnRefresh(i.page)).toEqual(c.expected);
                     else if (c.operation === "progress") expect(catalogReturn.playbackReturnData(i.previous, i.positionTicks, i.ended)).toEqual(c.expected);
@@ -555,6 +665,7 @@ for (const file of files) {
                     return;
                 }
                 switch (c.operation) {
+                    case "detail-play-item":value=family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null;break;
                     case "audio-track-index":
                         value = audioTrackIndex(
                             i.streams,
@@ -1302,6 +1413,17 @@ for (const file of files) {
                                 case "catalog.latest":
                                     await client.latest(i.parentId);
                                     break;
+                                case "catalog.localTrailers":
+                                case "catalog.specialFeatures":
+                                case "catalog.similar": {
+                                    const kind = i.action==="catalog.similar"?"similar":i.action==="catalog.specialFeatures"?"extras":"trailers";
+                                    const r=discoveryRequest(kind,i.itemId);await client.request(r.path,r.query);break;
+                                }
+                                case "catalog.photos": {
+                                    const r=photoRequest(i.parentId,i.sortBy,i.descending);await client.request(r.path,r.query);break;
+                                }
+                                case "catalog.sortNames":
+                                    await client.request("Items",browse.sortNamesParameters(i.parentId,i.includeItemTypes,i.recursive,i.sortBy,i.descending,i.filters));break;
                                 case "catalog.items":
                                     await client.items(i);
                                     break;

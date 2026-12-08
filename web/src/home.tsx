@@ -122,8 +122,6 @@ export function Home({
     label = client.server.name,
     navigate,
     onError,
-    onSearch,
-    onSettings,
     onSwitchUser,
     onSignOut,
 }: {
@@ -131,8 +129,6 @@ export function Home({
     label?: string;
     navigate: (route: CatalogDestination) => void;
     onError: (err: unknown) => void;
-    onSearch?: () => void;
-    onSettings?: () => void;
     onSwitchUser?: () => void;
     onSignOut?: () => void;
 }) {
@@ -188,31 +184,6 @@ export function Home({
         data?.rows[0]?.items[0];
     return (
         <div ref={ref} className="catalog-page home-page">
-            <div className="catalog-home-heading">
-                <div>
-                    <p className="catalog-eyebrow catalog-home-account">
-                        {[client.account!.user.Name, label]
-                            .filter(Boolean)
-                            .join(" · ")}
-                    </p>
-                    <h1>Home</h1>
-                </div>
-                <nav aria-label="Home actions">
-                    <button
-                        data-focus="home-search"
-                        onClick={
-                            onSearch ?? (() => navigate({ kind: "search" }))
-                        }
-                    >
-                        Search
-                    </button>
-                    {onSettings && (
-                        <button data-focus="home-settings" onClick={onSettings}>
-                            Settings
-                        </button>
-                    )}
-                </nav>
-            </div>
             <HomeHero client={client} item={hero} />
             {!data?.rows.length && busy && (
                 <p role="status">Loading your library…</p>
@@ -248,7 +219,11 @@ export function Home({
                                     // Place each shelf at the same reading position as the first. Clamp to its measured height.
                                     if (hero && row.key !== data.rows[0].key) {
                                         const top = Math.min(
-                                            hero.clientHeight + 16,
+                                            hero.clientHeight -
+                                                Math.min(
+                                                    112,
+                                                    hero.clientHeight * 0.23,
+                                                ),
                                             Math.max(
                                                 0,
                                                 innerHeight -

@@ -1,3 +1,4 @@
+import { searchRequest } from "./catalog-search";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import {
     authorization,
@@ -1029,28 +1030,9 @@ export class ParityCatalogClient {
         );
     }
     search(kind: string, query: string) {
-        const searchTerm = query.trim().slice(0, 200);
-        if (searchTerm.length < 2) return Promise.resolve({ Items: [] });
-        return kind === "PEOPLE"
-            ? this.request("Persons", { searchTerm, limit: 24 })
-            : this.request("Items", {
-                  searchTerm,
-                  limit: 24,
-                  recursive: true,
-                  includeItemTypes: (
-                      {
-                          MOVIES: "Movie",
-                          SHOWS: "Series",
-                          EPISODES: "Episode",
-                          COLLECTIONS: "BoxSet",
-                      } as Record<string, string>
-                  )[kind],
-                  enableTotalRecordCount: true,
-                  fields:
-                      kind === "COLLECTIONS"
-                          ? `${SEARCH_FIELDS},Settings`
-                          : SEARCH_FIELDS,
-              });
+        const request=searchRequest(kind,query);
+        if(request.query.searchTerm.length<2)return Promise.resolve({Items:[]});
+        return this.request(request.path,request.query);
     }
     personItems(personId: string, startIndex = 0, limit = 60) {
         return this.request("Items", {

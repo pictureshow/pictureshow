@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { languageKey, trackRoles } from "../core/src/track-language";
 import type { Stream } from "@pictureshow/core";
 
 /**
@@ -152,56 +153,122 @@ function format(s: LabelStream): string {
                 return s.Codec?.toUpperCase() ?? "Unknown format";
         }
     })();
-    if (s.Type !== "Audio" || s.Channels == null) return codec;
-    const layout =
-        { 1: "mono", 2: "stereo", 6: "5.1", 8: "7.1" }[s.Channels] ??
-        `${s.Channels} channels`;
-    return `${codec} ${layout}`;
+    if (!s.Codec?.trim()) return "";
+    const layout = audioLayout(s);
+    return layout ? codec + " " + layout : codec;
+}
+function audioLayout(s: Stream) {
+    if (s.Type !== "Audio") return "";
+    const layout = s.ChannelLayout?.trim().toLowerCase() ?? "";
+    if (["mono", "1.0"].includes(layout)) return "mono";
+    if (["stereo", "2.0"].includes(layout)) return "stereo";
+    if (layout === "downmix") return "stereo downmix";
+    if (
+        /^(?:quad(?:\(side\))?|hexagonal|octagonal|cube|hexadecagonal|binaural)$/.test(
+            layout,
+        )
+    )
+        return layout;
+    if (/^[1-9]\d*\.\d+(?:\([^()]+\))?$/.test(layout))
+        return layout.split("(")[0];
+    return s.Channels == null
+        ? ""
+        : ({ 1: "mono", 2: "stereo", 6: "5.1", 8: "7.1" }[s.Channels] ??
+              s.Channels + " channels");
+}
+const formatNoise =
+    /\b(?:dolby\s+(?:digital(?:\s+plus)?|atmos|truehd)|dts-hd(?:\s*ma)?|e-?ac-?3|ac-?3|ddp|dd\+?|dts|truehd|aac|flac|opus|mp[23]|l?pcm|vorbis|alac|subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|mono|stereo|surround|[1257]\.[01]|[1-8]ch|audio|subtitles?|track)\b/gi;
+function redundant(title: string, words: string[]) {
+    let rest = title;
+    for (const word of words.filter(Boolean)) {
+        const escaped = word.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+        rest = rest.replace(
+            new RegExp(
+                "(?<![\\p{L}\\p{N}])(?<!\\bnon\\p{Pd})" +
+                    escaped +
+                    "(?![\\p{L}\\p{N}])",
+                "giu",
+            ),
+            " ",
+        );
+    }
+    return !rest
+        .replace(formatNoise, " ")
+        .replace(/[\s\-·•()\[\]{}/,:|+]+/g, "");
 }
 
 export function playerTrackLabel(
     s: LabelStream,
     trackNumber?: number,
     showDefault = true,
-): string {
-    const parts: string[] = [];
-    const fmt = format(s);
-    const language = trackLanguage(s.Language);
+) {
+    const parts: string[] = [],
+        language = trackLanguage(s.Language),
+        fmt = format(s);
     const title =
         s.Title?.trim() && !isMuxerHandlerName(s.Title) ? s.Title : undefined;
-    const name =
-        language && title && trackMetadataNames(title, language)
-            ? title
-            : (language ?? title);
-    if (name) {
-        parts.push(name);
-        const titleCarriesFormat =
-            !!title &&
-            title.toLowerCase() !== name.toLowerCase() &&
-            title.toLowerCase() !== fmt.toLowerCase() &&
-            trackMetadataNames(title, fmt);
-        if (!trackMetadataNames(name, fmt) && !titleCarriesFormat)
-            parts.push(fmt);
-    } else parts.push(fmt);
-    // Keep descriptive titles (audio description, commentary) beside a language.
-    if (
-        language &&
+    const { forced, sdh, external } = trackRoles(s);
+    const badges: [string, boolean][] = [
+        ["Default", !!s.IsDefault],
+        ["Forced", forced],
+        ["SDH", sdh],
+        ["External", external],
+    ];
+    const descriptive =
         title &&
-        title.toLowerCase() !== name?.toLowerCase() &&
-        title.toLowerCase() !== fmt.toLowerCase()
-    )
-        parts.push(title);
-    if (!language && trackNumber !== undefined)
-        parts.push(`Track ${trackNumber}`);
-    const badge = (word: string, enabled: boolean | undefined) => {
-        if (enabled && !(title && trackMetadataNames(title, word)))
+        (!language ||
+            !redundant(title, [
+                language,
+                s.Language ?? "",
+                fmt,
+                ...badges.filter((b) => b[1]).map((b) => b[0]),
+            ]))
+            ? title
+            : undefined;
+    if (language) parts.push(language);
+    else if (title) parts.push(title);
+    if (fmt && (language || !title || !trackMetadataNames(title, fmt)))
+        parts.push(fmt);
+    if (language && descriptive) parts.push(descriptive);
+    if (s.Type !== "Subtitle") {
+        if (!fmt)
+            parts.push(
+                ["Unknown format", audioLayout(s)].filter(Boolean).join(" "),
+            );
+        if (!language && trackNumber != null)
+            parts.push("Track " + trackNumber);
+    }
+    for (const [word, on] of badges)
+        if (
+            on &&
+            (word !== "Default" || showDefault) &&
+            !(descriptive && trackMetadataNames(descriptive, word))
+        )
             parts.push(word);
+    return (
+        parts.join(" · ") ||
+        (trackNumber != null ? "Track " + trackNumber : "Unknown format")
+    );
+}
+
+export function orderedTracks(
+    streams: Stream[],
+    preferredLanguages: string[] = [],
+) {
+    const preferred = preferredLanguages.map(languageKey).filter(Boolean);
+    const priority = (s: Stream) => {
+        const key = languageKey(s.Language);
+        const idx = key ? preferred.indexOf(key) : -1;
+        return idx >= 0 ? idx : preferred.length + (key ? 0 : 1);
     };
-    badge("Default", showDefault && s.IsDefault);
-    badge("Forced", s.IsForced);
-    badge("SDH", s.IsHearingImpaired);
-    badge("External", s.IsExternal || s.IsExternalUrl);
-    return parts.join(" · ");
+    return [...streams].sort(
+        (a, b) =>
+            priority(a) - priority(b) ||
+            (trackLanguage(a.Language) ?? "").localeCompare(
+                trackLanguage(b.Language) ?? "",
+                "en",
+            ),
+    );
 }
 
 export function playerTrackLabels(streams: Stream[]): string[] {
@@ -220,3 +287,10 @@ export function playerTrackLabels(streams: Stream[]): string[] {
     }
     return labels;
 }
+
+export const emptyTrackMessage = (type: string, total: number) =>
+    total
+        ? null
+        : type === "Audio"
+          ? "This video has no audio tracks."
+          : "This video has no subtitles.";

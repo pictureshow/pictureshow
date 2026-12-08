@@ -89,7 +89,12 @@ test("player overlay, panel Back priority, audio choices and one viewing across 
     await expect(
         page.getByRole("button", { name: "Play", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    const subtitlesButton = page.getByRole("button", {
+        name: "Subtitles",
+        exact: true,
+    });
+    await subtitlesButton.focus();
+    await subtitlesButton.click();
     await expect(
         page.getByRole("dialog", { name: "Subtitles", exact: true }),
     ).toBeVisible();
@@ -106,7 +111,7 @@ test("player overlay, panel Back priority, audio choices and one viewing across 
     ).toBeHidden();
     await page.keyboard.press("Enter");
     await expect(
-        page.getByRole("button", { name: "Play", exact: true }),
+        page.getByRole("button", { name: "Subtitles", exact: true }),
     ).toBeFocused();
     expect(
         f.reports.filter((r) => r.path === "/Sessions/Playing"),
@@ -539,6 +544,8 @@ test("credits countdown advances once and suspends while a panel is open", async
     await page.waitForTimeout(12000);
     expect(f.completed()).toBe(0);
     await page.getByRole("button", { name: "Done", exact: true }).click();
+    if (await page.locator("video").evaluate((v: HTMLVideoElement) => v.paused))
+        await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(f.completed, { timeout: 14000 }).toBe(1);
     await expect(
         page.getByRole("heading", { name: "The Next Morning", exact: true }),
@@ -1740,7 +1747,10 @@ test("rc28 automatic captions retain the server text default with source binding
     expect(start).not.toHaveProperty("SubtitleStreamIndex");
     await page.getByRole("button", { name: "Subtitles", exact: true }).click();
     await expect(
-        page.getByRole("radio", { name: /English captions · SRT/ }),
+        page.getByRole("radio", {
+            name: "English · SRT · English captions",
+            exact: true,
+        }),
     ).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Stop and go back" }).click();

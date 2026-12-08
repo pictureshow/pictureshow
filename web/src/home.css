@@ -1,25 +1,21 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+.app-content:has(.home-page) .topline:not(:has(button)) {
+    display: none;
+}
 .home-page {
-    --home-inset: clamp(1rem, 3vw, 3.5rem);
-}
-.home-page .catalog-home-heading {
-    margin: 0 0 0.5rem;
-    gap: 1rem;
-}
-.home-page .catalog-home-heading h1 {
-    font-size: clamp(1.2rem, 2vw, 1.8rem);
-    margin: 0;
+    --home-inset: clamp(1.3rem, 2.5vw, 3rem);
+    padding: 0 0 2rem;
 }
 .home-hero {
     position: relative;
     isolation: isolate;
     display: flex;
-    align-items: end;
-    padding: var(--home-inset);
+    align-items: flex-start;
+    box-sizing: border-box;
+    height: clamp(320px, 47vh, 560px);
+    padding: clamp(1.5rem, 4vh, 3rem) var(--home-inset) 7rem;
     overflow: hidden;
-    min-height: clamp(205px, 31vh, 400px);
     background: #13151c;
-    border-radius: 0.65rem;
 }
 .home-backdrop,
 .home-backdrop > *,
@@ -37,20 +33,31 @@
 .home-hero::after {
     content: "";
     background:
+        radial-gradient(
+            ellipse 340px 180px at 100% 0%,
+            rgba(9, 10, 14, 0.68),
+            transparent 72%
+        ),
         linear-gradient(
             90deg,
-            rgba(9, 10, 14, 0.96),
-            rgba(9, 10, 14, 0.67) 55%,
-            rgba(9, 10, 14, 0.13)
+            rgba(9, 10, 14, 0.76),
+            rgba(9, 10, 14, 0.34) 38%,
+            rgba(9, 10, 14, 0.04) 72%
         ),
-        linear-gradient(0deg, rgba(9, 10, 14, 0.8), transparent 70%);
+        linear-gradient(
+            0deg,
+            var(--color-app-window) 0%,
+            color-mix(in srgb, var(--color-app-window) 48%, transparent) 18%,
+            transparent 58%
+        );
     z-index: 0;
     pointer-events: none;
 }
 .home-hero-copy {
     position: relative;
     z-index: 1;
-    max-width: min(47rem, 77%);
+    max-width: min(48rem, 68%);
+    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.65);
 }
 .home-title,
 .home-series,
@@ -60,64 +67,151 @@
     -webkit-box-orient: vertical;
 }
 .home-title {
-    font-size: clamp(1.8rem, 3.4vw, 4.25rem);
+    font-size: clamp(2.25rem, 4.5vw, 4.75rem);
+    font-weight: 650;
     line-height: 1.04;
     letter-spacing: -0.028em;
-    margin: 0.15em 0;
+    margin: 0;
     -webkit-line-clamp: 2;
 }
-.home-series,
-.home-logo {
-    max-height: clamp(1.7rem, 4vh, 3rem);
+.home-series {
+    font-size: clamp(1.1rem, 1.8vw, 1.75rem);
+    margin-bottom: 0.35rem;
     -webkit-line-clamp: 1;
+}
+.home-logo {
+    display: flex;
+    align-items: center;
+    height: clamp(4rem, 8vw, 7rem);
+    max-width: min(480px, 65vw);
+    margin-bottom: 0.65rem;
 }
 .home-logo:has(.catalog-placeholder) {
     display: none;
 }
 .home-logo img {
-    height: clamp(1.7rem, 4vh, 3rem);
-    max-width: min(380px, 70vw);
+    width: auto;
+    max-width: 100%;
+    height: 100%;
     object-fit: contain;
     object-position: left center;
+    filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.55));
 }
 .home-facts,
 .home-summary {
-    font-size: clamp(0.9rem, 1.15vw, 1.3rem);
+    font-size: clamp(0.9rem, 1.15vw, 1.2rem);
     line-height: 1.4;
-    margin: 0.5em 0 0;
+}
+.home-facts {
+    margin: 0.55rem 0 0;
+    font-weight: 550;
 }
 .home-summary {
+    max-width: 44rem;
+    margin: 0.55rem 0 0;
+    color: #f0f0f3;
     -webkit-line-clamp: 2;
 }
 .home-clock {
     position: absolute;
     right: var(--home-inset);
-    top: 1rem;
+    top: clamp(1.5rem, 4vh, 3rem);
     z-index: 1;
+    font-size: clamp(1rem, 1.5vw, 1.4rem);
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 5px #000;
+    text-shadow: 0 1px 8px #000;
 }
-.catalog-shelf .home-row-link {
+.home-page .catalog-shelf {
+    position: relative;
+    z-index: 3;
+    margin: 0 0 1.5rem;
+    padding: 0 var(--home-inset);
+}
+.home-page .home-hero + .catalog-shelf {
+    margin-top: calc(-1 * clamp(4.5rem, 11vh, 7rem));
+}
+.home-page .catalog-shelf h2 {
+    margin: 0 0 8px;
+    font-size: clamp(1.25rem, 1.8vw, 1.65rem);
+    font-weight: 500;
+    line-height: 1.25;
+}
+.home-page .catalog-shelf .home-row-link {
     appearance: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
     background: transparent;
     color: inherit;
-    font-size: inherit;
-    font-weight: inherit;
-    border: 0;
-    padding: 0.2rem 0.25rem;
-    margin-left: -0.25rem;
-    min-height: 40px;
+    line-height: inherit;
 }
-.catalog-shelf .home-row-link span {
+.home-page .home-row-link span {
     margin-left: 0.2em;
     color: var(--color-app-muted);
+}
+.home-page .catalog-cards {
+    gap: 16px;
+    margin: 0 -4px;
+    padding: 4px 4px 16px;
+    scroll-padding: 4px;
+}
+.home-page .catalog-card {
+    min-height: 0;
+    padding: 0;
+    gap: 6px;
+    border: 0;
+    border-radius: 4px;
+}
+.home-page .catalog-card:hover {
+    background: transparent;
+}
+.home-page .catalog-art {
+    border-radius: 4px;
+}
+.home-page .catalog-card-title {
+    font-weight: 500;
+}
+.home-page .catalog-resume-shelf .catalog-cards > li {
+    flex-basis: clamp(220px, 20.5vw, 340px);
+}
+.home-page .catalog-resume-shelf .catalog-art {
+    aspect-ratio: 16/9;
+}
+.home-page .catalog-resume-shelf .catalog-card-state {
+    display: none;
 }
 .catalog-card .home-frame:not([hidden]) {
     position: absolute;
     inset: 0;
+    z-index: 1;
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+.home-page .catalog-art > progress {
+    z-index: 2;
+    left: 4px;
+    bottom: 4px;
+    width: calc(100% - 8px);
+    height: 4px;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    border-radius: 2px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.6);
+    accent-color: #b8c4ff;
+}
+.home-page .catalog-art > progress::-webkit-progress-bar {
+    background: rgba(0, 0, 0, 0.6);
+}
+.home-page .catalog-art > progress::-webkit-progress-value {
+    background: #b8c4ff;
+}
+.home-page .catalog-art > progress::-moz-progress-bar {
+    background: #b8c4ff;
 }
 .catalog-card .catalog-card-title {
     white-space: nowrap;
@@ -139,46 +233,93 @@ html[data-input="keyboard"]
     outline-offset: 2px;
 }
 .home-page .catalog-account-actions {
+    margin-inline: var(--home-inset);
     padding-bottom: 1rem;
 }
-@media (min-width: 1000px) and (min-height: 560px) {
-    html[data-input="keyboard"] .home-page .home-hero {
+.home-page > :is(.catalog-empty, .catalog-error, [role="status"]) {
+    margin-inline: var(--home-inset);
+}
+@media (min-width: 1000px) and (min-height: 481px) {
+    .home-page .home-hero {
         position: sticky;
         top: 0;
         z-index: 2;
-        min-height: 0;
-        height: clamp(180px, 30vh, 360px);
+        overflow: visible;
+    }
+    .home-page .home-backdrop,
+    .home-page .home-hero::after {
+        height: 80vh;
     }
     .home-page .catalog-shelf {
-        scroll-margin-top: calc(30vh + 1rem);
+        scroll-margin-top: calc(47vh - 5rem);
+    }
+}
+@media (min-width: 1500px) {
+    .home-page .catalog-card-title {
+        font-size: 1.25rem;
+    }
+    .home-page .catalog-muted {
+        font-size: 1rem;
     }
 }
 @media (max-width: 599px) {
+    .home-page {
+        --home-inset: 20px;
+    }
     .home-hero {
-        min-height: 180px;
-        padding: 1rem;
-        margin-top: 0.75rem;
+        height: 340px;
+        padding: 96px var(--home-inset) 76px;
+    }
+    .home-hero::after {
+        background:
+            linear-gradient(
+                180deg,
+                rgba(9, 10, 14, 0.78) 0%,
+                rgba(9, 10, 14, 0.5) 52%,
+                transparent 82%
+            ),
+            linear-gradient(
+                0deg,
+                var(--color-app-window) 0%,
+                color-mix(in srgb, var(--color-app-window) 35%, transparent) 22%,
+                transparent 65%
+            );
     }
     .home-hero-copy {
         max-width: 100%;
+    }
+    .home-logo {
+        height: 64px;
+        max-width: calc(100vw - 40px);
     }
     .home-clock {
         display: none;
     }
     .home-title {
-        font-size: 1.65rem;
+        font-size: 2rem;
     }
     .home-facts {
         font-size: 0.82rem;
     }
-    .home-page .catalog-home-heading nav {
-        display: none;
+    .home-summary {
+        font-size: 0.9rem;
+    }
+    .home-page .home-hero + .catalog-shelf {
+        margin-top: -64px;
+    }
+    .home-page .catalog-shelf {
+        margin-bottom: 24px;
+    }
+    .home-page .catalog-shelf h2 {
+        font-size: 1.25rem;
+    }
+    .home-page .catalog-cards {
+        gap: 12px;
     }
     .home-page .catalog-resume-shelf .catalog-cards > li {
-        flex-basis: 65%;
+        flex-basis: 72%;
     }
 }
-
 .home-backdrop-current {
     animation: home-art-in 0.22s ease-out;
 }

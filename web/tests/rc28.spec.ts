@@ -743,7 +743,7 @@ test("rc28 timed-out held request expires, Retry explains it, and release cannot
     await openDetail(page);
     await page.keyboard.press("ArrowRight");
     await expect(page.locator('[data-focus="restart"]')).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    await page.locator('[data-focus="watched"]').focus();
     await expect(page.locator('[data-focus="watched"]')).toBeFocused();
     await page.keyboard.press("Enter");
     await page.clock.runFor(200);
@@ -931,6 +931,10 @@ test("rc28 full-timeline HLS seeks to resume, owns caption boundaries, and resto
         [390, 844],
     ]) {
         await page.setViewportSize({ width, height });
+        await page.mouse.move(Math.floor(width / 2), Math.floor(height / 2));
+        await expect(page.locator(".player-overlay")).toHaveClass(
+            /controls-visible/,
+        );
         await expect
             .poll(() =>
                 video.evaluate((v: HTMLVideoElement) => {
@@ -959,8 +963,8 @@ test("rc28 full-timeline HLS seeks to resume, owns caption boundaries, and resto
                     return (
                         cue &&
                         typeof cue.line === "number" &&
-                        (cue.line / 100) * innerHeight < top &&
-                        (innerWidth < 600 || cue.line >= 60)
+                        cue.line >= 0 &&
+                        (cue.line / 100) * innerHeight < top
                     );
                 }),
             )

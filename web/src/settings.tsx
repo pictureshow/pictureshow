@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
 import { Jellyfin, encode } from "@pictureshow/core";
+import { countdownChoices, watchingChoices } from "../core/src/continuation";
+import { resumeSteps } from "../core/src/playback-tuning";
+import { qualityChoices, qualityLabel } from "../core/src/player-quality";
+import { languageOption } from "../core/src/track-language";
 export type Preferences = {
     bitrateMbps: number | null;
     passthrough: boolean;
@@ -13,6 +17,14 @@ export type Preferences = {
         "Ask" | "Auto" | "Off"
     >;
     screenReader: boolean;
+    countdownSeconds: number;
+    autoAdjustQuality: boolean;
+    remoteBitrateMbps: number | null;
+    meteredBitrateMbps: number | null;
+    rewindSeconds: number;
+    subtitleBurnIn: "Automatic" | "ImageOnly" | "Always";
+    postCredits: "KeepScenes" | "NextEpisode";
+    stillWatchingEpisodes: number;
 };
 export const defaultPreferences: Preferences = {
     bitrateMbps: null,
@@ -28,6 +40,14 @@ export const defaultPreferences: Preferences = {
         Outro: "Ask",
     },
     screenReader: true,
+    countdownSeconds: 10,
+    subtitleBurnIn: "Automatic",
+    autoAdjustQuality: true,
+    remoteBitrateMbps: 20,
+    meteredBitrateMbps: 4,
+    rewindSeconds: 0,
+    postCredits: "KeepScenes",
+    stillWatchingEpisodes: 3,
 };
 export function readPreferences(): Preferences {
     const raw = localStorage.getItem("pictureshow.preferences");
@@ -66,6 +86,28 @@ export function readPreferences(): Preferences {
                     : "Ask",
             ]),
         ) as Preferences["segments"],
+        subtitleBurnIn:
+            v.subtitleBurnIn === "Always" || v.subtitleBurnIn === "ImageOnly"
+                ? v.subtitleBurnIn
+                : "Automatic",
+        autoAdjustQuality: v.autoAdjustQuality !== false,
+        remoteBitrateMbps: qualityChoices.includes(v.remoteBitrateMbps)
+            ? v.remoteBitrateMbps
+            : 20,
+        meteredBitrateMbps: qualityChoices.includes(v.meteredBitrateMbps)
+            ? v.meteredBitrateMbps
+            : 4,
+        rewindSeconds: resumeSteps.includes(v.rewindSeconds)
+            ? v.rewindSeconds
+            : 0,
+        postCredits:
+            v.postCredits === "NextEpisode" ? "NextEpisode" : "KeepScenes",
+        countdownSeconds: countdownChoices.includes(v.countdownSeconds)
+            ? v.countdownSeconds
+            : 10,
+        stillWatchingEpisodes: watchingChoices.includes(v.stillWatchingEpisodes)
+            ? v.stillWatchingEpisodes
+            : 3,
         screenReader:
             typeof v.screenReader === "boolean" ? v.screenReader : true,
     };
@@ -333,6 +375,126 @@ export function Settings({
                         </select>
                     </label>
                 ))}
+                {(
+                    [
+                        ["remoteBitrateMbps", "Away from home"],
+                        ["meteredBitrateMbps", "Metered connection"],
+                    ] as const
+                ).map(([key, label]) => (
+                    <label key={key}>
+                        {label}
+                        <select
+                            value={value[key] ?? "auto"}
+                            onChange={(e) =>
+                                patch(
+                                    key,
+                                    e.target.value === "auto"
+                                        ? null
+                                        : +e.target.value,
+                                )
+                            }
+                        >
+                            {qualityChoices.map((n) => (
+                                <option key={n ?? "auto"} value={n ?? "auto"}>
+                                    {qualityLabel(n)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                ))}
+                <SwitchRow
+                    label="Adjust quality when the connection slows"
+                    captionId="quality-adjust-help"
+                    caption="Auto lowers the bitrate when buffering persists."
+                    checked={value.autoAdjustQuality}
+                    onChange={(v) => patch("autoAdjustQuality", v)}
+                />
+                <label>
+                    Burn subtitles into video{" "}
+                    <select
+                        value={value.subtitleBurnIn}
+                        onChange={(e) =>
+                            patch(
+                                "subtitleBurnIn",
+                                e.target.value as Preferences["subtitleBurnIn"],
+                            )
+                        }
+                    >
+                        <option value="Automatic">Automatic</option>
+                        <option value="ImageOnly">Image subtitles</option>
+                        <option value="Always">Always</option>
+                    </select>
+                </label>
+                <label>
+                    Rewind when resuming{" "}
+                    <select
+                        value={value.rewindSeconds}
+                        onChange={(e) =>
+                            patch("rewindSeconds", +e.target.value)
+                        }
+                    >
+                        {resumeSteps.map((n) => (
+                            <option key={n} value={n}>
+                                {n ? n + " seconds" : "Off"}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label>
+                    After the credits start{" "}
+                    <select
+                        value={value.postCredits}
+                        onChange={(e) =>
+                            patch(
+                                "postCredits",
+                                e.target.value as Preferences["postCredits"],
+                            )
+                        }
+                    >
+                        <option value="KeepScenes">
+                            Keep post-credit scenes
+                        </option>
+                        <option value="NextEpisode">
+                            Start next episode after countdown
+                        </option>
+                    </select>
+                </label>
+                <label>
+                    Next episode countdown{" "}
+                    <select
+                        value={value.countdownSeconds}
+                        onChange={(e) =>
+                            patch("countdownSeconds", +e.target.value)
+                        }
+                    >
+                        {countdownChoices.map((n) => (
+                            <option key={n} value={n}>
+                                {n ? n + " seconds" : "Off"}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label>
+                    Ask “Are you still watching?”{" "}
+                    <select
+                        value={value.stillWatchingEpisodes}
+                        onChange={(e) =>
+                            patch("stillWatchingEpisodes", +e.target.value)
+                        }
+                    >
+                        {watchingChoices.map((n) => (
+                            <option key={n} value={n}>
+                                {n
+                                    ? "After " +
+                                      n +
+                                      " episodes or " +
+                                      n * 30 +
+                                      " minutes"
+                                    : "Off"}
+                            </option>
+                        ))}
+                    </select>
+                </label>
                 <Heading id="accessibility">Accessibility</Heading>
                 <SwitchRow
                     label="Ask before playing the next episode"
@@ -373,7 +535,10 @@ export function Settings({
                                 {label}
                                 <select
                                     aria-disabled={busy}
-                                    value={String(config[key] ?? "")}
+                                    value={languageOption(
+                                        String(config[key] ?? ""),
+                                        languages.map(([code]) => code),
+                                    )}
                                     onChange={(e) =>
                                         void save(key, e.target.value)
                                     }

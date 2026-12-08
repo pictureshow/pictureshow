@@ -295,3 +295,87 @@ export function collectionPlayScope(
         return { includeItemTypes: "Episode", recursive: true, filtered: true };
     return null;
 }
+
+export const sortLabels: Record<string, string> = {
+    SortName: "Name",
+    DateCreated: "Date added",
+    PremiereDate: "Release date",
+    DatePlayed: "Date played",
+    CommunityRating: "Community rating",
+    CriticRating: "Critic rating",
+    OfficialRating: "Parental rating",
+    Runtime: "Runtime",
+    PlayCount: "Play count",
+    Random: "Random",
+};
+export const sortHasDirection = (sort: string) => sort !== "Random";
+export const defaultDescending = (sort: string) =>
+    [
+        "DateCreated",
+        "PremiereDate",
+        "DatePlayed",
+        "CommunityRating",
+        "CriticRating",
+        "Runtime",
+        "PlayCount",
+    ].includes(sort);
+export const gridPosition = (index: number, total: number) =>
+    index < 0 || total <= 0 ? null : `${Math.min(index + 1, total)} / ${total}`;
+export const gridSortLabel = (sort: string, descending: boolean) =>
+    (sortLabels[sort] ?? sortLabels.SortName) +
+    (sortHasDirection(sort)
+        ? ", " + (descending ? "descending" : "ascending")
+        : "");
+export const showLetterRail = (
+    sort: string,
+    letters: string[],
+    total?: number,
+) =>
+    sort === "SortName" &&
+    letters.length >= 2 &&
+    (total == null || total >= 30);
+export function sortNamesParameters(
+    parentId: string,
+    includeItemTypes: string | undefined,
+    recursive: boolean,
+    sort: string,
+    descending: boolean,
+    filters: LibraryFilters,
+) {
+    return {
+        parentId,
+        includeItemTypes,
+        recursive,
+        sortBy: sort,
+        sortOrder: descending ? "Descending" : "Ascending",
+        fields: "SortName",
+        enableImages: false,
+        enableUserData: false,
+        limit: 10000,
+        ...filterParameters(filters),
+    };
+}
+
+export function gridMove(
+    index: number,
+    columns: number,
+    count: number,
+    down: boolean,
+    loadingMore = false,
+    failed = false,
+): {
+    outcome: "above" | "hold" | "stay" | "page-retry" | "card";
+    index?: number;
+} {
+    if (columns < 1 || index < 0 || index >= count) return { outcome: "stay" };
+    if (!down)
+        return index >= columns
+            ? { outcome: "card", index: index - columns }
+            : { outcome: "above" };
+    if (index + columns < count)
+        return { outcome: "card", index: index + columns };
+    if (loadingMore) return { outcome: "hold" };
+    if (Math.floor((count - 1) / columns) > Math.floor(index / columns))
+        return { outcome: "card", index: count - 1 };
+    return { outcome: failed ? "page-retry" : "stay" };
+}
