@@ -504,6 +504,24 @@ class DetailHeaderTest {
     }
 
     @Test
+    fun aRewatchStoppedPartWayResumes() {
+        // PLAY-62: Jellyfin keeps Played true while a rewatch stops part-way, so Resume must stay a resume.
+        var target: String? = null
+        var resumed = false
+        val rewatching = episode.copy(userData = ItemUserData(played = true, playbackPositionTicks = 6_000_000_000L))
+        show(CatalogDetailState(account, season, loading = false, episodes = listOf(rewatching)), { item, resume ->
+            target = item.id
+            resumed = resume
+        })
+        assertHeader(season.name)
+        key(Key.DirectionCenter)
+        compose.runOnIdle {
+            assertEquals(rewatching.id, target)
+            assertEquals(true, resumed)
+        }
+    }
+
+    @Test
     fun emptySeriesKeepsHeaderActionsReachableWithoutStartingPlayback() {
         var plays = 0
         show(CatalogDetailState(account, series, loading = false, readSucceeded = true), { _, _ -> plays++ })

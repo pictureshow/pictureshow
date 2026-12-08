@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -47,6 +48,13 @@ class FrameRateMatchVectorsTest {
                             },
                             input.getValue("cardTicks").jsonPrimitive.long,
                             input.getValue("freshTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
+                        )
+                    )
+                    "press-resumes" -> JsonPrimitive(
+                        app.pictureshow.core.pressResumes(
+                            input.getValue("playsAgain").jsonPrimitive.boolean,
+                            input.getValue("played").jsonPrimitive.boolean,
+                            input.getValue("cardTicks").jsonPrimitive.long
                         )
                     )
                     else -> error("Unhandled frame/start vector operation")

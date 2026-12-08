@@ -173,12 +173,12 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
      */
     internal fun userDataChanged(items: Map<String, ItemUserData>) {
         val current = changes.value
-        val accepted = items.filterKeys { id ->
-            id !in current.pendingPlayback &&
-                id !in unresolvedPlayback &&
-                id !in current.completionIntents &&
-                activeCompletions[id].isNullOrEmpty()
-        }
+        // The message's ids are normalized (no dashes, lower case); compare this device's own ids the same way.
+        val settling = (
+            current.pendingPlayback + unresolvedPlayback + current.completionIntents +
+                activeCompletions.filterValues { it.isNotEmpty() }.keys
+            ).mapTo(mutableSetOf()) { app.pictureshow.core.normalizedItemId(it) }
+        val accepted = items.filterKeys { id -> app.pictureshow.core.normalizedItemId(id) !in settling }
         if (accepted.isEmpty()) return
         onRefresh()
         mutableChanges.update {
@@ -1093,7 +1093,14 @@ class CatalogDetailViewModel(
             session.changes.collect { changes ->
                 val changed = app.pictureshow.core.catalogRevisionNeedsRefresh(revision, changes.revision)
                 val refreshed = changes.refreshRevision != refreshRevision
-                val users = if (changed || refreshed) changes.users else emptyMap()
+                // A refresh republishes the whole overlay; an ordinary revision carries only the entries written since
+                // this page last looked, so an older overlay entry (say a socket update from before this page's own
+                // fresh read) is never applied again over that read.
+                val users = when {
+                    refreshed -> changes.users
+                    changed -> changes.usersAfter(revision)
+                    else -> emptyMap()
+                }
                 revision = changes.revision
                 refreshRevision = changes.refreshRevision
                 val alreadyConfirmed = app.pictureshow.core.detailHasConfirmedLeafRead(

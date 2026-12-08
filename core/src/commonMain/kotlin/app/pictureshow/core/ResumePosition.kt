@@ -15,3 +15,11 @@ fun resumeStartPositionMs(ticks: Long, resume: Boolean = true, explicitPositionM
  */
 fun pressStartPositionMs(fromStart: Boolean, cardTicks: Long, freshTicks: Long?): Long =
     if (fromStart) 0 else (freshTicks ?: cardTicks).coerceAtLeast(0) / 10_000
+
+/**
+ * PLAY-62: whether a Play press on an item is resume-style (the player then reads the server's position) or starts at
+ * zero. "Play again" after a natural end starts at zero, and so does an item the page shows as watched with no saved
+ * position (a rewatch). A watched item with a saved position is a rewatch stopped part-way (Jellyfin keeps Played
+ * true until the rewatch completes), so it resumes like any other.
+ */
+fun pressResumes(playsAgain: Boolean, played: Boolean, cardTicks: Long): Boolean = !playsAgain && (!played || cardTicks > 0)

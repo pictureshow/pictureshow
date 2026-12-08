@@ -724,8 +724,9 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             onDispose { active?.removeListener(listener) }
         }
         LaunchedEffect(Unit) {
-            // PLAY-62: read the server's position beside the setup below, not before it.
-            val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy) }
+            // PLAY-62: read the server's position beside the setup below, not before it. A download handed off to
+            // streaming keeps its exact position: the viewer was just watching it here.
+            val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
             try {
                 localPreferences = preferences.read()
                 network = playbackNetwork(context, account.server.url)
@@ -895,6 +896,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                freshStart.cancel()
                 PlaybackDiagnostics.write("failure item=${item.id} reason=setup")
                 setupError = "Could not start the player. Return to the item and try again."
             }

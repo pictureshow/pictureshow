@@ -101,6 +101,46 @@
         "freshTicks": 9000000000
       },
       "expected": 900000
+    },
+    {
+      "id": "playback-start.resumes-unwatched-unstarted",
+      "operation": "press-resumes",
+      "input": {
+        "playsAgain": false,
+        "played": false,
+        "cardTicks": 0
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.resumes-rewatch-stopped-part-way",
+      "operation": "press-resumes",
+      "input": {
+        "playsAgain": false,
+        "played": true,
+        "cardTicks": 6000000000
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.rewatch-of-watched-item-starts-at-zero",
+      "operation": "press-resumes",
+      "input": {
+        "playsAgain": false,
+        "played": true,
+        "cardTicks": 0
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.play-again-starts-at-zero",
+      "operation": "press-resumes",
+      "input": {
+        "playsAgain": true,
+        "played": false,
+        "cardTicks": 6000000000
+      },
+      "expected": false
     }
   ]
 }

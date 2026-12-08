@@ -229,5 +229,9 @@ class SeasonPlayTest {
         )
         val offline = kotlinx.coroutines.runBlocking { freshStartPositionMs(account, catalog, item, start, origin, localCopy = false) }
         assertEquals(0L, offline, "a failed read falls back to the page's copy")
+        val startedCard = kotlinx.coroutines.runBlocking {
+            freshStartPositionMs(account, catalog, item, 300_000L, PlaybackStartOrigin.SavedResume, localCopy = false)
+        }
+        assertEquals(300_000L, startedCard, "a failed read falls back to a started card's own position")
     }
 }

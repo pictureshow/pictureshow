@@ -351,7 +351,7 @@ an explicit missing port, not a passing policy test or a claim of launch parity.
 | offline-resume | 78 | The merged offline policy and its Apple runtime integration are not ported. |
 | playback-settings-layout | 7 | These seven measured Android Compose layouts require native Apple UI acceptance; a pure core answer would not prove them. |
 | playback-settings | 68 | The merged playback tuning, network and preference policies are not ported to Apple. |
-| playback-start | 10 | The merged start-origin and rewind policy, and PLAY-62 press-time starts, are not ported to Apple. |
+| playback-start | 14 | The merged start-origin and rewind policy, and PLAY-62 press-time starts, are not ported to Apple. |
 | player-quality | 14 | The merged per-viewing quality selection policy is not ported to Apple. |
 | settings-presentation | 65 | The merged advanced playback setting labels and consequences are not ported to Apple. |
 
