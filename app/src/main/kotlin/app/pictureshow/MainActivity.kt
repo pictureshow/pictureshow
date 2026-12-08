@@ -479,7 +479,7 @@ internal fun Pictureshow(
     // outlive this composition, because Home's view model may take them after an activity recreation.
     val prefetchScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     val homeAccount = state.snapshot.currentAccount?.takeIf { accountDestination(state.snapshot) == "home" }
-    remember(catalog, homeAccount?.key) { homeAccount?.let { catalog.prefetchHome(it, prefetchScope) } }
+    remember(catalog, homeAccount?.key) { homeAccount?.also { catalog.prefetchHome(it, prefetchScope) } }
     // Navigation restores its own stack. Save the identity that installed it too: the first
     // composition after recreation is not an account change. Do not put credentials in saved state.
     var landingApplied by rememberSaveable(state.snapshot.currentKey) { mutableStateOf(false) }
