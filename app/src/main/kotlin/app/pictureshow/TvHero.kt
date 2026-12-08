@@ -6,7 +6,6 @@ package app.pictureshow
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -245,7 +244,9 @@ internal fun HeroBackdrop(
     /** How long focus must rest before a change swaps the picture; a HeroSwitch-driven screen passes 0. */
     settleMillis: Long = BACKDROP_SETTLE_MILLIS,
     /** How long a change waits for its picture; a HeroSwitch-driven screen passes [HERO_SWITCH_READY_MILLIS]. */
-    readyMillis: Long = BACKDROP_READY_MILLIS
+    readyMillis: Long = BACKDROP_READY_MILLIS,
+    /** How long the crossfade between the outgoing and incoming picture runs; a HeroSwitch-driven screen passes [HERO_SWITCH_FADE_MILLIS]. */
+    fadeMillis: Int = BACKDROP_FADE_MILLIS
 ) {
     val ref = item?.let(::heroBackdrop)
     val target = ref?.let { BackdropArt(it, blurHashFor(item, it)) }
@@ -275,7 +276,7 @@ internal fun HeroBackdrop(
             if (previous != null && incoming != null && progress.value == 0f) {
                 over = withTimeoutOrNull(readyMillis) { snapshotFlow { incoming.ref in loaded }.first { it } } != null
             }
-            progress.animateTo(1f, tween(450))
+            progress.animateTo(1f, tween(fadeMillis))
             previous = null
             over = false
         }
@@ -310,22 +311,42 @@ internal const val BACKDROP_SETTLE_MILLIS = 300L
 /** How long a change waits for its picture before fading through the BlurHash instead. */
 internal const val BACKDROP_READY_MILLIS = 700L
 
+/** How long the crossfade between the outgoing and incoming backdrop picture runs. */
+internal const val BACKDROP_FADE_MILLIS = 450
+
 /**
  * How long a HeroSwitch-driven backdrop waits for its picture: the switch already waited for the art, so the backdrop
  * only waits for it to come out of the cache.
  */
 internal const val HERO_SWITCH_READY_MILLIS = 250L
 
+/**
+ * How long a HeroSwitch-driven backdrop crossfades: a HeroSwitch-driven hero has its art ready, so a short crossfade
+ * keeps the picture with its title.
+ */
+internal const val HERO_SWITCH_FADE_MILLIS = 250
+
 private data class BackdropArt(val ref: ImageRef, val blurHash: String?)
 
 @Composable
 private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, placeholder: Boolean, onLoaded: () -> Unit) {
     val blur = rememberBlurHash(art.blurHash)
-    var loaded by remember { mutableStateOf(false) }
-    val shown by animateFloatAsState(if (loaded) 1f else 0f, tween(300), label = "backdrop-load")
+    // The picture's own load fade-in: 0 until it arrives, then a 300 ms ramp — except a picture that came straight from
+    // the memory cache, which is shown at once (no ramp), so a crossfade isn't two ramps multiplied.
+    val shown = remember { Animatable(0f) }
+    // Set by the load listener: true when the picture arrived (with whether it came from the memory cache).
+    var arrival by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(arrival) {
+        when (arrival) {
+            null -> Unit
+            // A memory-cache hit has no fetch to wait out: show the picture at once so the crossfade is one ramp.
+            true -> shown.snapTo(1f)
+            false -> shown.animateTo(1f, tween(300))
+        }
+    }
     // Under art that is loaded and fully opaque the placeholder can't be seen, and drawing it anyway is one more
     // screen-sized blend every frame on a TV GPU that is already the bottleneck on Home (Part R, projector framestats).
-    if (placeholder && blur != null && alpha > 0f && (shown < 1f || alpha < 1f)) {
+    if (placeholder && blur != null && alpha > 0f && (shown.value < 1f || alpha < 1f)) {
         Image(blur, contentDescription = null, contentScale = ContentScale.Crop, alpha = .7f * alpha, modifier = Modifier.fillMaxSize())
     }
     AsyncImage(
@@ -333,9 +354,9 @@ private fun BackdropImage(art: BackdropArt, account: Account, alpha: Float, plac
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,
-        alpha = shown * alpha,
-        onSuccess = {
-            loaded = true
+        alpha = shown.value * alpha,
+        onSuccess = { state ->
+            arrival = state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE
             onLoaded()
         },
         modifier = Modifier.fillMaxSize()
@@ -432,8 +453,13 @@ internal fun HeroTitleBlock(
     val facts = remember(item, nowEpochMillis / 60_000) { heroFacts(item, nowEpochMillis) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HeroLogoOrTitle(
-            item, account, logoHeight, Modifier.testTag("home:hero:title"), compact = compact,
-            maxLines = titleMaxLines, logoReady = logoReady
+            item,
+            account,
+            logoHeight,
+            Modifier.testTag("home:hero:title"),
+            compact = compact,
+            maxLines = titleMaxLines,
+            logoReady = logoReady
         )
         subtitle?.let {
             Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

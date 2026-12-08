@@ -204,6 +204,7 @@ private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
 /** Holds the focused Home card outside CatalogHome's composition scope so D-pad travel doesn't recompose every shelf. */
 private class HomeHeroState {
     var candidate by mutableStateOf<MediaItem?>(null)
+
     /** HOME-29: the card the hero changes to, as one unit — the title and the backdrop read the same switch. */
     val hero = HeroSwitchState()
 
@@ -236,7 +237,8 @@ private fun BoxScope.HomeHeroBackdropLayer(
         Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
             .testTag("home:backdrop"),
         settleMillis = 0,
-        readyMillis = HERO_SWITCH_READY_MILLIS
+        readyMillis = HERO_SWITCH_READY_MILLIS,
+        fadeMillis = HERO_SWITCH_FADE_MILLIS
     )
 }
 
