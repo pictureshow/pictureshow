@@ -161,6 +161,7 @@ import app.pictureshow.core.gridHoldRelease
 import app.pictureshow.core.gridPositionLabel
 import app.pictureshow.core.gridStripDetail
 import app.pictureshow.core.gridVerticalMove
+import app.pictureshow.core.heroLogo
 import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
 import app.pictureshow.core.imageUrl
@@ -203,19 +204,20 @@ private const val HOME_BACKDROP_HEIGHT_FRACTION = .8f
 /** Holds the focused Home card outside CatalogHome's composition scope so D-pad travel doesn't recompose every shelf. */
 private class HomeHeroState {
     var candidate by mutableStateOf<MediaItem?>(null)
+    /** HOME-29: the card the hero changes to, as one unit — the title and the backdrop read the same switch. */
+    val hero = HeroSwitchState()
+
+    /** Focus rested on [item]: [candidate] feeds ReportDrawnWhen, [hero] keeps the art and the title together. */
+    fun focus(item: MediaItem, fallback: MediaItem?) {
+        candidate = item
+        hero.focus(item, fallback)
+    }
 }
 
 @Composable
 private fun rememberHomeHeroShown(heroState: HomeHeroState, rows: List<app.pictureshow.core.HomeRow>, fallback: MediaItem?): MediaItem? {
-    var heroItem by remember { mutableStateOf<MediaItem?>(null) }
-    val candidate = heroState.candidate
-    LaunchedEffect(candidate) {
-        val next = candidate ?: return@LaunchedEffect
-        if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
-        heroItem = next
-    }
     ReportDrawnWhen { heroState.candidate != null }
-    return heroItem?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
+    return heroState.hero.shown?.let { shown -> rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown }
         ?: fallback
 }
 
@@ -232,7 +234,9 @@ private fun BoxScope.HomeHeroBackdropLayer(
         account,
         CatalogBackground,
         Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
-            .testTag("home:backdrop")
+            .testTag("home:backdrop"),
+        settleMillis = 0,
+        readyMillis = HERO_SWITCH_READY_MILLIS
     )
 }
 
@@ -266,7 +270,8 @@ private fun HomeHeroHeaderBlock(
                 compact = largeType,
                 summary = homeHeroSummary(heroShown),
                 titleMaxLines = 1,
-                showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis())
+                showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
+                logoReady = heroLogo(heroShown)?.let { it in heroState.hero.loaded } == true
             )
         } else {
             CatalogHeading("Pictureshow")
@@ -418,6 +423,8 @@ fun CatalogHome(
     // HOME-20: the hero follows the focused card via HomeHeroState so focus moves only recompose the hero, not the shelves.
     val heroState = remember { HomeHeroState() }
     val heroFallback = restoreItem ?: rows.firstOrNull()?.items?.firstOrNull()
+    // HOME-29: the backdrop and the header read one switch, so the hero changes as a unit.
+    HeroSwitchEffects(heroState.hero, account)
     val railHome = remember { FocusRequester() }
     val profile = remember { FocusRequester() }
     val accountFocus = remember { FocusRequester() }
@@ -836,7 +843,7 @@ fun CatalogHome(
                                                         .onFocusChanged {
                                                             // A face keeps the hero on the title its caption names.
                                                             if (it.isFocused) {
-                                                                heroState.candidate = row.heroItems[item.id] ?: item
+                                                                heroState.focus(row.heroItems[item.id] ?: item, heroFallback)
                                                                 if (!firstCardFocused) {
                                                                     StartupProbe.first("home:first-focus")
                                                                     firstCardFocused = true

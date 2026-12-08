@@ -61,6 +61,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.cardImage
 import app.pictureshow.core.collectionPlayScope
 import app.pictureshow.core.heroBackdrop
+import app.pictureshow.core.heroLogo
 import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
 import app.pictureshow.core.imageRefUrl
@@ -73,7 +74,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -643,24 +643,17 @@ internal fun RecommendedLibraryContent(
     onOpen: (MediaItem) -> Unit,
     onRetry: () -> Unit
 ) {
-    var heroCandidate by remember { mutableStateOf<MediaItem?>(null) }
-    var heroItem by remember { mutableStateOf<MediaItem?>(null) }
-    LaunchedEffect(heroCandidate) {
-        val candidate = heroCandidate ?: return@LaunchedEffect
-        if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
-        heroItem = candidate
-    }
-    val heroShown = heroItem?.let { shown ->
+    // HOME-29: the hero changes as one unit — the title and the backdrop read the same switch.
+    val hero = rememberHeroSwitchState()
+    HeroSwitchEffects(hero, account)
+    // The card the viewer is on, remembered across the page rebuilding when they come back from a detail page.
+    var savedFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    val heroShown = hero.shown?.let { shown ->
         state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
     }
         ?: state.rows.firstOrNull()?.items?.firstOrNull()
     val firstCard = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(state.rows.isNotEmpty(), tabBarHasFocus) {
-        if (!initialFocused && !tabBarHasFocus && state.rows.isNotEmpty()) {
-            initialFocused = runCatching { firstCard.requestFocus() }.isSuccess
-        }
-    }
     val compactHero = LocalDensity.current.fontScale > 1.15f
     val list = rememberLazyListState()
     val (listEnd, listEndPadding) = rememberShelfListEnd()
@@ -669,7 +662,36 @@ internal fun RecommendedLibraryContent(
     var focusedCard by remember { mutableStateOf<RecommendedFocus?>(null) }
     var recoverTo by remember { mutableStateOf<String?>(null) }
     val recover = remember { FocusRequester() }
-    LaunchedEffect(tabBarHasFocus) { if (tabBarHasFocus) focusedCard = null }
+    LaunchedEffect(tabBarHasFocus) {
+        if (tabBarHasFocus) {
+            focusedCard = null
+            savedFocus = null
+        }
+    }
+    LaunchedEffect(state.rows.isNotEmpty(), tabBarHasFocus) {
+        if (initialFocused || state.rows.isEmpty()) return@LaunchedEffect
+        // Coming back from a detail page, the hero and the focus belong to the card the viewer left, wherever it sits.
+        val back = savedFocus?.takeIf { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } }
+        if (back != null) {
+            recoverTo = back
+            val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == back } }
+            if (rowIndex >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
+            initialFocused = withTimeoutOrNull(1_000) {
+                while (true) {
+                    withFrameNanos { }
+                    if (runCatching { recover.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
+                }
+            } == true
+            recoverTo = null
+        } else if (!tabBarHasFocus) {
+            initialFocused = withTimeoutOrNull(1_000) {
+                while (true) {
+                    withFrameNanos { }
+                    if (runCatching { firstCard.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
+                }
+            } == true
+        }
+    }
     LaunchedEffect(state.rows) {
         val lost = focusedCard ?: return@LaunchedEffect
         if (tabBarHasFocus || state.rows.isEmpty()) return@LaunchedEffect
@@ -693,7 +715,9 @@ internal fun RecommendedLibraryContent(
                 heroShown,
                 account,
                 CatalogBackground,
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f)
+                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
+                settleMillis = 0,
+                readyMillis = HERO_SWITCH_READY_MILLIS
             )
         }
         Column(Modifier.fillMaxSize().padding(top = LibraryTabBarReserve)) {
@@ -716,6 +740,7 @@ internal fun RecommendedLibraryContent(
                         summary = homeHeroSummary(heroShown),
                         titleMaxLines = 1,
                         showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
+                        logoReady = heroLogo(heroShown)?.let { it in hero.loaded } == true,
                         modifier = Modifier.fillMaxWidth(.56f)
                     )
                 } else {
@@ -770,7 +795,13 @@ internal fun RecommendedLibraryContent(
                                                 .testTag("recommended:${row.key}:${item.id}")
                                                 .onFocusChanged {
                                                     if (it.isFocused) {
-                                                        heroCandidate = row.heroItems[item.id] ?: item
+                                                        val fallback = savedFocus?.let { key ->
+                                                            state.rows.firstNotNullOfOrNull { row ->
+                                                                row.items.firstOrNull { "${row.key}/${it.id}" == key }
+                                                            }
+                                                        } ?: state.rows.firstOrNull()?.items?.firstOrNull()
+                                                        hero.focus(row.heroItems[item.id] ?: item, fallback)
+                                                        savedFocus = "${row.key}/${item.id}"
                                                         focusedCard = RecommendedFocus(row.key, item.id, rowIndex, itemIndex)
                                                     }
                                                 }
