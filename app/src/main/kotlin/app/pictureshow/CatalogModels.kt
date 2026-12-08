@@ -174,7 +174,9 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     internal fun userDataChanged(items: Map<String, ItemUserData>) {
         val current = changes.value
         val accepted = items.filterKeys { id ->
-            id !in current.pendingPlayback && id !in unresolvedPlayback && id !in current.completionIntents &&
+            id !in current.pendingPlayback &&
+                id !in unresolvedPlayback &&
+                id !in current.completionIntents &&
                 activeCompletions[id].isNullOrEmpty()
         }
         if (accepted.isEmpty()) return

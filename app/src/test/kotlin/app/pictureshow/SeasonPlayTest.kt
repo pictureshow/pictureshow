@@ -14,10 +14,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
-import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
+import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -188,7 +188,14 @@ class SeasonPlayTest {
         compose.setContent {
             PictureshowTheme {
                 CatalogDetail(
-                    CatalogDetailState(account, season2, loading = false, selectedSeasonId = "s2", episodes = episodes, readSucceeded = true),
+                    CatalogDetailState(
+                        account,
+                        season2,
+                        loading = false,
+                        selectedSeasonId = "s2",
+                        episodes = episodes,
+                        readSucceeded = true
+                    ),
                     {},
                     {},
                     {},
