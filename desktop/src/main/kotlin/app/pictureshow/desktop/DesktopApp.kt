@@ -154,6 +154,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
     val sidebarAccount = state.account
     val musicUi by controller.music.state.collectAsState()
     val pageKey = state.route.name + when(state.route) {
+        DesktopRoute.Home -> ":${state.account?.key.orEmpty()}"
         DesktopRoute.Library -> ":${state.library?.id}:${state.sortBy}:${state.descending}"
         DesktopRoute.Detail -> ":${state.detail?.id}"
         DesktopRoute.Person -> ":${state.person?.id}"
@@ -266,6 +267,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                     if (sidebarAccount != null && state.route !in listOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers)) {
                         DesktopSidebar(
                             account = sidebarAccount,
+                            compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 980.dp },
                             libraries = state.sidebarLibraries(),
                             root = state.root,
                             onHome = controller::home,
@@ -288,7 +290,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                 }
                             }
                         }
-                        if (state.busy && state.route != DesktopRoute.Search) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
+                        if (state.busy && state.route != DesktopRoute.Search && (state.route != DesktopRoute.Home || state.homeRows.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
                         Box(Modifier.fillMaxSize()) {
                             savedPages.SaveableStateProvider(pageKey) {
                             CompositionLocalProvider(LocalDesktopPage provides pageKey) {
@@ -391,9 +393,16 @@ internal fun DesktopSidebar(
     onSearch: () -> Unit = {},
     onRequests: (() -> Unit)? = null,
     onDownloads: () -> Unit = {},
-    together: (@Composable () -> Unit)? = null
+    together: (@Composable () -> Unit)? = null,
+    compact: Boolean = false
 ) {
-    Column(Modifier.width(SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 620.dp }
+    val secondary: @Composable () -> Unit = {
+        SidebarItem("Downloads", root == DESKTOP_ROOT_DOWNLOADS, "nav:downloads", onDownloads)
+        onRequests?.let { SidebarItem("Requests", root == DESKTOP_ROOT_REQUESTS, "nav:requests", it) }
+        together?.invoke()
+    }
+    Column(Modifier.width(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
         DesktopAccountMenu(account, onSettings, onAccounts, onSignOut, Modifier.padding(horizontal = 12.dp))
         Spacer(Modifier.height(8.dp))
         val scroll = rememberScrollState()
@@ -403,6 +412,7 @@ internal fun DesktopSidebar(
                 libraries.forEach { library ->
                     SidebarItem(library.name, root == desktopLibraryRoot(library.id), "nav:library:${library.id}") { onLibrary(library) }
                 }
+                if (shortWindow) secondary()
             }
             if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainer)))
@@ -412,9 +422,7 @@ internal fun DesktopSidebar(
         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         // Search and Settings stay reachable independently of the number of libraries.
         Column(Modifier.padding(horizontal = 12.dp).testTag("sidebar-footer"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SidebarItem("Downloads", root == DESKTOP_ROOT_DOWNLOADS, "nav:downloads", onDownloads)
-            onRequests?.let { SidebarItem("Requests", root == DESKTOP_ROOT_REQUESTS, "nav:requests", it) }
-            together?.invoke()
+            if (!shortWindow) secondary()
             SidebarItem("Search", root == DESKTOP_ROOT_SEARCH, "nav:search", onSearch)
             SidebarItem("Settings", root == DESKTOP_ROOT_SETTINGS, "nav:settings", onSettings)
         }
@@ -501,8 +509,9 @@ internal fun DesktopPageEntryFocus(state: DesktopState, pageKey: String, blocked
         }
     }
 
-    LaunchedEffect(pageKey, state.busy) {
-        if(!state.busy && state.route != DesktopRoute.Search) {
+    val entryReady = !state.busy || state.route == DesktopRoute.Home && state.homeRows.isNotEmpty()
+    LaunchedEffect(pageKey, entryReady) {
+        if(entryReady && state.route != DesktopRoute.Search) {
             delay(150)
             if(!blockedNow && !destinationHasFocus()) {
                 // PLAY-29: the player opens with focus on its playback surface (tag `player-surface`,

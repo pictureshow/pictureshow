@@ -88,14 +88,14 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
         }
         item { CatalogHeading("Rows", section = true) }
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
-            val shown = key !in prefs.hidden
+            val shown = isHomeRowVisible(key, prefs)
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(homeEditorLabel(key, state), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    Switch(shown, { on -> c.changeHome { p -> p.copy(hidden = if (on) p.hidden - key else p.hidden + key) } }, enabled = !state.catalog.saving,
+                    Switch(shown, { c.changeHome { p -> toggleHomeRowVisibility(p, key) } }, enabled = !state.catalog.saving,
                         modifier = Modifier.controlFocus().probe("editor-show:$key").semantics { contentDescription = "Show ${homeEditorLabel(key, state)}" })
                     TextButton(onClick = { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, -1)) } }, enabled = index > 0 && !state.catalog.saving,
                         modifier = Modifier.controlFocus().probe("editor-up:$key").semantics { contentDescription = "Move ${homeEditorLabel(key, state)} up" }) { Text("Up") }

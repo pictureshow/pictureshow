@@ -55,6 +55,7 @@ class DesktopController(
     /** Stream E (DesktopTogether.kt): remote control both ways and Watch together. The app starts it; tests don't. */
     @Volatile internal var together: DesktopTogether? = null
     internal val generation = AtomicLong()
+    internal fun homeFrames(account: Account) = DesktopHomeFrames(account, http, identity)
     private val extrasLoader = DesktopPlayerExtrasLoader(http, identity)
     internal val viewerInput = DesktopViewerInput()
     internal val serverPreferences by lazy { DesktopServerPreferences(UserConfigurationClient(http, identity), scope) { mutable.value.account } }
