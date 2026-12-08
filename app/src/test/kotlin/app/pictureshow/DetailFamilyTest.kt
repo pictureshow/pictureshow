@@ -135,7 +135,8 @@ class DetailFamilyTest {
         compose.runOnIdle { assertEquals(listOf("e2" to true), played) }
         key(Key.DirectionRight)
         key(Key.DirectionCenter)
-        compose.runOnIdle { assertEquals(listOf("e2" to true, "e3" to false), played) }
+        // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+        compose.runOnIdle { assertEquals(listOf("e2" to true, "e3" to true), played) }
         key(Key.Menu)
         compose.runOnIdle { assertEquals(listOf("e3"), opened) }
     }

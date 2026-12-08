@@ -286,6 +286,12 @@ internal fun liveRecordingItemRoute(item: MediaItem) = itemRoute(item) + if (ite
  * [resume] is a resume-style press: a saved resume, whose start the player reads from the server at press time (PLAY-62),
  * with this item's copy only as the fallback. False is "Play from start", an exact zero.
  */
+/**
+ * PLAY-62: whether a Play press on [item] is resume-style. "Play again" after a natural end, and a press on an item this
+ * page shows as watched ("Rewatch"), start from zero; every other press resumes from the server's position.
+ */
+internal fun resumesOnPress(item: MediaItem, playsAgain: Boolean = false) = !playsAgain && !item.userData.played
+
 internal fun playerRoute(item: MediaItem, resume: Boolean) = playerRoute(
     item,
     app.pictureshow.core.resumeStartPositionMs(item.userData.playbackPositionTicks, resume),

@@ -247,7 +247,8 @@ class TouchDetailPendingTest {
         page.tap("primary")
         page.state = fresh(series).copy(nextUp = listOf(next))
         page.settle()
-        assertEquals(listOf(next to false), page.plays)
+        // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+        assertEquals(listOf(next to true), page.plays)
     }
 
     // CAT-09: a natural-end acknowledgment that already matches cannot invert the viewer's request.
@@ -298,7 +299,8 @@ class TouchDetailPendingTest {
         assertTrue(page.plays.isEmpty())
         page.state = page.state.copy(busy = false)
         page.settle()
-        assertEquals(listOf(film to false), page.plays)
+        // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+        assertEquals(listOf(film to true), page.plays)
     }
 
     // A ready control stays live during a write, and the second press keeps the value it offered.

@@ -2624,7 +2624,7 @@ fun CatalogDetail(
                         if (latestPlaybackReady) {
                             val fresh = latestPlayItem
                             if (fresh != null) {
-                                latestOnPlay(fresh, !latestPlaysAgain)
+                                latestOnPlay(fresh, resumesOnPress(fresh, latestPlaysAgain))
                             } else {
                                 commandNotice = "No playable episodes are available."
                             }
@@ -3061,7 +3061,7 @@ fun CatalogDetail(
                             playItem != null
                         ) {
                             if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
-                                onPlay(playItem, !playsAgain)
+                                onPlay(playItem, resumesOnPress(playItem, playsAgain))
                             }
                             true
                         } else if (it.type == KeyEventType.KeyDown &&
@@ -3515,9 +3515,9 @@ fun CatalogDetail(
                                     if (episode.isMissing) {
                                         onOpen(episode)
                                     } else {
-                                        // PLAY-62: always a saved resume; the player reads where the viewer really stopped,
+                                        // PLAY-62: a saved resume unless watched; the player reads where the viewer really stopped,
                                         // since this page's copy may predate watching on another device.
-                                        onPlay(episode, true)
+                                        onPlay(episode, resumesOnPress(episode))
                                     }
                                 }
                                 section == "chapters" -> { card ->
@@ -4238,7 +4238,7 @@ private fun DetailActions(
                     when (target) {
                         "primary" -> {
                             val click: () -> Unit = pending?.onPlay ?: {
-                                playItem?.let { onPlay(it, !playsAgain) }
+                                playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
                                 Unit
                             }
                             Button(
@@ -4333,7 +4333,7 @@ private fun DetailActions(
                         "primary" -> {
                             Box(recordHeight.align(Alignment.Top)) {
                                 val click: () -> Unit = pending?.onPlay ?: {
-                                    playItem?.let { onPlay(it, !playsAgain) }
+                                    playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
                                     Unit
                                 }
                                 DetailPillButton(

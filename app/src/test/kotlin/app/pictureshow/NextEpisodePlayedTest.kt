@@ -169,7 +169,10 @@ class NextEpisodePlayedTest {
     private fun launchCard(earlyNext: Boolean = false) {
         releaseLookup.complete(Unit)
         metadataGate.complete(Unit)
-        service.detail = app.pictureshow.core.ClientResult.Success(episode)
+        // PLAY-62: the player reads its start from the server, so the server's copy holds the position the route resumes.
+        service.detail = app.pictureshow.core.ClientResult.Success(
+            episode.copy(userData = app.pictureshow.core.ItemUserData(playbackPositionTicks = 420_000_000))
+        )
         service.actionResult = app.pictureshow.core.ClientResult.Success(app.pictureshow.core.ItemUserData(played = true))
         launch(earlyNext = earlyNext)
         waitUntil { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("next:play")).fetchSemanticsNodes().isNotEmpty() }

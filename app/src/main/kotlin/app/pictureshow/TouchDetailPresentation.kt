@@ -533,10 +533,10 @@ internal fun rememberTouchDetailPresentation(
                         local.play(playsAgain)
                     } else if (pendingEnabled) {
                         capturePlay("primary", detailRequestedActionLabel("primary", true)) {
-                            latestOnPlay(it, !latestPlaysAgain)
+                            latestOnPlay(it, resumesOnPress(it, latestPlaysAgain))
                         }
                     } else {
-                        playItem?.let { onPlay(it, !playsAgain) }
+                        playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
                     }
                 }
             )
@@ -748,7 +748,7 @@ internal fun rememberTouchDetailPresentation(
             when {
                 offlineDetailPlaySource(true, server, explicitStream = true) == OfflineDetailSource.unavailable ->
                     commandNotice = DETAIL_STREAM_NEEDS_SERVER
-                canFreshPlay -> playItem?.let { onPlay(it, !playsAgain) }
+                canFreshPlay -> playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
                 else -> commandNotice = DETAIL_STREAM_NOT_LOADED
             }
         }

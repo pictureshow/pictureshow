@@ -165,7 +165,7 @@ fun openRemoteTrailer(context: Context, choice: TrailerChoice) {
 internal fun openDiscovery(context: Context, entry: DiscoveryEntry, navigate: (String) -> Unit, open: (MediaItem) -> Unit) {
     val play = entry.play
     when {
-        play != null -> navigate(playerRoute(play, resume = entry.trailer == null))
+        play != null -> navigate(playerRoute(play, resume = entry.trailer == null && resumesOnPress(play)))
         entry.trailer != null -> openRemoteTrailer(context, entry.trailer)
         else -> open(entry.card)
     }

@@ -96,12 +96,13 @@ class DetailHeaderTest {
     }
 
     @Test
-    fun mediaPlayPausePlaysFromStartWhenThereIsNoResumePosition() {
+    fun mediaPlayPauseOnAnUnstartedTitleIsAResumeStylePress() {
         val movie = MediaItem("movie", "Invented feature", "Movie")
         val plays = mutableListOf<Pair<MediaItem, Boolean>>()
         show(CatalogDetailState(account, movie, loading = false), { item, resume -> plays += item to resume })
         key(Key.MediaPlayPause)
-        assertEquals(listOf(movie to false), plays)
+        // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+        assertEquals(listOf(movie to true), plays)
     }
 
     @Test
@@ -146,7 +147,8 @@ class DetailHeaderTest {
         show(CatalogDetailState(account, video, loading = false), { item, resume -> plays += item to resume })
         key(Key.MediaPlay)
         key(Key.DirectionCenter)
-        assertEquals(listOf(video to false, video to false), plays)
+        // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+        assertEquals(listOf(video to true, video to true), plays)
     }
 
     @OptIn(coil3.annotation.DelicateCoilApi::class)

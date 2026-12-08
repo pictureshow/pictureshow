@@ -244,7 +244,8 @@ class DetailPendingCueTest {
         compose.runOnIdle { f.queued.single().invoke() }
         compose.mainClock.advanceTimeBy(2_000)
         compose.runOnIdle {
-            assertEquals(listOf(film to false), f.plays)
+            // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+            assertEquals(listOf(film to true), f.plays)
             assertEquals(listOf("Play when ready", "Play requested"), f.cues())
         }
     }
@@ -256,7 +257,8 @@ class DetailPendingCueTest {
         compose.onNodeWithTag("detail:play").performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(2_000)
         compose.runOnIdle {
-            assertEquals(listOf(film to false), f.plays)
+            // PLAY-62: an unwatched item's press is resume-style; the player reads its start from the server.
+            assertEquals(listOf(film to true), f.plays)
             assertEquals(emptyList(), f.readyCues())
         }
     }
