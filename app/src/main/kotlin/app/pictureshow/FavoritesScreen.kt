@@ -24,7 +24,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -52,16 +54,17 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.heroLogo
 import app.pictureshow.core.homeHeroShowsFacts
 import app.pictureshow.core.homeHeroSummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** State for the top-level Favorites destination (View 26). */
 data class FavoritesState(val rows: List<HomeRow> = emptyList(), val loading: Boolean = true, val error: String? = null)
@@ -157,22 +160,42 @@ internal fun TvFavoritesScreen(vm: FavoritesViewModel, onOpen: (MediaItem) -> Un
 
 @Composable
 internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen: (MediaItem) -> Unit, onRetry: () -> Unit) {
-    var heroCandidate by remember { mutableStateOf<MediaItem?>(null) }
-    var heroItem by remember { mutableStateOf<MediaItem?>(null) }
-    LaunchedEffect(heroCandidate) {
-        val candidate = heroCandidate ?: return@LaunchedEffect
-        if (heroItem != null) delay(HOME_HERO_SETTLE_MILLIS)
-        heroItem = candidate
-    }
-    val heroShown = heroItem?.let { shown ->
+    // HOME-29: the hero changes as one unit — the title and the backdrop read the same switch.
+    val hero = rememberHeroSwitchState()
+    HeroSwitchEffects(hero, account)
+    // The card the viewer is on, remembered across the page rebuilding when they come back from a detail page.
+    var savedFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    val fallback = savedFocus?.let { key ->
+        state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { "${row.key}/${it.id}" == key } }
+    } ?: state.rows.firstOrNull()?.items?.firstOrNull()
+    val heroShown = hero.shown?.let { shown ->
         state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
     }
-        ?: state.rows.firstOrNull()?.items?.firstOrNull()
+        ?: fallback
     val firstFocus = remember { FocusRequester() }
+    val restore = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
     LaunchedEffect(state.rows.isNotEmpty(), state.error) {
-        if (!initialFocused && (state.rows.isNotEmpty() || state.error != null)) {
-            initialFocused = runCatching { firstFocus.requestFocus() }.isSuccess
+        if (initialFocused || !(state.rows.isNotEmpty() || state.error != null)) return@LaunchedEffect
+        // Coming back from a detail page, focus belongs to the card the viewer left, wherever it sits.
+        val back = savedFocus?.takeIf { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } }
+        initialFocused = if (back != null) {
+            val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == back } }
+            if (rowIndex >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
+            withTimeoutOrNull(1_000) {
+                while (true) {
+                    withFrameNanos { }
+                    if (runCatching { restore.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
+                }
+            } == true
+        } else {
+            withTimeoutOrNull(1_000) {
+                while (true) {
+                    withFrameNanos { }
+                    if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
+                }
+            } == true
         }
     }
     val compactHero = LocalDensity.current.fontScale > 1.15f
@@ -182,7 +205,10 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                 heroShown,
                 account,
                 CatalogBackground,
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f)
+                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
+                settleMillis = 0,
+                readyMillis = HERO_SWITCH_READY_MILLIS,
+                fadeMillis = HERO_SWITCH_FADE_MILLIS
             )
         }
         BrowseClockOverlay()
@@ -238,11 +264,13 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                 summary = homeHeroSummary(heroShown),
                                 titleMaxLines = 1,
                                 showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
+                                logoReady = heroLogo(heroShown)?.let { it in hero.loaded } == true,
                                 modifier = Modifier.fillMaxWidth(.56f)
                             )
                         }
                     }
                     LazyColumn(
+                        state = list,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -260,6 +288,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
                                     itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
+                                        val key = "${row.key}/${item.id}"
                                         CatalogCard(
                                             item = item,
                                             account = account,
@@ -269,8 +298,14 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                             modifier = (
                                                 if (rowIndex == 0 && itemIndex == 0) Modifier.focusRequester(firstFocus) else Modifier
                                                 )
+                                                .then(if (savedFocus == key) Modifier.focusRequester(restore) else Modifier)
                                                 .testTag("favorites:${row.key}:${item.id}")
-                                                .onFocusChanged { if (it.isFocused) heroCandidate = item }
+                                                .onFocusChanged {
+                                                    if (it.isFocused) {
+                                                        hero.focus(item, fallback)
+                                                        savedFocus = key
+                                                    }
+                                                }
                                         )
                                     }
                                 }
