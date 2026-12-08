@@ -1759,8 +1759,14 @@ export function Player({
         } else onBack(stopError.current || undefined);
     }
     async function physicalEnd() {
-        if (ended.current || pauseIntent.current || !backgroundPlayAllowed())
+        const nativeEnded = video.current?.ended ?? false;
+        if (
+            ended.current ||
+            (pauseIntent.current && !nativeEnded) ||
+            !backgroundPlayAllowed()
+        )
             return;
+        if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
         tickSleep(true);
         // A held final frame represents the logical endpoint, not its 1ms
@@ -2266,8 +2272,7 @@ export function Player({
         }
         const onError = () => fail();
         const onEnd = () => {
-            if (!pauseIntent.current && !disposed)
-                void physicalEndRef.current();
+            if (!disposed) void physicalEndRef.current();
         };
         const seeking = () => {
             lastPlaybackClock = Number.NaN;

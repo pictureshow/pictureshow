@@ -113,10 +113,7 @@ test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding
             ),
             stateDisplay: getComputedStyle(state).display,
             progressHeight: progress.height,
-            progressTrack: getComputedStyle(
-                progressNode,
-                "::-webkit-progress-bar",
-            ).backgroundColor,
+            progressTrack: getComputedStyle(progressNode).backgroundColor,
         };
     });
     expect(geometry.heroLeft).toBe(geometry.railRight);
@@ -186,6 +183,7 @@ test("phone Home keeps the wordmark whole and runs the hero edge to edge", async
             wordmarkBottom: wordmark.bottom,
             heroLeft: hero.left,
             heroRight: hero.right,
+            heroTop: hero.top,
         };
     });
     expect(geometry.headerTop).toBe(0);
@@ -193,4 +191,5 @@ test("phone Home keeps the wordmark whole and runs the hero edge to edge", async
     expect(geometry.wordmarkBottom).toBeLessThanOrEqual(geometry.headerBottom);
     expect(geometry.heroLeft).toBe(0);
     expect(geometry.heroRight).toBe(390);
+    expect(geometry.heroTop).toBe(0);
 });

@@ -167,14 +167,11 @@ test("Quick Connect and D-pad series → season → episode with focus return", 
     await expect(
         page.getByRole("heading", { name: "A Quiet Morning", exact: true }),
     ).toBeVisible();
-    await expect
-        .poll(async () => {
-            // Authenticated artwork replaces its loading placeholder. Query the
-            // current node's geometry rather than retaining a detached element.
-            const art = await page.locator(".catalog-detail-art").boundingBox();
-            return art ? art.width / art.height : 0;
-        })
-        .toBeGreaterThan(1);
+    await expect(
+        page.getByRole("region", { name: "Playing A Quiet Morning" }),
+    ).toBeVisible();
+    await expect(page.locator("video")).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(ep).toBeFocused();
     await page.keyboard.press("Escape");

@@ -1408,7 +1408,7 @@ test("a dated virtual episode keeps its facts and watched action without opening
         IndexNumber: 122201,
     };
     await start(page, (url) => {
-        if (url.pathname === "/Items/Latest") return { body: [item] };
+        if (isHomeLatest(url)) return { body: { Items: [item] } };
         if (url.pathname === "/Items/absent") return { body: item };
         if (url.pathname === "/Items" && url.searchParams.has("ids"))
             return { body: { Items: [item] } };

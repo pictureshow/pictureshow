@@ -325,6 +325,7 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
         .click();
     await page.locator('[data-focus="resume:movie"]').click();
     await expect(page.locator('[data-focus="restart"]')).toBeVisible();
+    await expect(page.locator('[data-focus="find-subtitles"]')).toBeVisible();
     await shot(page, "detail-resume");
     expect
         .soft(
@@ -334,7 +335,7 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
                     es.map((e) => (e as HTMLElement).dataset.focus),
                 ),
         )
-        .toEqual(["play", "restart", "watched", "favorite"]);
+        .toEqual(["play", "restart", "favorite", "find-subtitles", "watched"]);
 });
 for (const [size, width, height] of [
     ["desktop", 1280, 800],
@@ -843,13 +844,17 @@ test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard kee
     const more = page.getByRole("button", { name: "More", exact: true });
     await more.click();
     const dialog = page.getByRole("dialog", { name: "More controls" });
+    const quality = dialog.getByRole("button", {
+        name: "Quality",
+        exact: true,
+    });
     const chapters = dialog.getByRole("button", {
         name: "Chapters",
         exact: true,
     });
-    await expect(chapters).toBeFocused();
+    await expect(quality).toBeFocused();
     expect(
-        await chapters.evaluate((e) => getComputedStyle(e).outlineStyle),
+        await quality.evaluate((e) => getComputedStyle(e).outlineStyle),
     ).toBe("none");
     const full = dialog.getByRole("button", {
         name: "Full screen",
@@ -878,11 +883,12 @@ test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard kee
     await page.keyboard.press("Escape");
     await more.focus();
     await page.keyboard.press("Enter");
-    await expect(chapters).toBeFocused();
+    await expect(quality).toBeFocused();
     expect(
-        await chapters.evaluate((e) => getComputedStyle(e).outlineStyle),
+        await quality.evaluate((e) => getComputedStyle(e).outlineStyle),
     ).toBe("solid");
     await shot(page, "more-keyboard-phone");
+    await chapters.focus();
     await page.keyboard.press("Enter");
     await expect(
         page

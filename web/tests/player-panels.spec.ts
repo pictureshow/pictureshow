@@ -326,13 +326,13 @@ test("no conversion notice for a quality cap or audio-only reason", async ({
         .click();
     const details = page.getByRole("region", { name: "Playback info details" });
     await expect(details.locator("> :first-child")).toHaveText(
-        "The server is converting this video to keep it under a bitrate limit.",
+        "The server is converting this video to keep it under your 20 Mbps quality limit.",
     );
     await expect(details).toContainText(
         "Raise Max streaming bitrate in Settings to try the original quality.",
     );
     await expect(details).toContainText(
-        "This stream exceeds a device or server bitrate limit.",
+        "Quality is capped at 20 Mbps in Settings. The server lowers the bitrate.",
     );
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Stop and go back" }).click();

@@ -864,12 +864,17 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
 }
 @media (max-width: 599px) {
     .app-header.home-header {
-        position: relative;
-        top: auto;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 4;
         box-sizing: border-box;
         min-height: 68px;
         padding: max(14px, env(safe-area-inset-top)) 20px 14px;
         border-bottom: 0;
+        background: transparent;
+        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
     }
     .app-header.home-header .wordmark {
         font-size: 26px;

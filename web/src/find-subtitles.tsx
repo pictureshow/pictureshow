@@ -69,7 +69,12 @@ export function FindSubtitles(props: Props) {
         return null;
     return (
         <>
-            <button type="button" ref={opener} onClick={() => setOpen(true)}>
+            <button
+                type="button"
+                ref={opener}
+                data-focus="find-subtitles"
+                onClick={() => setOpen(true)}
+            >
                 Find subtitles
             </button>
             {open && (

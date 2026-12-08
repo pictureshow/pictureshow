@@ -143,11 +143,12 @@ for (const zoom of [1, 2])
         await expect(heading(page, "Films")).toBeVisible();
         // Poster first: the library opens on its first title.
         await expect.poll(focused).toBe("grid:library:movie");
-        // Tab order continues from there, not from where the pressed card used to
-        // be: the letter rail (BROWSE-05, one tab stop) comes just before the
-        // posters, and the sort controls before it.
+        // Library Play and Shuffle are intentional tab stops before the grid.
         await page.keyboard.press("Shift+Tab");
-        await expect(page.locator(":focus")).toHaveAccessibleName(/^Jump to/);
+        await expect(page.locator(":focus")).toHaveAttribute(
+            "data-focus",
+            "queue-shuffle",
+        );
         await page.locator('[data-focus="grid:library:movie"]').focus();
         await page.keyboard.press("Enter");
         await expect(heading(page, "The Test Picture")).toBeVisible();

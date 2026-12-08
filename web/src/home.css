@@ -268,7 +268,7 @@ html[data-input="keyboard"]
     }
     .home-hero {
         height: 340px;
-        padding: 28px var(--home-inset) 76px;
+        padding: 96px var(--home-inset) 76px;
     }
     .home-hero::after {
         background:
