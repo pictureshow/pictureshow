@@ -417,12 +417,17 @@ private fun HeroSwitchedBackdrop(item: MediaItem?, switch: HeroSwitchState, acco
     val samePicture = leavingArt != null && leavingArt.ref == incomingArt?.ref
     val outgoingArt = leavingArt.takeUnless { samePicture }
     val fade = if (samePicture) 1f else switch.fade
+    // The outgoing picture stays whole only under an incoming picture that is already decoded and covers it. A hero with
+    // no picture (a library tile, a playlist) or one still loading (its BlurHash is translucent, or there is none) would
+    // leave the outgoing picture showing through and then vanish in one frame when the fade ends, so it fades out.
+    val incomingCovers = incomingArt != null && switch.image(incomingArt.ref) != null
+    val outgoingAlpha = if (incomingCovers) 1f else 1f - fade
     Box(modifier.clearAndSetSemantics {}) {
         // One keyed loop at one call site: the picture that was incoming becomes the outgoing one of the next switch, and
         // keeping its slot is what stops a picture still loading from being dropped and loaded again (a BlurHash blink).
         listOfNotNull(outgoingArt, incomingArt).forEach { art ->
             key(art.ref) {
-                SwitchedArt(art, account, switch, alpha = if (art === incomingArt) fade else 1f)
+                SwitchedArt(art, account, switch, alpha = if (art === incomingArt) fade else outgoingAlpha)
             }
         }
         HeroScrims(background)
@@ -432,7 +437,8 @@ private fun HeroSwitchedBackdrop(item: MediaItem?, switch: HeroSwitchState, acco
 /**
  * HOME-29: one picture of a switched hero, either half of the crossfade. It is the art the switch kept, drawn straight
  * from it with no request and no effect in between, else the ordinary [BackdropImage] path (BlurHash, then the
- * picture); [alpha] is 1 for the outgoing picture and the switch's fade for the incoming one.
+ * picture); [alpha] is the switch's fade for the incoming picture, and 1 for the outgoing one (1 - fade when no
+ * decoded incoming picture covers it).
  */
 @Composable
 private fun SwitchedArt(art: BackdropArt, account: Account, switch: HeroSwitchState, alpha: Float) {
