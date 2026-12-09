@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -164,8 +165,16 @@ class GenreGridViewModel(val account: Account, private val library: MediaItem, p
 
 private const val GENRE_CAP = 600
 
-/** State for the Movies / TV Shows Recommended tab (View 04 / BROWSE-08). */
-data class RecommendedLibraryState(val rows: List<HomeRow> = emptyList(), val loading: Boolean = true, val error: String? = null)
+/**
+ * State for the Movies / TV Shows Recommended tab (View 04 / BROWSE-08). [settling] is true while shelves are still
+ * arriving after the first ones showed, so a page coming back can wait for the shelf of the card it left.
+ */
+data class RecommendedLibraryState(
+    val rows: List<HomeRow> = emptyList(),
+    val loading: Boolean = true,
+    val error: String? = null,
+    val settling: Boolean = false
+)
 
 /**
  * Loads library-scoped Recommended shelves (BROWSE-08, HOME-15): Continue watching, Next up / Continue this series
@@ -423,7 +432,7 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                         val shown = readyPrefix()
                         // Never fewer rows than already shown: a restarted load fills back in under them.
                         if (shown.isNotEmpty() && shown != state.value.rows && shown.size >= state.value.rows.size) {
-                            mutableState.update { it.copy(rows = shown, loading = false, error = null) }
+                            mutableState.update { it.copy(rows = shown, loading = false, error = null, settling = true) }
                         }
                         select<Unit> { remaining.forEach { slot -> slot.onAwait { } } }
                         remaining = slots.filterNot { it.isCompleted }
@@ -440,7 +449,8 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                     current.copy(
                         rows = if (built.isNotEmpty() || failure == null) built else current.rows,
                         loading = false,
-                        error = if (built.isEmpty()) failure else null
+                        error = if (built.isEmpty()) failure else null,
+                        settling = false
                     )
                 }
             }
@@ -636,14 +646,23 @@ internal fun TabbedLibrary(
 private val LibraryTabBarReserve = 64.dp
 
 /**
- * The hero a Recommended page draws before its switch shows one: the saved card ([savedFocus], "rowKey/itemId") when it
- * is still on the page, else the first card, each as its row's hero (a face's hero is the title its caption names).
+ * The card a shelf page focuses coming back from a detail page, as "rowKey/itemId": the saved card [key] while it is
+ * still on the page; else the card now at its place ([itemIndex]) in the same row; else the first card of the row now
+ * at [rowIndex]. Null with no cards at all.
  */
-internal fun recommendedHeroFallback(rows: List<HomeRow>, savedFocus: String?): MediaItem? {
-    val saved = savedFocus?.let { key ->
-        rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { "${row.key}/${it.id}" == key }?.let { row.heroItems[it.id] ?: it } }
-    }
-    return saved ?: rows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { row.heroItems[it.id] ?: it } }
+internal fun shelfRestoreTarget(rows: List<HomeRow>, key: String, rowIndex: Int, itemIndex: Int): String? {
+    val withCards = rows.filter { it.items.isNotEmpty() }
+    if (withCards.isEmpty()) return null
+    if (withCards.any { row -> row.items.any { "${row.key}/${it.id}" == key } }) return key
+    val sameRow = withCards.firstOrNull { it.key == key.substringBeforeLast('/') }
+    val row = sameRow ?: withCards[rowIndex.coerceIn(0, withCards.lastIndex)]
+    val item = if (sameRow != null) row.items[itemIndex.coerceIn(0, row.items.lastIndex)] else row.items.first()
+    return "${row.key}/${item.id}"
+}
+
+/** The card ("rowKey/itemId") [key] names, as its row's hero (a face's hero is the title its caption names). */
+internal fun shelfHero(rows: List<HomeRow>, key: String?): MediaItem? = key?.let {
+    rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { "${row.key}/${it.id}" == key }?.let { row.heroItems[it.id] ?: it } }
 }
 
 /** Asks [requester] for focus once a frame for up to a second; true when it took focus. */
@@ -678,15 +697,23 @@ internal fun RecommendedLibraryContent(
     HeroSwitchEffects(hero, account)
     // The card the viewer is on, remembered across the page rebuilding when they come back from a detail page.
     var savedFocus by rememberSaveable { mutableStateOf<String?>(null) }
-    // Until the switch shows a hero, the page draws the card it will focus: the saved one coming back from a detail
-    // page, so the first frame already describes it, else the first card. A face's hero is the title its caption names.
-    val fallback = recommendedHeroFallback(state.rows, savedFocus)
+    // Where that card sat (row, card), so a card gone by the time the page is back gives way to the one now in its place.
+    var savedRow by rememberSaveable { mutableIntStateOf(0) }
+    var savedItem by rememberSaveable { mutableIntStateOf(0) }
+    val firstKey = state.rows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "${row.key}/${it.id}" } }
+    val savedHere = savedFocus?.let { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } } == true
+    // The card a restore focuses, and until the switch shows a hero the page draws it, so the first frame back already
+    // describes the card that will be focused: the saved one, the one now in its place, else the first card.
+    val restoreKey = savedFocus?.let { shelfRestoreTarget(state.rows, it, savedRow, savedItem) } ?: firstKey
+    val fallback = shelfHero(state.rows, restoreKey)
     val heroShown = hero.shown?.let { shown ->
         state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
     }
         ?: fallback
-    val firstCard = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
+    // While the page brings back a saved card, focus landing elsewhere by default (or on the first card before the
+    // saved card's shelf has arrived) must not take the saved card's place.
+    var restoring by remember { mutableStateOf(savedFocus != null) }
     val compactHero = LocalDensity.current.fontScale > 1.15f
     val list = rememberLazyListState()
     val (listEnd, listEndPadding) = rememberShelfListEnd()
@@ -703,26 +730,33 @@ internal fun RecommendedLibraryContent(
             savedFocus = null
         }
     }
-    LaunchedEffect(state.rows.isNotEmpty(), tabBarHasFocus) {
+    LaunchedEffect(state.rows.isNotEmpty(), tabBarHasFocus, savedHere, state.settling) {
         if (initialFocused || state.rows.isEmpty()) return@LaunchedEffect
 
         // Brings the card's row and the card itself into the page (a card off the end of its shelf isn't composed and
         // can't take focus), then asks it for focus.
-        suspend fun focusCard(key: String): Boolean {
+        suspend fun focusCard(key: String?): Boolean {
             val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == key } }
-            if (rowIndex < 0) return false
+            if (key == null || rowIndex < 0) return false
             if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
             recoverTo = key
-            return requestFocusWithin(recover).also { recoverTo = null }
+            try {
+                return requestFocusWithin(recover)
+            } finally {
+                recoverTo = null
+            }
         }
-        // Coming back from a detail page, the hero and the focus belong to the card the viewer left, wherever it sits.
-        val back = savedFocus?.takeIf { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } }
-        if (back != null) {
-            // A page with nothing focused is worse than the wrong card: if the saved one can't be reached, the first.
-            val first = state.rows.first().let { row -> "${row.key}/${row.items.first().id}" }
-            initialFocused = focusCard(back) || focusCard(first)
-        } else if (!tabBarHasFocus) {
-            initialFocused = requestFocusWithin(firstCard)
+        val saved = savedFocus
+        when {
+            // Coming back from a detail page, the hero and the focus belong to the card the viewer left, wherever it
+            // sits, even when the tab bar took focus while the page rebuilt. After the app was stopped the shelves
+            // arrive in turn, so a card not here yet may be in a shelf still coming.
+            saved != null -> if (savedHere || !state.settling) {
+                // A page with nothing focused is worse than the wrong card: failing that card, the first.
+                initialFocused = focusCard(restoreKey) || focusCard(firstKey)
+                restoring = false
+            }
+            !tabBarHasFocus -> initialFocused = focusCard(firstKey)
         }
     }
     LaunchedEffect(state.rows) {
@@ -733,14 +767,12 @@ internal fun RecommendedLibraryContent(
         val row = state.rows[rowIndex]
         val itemIndex = if (row.key == lost.row) lost.itemIndex.coerceAtMost(row.items.lastIndex) else 0
         recoverTo = "${row.key}/${row.items[itemIndex].id}"
-        if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
-        withTimeoutOrNull(1_000) {
-            while (true) {
-                withFrameNanos { }
-                if (runCatching { recover.requestFocus() }.getOrDefault(false)) break
-            }
+        try {
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
+            requestFocusWithin(recover)
+        } finally {
+            recoverTo = null
         }
-        recoverTo = null
     }
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("library:recommended")) {
         if (heroShown != null) {
@@ -829,16 +861,17 @@ internal fun RecommendedLibraryContent(
                                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                                     ) {
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
-                                            val isFirst = rowIndex == 0 && itemIndex == 0
-                                            val cardModifier = (if (isFirst) Modifier.focusRequester(firstCard) else Modifier)
-                                                .then(
-                                                    if (recoverTo == "${row.key}/${item.id}") Modifier.focusRequester(recover) else Modifier
-                                                )
+                                            val restoreHere = recoverTo == "${row.key}/${item.id}"
+                                            val cardModifier = (if (restoreHere) Modifier.focusRequester(recover) else Modifier)
                                                 .testTag("recommended:${row.key}:${item.id}")
                                                 .onFocusChanged {
                                                     if (it.isFocused) {
                                                         hero.focus(row.heroItems[item.id] ?: item, fallback)
-                                                        savedFocus = "${row.key}/${item.id}"
+                                                        if (!restoring) {
+                                                            savedFocus = "${row.key}/${item.id}"
+                                                            savedRow = rowIndex
+                                                            savedItem = itemIndex
+                                                        }
                                                         focusedCard = RecommendedFocus(row.key, item.id, rowIndex, itemIndex)
                                                     }
                                                 }

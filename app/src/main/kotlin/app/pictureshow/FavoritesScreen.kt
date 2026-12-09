@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -163,9 +164,14 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
     HeroSwitchEffects(hero, account)
     // The card the viewer is on, remembered across the page rebuilding when they come back from a detail page.
     var savedFocus by rememberSaveable { mutableStateOf<String?>(null) }
-    val fallback = savedFocus?.let { key ->
-        state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { "${row.key}/${it.id}" == key } }
-    } ?: state.rows.firstOrNull()?.items?.firstOrNull()
+    // Where that card sat (row, card), so a card gone by the time the page is back (unfavorited on its detail page)
+    // gives way to the one now in its place.
+    var savedRow by rememberSaveable { mutableIntStateOf(0) }
+    var savedItem by rememberSaveable { mutableIntStateOf(0) }
+    val firstKey = state.rows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "${row.key}/${it.id}" } }
+    // The card a restore focuses; until the switch shows a hero the page draws it, so the first frame describes it.
+    val restoreKey = savedFocus?.let { shelfRestoreTarget(state.rows, it, savedRow, savedItem) } ?: firstKey
+    val fallback = shelfHero(state.rows, restoreKey)
     val heroShown = hero.shown?.let { shown ->
         state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
     }
@@ -173,29 +179,35 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
     val firstFocus = remember { FocusRequester() }
     val restore = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
+    // While the page brings back a saved card, focus landing elsewhere by default must not take the saved card's place.
+    var restoring by remember { mutableStateOf(savedFocus != null) }
     val list = rememberLazyListState()
     // The card a restore is reaching for: its shelf scrolls it into view so it is composed and can take focus.
     var restoreTo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.rows.isNotEmpty(), state.error) {
         if (initialFocused || !(state.rows.isNotEmpty() || state.error != null)) return@LaunchedEffect
 
-        // Brings the card's row and the card itself into the page, then asks [requester] (on that card) for focus.
-        suspend fun focusCard(key: String, requester: FocusRequester): Boolean {
+        // Brings the card's row and the card itself into the page (a card off the end of its shelf isn't composed and
+        // can't take focus), then asks it for focus.
+        suspend fun focusCard(key: String?): Boolean {
             val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == key } }
-            if (rowIndex < 0) return false
+            if (key == null || rowIndex < 0) return false
             if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
             restoreTo = key
-            return requestFocusWithin(requester).also { restoreTo = null }
+            try {
+                return requestFocusWithin(restore)
+            } finally {
+                restoreTo = null
+            }
         }
-        // Coming back from a detail page, focus belongs to the card the viewer left, wherever it sits.
-        val back = savedFocus?.takeIf { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } }
-        initialFocused = if (back != null) {
-            // A page with nothing focused is worse than the wrong card: if the saved one can't be reached, the first.
-            val first = state.rows.first().let { row -> "${row.key}/${row.items.first().id}" }
-            focusCard(back, restore) || focusCard(first, firstFocus)
+        initialFocused = if (state.rows.isNotEmpty()) {
+            // Coming back from a detail page, focus belongs to the card the viewer left (or the one now in its place),
+            // wherever it sits. A page with nothing focused is worse than the wrong card: failing that card, the first.
+            focusCard(restoreKey) || focusCard(firstKey)
         } else {
             requestFocusWithin(firstFocus)
         }
+        restoring = false
     }
     val compactHero = LocalDensity.current.fontScale > 1.15f
     Box(Modifier.fillMaxSize().background(CatalogBackground).testTag("favorites")) {
@@ -302,15 +314,16 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                             wide = row.wide,
                                             width = if (row.wide) 224.dp else 124.dp,
                                             onClick = { onOpen(item) },
-                                            modifier = (
-                                                if (rowIndex == 0 && itemIndex == 0) Modifier.focusRequester(firstFocus) else Modifier
-                                                )
-                                                .then(if (savedFocus == key) Modifier.focusRequester(restore) else Modifier)
+                                            modifier = (if (restoreTo == key) Modifier.focusRequester(restore) else Modifier)
                                                 .testTag("favorites:${row.key}:${item.id}")
                                                 .onFocusChanged {
                                                     if (it.isFocused) {
                                                         hero.focus(item, fallback)
-                                                        savedFocus = key
+                                                        if (!restoring) {
+                                                            savedFocus = key
+                                                            savedRow = rowIndex
+                                                            savedItem = itemIndex
+                                                        }
                                                     }
                                                 }
                                         )

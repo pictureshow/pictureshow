@@ -145,6 +145,17 @@ internal class HeroSwitchState(private val clock: () -> Long = { android.os.Syst
         assign(switch.tick(clock()))
     }
 
+    /**
+     * Settles [ref] at once when its decoded art is already held (two episodes of one series share their backdrop and
+     * logo), and says so; false when it must be fetched. Asking again would gain nothing, and a failed second fetch
+     * would let go of a picture still on screen.
+     */
+    fun settleHeld(ref: ImageRef): Boolean {
+        val held = art[ref] ?: return false
+        settled(ref, true, held)
+        return true
+    }
+
     /** The decoded art held for [ref], or null when nothing is held for it (never loaded, failed, or dropped). */
     fun image(ref: ImageRef): coil3.Image? = art[ref]
 
@@ -210,7 +221,7 @@ internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
                     pendingItem = s.pending
                 }
                 s.wantedArt(now).forEach { ref ->
-                    if (ref !in pending) {
+                    if (ref !in pending && !state.settleHeld(ref)) {
                         pending[ref] = SingletonImageLoader.get(context).enqueue(
                             ImageRequest.Builder(context)
                                 .data(heroArtUrl(account, ref))

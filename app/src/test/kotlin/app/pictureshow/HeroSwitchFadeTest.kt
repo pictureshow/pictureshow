@@ -87,6 +87,24 @@ class HeroSwitchFadeTest {
         assertNull(state.image(logo))
     }
 
+    @Test fun artTheShownHeroAlreadyHoldsSettlesTheNextHeroWithoutAFetch() {
+        // Two episodes of one series: the same series logo, decoded and on screen for the first.
+        val one = MediaItem("e1", "Episode 1", "Episode", parentLogoItemId = "series", parentLogoImageTag = "sl")
+        val two = MediaItem("e2", "Episode 2", "Episode", parentLogoItemId = "series", parentLogoImageTag = "sl")
+        val logo = ImageRef("series", "Logo", "sl")
+        val image = FakeImage()
+        val state = HeroSwitchState { now }
+        state.focus(one)
+        state.settled(logo, loaded = true, image = image)
+        assertEquals(image, state.image(logo))
+        now += 1_000
+        state.focus(two)
+        now += 200
+        assertTrue(state.settleHeld(logo), "Held art needs no second fetch, which could fail and drop it from the screen")
+        assertEquals("e2", state.switch.shown?.id, "Its art in hand, the next episode switches once focus rests")
+        assertEquals(image, state.image(logo))
+    }
+
     @Test fun everySwitchFadesToTheEndAndANewSwitchRestartsTheFade() {
         val state = HeroSwitchState { now }
         compose.mainClock.autoAdvance = false
