@@ -4113,7 +4113,13 @@ private fun DetailActions(
         }
     }
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            when {
+                compact -> 16.dp
+                stableLayout -> DETAIL_STABLE_ROW_GAP
+                else -> 12.dp
+            }
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.bringIntoViewRequester(bringIntoView).onFocusChanged {
             focused = it.hasFocus

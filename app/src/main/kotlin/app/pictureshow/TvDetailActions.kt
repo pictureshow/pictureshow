@@ -62,6 +62,11 @@ internal val DETAIL_PRIMARY_WIDE_STABLE_WIDTH = 300.dp
 // Wide enough for "Play from start" with its icon at 1x font; 180 dp cut it to "Play from st…" (F1, series-detail-resume.jpg).
 internal val DETAIL_FROM_START_STABLE_WIDTH = 200.dp
 
+// Stable (playback-return) rows keep their reserves and icon slots, so the gaps between them carry the difference.
+// At 960 dp wide with 48 dp margins the room is 864 dp: 216 + 200 + 5 * 76 + 6 * 10 = 856 keeps seven actions on one
+// row, where 12 dp gaps (868) wrapped Mark watched. Only the stable layout narrows; first open keeps 12 dp.
+internal val DETAIL_STABLE_ROW_GAP = 10.dp
+
 /**
  * CAT-05/06: prominent filled primary pill (Play / Resume / Play S1 E1) or secondary translucent glass pill
  * (Play from start) that sits beside it when there is progress.
