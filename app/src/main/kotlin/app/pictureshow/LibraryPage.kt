@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +78,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -632,6 +635,33 @@ internal fun TabbedLibrary(
 
 private val LibraryTabBarReserve = 64.dp
 
+/**
+ * The hero a Recommended page draws before its switch shows one: the saved card ([savedFocus], "rowKey/itemId") when it
+ * is still on the page, else the first card, each as its row's hero (a face's hero is the title its caption names).
+ */
+internal fun recommendedHeroFallback(rows: List<HomeRow>, savedFocus: String?): MediaItem? {
+    val saved = savedFocus?.let { key ->
+        rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { "${row.key}/${it.id}" == key }?.let { row.heroItems[it.id] ?: it } }
+    }
+    return saved ?: rows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { row.heroItems[it.id] ?: it } }
+}
+
+/** Asks [requester] for focus once a frame for up to a second; true when it took focus. */
+internal suspend fun requestFocusWithin(requester: FocusRequester): Boolean = withTimeoutOrNull(1_000) {
+    var focused = false
+    while (!focused) {
+        withFrameNanos { }
+        focused = runCatching { requester.requestFocus() }.getOrDefault(false)
+    }
+    true
+} == true
+
+/** Scrolls a shelf so its card at [index] is composed (and so can take focus), unless the card is already in view. */
+internal suspend fun LazyListState.revealForRestore(index: Int) {
+    snapshotFlow { layoutInfo.totalItemsCount }.first { it > 0 }
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
+}
+
 /** Hero + horizontal shelves for the Movies / TV Shows Recommended tab (View 04). */
 @Composable
 internal fun RecommendedLibraryContent(
@@ -648,10 +678,13 @@ internal fun RecommendedLibraryContent(
     HeroSwitchEffects(hero, account)
     // The card the viewer is on, remembered across the page rebuilding when they come back from a detail page.
     var savedFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    // Until the switch shows a hero, the page draws the card it will focus: the saved one coming back from a detail
+    // page, so the first frame already describes it, else the first card. A face's hero is the title its caption names.
+    val fallback = recommendedHeroFallback(state.rows, savedFocus)
     val heroShown = hero.shown?.let { shown ->
         state.rows.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.id == shown.id } } ?: shown
     }
-        ?: state.rows.firstOrNull()?.items?.firstOrNull()
+        ?: fallback
     val firstCard = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
     val compactHero = LocalDensity.current.fontScale > 1.15f
@@ -662,34 +695,34 @@ internal fun RecommendedLibraryContent(
     var focusedCard by remember { mutableStateOf<RecommendedFocus?>(null) }
     var recoverTo by remember { mutableStateOf<String?>(null) }
     val recover = remember { FocusRequester() }
+    // The viewer going up to the tab bar lets go of the card. Only once the page placed its first focus, though: while
+    // the page rebuilds after Back the tab bar can hold focus by default, and the card to restore must survive that.
     LaunchedEffect(tabBarHasFocus) {
-        if (tabBarHasFocus) {
+        if (tabBarHasFocus && initialFocused) {
             focusedCard = null
             savedFocus = null
         }
     }
     LaunchedEffect(state.rows.isNotEmpty(), tabBarHasFocus) {
         if (initialFocused || state.rows.isEmpty()) return@LaunchedEffect
+
+        // Brings the card's row and the card itself into the page (a card off the end of its shelf isn't composed and
+        // can't take focus), then asks it for focus.
+        suspend fun focusCard(key: String): Boolean {
+            val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == key } }
+            if (rowIndex < 0) return false
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
+            recoverTo = key
+            return requestFocusWithin(recover).also { recoverTo = null }
+        }
         // Coming back from a detail page, the hero and the focus belong to the card the viewer left, wherever it sits.
         val back = savedFocus?.takeIf { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } }
         if (back != null) {
-            recoverTo = back
-            val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == back } }
-            if (rowIndex >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
-            initialFocused = withTimeoutOrNull(1_000) {
-                while (true) {
-                    withFrameNanos { }
-                    if (runCatching { recover.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
-                }
-            } == true
-            recoverTo = null
+            // A page with nothing focused is worse than the wrong card: if the saved one can't be reached, the first.
+            val first = state.rows.first().let { row -> "${row.key}/${row.items.first().id}" }
+            initialFocused = focusCard(back) || focusCard(first)
         } else if (!tabBarHasFocus) {
-            initialFocused = withTimeoutOrNull(1_000) {
-                while (true) {
-                    withFrameNanos { }
-                    if (runCatching { firstCard.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
-                }
-            } == true
+            initialFocused = requestFocusWithin(firstCard)
         }
     }
     LaunchedEffect(state.rows) {
@@ -742,7 +775,7 @@ internal fun RecommendedLibraryContent(
                         summary = homeHeroSummary(heroShown),
                         titleMaxLines = 1,
                         showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
-                        logoReady = heroLogo(heroShown)?.let { it in hero.loaded } == true,
+                        logoReady = heroLogo(heroShown)?.let { hero.image(it) } != null,
                         switch = hero,
                         modifier = Modifier.fillMaxWidth(.56f)
                     )
@@ -783,6 +816,12 @@ internal fun RecommendedLibraryContent(
                                     modifier = Modifier.padding(horizontal = 48.dp).semantics { heading() }
                                 )
                                 val rowState = rememberLazyListState()
+                                // A restore aimed at a card of this shelf scrolls it into the shelf, so it is composed.
+                                LaunchedEffect(recoverTo) {
+                                    val target = recoverTo ?: return@LaunchedEffect
+                                    val index = row.items.indexOfFirst { "${row.key}/${it.id}" == target }
+                                    if (index >= 0) rowState.revealForRestore(index)
+                                }
                                 ShelfRowScrolling {
                                     LazyRow(
                                         state = rowState,
@@ -798,11 +837,6 @@ internal fun RecommendedLibraryContent(
                                                 .testTag("recommended:${row.key}:${item.id}")
                                                 .onFocusChanged {
                                                     if (it.isFocused) {
-                                                        val fallback = savedFocus?.let { key ->
-                                                            state.rows.firstNotNullOfOrNull { row ->
-                                                                row.items.firstOrNull { "${row.key}/${it.id}" == key }
-                                                            }
-                                                        } ?: state.rows.firstOrNull()?.items?.firstOrNull()
                                                         hero.focus(row.heroItems[item.id] ?: item, fallback)
                                                         savedFocus = "${row.key}/${item.id}"
                                                         focusedCard = RecommendedFocus(row.key, item.id, rowIndex, itemIndex)

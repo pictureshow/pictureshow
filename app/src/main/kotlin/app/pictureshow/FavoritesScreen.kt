@@ -26,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -64,7 +63,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** State for the top-level Favorites destination (View 26). */
 data class FavoritesState(val rows: List<HomeRow> = emptyList(), val loading: Boolean = true, val error: String? = null)
@@ -176,26 +174,27 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
     val restore = remember { FocusRequester() }
     var initialFocused by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
+    // The card a restore is reaching for: its shelf scrolls it into view so it is composed and can take focus.
+    var restoreTo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.rows.isNotEmpty(), state.error) {
         if (initialFocused || !(state.rows.isNotEmpty() || state.error != null)) return@LaunchedEffect
+
+        // Brings the card's row and the card itself into the page, then asks [requester] (on that card) for focus.
+        suspend fun focusCard(key: String, requester: FocusRequester): Boolean {
+            val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == key } }
+            if (rowIndex < 0) return false
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
+            restoreTo = key
+            return requestFocusWithin(requester).also { restoreTo = null }
+        }
         // Coming back from a detail page, focus belongs to the card the viewer left, wherever it sits.
         val back = savedFocus?.takeIf { key -> state.rows.any { row -> row.items.any { "${row.key}/${it.id}" == key } } }
         initialFocused = if (back != null) {
-            val rowIndex = state.rows.indexOfFirst { row -> row.items.any { "${row.key}/${it.id}" == back } }
-            if (rowIndex >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) list.scrollToItem(rowIndex)
-            withTimeoutOrNull(1_000) {
-                while (true) {
-                    withFrameNanos { }
-                    if (runCatching { restore.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
-                }
-            } == true
+            // A page with nothing focused is worse than the wrong card: if the saved one can't be reached, the first.
+            val first = state.rows.first().let { row -> "${row.key}/${row.items.first().id}" }
+            focusCard(back, restore) || focusCard(first, firstFocus)
         } else {
-            withTimeoutOrNull(1_000) {
-                while (true) {
-                    withFrameNanos { }
-                    if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) return@withTimeoutOrNull true
-                }
-            } == true
+            requestFocusWithin(firstFocus)
         }
     }
     val compactHero = LocalDensity.current.fontScale > 1.15f
@@ -265,7 +264,7 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                 summary = homeHeroSummary(heroShown),
                                 titleMaxLines = 1,
                                 showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
-                                logoReady = heroLogo(heroShown)?.let { it in hero.loaded } == true,
+                                logoReady = heroLogo(heroShown)?.let { hero.image(it) } != null,
                                 switch = hero,
                                 modifier = Modifier.fillMaxWidth(.56f)
                             )
@@ -284,8 +283,14 @@ internal fun TvFavoritesContent(account: Account, state: FavoritesState, onOpen:
                                     style = MaterialTheme.typography.titleLarge,
                                     modifier = Modifier.padding(horizontal = 48.dp).semantics { heading() }
                                 )
+                                val rowState = rememberLazyListState()
+                                LaunchedEffect(restoreTo) {
+                                    val target = restoreTo ?: return@LaunchedEffect
+                                    val index = row.items.indexOfFirst { "${row.key}/${it.id}" == target }
+                                    if (index >= 0) rowState.revealForRestore(index)
+                                }
                                 LazyRow(
-                                    state = rememberLazyListState(),
+                                    state = rowState,
                                     contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {

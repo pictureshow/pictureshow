@@ -274,7 +274,7 @@ private fun HomeHeroHeaderBlock(
                 summary = homeHeroSummary(heroShown),
                 titleMaxLines = 1,
                 showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
-                logoReady = heroLogo(heroShown)?.let { it in heroState.hero.loaded } == true,
+                logoReady = heroLogo(heroShown)?.let { heroState.hero.image(it) } != null,
                 switch = heroState.hero
             )
         } else {
@@ -426,7 +426,8 @@ fun CatalogHome(
     }
     // HOME-20: the hero follows the focused card via HomeHeroState so focus moves only recompose the hero, not the shelves.
     val heroState = remember { HomeHeroState() }
-    val heroFallback = restoreItem ?: rows.firstOrNull()?.items?.firstOrNull()
+    // A face's hero is the title its caption names, from the first frame back as well as on focus.
+    val heroFallback = restoreItem?.let { restoreRow?.heroItems?.get(it.id) ?: it } ?: rows.firstOrNull()?.items?.firstOrNull()
     // HOME-29: the backdrop and the header read one switch, so the hero changes as a unit.
     HeroSwitchEffects(heroState.hero, account)
     val railHome = remember { FocusRequester() }
