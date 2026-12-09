@@ -30,3 +30,160 @@ HSPLkotlin/coroutines/jvm/internal/**->**(**)**
 Lkotlin/coroutines/jvm/internal/**;
 HSPLkotlin/sequences/SequencesKt__SequenceBuilderKt*;->**(**)**
 HSPLkotlin/sequences/SequenceBuilderIterator;->**(**)**
+
+# === Library coverage for cold start and the viewer path ===
+# A traced cold start of a freshly installed release on an Android 11 TV (4 slow cores)
+# JIT-compiled 560 methods (6.6 s of JIT CPU) where the same build a day later compiled 46.
+# The blocks below cover the library packages that list shows on the start path, plus the
+# browse -> Detail -> play path the trace's 14 s window never reached (Media3 playback, Coil
+# decode, Ktor's request pipeline run there too, harder). Whole libraries for what the TV
+# actually runs end to end; subpackages where only part of a library is exercised.
+
+# Ktor 3 client: request plumbing, HTTP model and the OkHttp engine. The app's HTTP client for
+# every Jellyfin call on the start, browse, detail and play paths (io.ktor.http, io.ktor.util,
+# io.ktor.client and io.ktor.utils.io all appear JIT-compiled in the fresh-start list). The
+# mocking plugin (io.ktor.client.plugins.mock) never runs on a device.
+HSPLio/ktor/client/core/**->**(**)**
+Lio/ktor/client/core/**;
+HSPLio/ktor/client/engine/**->**(**)**
+Lio/ktor/client/engine/**;
+HSPLio/ktor/client/plugins/**->**(**)**
+Lio/ktor/client/plugins/**;
+HSPLio/ktor/client/request/**->**(**)**
+Lio/ktor/client/request/**;
+HSPLio/ktor/client/statement/**->**(**)**
+Lio/ktor/client/statement/**;
+HSPLio/ktor/client/utils/**->**(**)**
+Lio/ktor/client/utils/**;
+HSPLio/ktor/http/**->**(**)**
+Lio/ktor/http/**;
+HSPLio/ktor/util/**->**(**)**
+Lio/ktor/util/**;
+HSPLio/ktor/utils/**->**(**)**
+Lio/ktor/utils/**;
+HSPLio/ktor/serialization/**->**(**)**
+Lio/ktor/serialization/**;
+
+# OkHttp 5 and okio: the socket/TLS path under every Ktor and Coil network request, and
+# Coil's disk LRU cache. okio.Buffer (26 compiled methods, the list's top entry), Segments and
+# Paths, okhttp3.internal.platform TLS connection setup all ran in the fresh start. Conscrypt
+# is on the framework boot classpath, not ours to compile.
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokhttp3/internal/platform/**->**(**)**
+Lokhttp3/internal/platform/**;
+HSPLokio/**->**(**)**
+Lokio/**;
+
+# kotlinx: coroutines machinery under every suspend call (ResizableAtomicArray, scheduling
+# WorkQueues, CancellableContinuationImpl, channels, JobSupport all in the fresh-start list),
+# serialization's descriptors and JSON decoder for every Jellyfin model, and kotlinx-io
+# buffers used by Ktor's request/response bodies.
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLkotlinx/serialization/**->**(**)**
+Lkotlinx/serialization/**;
+HSPLkotlinx/io/**->**(**)**
+Lkotlinx/io/**;
+
+# Kotlin stdlib pieces every path leans on that the fresh start still compiled: string
+# builders/parsers (16 methods), collections and maps helpers, math, lazy initializers and
+# the TypeReference/jvm intrinsics bridges serialization reflection uses.
+HSPLkotlin/text/**->**(**)**
+HSPLkotlin/collections/**->**(**)**
+HSPLkotlin/math/**->**(**)**
+HSPLkotlin/**LazyKt**;->**(**)**
+HSPLkotlin/**LazyImpl*;->**(**)**
+Lkotlin/**LazyKt**;
+Lkotlin/**LazyImpl*;
+HSPLkotlin/jvm/internal/**->**(**)**
+Lkotlin/jvm/internal/**;
+HSPLkotlin/reflect/**->**(**)**
+Lkotlin/reflect/**;
+
+# Coil 3: compose integrations, the OkHttp fetcher, decode pipeline and network fetch path
+# (the only image pipeline on a TV app — every card on Home, browse and Detail). The
+# fresh-start list shows coil3.compose.internal, DiskLruCache, ConnectivityChecker in the
+# warm-up path; decode and network run on the first image loads.
+HSPLcoil3/**->**(**)**
+Lcoil3/**;
+
+# Media3: the player, extractors, datasources, decoders fallback and media session. A Media3
+# session is stood up at launch for media key routing, and the browse -> Detail -> play path
+# runs exoplayer, the HLS modules, the OkHttp datasource and the decoder extensions hard.
+# media3.common.util (19 methods) was already in the fresh-start list. ui-compose and ui are
+# kept narrow to the player surfaces used; test-utils never ship on a device.
+HSPLandroidx/media3/common/**->**(**)**
+Landroidx/media3/common/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+Landroidx/media3/exoplayer/**;
+HSPLandroidx/media3/exoplayer/hls/**->**(**)**
+Landroidx/media3/exoplayer/hls/**;
+HSPLandroidx/media3/exoplayer/source/**->**(**)**
+Landroidx/media3/exoplayer/source/**;
+HSPLandroidx/media3/datasource/**->**(**)**
+Landroidx/media3/datasource/**;
+HSPLandroidx/media3/decoder/**->**(**)**
+Landroidx/media3/decoder/**;
+HSPLandroidx/media3/session/**->**(**)**
+Landroidx/media3/session/**;
+HSPLandroidx/media3/ui/compose/**->**(**)**
+Landroidx/media3/ui/compose/**;
+HSPLandroidx/media3/ui/*;->**(**)**
+
+# Compose beyond the accessibility rules above: the runtime (slot table, composition, gap
+# buffer change lists), foundation layout and gestures, Material3 and TV Material internals
+# the Home/browse/Detail surfaces are built on, and navigation/lifecycle/activity-compose
+# glue. The merged AAR profile evidently missed the 17 runtime and 10 foundation methods the
+# fresh start still compiled; whole-module rules are safe here because those modules exist
+# only to run.
+HSPLandroidx/compose/runtime/**->**(**)**
+Landroidx/compose/runtime/**;
+HSPLandroidx/compose/foundation/**->**(**)**
+Landroidx/compose/foundation/**;
+HSPLandroidx/compose/ui/**->**(**)**
+Landroidx/compose/ui/**;
+HSPLandroidx/compose/material3/**->**(**)**
+Landroidx/compose/material3/**;
+HSPLandroidx/tv/material3/**->**(**)**
+Landroidx/tv/material3/**;
+HSPLandroidx/navigation/**->**(**)**
+Landroidx/navigation/**;
+HSPLandroidx/lifecycle/**->**(**)**
+Landroidx/lifecycle/**;
+HSPLandroidx/activity/compose/**->**(**)**
+Landroidx/activity/compose/**;
+HSPLandroidx/profileinstaller/**->**(**)**
+
+# Koin: dependency-injection resolution on the start path, wired into every screen's
+# construction (MainActivity -> view models -> Home).
+HSPLio/insert/koin/**->**(**)**
+Lio/insert/koin/**;
+
+# DataStore preferences: the persisted settings store read at startup (sign-in state, prefs)
+# and after each settings change.
+HSPLandroidx/datastore/**->**(**)**
+Landroidx/datastore/**;
+
+# TV provider (WatchNextProgram wrote rows in the fresh start) and versionedparcelable, the
+# IPC serialization used by the accessibility and TV framework bridges.
+HSPLandroidx/tvprovider/**->**(**)**
+Landroidx/tvprovider/**;
+HSPLandroidx/versionedparcelable/**->**(**)**
+Landroidx/versionedparcelable/**;
+
+# Emoji2 rasterizer: TypefaceEmojiRasterizer ran in the fresh start; Compose text
+# resolution touches emoji2 on every Text leaf that can carry emoji.
+HSPLandroidx/emoji2/**->**(**)**
+Landroidx/emoji2/**;
+
+# Core library desugaring
+# (j$.util Objects, j$.time zone rules, j$.sun.misc.DesugarUnsafe in the fresh-start list):
+# the desugared java.time/stream stubs run whenever a date is shown or parsed (resume
+# positions, next-episode times, LastModified headers, Coil cache policy).
+HSPLj$/util/**->**(**)**
+Lj$/util/**;
+HSPLj$/time/**->**(**)**
+Lj$/time/**;
+HSPLj$/sun/**->**(**)**
+Lj$/sun/**;
