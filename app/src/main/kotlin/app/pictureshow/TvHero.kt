@@ -6,6 +6,7 @@ package app.pictureshow
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,9 +70,11 @@ import app.pictureshow.core.heroSummary
 import app.pictureshow.core.imageRefUrl
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.asPainter
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -88,27 +91,94 @@ internal class HeroSwitchState(private val clock: () -> Long = { android.os.Syst
     /** Art that loaded (not failed) for the hero, so the screen can show the logo without the name flashing first. */
     val loaded = mutableStateMapOf<ImageRef, Unit>()
 
+    /** HOME-29: the decoded art the prefetch waited for, so a switch draws its picture without a request of its own. */
+    private val art = mutableStateMapOf<ImageRef, coil3.Image>()
+
+    /**
+     * HOME-29: where the title and the backdrop are in their change, 1f at rest. When [shown] changes it drops to 0 and
+     * an effect in [HeroSwitchEffects] brings it back over [HERO_SWITCH_FADE_MILLIS]; both halves read this one value.
+     */
+    var fade by mutableStateOf(1f)
+        private set
+
+    /** HOME-29: the hero leaving, held so its picture can stay under the incoming one for the whole fade. */
+    var outgoing: MediaItem? by mutableStateOf(null)
+        private set
+
+    /**
+     * HOME-29: how many times [shown] has changed. The fade effect keys on this so a new switch (a fresh fade) starts
+     * a new run instead of the old one finishing the old fade.
+     */
+    var switchCount by mutableStateOf(0)
+        private set
+
     /** The hero currently on screen: the shown item, or nothing before the first focus. */
     val shown: MediaItem? get() = switch.shown
 
     /** Focus moved to [item]. With nothing shown yet, [fallback] (the hero the page already draws) counts as shown. */
     fun focus(item: MediaItem, fallback: MediaItem? = null) {
         val base = if (switch.shown == null && fallback != null) switch.copy(shown = fallback) else switch
-        switch = base.focus(item, clock())
+        assign(base.focus(item, clock()))
     }
 
-    /** The art request for [ref] finished; [loaded] false when it failed. */
-    fun settled(ref: ImageRef, loaded: Boolean) {
+    /**
+     * The art request for [ref] finished; [loaded] false when it failed. [image] is the decoded art itself, kept so a
+     * switch can draw it in the same frame; it is held only when the request reported it loaded, and only while [ref]
+     * belongs to the shown, outgoing or pending hero. A failure forgets that [ref] ever loaded, so a logo that fails now
+     * no longer hides the name.
+     */
+    fun settled(ref: ImageRef, loaded: Boolean, image: coil3.Image? = null) {
         if (loaded) {
             if (this.loaded.size >= 64) this.loaded.clear()
             this.loaded[ref] = Unit
+            // Held before the switch moves, so the switch this report completes keeps it in the same state change.
+            if (image != null && held(ref)) art[ref] = image
+        } else {
+            this.loaded.remove(ref)
+            art.remove(ref)
         }
-        switch = switch.artSettled(ref, clock())
+        assign(switch.artSettled(ref, clock()))
     }
 
     /** A moment has passed: re-check the switch against the clock (settle, art budget). */
     fun tick() {
-        switch = switch.tick(clock())
+        assign(switch.tick(clock()))
+    }
+
+    /** The decoded art held for [ref], or null when nothing is held for it (never loaded, failed, or dropped). */
+    fun image(ref: ImageRef): coil3.Image? = art[ref]
+
+    /** HOME-29: the fade the effect moved it to. At 1 the outgoing hero and the art only it needed are let go. */
+    fun advanceFade(p: Float) {
+        fade = p.coerceIn(0f, 1f)
+        if (fade >= 1f) {
+            outgoing = null
+            art.keys.retainAll(::held)
+        }
+    }
+
+    /**
+     * Every change to the switch goes through here, so [shown] changing starts the fade in the same state change that
+     * shows the new hero, and art no hero still needs is dropped whatever the change was.
+     */
+    private fun assign(next: HeroSwitch) {
+        val from = switch.shown
+        val to = next.shown
+        switch = next
+        if (from != null && to != null && to.id != from.id) {
+            // The hero leaving is the one shown before this change. A switch that lands mid-fade keeps whichever picture
+            // was the more visible as the one underneath, so the scene never jumps to a picture that had barely appeared.
+            val stay = outgoing?.takeIf { fade < .5f && it.id != to.id }
+            outgoing = stay ?: from
+            fade = 0f
+            switchCount++
+        }
+        art.keys.retainAll(::held)
+    }
+
+    /** True when [ref] is art of the shown, the outgoing or the pending hero, the only art worth keeping decoded. */
+    private fun held(ref: ImageRef): Boolean = listOfNotNull(switch.shown, outgoing, switch.pending).any { item ->
+        heroBackdrop(item) == ref || heroLogo(item) == ref
     }
 }
 
@@ -120,8 +190,8 @@ internal fun heroArtUrl(account: Account, ref: ImageRef): String =
     if (ref.type == "Logo") imageRefUrl(account.server, ref, 800) else imageRefUrl(account.server, ref, 1280, quality = 85)
 
 /**
- * The effect that feeds a [HeroSwitchState]: it requests the art the switch waits for and wakes the switch at its
- * deadlines (HOME-29). Call once per screen that has a hero.
+ * The effect that feeds a [HeroSwitchState]: it requests the art the switch waits for, keeps the decoded pictures so a
+ * switch can draw them at once, wakes the switch at its deadlines and runs the fade (HOME-29). Call once per screen.
  */
 @Composable
 internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
@@ -145,7 +215,7 @@ internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
                             ImageRequest.Builder(context)
                                 .data(heroArtUrl(account, ref))
                                 .listener(
-                                    onSuccess = { _, _ -> state.settled(ref, true) },
+                                    onSuccess = { _, result -> state.settled(ref, true, result.image) },
                                     onError = { _, _ -> state.settled(ref, false) }
                                 )
                                 .build()
@@ -165,6 +235,16 @@ internal fun HeroSwitchEffects(state: HeroSwitchState, account: Account) {
             pending.values.forEach { runCatching { it.dispose() } }
             pending.clear()
             throw e
+        }
+    }
+    // HOME-29: the one value both halves of the hero read. Every switch drops it to 0 and bumps the counter, so each
+    // switch gets its own run; collectLatest cancels a run the moment the next switch begins, so no two fades fight over
+    // the value, and a fade left unfinished when the screen went away finishes when it comes back.
+    LaunchedEffect(state) {
+        snapshotFlow { state.switchCount }.collectLatest {
+            if (state.fade < 1f) {
+                animate(state.fade, 1f, animationSpec = tween(HERO_SWITCH_FADE_MILLIS)) { value, _ -> state.advanceFade(value) }
+            }
         }
     }
 }
@@ -234,6 +314,11 @@ internal fun placeholderTint(seed: String): Brush {
  * draws as few full-size layers as it can: when the incoming picture has loaded in time, it fades in over the outgoing
  * one held whole, so neither BlurHash is drawn and the scene never dips toward [background] halfway. A picture that
  * hasn't loaded in time fades through its BlurHash as before.
+ *
+ * With a [switch] it draws from that state in the frame the title changes: the outgoing hero's picture stays whole
+ * while the incoming one comes up at the switch's [HeroSwitchState.fade], and both are drawn straight from the art the
+ * switch kept, so no request or effect sits between the switch and the frame that shows it. Where nothing is held (the
+ * first hero of a page, a failed or budgeted picture) each side falls back to the path above, still at the same fade.
  */
 @Composable
 internal fun HeroBackdrop(
@@ -246,9 +331,18 @@ internal fun HeroBackdrop(
     /** How long a change waits for its picture; a HeroSwitch-driven screen passes [HERO_SWITCH_READY_MILLIS]. */
     readyMillis: Long = BACKDROP_READY_MILLIS,
     /** How long the crossfade between the outgoing and incoming picture runs; a HeroSwitch-driven screen passes [HERO_SWITCH_FADE_MILLIS]. */
-    fadeMillis: Int = BACKDROP_FADE_MILLIS
+    fadeMillis: Int = BACKDROP_FADE_MILLIS,
+    /**
+     * The hero switch this backdrop follows: with it, its pictures change from the switch's own state and fade, and the
+     * three times above are ignored; null draws exactly as this has always drawn.
+     */
+    switch: HeroSwitchState? = null
 ) {
     val ref = item?.let(::heroBackdrop)
+    if (switch != null) {
+        HeroSwitchedBackdrop(item, switch, account, background, modifier)
+        return
+    }
     val target = ref?.let { BackdropArt(it, blurHashFor(item, it)) }
     // Keyed on the image, not the item: a fresher copy of the same title must not fade its own picture out and in.
     var current by remember { mutableStateOf(target) }
@@ -303,6 +397,61 @@ internal fun HeroBackdrop(
             }
         }
         HeroScrims(background)
+    }
+}
+
+/**
+ * HOME-29: the backdrop half of a switched hero, drawing in the frame its switch shows the new title: the outgoing
+ * hero's picture at full alpha with the incoming one over it at the switch's [HeroSwitchState.fade]. Each side is the
+ * art the switch kept when there is any — drawn straight from it, with no request or effect in between — else the
+ * ordinary [BackdropImage] path (BlurHash, then the picture) at the same fade.
+ */
+@Composable
+private fun HeroSwitchedBackdrop(item: MediaItem?, switch: HeroSwitchState, account: Account, background: Color, modifier: Modifier) {
+    // Keyed on ImageRef, not the item: the page may hand over a fresher copy of the same title (rememberHomeHeroShown).
+    val incomingArt = item?.let { shown -> heroBackdrop(shown)?.let { BackdropArt(it, blurHashFor(shown, it)) } }
+    // The outgoing hero's picture stays whole under the incoming one for the whole fade, then goes. Two episodes of one
+    // series share their series' backdrop: then there is one picture, and it does not fade at all.
+    val outgoing = switch.outgoing
+    val leavingArt = outgoing?.let { leaving -> heroBackdrop(leaving)?.let { BackdropArt(it, blurHashFor(leaving, it)) } }
+    val samePicture = leavingArt != null && leavingArt.ref == incomingArt?.ref
+    val outgoingArt = leavingArt.takeUnless { samePicture }
+    val fade = if (samePicture) 1f else switch.fade
+    Box(modifier.clearAndSetSemantics {}) {
+        // One keyed loop at one call site: the picture that was incoming becomes the outgoing one of the next switch, and
+        // keeping its slot is what stops a picture still loading from being dropped and loaded again (a BlurHash blink).
+        listOfNotNull(outgoingArt, incomingArt).forEach { art ->
+            key(art.ref) {
+                SwitchedArt(art, account, switch, alpha = if (art === incomingArt) fade else 1f)
+            }
+        }
+        HeroScrims(background)
+    }
+}
+
+/**
+ * HOME-29: one picture of a switched hero, either half of the crossfade. It is the art the switch kept, drawn straight
+ * from it with no request and no effect in between, else the ordinary [BackdropImage] path (BlurHash, then the
+ * picture); [alpha] is 1 for the outgoing picture and the switch's fade for the incoming one.
+ */
+@Composable
+private fun SwitchedArt(art: BackdropArt, account: Account, switch: HeroSwitchState, alpha: Float) {
+    val held = switch.image(art.ref)
+    if (held != null) {
+        val context = LocalContext.current
+        // Built once per held picture, so a frame of the fade doesn't build another one.
+        val painter = remember(held) { held.asPainter(context) }
+        Image(
+            painter = painter,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            alpha = alpha,
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        // Not held (the first hero of a page, or a picture that failed or ran out of the switch's budget).
+        BackdropImage(art, account, alpha = alpha, placeholder = true, onLoaded = {})
     }
 }
 
@@ -429,6 +578,9 @@ internal fun endsAtLabel(epochMillis: Long): String {
 /**
  * The title block a hero shows: the logo when the server has one (the title text stands in until it loads, and stays the
  * spoken name), the facts line with when it would end, and a short summary.
+ *
+ * With a [switch] the whole block comes up on the switch's [HeroSwitchState.fade] in colour alpha, so it rises with the
+ * picture behind it rather than a frame or two ahead of it; without one it draws exactly as it always has.
  */
 @Composable
 internal fun HeroTitleBlock(
@@ -448,8 +600,14 @@ internal fun HeroTitleBlock(
     /** False hides the facts line (Home: a bare "TV-14" with nothing else, HOME-28). */
     showFacts: Boolean = true,
     /** True when the switch already loaded the logo, so the name starts hidden instead of flashing for a frame. */
-    logoReady: Boolean = false
+    logoReady: Boolean = false,
+    /**
+     * The hero switch this block follows: with it, the block comes up on its fade with the backdrop; null draws
+     * exactly as this has always drawn.
+     */
+    switch: HeroSwitchState? = null
 ) {
+    val fade = switch?.fade ?: 1f
     val facts = remember(item, nowEpochMillis / 60_000) { heroFacts(item, nowEpochMillis) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HeroLogoOrTitle(
@@ -459,10 +617,17 @@ internal fun HeroTitleBlock(
             Modifier.testTag("home:hero:title"),
             compact = compact,
             maxLines = titleMaxLines,
-            logoReady = logoReady
+            logoReady = logoReady,
+            switch = switch
         )
         subtitle?.let {
-            Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                it,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White.copy(alpha = fade),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         val line = heroFactsLine(facts)
         if (showFacts && (line.isNotEmpty() || facts.endsAtEpochMillis != null)) {
@@ -470,7 +635,7 @@ internal fun HeroTitleBlock(
                 listOfNotNull(line.takeIf(String::isNotEmpty), facts.endsAtEpochMillis?.let { endsAtLabel(it) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFFE3E7F2),
+                color = Color(0xFFE3E7F2).copy(alpha = fade),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("home:hero:facts")
@@ -480,7 +645,7 @@ internal fun HeroTitleBlock(
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFC9CFDD),
+                color = Color(0xFFC9CFDD).copy(alpha = fade),
                 maxLines = summaryLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("home:hero:summary")
@@ -489,7 +654,12 @@ internal fun HeroTitleBlock(
     }
 }
 
-/** The logo image when the title has one; the name in display type until it loads or when it fails. */
+/**
+ * The logo image when the title has one; the name in display type until it loads or when it fails.
+ *
+ * With a [switch] the whole thing (logo or name) comes up on its fade; the logo is drawn straight from the art the
+ * switch kept, so it is there in the frame the name would have been in, with no request of its own.
+ */
 @Composable
 internal fun HeroLogoOrTitle(
     item: MediaItem,
@@ -500,30 +670,54 @@ internal fun HeroLogoOrTitle(
     compact: Boolean = false,
     maxLines: Int = 2,
     /** True when the switch already loaded the logo, so the name starts hidden instead of flashing for a frame. */
-    logoReady: Boolean = false
+    logoReady: Boolean = false,
+    /**
+     * The hero switch this title follows: with it, the block comes up on its fade; null draws exactly as this has
+     * always drawn.
+     */
+    switch: HeroSwitchState? = null
 ) {
     val logo = heroLogo(item)
+    val fade = switch?.fade ?: 1f
+    // The logo the switch already decoded: drawn straight from it, so it is there in the frame the name would have been.
+    val held = logo?.let { switch?.image(it) }
     var logoShown by remember(logo) { mutableStateOf(logoReady) }
     Box(modifier.heightIn(min = if (logo != null) logoHeight else 0.dp), contentAlignment = Alignment.BottomStart) {
         Text(
             title,
             style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = Color.White.copy(alpha = fade),
             maxLines = if (compact) 1 else maxLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.alpha(if (logoShown) 0f else 1f).semantics { heading() }
+            // Show/hide of the name under its logo stays the 0/1 alpha it has always been (never a layer alpha).
+            modifier = Modifier.alpha(if (logoShown || held != null) 0f else 1f).semantics { heading() }
         )
         if (logo != null) {
-            AsyncImage(
-                model = heroImageRequest(heroArtUrl(account, logo)),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.BottomStart,
-                onSuccess = { logoShown = true },
-                onError = { logoShown = false },
-                modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(logoHeight).clearAndSetSemantics {}
-            )
+            if (held != null) {
+                val context = LocalContext.current
+                // Built once per held logo, so a frame of the fade doesn't build another one.
+                val painter = remember(held) { held.asPainter(context) }
+                Image(
+                    painter = painter,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomStart,
+                    alpha = fade,
+                    modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(logoHeight).clearAndSetSemantics {}
+                )
+            } else {
+                AsyncImage(
+                    model = heroImageRequest(heroArtUrl(account, logo)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomStart,
+                    alpha = fade,
+                    onSuccess = { logoShown = true },
+                    onError = { logoShown = false },
+                    modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(logoHeight).clearAndSetSemantics {}
+                )
+            }
         }
     }
 }

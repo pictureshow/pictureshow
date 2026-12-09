@@ -718,7 +718,8 @@ internal fun RecommendedLibraryContent(
                 Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
                 settleMillis = 0,
                 readyMillis = HERO_SWITCH_READY_MILLIS,
-                fadeMillis = HERO_SWITCH_FADE_MILLIS
+                fadeMillis = HERO_SWITCH_FADE_MILLIS,
+                switch = hero
             )
         }
         Column(Modifier.fillMaxSize().padding(top = LibraryTabBarReserve)) {
@@ -742,6 +743,7 @@ internal fun RecommendedLibraryContent(
                         titleMaxLines = 1,
                         showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
                         logoReady = heroLogo(heroShown)?.let { it in hero.loaded } == true,
+                        switch = hero,
                         modifier = Modifier.fillMaxWidth(.56f)
                     )
                 } else {

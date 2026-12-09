@@ -238,7 +238,8 @@ private fun BoxScope.HomeHeroBackdropLayer(
             .testTag("home:backdrop"),
         settleMillis = 0,
         readyMillis = HERO_SWITCH_READY_MILLIS,
-        fadeMillis = HERO_SWITCH_FADE_MILLIS
+        fadeMillis = HERO_SWITCH_FADE_MILLIS,
+        switch = heroState.hero
     )
 }
 
@@ -273,7 +274,8 @@ private fun HomeHeroHeaderBlock(
                 summary = homeHeroSummary(heroShown),
                 titleMaxLines = 1,
                 showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
-                logoReady = heroLogo(heroShown)?.let { it in heroState.hero.loaded } == true
+                logoReady = heroLogo(heroShown)?.let { it in heroState.hero.loaded } == true,
+                switch = heroState.hero
             )
         } else {
             CatalogHeading("Pictureshow")
