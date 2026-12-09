@@ -54,18 +54,36 @@ import androidx.tv.material3.Text
 internal val DETAIL_PILL_HEIGHT = 52.dp
 
 internal val DETAIL_ICON_CIRCLE_SIZE = 48.dp
+
+/** An icon action's width at 1x type; it grows with larger system type ([forDetailFontScale]) so no caption word is cut. */
 internal val DETAIL_ICON_SLOT_WIDTH = 76.dp
 internal val DETAIL_ICON_TOP_OFFSET = 2.dp
+
+/** The primary pill's fixed width on a playback return at 1x type, scaled with larger type ([forDetailFontScale]). */
 internal val DETAIL_PRIMARY_STABLE_WIDTH = 216.dp
+
+/** The wide primary pill's (Series "Resume S1 E1 · 7m left") playback-return width at 1x type, scaled like the others. */
 internal val DETAIL_PRIMARY_WIDE_STABLE_WIDTH = 300.dp
 
-// Wide enough for "Play from start" with its icon at 1x font; 180 dp cut it to "Play from st…" (F1, series-detail-resume.jpg).
+/**
+ * Play from start's playback-return width at 1x type: wide enough for the label with its icon, where 180 dp cut it to
+ * "Play from st…" (F1, series-detail-resume.jpg). Scaled with larger type ([forDetailFontScale]).
+ */
 internal val DETAIL_FROM_START_STABLE_WIDTH = 200.dp
 
 // Stable (playback-return) rows keep their reserves and icon slots, so the gaps between them carry the difference.
-// At 960 dp wide with 48 dp margins the room is 864 dp: 216 + 200 + 5 * 76 + 6 * 10 = 856 keeps seven actions on one
-// row, where 12 dp gaps (868) wrapped Mark watched. Only the stable layout narrows; first open keeps 12 dp.
+// At 960 dp wide with 48 dp margins the room is 864 dp: at 1x type 216 + 200 + 5 * 76 + 6 * 10 = 856 keeps seven
+// actions on one row, where 12 dp gaps (868) wrapped Mark watched. Only the stable layout narrows; first open keeps
+// 12 dp. Larger type scales the reserves and slots, so at 1.3x the row wraps (CAT-05 allows it there).
 internal val DETAIL_STABLE_ROW_GAP = 10.dp
+
+/**
+ * A width sized for a label at 1x type, grown by the system font scale (never shrunk below 1x). Text grows at most
+ * linearly with the scale, so a label that fits at 1x still fits, and the width stays fixed while the label changes
+ * (CAT-08).
+ */
+@Composable
+internal fun Dp.forDetailFontScale(): Dp = this * LocalDensity.current.fontScale.coerceAtLeast(1f)
 
 /**
  * CAT-05/06: prominent filled primary pill (Play / Resume / Play S1 E1) or secondary translucent glass pill
@@ -86,10 +104,11 @@ internal fun DetailPillButton(
     progress: Float? = null
 ) {
     val pillHeight = with(LocalDensity.current) { maxOf(DETAIL_PILL_HEIGHT, 44.sp.toDp()) }
-    val sizeModifier = if (stableWidth != null) {
-        Modifier.width(stableWidth).height(pillHeight)
+    val reservedWidth = stableWidth?.forDetailFontScale()
+    val sizeModifier = if (reservedWidth != null) {
+        Modifier.width(reservedWidth).height(pillHeight)
     } else {
-        Modifier.widthIn(min = if (primary) 132.dp else 148.dp, max = maxWidth).heightIn(min = pillHeight)
+        Modifier.widthIn(min = if (primary) 132.dp else 148.dp, max = maxWidth.forDetailFontScale()).heightIn(min = pillHeight)
     }
     val border = if (primary) {
         ButtonDefaults.border()
@@ -112,9 +131,9 @@ internal fun DetailPillButton(
         border = border,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        if (stableWidth != null) {
+        if (reservedWidth != null) {
             Box(
-                Modifier.width(stableWidth - 40.dp).height(pillHeight - 20.dp),
+                Modifier.width(reservedWidth - 40.dp).height(pillHeight - 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 progress?.let { PillProgress(it, 26.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
@@ -149,8 +168,8 @@ internal fun DetailPillButton(
 
 /**
  * CAT-05/06: compact round icon button with a centered caption below for secondary detail actions
- * (Favorite, Download, Find subtitles, Trailer, Mark watched). Fixed slot width and font-scaled two-line caption height
- * keep sibling positions stable across label and state changes.
+ * (Favorite, Download, Find subtitles, Trailer, Mark watched). A slot width and two-line caption height that are fixed
+ * for the current font scale keep sibling positions stable across label and state changes.
  */
 @Composable
 internal fun DetailIconActionButton(
@@ -185,7 +204,7 @@ internal fun DetailIconActionButton(
         scale = ClickableSurfaceDefaults.scale(focusedScale = if (accessible) 1f else 1.06f)
     ) {
         Column(
-            modifier = Modifier.width(DETAIL_ICON_SLOT_WIDTH).padding(top = DETAIL_ICON_TOP_OFFSET),
+            modifier = Modifier.width(DETAIL_ICON_SLOT_WIDTH.forDetailFontScale()).padding(top = DETAIL_ICON_TOP_OFFSET),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
