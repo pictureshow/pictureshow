@@ -48,8 +48,13 @@ class DetailPlaybackReturnRowTest {
     )
     private val trailerRow = DiscoveryRow("trailers", "Trailer", true, listOf(trailerEntry))
     private val seven = listOf(
-        "detail:play", "detail:from-start", "detail:favorite", "detail:download",
-        "detail:subtitles", "detail:trailer", "detail:played"
+        "detail:play",
+        "detail:from-start",
+        "detail:favorite",
+        "detail:download",
+        "detail:subtitles",
+        "detail:trailer",
+        "detail:played"
     )
 
     private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
