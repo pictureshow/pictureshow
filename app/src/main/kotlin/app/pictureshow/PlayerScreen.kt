@@ -89,7 +89,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.ui.SubtitleView
-import androidx.media3.ui.compose.ContentFrame
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -287,6 +286,9 @@ internal fun PlayerItemScreen(
     val audioFocus = remember { FocusRequester() }
     val subtitleFocus = remember { FocusRequester() }
     val chaptersFocus = remember { FocusRequester() }
+    val pictureFocus = remember { FocusRequester() }
+    // PLAY-63: this viewing's zoom to a wide picture inside a tall frame.
+    val pictureZoom = remember { PictureZoomState() }
     val speedFocus = remember { FocusRequester() }
     val infoFocus = remember { FocusRequester() }
     val qualityFocus = remember { FocusRequester() }
@@ -787,7 +789,7 @@ internal fun PlayerItemScreen(
         ) {
             // The presentation coroutine may be cancelled off-thread by a host/test lifecycle.
             val presentationPlayer = remember(player) { player?.let(::ListenerCleanupPlayer) }
-            ContentFrame(presentationPlayer, Modifier.fillMaxSize().clearAndSetSemantics {})
+            PictureSurface(presentationPlayer, pictureZoom, Modifier.fillMaxSize().clearAndSetSemantics {})
             val controlsVisible =
                 controls && !sheetOpen && error == null && !switching
             val actionsVisible =
@@ -814,7 +816,8 @@ internal fun PlayerItemScreen(
                 overlayTop?.minus(playerTop),
                 output.subtitleDiagnostics,
                 onTopCues = { topCues = it },
-                hidden = controlsVisible && seekPreview != null && !host.isLive
+                hidden = controlsVisible && seekPreview != null && !host.isLive,
+                zoom = pictureZoom
             )
             // The surface's reader node is a leaf beside the chrome, not its parent: hiding it while the
             // controls show must not take the chrome with it (uiautomator's dump skips every child of a node
@@ -1404,6 +1407,19 @@ internal fun PlayerItemScreen(
                                     }
                                 },
                                 end = {
+                                    // PLAY-63: only on a video where a wide picture inside a tall frame was found.
+                                    if (pictureZoom.offered) {
+                                        TvChromeButton(
+                                            playerActionIcon(if (pictureZoom.zoomed) "portrait" else "fullscreen"),
+                                            if (pictureZoom.zoomed) "Whole frame" else "Zoom to picture",
+                                            onClick = {
+                                                pictureZoom.toggle()
+                                                interaction++
+                                            },
+                                            modifier = remembersAction(pictureFocus).testTag("player:picture-zoom")
+                                                .then(readerOpenerOnly("player:picture-zoom"))
+                                        )
+                                    }
                                     if (metadata.chapters.isNotEmpty()) {
                                         TvChromeButton(
                                             playerActionIcon("chapters"),
@@ -1928,7 +1944,8 @@ internal fun PlayerSubtitles(
     overlayTop: Int? = null,
     diagnostics: SubtitleCueDiagnostics? = null,
     onTopCues: (Boolean) -> Unit = {},
-    hidden: Boolean = false
+    hidden: Boolean = false,
+    zoom: PictureZoomState? = null
 ) {
     val context = LocalContext.current
     val subtitles = remember { SubtitleView(context).apply { isFocusable = false } }
@@ -1937,7 +1954,16 @@ internal fun PlayerSubtitles(
     var cues by remember { mutableStateOf(player?.currentCues ?: CueGroup.EMPTY_TIME_ZERO) }
     val currentOnTopCues by rememberUpdatedState(onTopCues)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val bounds = with(density) { subtitleVideoFrame(maxWidth.roundToPx(), maxHeight.roundToPx(), videoSize) }
+        // PLAY-63: zoomed to a band, subtitles keep to the band on screen; most of the frame is off screen.
+        val zoomBand = zoom?.band?.takeIf { zoom.zoomed && videoSize.width > 0 && videoSize.height > 0 }
+        val bounds = with(density) {
+            if (zoomBand == null) {
+                subtitleVideoFrame(maxWidth.roundToPx(), maxHeight.roundToPx(), videoSize)
+            } else {
+                val pixels = videoSize.pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0 } ?: 1f
+                pictureZoomSubtitleFrame(maxWidth.roundToPx(), maxHeight.roundToPx(), videoSize.width * pixels / videoSize.height, zoomBand)
+            }
+        }
         val safe = subtitleSafeFrame(bounds, overlayTop, with(density) { 12.dp.roundToPx() })
         val width = with(density) { safe.width().toDp() }
         val height = with(density) { safe.height().toDp() }

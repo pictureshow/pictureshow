@@ -1,0 +1,251 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.SurfaceControl
+import android.view.SurfaceView
+import android.window.SurfaceSyncGroup
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.createBitmap
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.compose.state.rememberPresentationState
+import app.pictureshow.core.playback.LumaFrame
+import app.pictureshow.core.playback.PictureBand
+import app.pictureshow.core.playback.PictureBandRules
+import app.pictureshow.core.playback.PictureBandWatch
+import app.pictureshow.core.playback.pictureZoomFrame
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+/**
+ * PLAY-63 for one viewing: the band the watch has found, and whether the picture is zoomed to it. The viewer's own
+ * choice ([choose]) holds for the rest of the viewing; until then the watch decides.
+ */
+@Stable
+internal class PictureZoomState {
+    /** The band found in the playing video, or null. Kept after a zoom out, so the button can zoom back in. */
+    var band by mutableStateOf<PictureBand?>(null)
+        private set
+
+    /** Whether the watch currently wants the zoom. */
+    var automatic by mutableStateOf(false)
+        private set
+
+    /** The viewer's choice for this viewing, once they make one. */
+    var chosen by mutableStateOf<Boolean?>(null)
+        private set
+
+    val zoomed: Boolean get() = band != null && (chosen ?: automatic)
+
+    /** Whether a zoom button belongs in the controls: only for a video where a band has been seen. */
+    val offered: Boolean get() = band != null
+
+    internal var watch: PictureBandWatch? = null
+        private set
+
+    fun decide(found: PictureBand?) {
+        if (found != null) band = found
+        automatic = found != null
+    }
+
+    fun choose(zoom: Boolean) {
+        chosen = zoom
+    }
+
+    fun toggle() = choose(!zoomed)
+
+    /** A new picture shape (a different video, or a quality change that changed it): start over. */
+    fun restart(frameAspect: Float) {
+        if (watch?.frameAspect == frameAspect) return
+        watch = PictureBandWatch(frameAspect)
+        band = null
+        automatic = false
+    }
+}
+
+/** How long the picture takes to zoom in or out. */
+internal const val PICTURE_ZOOM_MILLIS = 450
+
+/**
+ * The video surface: Media3's ContentFrame (fit, a black shutter until the first frame), plus PLAY-63. The surface
+ * is our own SurfaceView so the band watch can copy its picture, and its layout moves between the fitted frame and the
+ * band filling the screen.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+internal fun PictureSurface(player: Player?, zoom: PictureZoomState?, modifier: Modifier = Modifier) {
+    val presentation = rememberPresentationState(player)
+    val videoSize = presentation.videoSizeDp
+    var surface by remember { mutableStateOf<SurfaceView?>(null) }
+    val target = if (zoom?.zoomed == true) 1f else 0f
+    val progress = animateFloatAsState(target, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
+    val band = zoom?.band
+    Box(modifier) {
+        AndroidView(
+            factory = ::VideoSurfaceView,
+            onReset = {},
+            update = { surface = it },
+            modifier = Modifier.layout { measurable, constraints ->
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                if (videoSize == null || videoSize.width <= 0f || videoSize.height <= 0f) {
+                    val placeable = measurable.measure(Constraints.fixed(width, height))
+                    return@layout layout(width, height) { placeable.place(0, 0) }
+                }
+                val frame = pictureZoomFrame(width.toFloat(), height.toFloat(), videoSize.width, videoSize.height, band, progress.value)
+                val placeable = measurable.measure(
+                    Constraints.fixed(frame[2].roundToInt().coerceAtLeast(1), frame[3].roundToInt().coerceAtLeast(1))
+                )
+                layout(width, height) { placeable.place(frame[0].roundToInt(), frame[1].roundToInt()) }
+            }
+        )
+        if (presentation.coverSurface) Box(Modifier.fillMaxSize().background(Color.Black))
+    }
+    val view = surface
+    if (view != null) {
+        DisposableEffect(view, player) {
+            player?.setVideoSurfaceView(view)
+            onDispose { player?.clearVideoSurfaceView(view) }
+        }
+    }
+    val aspect = videoSize?.let { it.width / it.height }
+    if (zoom != null && view != null && player != null && aspect != null && aspect.isFinite() && Build.VERSION.SDK_INT >= 24) {
+        PictureBandSampler(player, view, zoom, aspect, presentation.coverSurface)
+    }
+}
+
+/**
+ * Media3's PlayerSurface works around a resize flash that only API 34 has (https://github.com/androidx/media/issues/1237):
+ * hold the next draw in a SurfaceSyncGroup with the root surface. Kept here because this surface replaces it.
+ */
+private class VideoSurfaceView(context: Context) : SurfaceView(context) {
+    private var syncGroup: Any? = null
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (Build.VERSION.SDK_INT == 34) {
+            (syncGroup as? SurfaceSyncGroup)?.markSyncReady()
+            syncGroup = null
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (Build.VERSION.SDK_INT == 34) post { holdNextDraw() }
+    }
+
+    @RequiresApi(34)
+    private fun holdNextDraw() {
+        val root = rootSurfaceControl ?: return
+        val group = SurfaceSyncGroup("pictureshow-surface")
+        if (!group.add(root) {}) return
+        syncGroup = group
+        invalidate()
+        root.applyTransactionOnDraw(SurfaceControl.Transaction())
+    }
+}
+
+/** Copies the playing picture a few times a second while the video plays, and feeds the copies to the band watch. */
+@RequiresApi(24)
+@Composable
+private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZoomState, aspect: Float, covered: Boolean) {
+    val currentCovered by rememberUpdatedState(covered)
+    LaunchedEffect(player, view, zoom, aspect) {
+        zoom.restart(aspect)
+        val watch = zoom.watch ?: return@LaunchedEffect
+        if (!watch.applies) return@LaunchedEffect
+        val bitmap = createBitmap(PictureBandRules.SAMPLE_WIDTH, PictureBandRules.sampleHeight(aspect))
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        var failures = 0
+        try {
+            while (isActive) {
+                val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
+                delay(if (quick) PictureBandWatch.SAMPLE_EVERY_MS else PictureBandWatch.SAMPLE_SETTLED_MS)
+                if (!player.isPlaying || currentCovered || !view.holder.surface.isValid) continue
+                if (!copyPicture(view, bitmap)) {
+                    // A surface this device can't copy (a protected stream, say) never zooms.
+                    if (++failures >= 5) break
+                    continue
+                }
+                failures = 0
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                val decision = withContext(Dispatchers.Default) { watch.offer(lumaFrame(bitmap.width, bitmap.height, pixels)) }
+                zoom.decide(decision)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+}
+
+@RequiresApi(24)
+private suspend fun copyPicture(view: SurfaceView, bitmap: Bitmap): Boolean = suspendCancellableCoroutine { done ->
+    try {
+        PixelCopy.request(view, bitmap, { result -> if (done.isActive) done.resume(result == PixelCopy.SUCCESS) }, mainHandler)
+    } catch (_: IllegalArgumentException) {
+        // The surface went away between the check and the request.
+        if (done.isActive) done.resume(false)
+    }
+}
+
+private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+/** Grey from ARGB with BT.601 weights; the band rules only compare values, so the exact weights don't matter. */
+internal fun lumaFrame(width: Int, height: Int, argb: IntArray): LumaFrame = LumaFrame(
+    width,
+    height,
+    IntArray(width * height) { index ->
+        val pixel = argb[index]
+        ((pixel shr 16 and 0xFF) * 299 + (pixel shr 8 and 0xFF) * 587 + (pixel and 0xFF) * 114) / 1000
+    }
+)
+
+/**
+ * The part of the screen the band covers when zoomed, for subtitles: they keep to the picture rather than the whole
+ * frame, much of which is off screen.
+ */
+internal fun pictureZoomSubtitleFrame(width: Int, height: Int, frameAspect: Float, band: PictureBand): android.graphics.Rect {
+    val frame = pictureZoomFrame(width.toFloat(), height.toFloat(), frameAspect, 1f, band, 1f)
+    val top = frame[1] + band.top * frame[3]
+    val bottom = frame[1] + band.bottom * frame[3]
+    return android.graphics.Rect(
+        frame[0].roundToInt().coerceIn(0, width),
+        top.roundToInt().coerceIn(0, height),
+        (frame[0] + frame[2]).roundToInt().coerceIn(0, width),
+        bottom.roundToInt().coerceIn(0, height)
+    )
+}

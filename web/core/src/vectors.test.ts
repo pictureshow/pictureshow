@@ -84,6 +84,8 @@ const pendingPortSuites = new Set([
     "home-hero",
     // HOME-29 a TV hero that changes as one unit (Android leg 206 Part B): web port owed.
     "hero-switch",
+    // PLAY-63 zoom to a wide picture inside a tall frame (Android leg 206 zoom): web port owed.
+    "picture-band",
     // CAT-02a card badge, progress and caption; BROWSE-08 library tabs (Android leg 196 Part J): web port owed.
     "browse-cards",
     // CAT-05/06 TV detail action order and presentation (Android leg 191 Part D): web port owed.

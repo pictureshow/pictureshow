@@ -126,6 +126,20 @@ freeze the rule. Open pages also apply the server's `UserDataChanged` socket mes
 card's progress, a Resume pill and Detail's button follow changes made elsewhere without leaving the page; an item
 whose own playback report is still settling on this device ignores it until that settles.
 
+**PLAY-63 (zoom to a wide picture inside a tall frame, Android leg 206).** Social apps often save a landscape clip
+inside a vertical frame, with black above and below it and sometimes a caption on the black. On a TV that picture is a
+small strip in the middle of the screen. While a video whose frame is narrower than 0.9 (width / height) plays, the
+player takes a 72-pixel-wide grey copy of the picture every 0.5 s of playback (every 2 s once 16 samples have passed
+without a band), skipping all-black copies, and keeps the last five. A band is two edges that cross at least 80% of
+the width with a step of 16 or more at the same rows in some sample, plain near-black rows (spread under 6, mean at
+most 48) just outside both, few plain rows inside (at most 15%), a picture that moves between samples (mean step 2 or
+more), and a shape between 1.25 and 2.5 (width / height); the tallest such band wins, and one within 5% of 16:9 or 4:3
+is taken as exactly that shape around its centre. When the same band is found twice in a row the picture zooms
+(450 ms) until the band fills the screen at its own shape; when a picture fills the whole frame's height twice in a row
+it zooms back out. A real vertical video, a layout on white and a still image never zoom. On TV the controls then show
+"Whole frame" (or "Zoom to picture" after it), which sets the choice for the rest of that viewing; subtitles keep to
+the part of the picture on screen. `picture-band` vectors (operations `find`, `watch`, `zoom-frame`) freeze the rule.
+
 
 PLAY-01/09 use SET-13/14/16/19/21 in each PlaybackInfo request and local output selection. A player Quality action
 renegotiates within the same viewing, preserving full-media position, paused state, tracks, and one Start/Stop pair.
