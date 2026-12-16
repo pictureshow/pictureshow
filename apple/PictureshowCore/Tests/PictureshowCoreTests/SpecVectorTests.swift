@@ -98,7 +98,7 @@ final class SpecVectorTests:XCTestCase {
         let pendingSuites = Set(PendingSpecCaseManifest.suites.keys)
         let syncSuites = SyncVectorRunner.suites
         var discoveredPendingSuites = Set<String>()
-        let allowedSuites:Set<String>=Set(["reference","application","discovery","recovery","playback-information","track-labels","grid-navigation","home-browse","home-hero","account-sign-out","catalog-return","search-presentation","subtitle-download","seerr",MusicOfflineVectorRunner.suite]).union(traceSuites).union(pendingSuites).union(syncSuites).union(LiveVectorRunner.suites)
+        let allowedSuites:Set<String>=Set(["reference","application","discovery","recovery","playback-information","picture-band","track-labels","grid-navigation","home-browse","home-hero","account-sign-out","catalog-return","search-presentation","subtitle-download","seerr",MusicOfflineVectorRunner.suite]).union(traceSuites).union(pendingSuites).union(syncSuites).union(LiveVectorRunner.suites)
         var discoveredControlSuites=Set<String>()
         let documents=try files.map { file -> ([String:Any],[[String:Any]]) in
             let document=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
@@ -203,6 +203,13 @@ final class SpecVectorTests:XCTestCase {
                         if steps > 0 { stepsBySuite[suite,default:0] += steps }
                     } catch { failures.append("\(id): \(error)") }
                     count+=1;counts[suite,default:0]+=1
+                    continue
+                }
+                if suite == "picture-band" {
+                    do { try PictureBandVectorRunner.check(vector) }
+                    catch { failures.append("\(text(vector,"id")): \(error)") }
+                    count += 1
+                    counts[suite, default: 0] += 1
                     continue
                 }
                 if LiveVectorRunner.suites.contains(suite) {

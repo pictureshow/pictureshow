@@ -3683,6 +3683,28 @@ enum SpecCaseManifest {
         live-presentation.channel-logo-loading|live-presentation/channel-monogram
         live-presentation.channel-logo-error|live-presentation/channel-monogram
         live-presentation.channel-logo-success|live-presentation/channel-monogram
+        picture-band.letterboxed-16x9|picture-band/find
+        picture-band.caption-above|picture-band/find
+        picture-band.logo-inside|picture-band/find
+        picture-band.letterboxed-4x3|picture-band/find
+        picture-band.letterboxed-wide|picture-band/find
+        picture-band.real-vertical|picture-band/find
+        picture-band.white-bars|picture-band/find
+        picture-band.still-band|picture-band/find
+        picture-band.square-band|picture-band/find
+        picture-band.landscape-frame|picture-band/find
+        picture-band.one-frame|picture-band/find
+        picture-band.split-panels|picture-band/find
+        picture-band.caption-touching|picture-band/find
+        picture-band.watch-zooms-on-second-agreement|picture-band/watch
+        picture-band.watch-zooms-out-after-two-full|picture-band/watch
+        picture-band.watch-zooms-out-despite-flat-sky|picture-band/watch
+        picture-band.watch-zoomed-one-odd-frame|picture-band/watch
+        picture-band.watch-one-odd-frame|picture-band/watch
+        picture-band.zoom-frame-0|picture-band/zoom-frame
+        picture-band.zoom-frame-50|picture-band/zoom-frame
+        picture-band.zoom-frame-100|picture-band/zoom-frame
+        picture-band.zoom-frame-no-band|picture-band/zoom-frame
         """
         return Dictionary(uniqueKeysWithValues: rows.split(separator: "\n").map {
             let pair = $0.split(separator: "|", maxSplits: 1)
