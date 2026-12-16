@@ -50,7 +50,9 @@ data class DesktopPlaybackState(
     val liveWindow: ObservedLiveWindow? = null,
     val bufferExpired: Boolean = false,
     val received: DesktopReceivedFormats = DesktopReceivedFormats(),
-    val extras: DesktopPlayerExtras = DesktopPlayerExtras()
+    val extras: DesktopPlayerExtras = DesktopPlayerExtras(),
+    /** PLAY-63: zoom to a wide picture saved inside a tall frame. */
+    val zoom: DesktopPictureZoom = DesktopPictureZoom()
 )
 
 /**

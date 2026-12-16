@@ -3,6 +3,7 @@
  */
 package app.pictureshow.desktop
 
+import app.pictureshow.core.playback.LumaFrame
 import com.sun.jna.*
 import com.sun.jna.ptr.PointerByReference
 import java.io.File
@@ -14,6 +15,8 @@ interface MpvApi : Library {
     fun mpv_set_property_string(ctx: Pointer, name: String, value: String): Int
     fun mpv_get_property_string(ctx: Pointer, name: String): Pointer?
     fun mpv_command(ctx: Pointer, args: Array<String?>): Int
+    fun mpv_command_node(ctx: Pointer, args: Pointer, result: Pointer): Int
+    fun mpv_free_node_contents(node: Pointer)
     fun mpv_free(p: Pointer)
     fun mpv_terminate_destroy(ctx: Pointer)
     fun mpv_error_string(error: Int): String
@@ -37,6 +40,45 @@ fun renderParams(vararg values: Pair<Int, Pointer>): Array<RenderParam> {
 }
 fun intMemory(value: Int) = Memory(4).apply { setInt(0, value) }
 fun cString(value: String) = Memory((value.toByteArray().size + 1).toLong()).apply { setString(0, value) }
+
+private const val MPV_FORMAT_STRING = 1
+private const val MPV_FORMAT_INT64 = 4
+private const val MPV_FORMAT_NODE_ARRAY = 7
+private const val MPV_FORMAT_NODE_MAP = 8
+private const val MPV_FORMAT_BYTE_ARRAY = 9
+
+/**
+ * Box-averages a 4-byte-per-pixel picture down to [width] x [height] grey (BT.601 weights, as Android's copy). Each
+ * output pixel reads at most 4 x 4 source points, so a 4K frame costs the same few thousand reads as a small one.
+ */
+internal fun shrinkToLuma(pixels: Pointer, w: Int, h: Int, stride: Long, r: Int, g: Int, b: Int, width: Int, height: Int): LumaFrame {
+    val luma = IntArray(width * height)
+    val row = ByteArray(w * 4)
+    val sums = LongArray(width); val counts = IntArray(width)
+    for (y in 0 until height) {
+        val y0 = (y.toLong() * h / height).toInt(); val y1 = maxOf(y0 + 1, ((y + 1).toLong() * h / height).toInt())
+        sums.fill(0); counts.fill(0)
+        val ys = maxOf(1, (y1 - y0) / 4)
+        var sy = y0
+        while (sy < y1) {
+            pixels.read(sy * stride, row, 0, row.size)
+            for (x in 0 until width) {
+                val x0 = (x.toLong() * w / width).toInt(); val x1 = maxOf(x0 + 1, ((x + 1).toLong() * w / width).toInt())
+                val xs = maxOf(1, (x1 - x0) / 4)
+                var sx = x0
+                while (sx < x1) {
+                    val k = sx * 4
+                    sums[x] += ((row[k + r].toInt() and 0xFF) * 299 + (row[k + g].toInt() and 0xFF) * 587 + (row[k + b].toInt() and 0xFF) * 114).toLong()
+                    counts[x]++
+                    sx += xs
+                }
+            }
+            sy += ys
+        }
+        for (x in 0 until width) luma[y * width + x] = (sums[x] / (counts[x] * 1000L)).toInt()
+    }
+    return LumaFrame(width, height, luma)
+}
 
 private interface NumericLocale : Library { fun setlocale(category: Int, locale: String): String? }
 
@@ -89,6 +131,51 @@ class Mpv(val out: File, val probe: Boolean = true) : AutoCloseable {
         if (closed) return null
         val p = api.mpv_get_property_string(handle, name) ?: return null
         return try { p.getString(0) } finally { api.mpv_free(p) }
+    }
+    /**
+     * PLAY-63: mpv's `screenshot-raw video` (the decoded picture, no subtitles or OSD) shrunk to a [width] x [height]
+     * grey copy. Null when mpv has no picture to give. The frame is read through `mpv_command_node`; the node layout
+     * is mpv's client.h (a 16-byte `mpv_node`, a `{int num; mpv_node *values; char **keys}` list).
+     */
+    @Synchronized fun screenshotLuma(width: Int, height: Int): LumaFrame? {
+        if (closed) return null
+        val node = Native.POINTER_SIZE.toLong() * 2 // union + format, padded
+        val words = listOf(cString("screenshot-raw"), cString("video"))
+        val values = Memory(node * words.size).apply { clear() }
+        words.forEachIndexed { i, word -> values.setPointer(i * node, word); values.setInt(i * node + Native.POINTER_SIZE, MPV_FORMAT_STRING) }
+        val list = Memory(Native.POINTER_SIZE * 3L).apply { clear(); setInt(0, words.size); setPointer(Native.POINTER_SIZE.toLong(), values) }
+        val args = Memory(node).apply { clear(); setPointer(0, list); setInt(Native.POINTER_SIZE.toLong(), MPV_FORMAT_NODE_ARRAY) }
+        val result = Memory(node).apply { clear() }
+        val rc = api.mpv_command_node(handle, args, result)
+        // The argument memory must outlive the native call.
+        java.lang.ref.Reference.reachabilityFence(words); java.lang.ref.Reference.reachabilityFence(values); java.lang.ref.Reference.reachabilityFence(list)
+        if (rc < 0) return null
+        try {
+            if (result.getInt(Native.POINTER_SIZE.toLong()) != MPV_FORMAT_NODE_MAP) return null
+            val map = result.getPointer(0) ?: return null
+            val count = map.getInt(0)
+            val entries = map.getPointer(Native.POINTER_SIZE.toLong()) ?: return null
+            val keys = map.getPointer(Native.POINTER_SIZE * 2L) ?: return null
+            var w = 0L; var h = 0L; var stride = 0L; var format = ""; var data: Pointer? = null; var size = 0L
+            for (i in 0 until count) {
+                val entry = entries.share(i * node)
+                val type = entry.getInt(Native.POINTER_SIZE.toLong())
+                when (keys.getPointer(i * Native.POINTER_SIZE.toLong())?.getString(0)) {
+                    "w" -> if (type == MPV_FORMAT_INT64) w = entry.getLong(0)
+                    "h" -> if (type == MPV_FORMAT_INT64) h = entry.getLong(0)
+                    "stride" -> if (type == MPV_FORMAT_INT64) stride = entry.getLong(0)
+                    "format" -> if (type == MPV_FORMAT_STRING) format = entry.getPointer(0)?.getString(0).orEmpty()
+                    "data" -> if (type == MPV_FORMAT_BYTE_ARRAY) entry.getPointer(0)?.let { array ->
+                        data = array.getPointer(0); size = if (Native.SIZE_T_SIZE == 8) array.getLong(Native.POINTER_SIZE.toLong()) else array.getInt(Native.POINTER_SIZE.toLong()).toLong()
+                    }
+                }
+            }
+            val pixels = data ?: return null
+            // bgr0 / bgra / rgba / rgb0 are the 4-byte layouts mpv returns; anything else is not ours to read.
+            val (r, g, b) = when (format) { "bgr0", "bgra" -> Triple(2, 1, 0); "rgb0", "rgba" -> Triple(0, 1, 2); else -> return null }
+            if (w <= 0 || h <= 0 || stride < w * 4 || size < stride * h) return null
+            return shrinkToLuma(pixels, w.toInt(), h.toInt(), stride, r, g, b, width, height)
+        } finally { api.mpv_free_node_contents(result) }
     }
     fun dump(stage: String, geometry: String) {
         val keys = listOf("mpv-version", "ffmpeg-version", "mpv-configuration", "current-vo", "hwdec-current",

@@ -32,9 +32,14 @@ data class DesktopPlayerExtras(
 )
 
 /** What carries over when the same viewing reopens internally. */
-internal data class DesktopViewingCarry(val speed: Float, val subtitleDelayMs: Int, val autoSkipped: Set<String>)
+internal data class DesktopViewingCarry(
+    val speed: Float, val subtitleDelayMs: Int, val autoSkipped: Set<String>,
+    /** PLAY-63: the band and the viewer's choice, with the watch that found it (same picture, same viewing). */
+    val zoom: DesktopPictureZoom? = null, val pictureWatch: DesktopPictureWatch? = null
+)
 
-internal fun DesktopPlayerExtras.carry() = DesktopViewingCarry(speed, subtitleDelayMs, autoSkipped)
+internal fun DesktopPlayerExtras.carry(zoom: DesktopPictureZoom? = null, pictureWatch: DesktopPictureWatch? = null) =
+    DesktopViewingCarry(speed, subtitleDelayMs, autoSkipped, zoom, pictureWatch)
 
 /** PLAY-15: the segment action at this position. */
 internal sealed interface DesktopSegmentAction {

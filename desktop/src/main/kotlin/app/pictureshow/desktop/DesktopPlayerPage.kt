@@ -55,6 +55,9 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 import java.util.concurrent.ConcurrentHashMap
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 
 /** PLAY-29 on desktop: what a key press in the player means. Pure, so the rules are unit-tested. */
 internal enum class PlayerKey { Toggle, Back, Forward, Fullscreen, Mute, VolumeUp, VolumeDown, Help, Info }
@@ -114,6 +117,9 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
     LaunchedEffect(p.decision, playerBottom, videoTop, videoBottom) {
         if (playerBottom > 0.0 && videoBottom > videoTop) c.videoViewport(videoTop / playerBottom, (playerBottom - videoBottom) / playerBottom)
     }
+    // PLAY-63: the picture moves between the whole frame and the band in 450 ms; mpv is told each step.
+    val zoomProgress by animateFloatAsState(if (p.zoom.zoomed) 1f else 0f, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
+    LaunchedEffect(p.decision, p.ready, p.zoom.band, zoomProgress) { if (p.ready) c.pictureZoom(p.zoom.band, zoomProgress) }
     val surfaceFocus = remember { FocusRequester() }
     var menu by remember { mutableStateOf<String?>(null) }
     var infoOpener by remember { mutableStateOf("playback-info") }
@@ -237,6 +243,8 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
                             footer = { SubtitleMenuFooter(p, c) { infoOpener = "subtitles"; menu = "subtitle-download" } })
                         SpeedMenu(p, c, menu == "speed", { menu = "speed" }, { menu = null }, seekTop)
                         ChaptersMenu(p, c, menu == "chapters", { menu = "chapters" }, { menu = null }, seekTop)
+                        if (p.zoom.offered) OutlinedButton(onClick = c::togglePictureZoom, shape = RoundedCornerShape(50),
+                            modifier = Modifier.heightIn(min = 40.dp).controlFocus().probe("picture-zoom")) { Text(p.zoom.label) }
                         OutlinedButton(onClick = { infoOpener = "playback-info"; menu = "info" }, enabled = p.ready,
                             shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 40.dp).controlFocus().probe("playback-info")) { Text("Playback info") }
                         DesktopTooltip("Fullscreen", above = true) { IconButton(onClick=fullscreen,modifier = Modifier.controlFocus().probe("player-fullscreen")) { Icon(DesktopGlyph.Fullscreen,contentDescription="Fullscreen") } }

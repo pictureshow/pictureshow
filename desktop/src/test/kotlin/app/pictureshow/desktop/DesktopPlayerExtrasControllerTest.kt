@@ -37,6 +37,19 @@ class DesktopPlayerExtrasControllerTest {
         override fun speed(value: Float): Boolean { speeds += value; return true }
         override fun subtitleDelay(ms: Int) { delays += ms }
         override fun passthroughActive() = passthrough
+        // PLAY-63: a letterboxed picture (a moving band in black bars) unless [vertical].
+        @Volatile var aspect = 720f / 1280f; @Volatile var vertical = false
+        val samples = java.util.concurrent.atomic.AtomicInteger(); val zooms = CopyOnWriteArrayList<Pair<PictureBand?, Float>>()
+        override fun pictureAspect() = aspect
+        override fun pictureSample(width: Int, height: Int): LumaFrame {
+            val n = samples.incrementAndGet()
+            val top = height * 437 / 1280; val bottom = height * 842 / 1280
+            return LumaFrame(width, height, IntArray(width * height) { i ->
+                val x = i % width; val y = i / width
+                if (!vertical && (y < top || y >= bottom)) 0 else 60 + (x * 7 + y * 13 + n * 29) % 160
+            })
+        }
+        override fun pictureZoom(band: PictureBand?, progress: Float) { zooms += band to progress }
     }
 
     private class Fixture : AutoCloseable {
@@ -177,6 +190,54 @@ class DesktopPlayerExtrasControllerTest {
                 assertEquals(1.5f, c.state.value.playback!!.extras.speed)
                 c.stepSubtitleDelay(0)
                 assertEquals(0, c.state.value.playback!!.extras.subtitleDelayMs); assertEquals(0, engines.last().delays.last())
+            }
+        }
+    }
+
+    @Test fun pictureZoomOffersTheBandHoldsTheChoiceAndSurvivesAReopen(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engines = CopyOnWriteArrayList<Engine>()
+            DesktopController(directory(), playbackFactory = { Engine().also { engines += it } }).use { c ->
+                c.login(f)
+                c.play(e1, fromStart = true)
+                c.await { it.playback?.ready == true }
+                assertFalse(c.state.value.playback!!.zoom.offered, "no control before a band is seen")
+                val found = c.await { it.playback?.zoom?.zoomed == true }.playback!!.zoom
+                assertTrue(found.offered); assertEquals("Whole frame", found.label)
+                val band = assertNotNull(found.band)
+                assertEquals(0.5f, (band.top + band.bottom) / 2, 0.03f, "the band is the picture between the bars")
+                c.togglePictureZoom()
+                val chosen = c.state.value.playback!!.zoom
+                assertEquals(false, chosen.chosen); assertFalse(chosen.zoomed); assertEquals("Zoom to picture", chosen.label)
+                delay(1500)
+                val taken = engines.first().samples.get()
+                delay(1200)
+                assertEquals(taken, engines.first().samples.get(), "the watch stops once the viewer chose")
+                assertFalse(c.state.value.playback!!.zoom.zoomed, "and the choice holds")
+                // A reopen of the same picture (a subtitle, a quality change rounding the frame by 1%) keeps band and choice.
+                engines.first().position = 10.0
+                c.await { (it.playback?.positionSeconds ?: 0.0) >= 10.0 }
+                c.adoptDownloadedSubtitle(2, 1)
+                c.await { engines.size == 2 }
+                engines.last().aspect = 720f / 1280f * 1.01f
+                val reopened = c.await { it.playback?.ready == true && it.playback.subtitleIndex == 2 }.playback!!.zoom
+                assertEquals(band, reopened.band); assertEquals(false, reopened.chosen); assertTrue(reopened.offered)
+                delay(1200)
+                assertEquals(0, engines.last().samples.get(), "nothing left to watch for after the choice")
+            }
+        }
+    }
+
+    @Test fun aRealVerticalVideoNeverOffersTheZoom(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine().apply { vertical = true }
+            DesktopController(directory(), playbackFactory = { engine }).use { c ->
+                c.login(f)
+                c.play(e1, fromStart = true)
+                c.await { it.playback?.ready == true }
+                withTimeout(10_000) { while (engine.samples.get() < 6) delay(100) }
+                val zoom = c.state.value.playback!!.zoom
+                assertNull(zoom.band); assertFalse(zoom.offered); assertFalse(zoom.zoomed)
             }
         }
     }
