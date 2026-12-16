@@ -243,6 +243,9 @@ public final class PictureBandWatch {
 }
 
 /// The decoded frame's [left, top, width, height] as the fit moves from the whole frame to the band.
+/// How far past the band a zoom goes, so a half-row edge error or a soft edge row never shows as a dark line (PLAY-63).
+public let pictureZoomOverscan: Float = 1.025
+
 public func pictureZoomFrame(
     containerWidth: Float, containerHeight: Float, frameWidth: Float, frameHeight: Float,
     band: PictureBand?, progress: Float
@@ -252,7 +255,7 @@ public func pictureZoomFrame(
     }
     let fit = min(containerWidth / frameWidth, containerHeight / frameHeight)
     let p: Float = band == nil ? 0 : min(max(progress, 0), 1)
-    let zoom = band.map { min(containerWidth / frameWidth, containerHeight / (frameHeight * $0.height)) } ?? fit
+    let zoom = band.map { min(containerWidth / frameWidth, containerHeight / (frameHeight * $0.height)) * pictureZoomOverscan } ?? fit
     let scale = fit + (zoom - fit) * p
     let width = frameWidth * scale
     let height = frameHeight * scale

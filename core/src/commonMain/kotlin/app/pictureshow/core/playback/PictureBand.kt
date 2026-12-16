@@ -281,8 +281,15 @@ class PictureBandWatch(val frameAspect: Float) {
 }
 
 /**
+ * How far past the band a zoom goes. The band's edges are found on a sample about 128 rows tall, so they can be half a
+ * row off, and the picture's own edge is often a soft blended row: zoomed, that shows as a thin dark line along the
+ * top or bottom. Going 2.5% past the band (about TV overscan) keeps it off screen.
+ */
+const val PICTURE_ZOOM_OVERSCAN = 1.025f
+
+/**
  * Where the whole decoded frame sits on screen for a zoom [progress] between 0 (whole frame, fitted and centred) and
- * 1 (the band fitted to the screen and centred), as left, top, width, height in the container's units.
+ * 1 (the band fitted to the screen, [PICTURE_ZOOM_OVERSCAN] past it, and centred), as left, top, width, height in the container's units.
  */
 fun pictureZoomFrame(
     containerWidth: Float,
@@ -297,7 +304,7 @@ fun pictureZoomFrame(
     }
     val fit = min(containerWidth / frameWidth, containerHeight / frameHeight)
     val p = if (band == null) 0f else progress.coerceIn(0f, 1f)
-    val zoom = band?.let { min(containerWidth / frameWidth, containerHeight / (frameHeight * it.height)) } ?: fit
+    val zoom = band?.let { min(containerWidth / frameWidth, containerHeight / (frameHeight * it.height)) * PICTURE_ZOOM_OVERSCAN } ?: fit
     val scale = fit + (zoom - fit) * p
     val width = frameWidth * scale
     val height = frameHeight * scale

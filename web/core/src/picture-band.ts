@@ -251,6 +251,9 @@ export class PictureBandWatch {
 }
 
 /** Whole decoded frame [left, top, width, height] as focus moves to the band. */
+/** How far past the band a zoom goes, so a half-row edge error or a soft edge row never shows as a dark line (PLAY-63). */
+export const PICTURE_ZOOM_OVERSCAN = f(1.025);
+
 export function pictureZoomFrame(
     containerWidth: number,
     containerHeight: number,
@@ -264,7 +267,7 @@ export function pictureZoomFrame(
     if (cw <= 0 || ch <= 0 || fw <= 0 || fh <= 0) return [0, 0, cw, ch];
     const fit = Math.min(f(cw / fw), f(ch / fh));
     const p = band ? Math.max(0, Math.min(1, f(progress))) : 0;
-    const zoom = band ? Math.min(f(cw / fw), f(ch / f(fh * band.height))) : fit;
+    const zoom = band ? f(Math.min(f(cw / fw), f(ch / f(fh * band.height))) * PICTURE_ZOOM_OVERSCAN) : fit;
     const scale = f(fit + f(f(zoom - fit) * p));
     const width = f(fw * scale), height = f(fh * scale);
     const centre = band ? f(band.top + band.bottom) / 2 : 0.5;

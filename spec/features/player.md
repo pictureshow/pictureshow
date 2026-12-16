@@ -136,7 +136,8 @@ most 48) just outside both, few plain rows inside (at most 15%), a picture that 
 more), at most 10% of the rows outside it moving (bars hold still; a caption on them doesn't move, a video panel
 does), and a shape between 1.25 and 2.5 (width / height); the tallest such band wins, and one within 5% of 16:9 or 4:3
 is taken as exactly that shape around its centre. When the same band is found twice in a row (within 0.02 of the frame
-height) the picture zooms (450 ms) until the band fills the screen at its own shape. Zoomed, when in two samples in a
+height) the picture zooms (450 ms) until the band fills the screen at its own shape, 2.5% past it so a half-row edge error
+or a soft edge row never shows as a dark line. Zoomed, when in two samples in a
 row at least half the rows outside the band both changed since the sample before and are not plain black in the newest
 one, the picture zooms back out. A real vertical video (also one split into panels by black lines), a layout on white
 and a still image never zoom. The controls then offer "Whole frame" (or "Zoom to picture" after it): on TV a button,

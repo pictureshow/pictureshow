@@ -167,8 +167,9 @@ final class SupporterTests: XCTestCase {
 
     @MainActor
     private func verifiedSupporterCode(_ model: SupporterModel) async throws -> String {
-        // A transaction listener can supersede the purchase call's first entitlement read.
-        for _ in 0..<50 {
+        // A transaction listener can supersede the purchase call's first entitlement read. Up to 20 s: StoreKit's test
+        // session can take over 5 s to deliver an update on a busy CI runner; a passing run returns at once.
+        for _ in 0..<200 {
             if let code = model.supporterCode { return code }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -177,7 +178,8 @@ final class SupporterTests: XCTestCase {
 
     @MainActor
     private func waitForNoEntitlement(_ model: SupporterModel) async {
-        for _ in 0..<50 {
+        // Up to 20 s for the refund's transaction update, which took over 5 s on a GitHub macOS runner (12-16).
+        for _ in 0..<200 {
             if model.supporterCode == nil { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
