@@ -17,6 +17,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import {
+    LumaFrame,
+    PictureBand,
+    PictureBandRules,
+    PictureBandWatch,
+    pictureZoomFrame,
     addressCandidates,
     authorization,
     sameOrigin,
@@ -73,6 +78,29 @@ import {discoveryRequest,photoRequest} from "./discovery";
 import * as family from "./detail-family";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
+function decodeLuma(rows: string[]): LumaFrame {
+    const width = rows[0].length / 2;
+    const luma = new Uint8Array(width * rows.length);
+    for (const [y, row] of rows.entries()) {
+        if (row.length !== width * 2 || !/^(?:[0-9a-f]{2})+$/i.test(row)) {
+            throw new Error("Invalid picture-band hex row " + y);
+        }
+        for (let x = 0; x < width; x++) {
+            luma[y * width + x] = parseInt(row.slice(2 * x, 2 * x + 2), 16);
+        }
+    }
+    return new LumaFrame(width, rows.length, luma);
+}
+
+function expectBand(actual: PictureBand | null, expected: { top: number; bottom: number } | null) {
+    if (actual === null || expected === null) {
+        expect(actual).toEqual(expected);
+        return;
+    }
+    expect(Math.abs(actual.top - expected.top)).toBeLessThanOrEqual(0.0001);
+    expect(Math.abs(actual.bottom - expected.bottom)).toBeLessThanOrEqual(0.0001);
+}
+
 const spec =
     process.env.PICTURESHOW_SPEC ??
     fileURLToPath(new URL("../../../spec", import.meta.url));
@@ -84,8 +112,6 @@ const pendingPortSuites = new Set([
     "home-hero",
     // HOME-29 a TV hero that changes as one unit (Android leg 206 Part B): web port owed.
     "hero-switch",
-    // PLAY-63 zoom to a wide picture inside a tall frame (Android leg 206 zoom): web port owed.
-    "picture-band",
     // CAT-02a card badge, progress and caption; BROWSE-08 library tabs (Android leg 196 Part J): web port owed.
     "browse-cards",
     // CAT-05/06 TV detail action order and presentation (Android leg 191 Part D): web port owed.
@@ -380,6 +406,7 @@ for (const file of files) {
             "reference",
             "application",
             "recovery",
+            "picture-band",
             "playback-information",
             "home-browse",
             "playback-formats",
@@ -640,6 +667,32 @@ for (const file of files) {
                 const i = c.input,
                     ctx = suite.context;
                 let value: unknown;
+                if (suite.suite === "picture-band") {
+                    switch (c.operation) {
+                        case "find":
+                            return expectBand(PictureBandRules.find(i.frames.map(decodeLuma), i.frameAspect), c.expected);
+                        case "watch": {
+                            const watch = new PictureBandWatch(i.frameAspect);
+                            expect(i.frames).toHaveLength(c.expected.length);
+                            for (const [index, rows] of i.frames.entries()) {
+                                expectBand(watch.offer(decodeLuma(rows)), c.expected[index]);
+                            }
+                            return;
+                        }
+                        case "zoom-frame": {
+                            const band = i.band === null ? null : new PictureBand(i.band.top, i.band.bottom);
+                            const actual = pictureZoomFrame(
+                                i.container[0], i.container[1], i.frame[0], i.frame[1], band, i.progress,
+                            );
+                            expect(actual).toHaveLength(c.expected.length);
+                            actual.forEach((v, index) =>
+                                expect(Math.abs(v - c.expected[index])).toBeLessThanOrEqual(0.1));
+                            return;
+                        }
+                        default:
+                            throw new Error("Unknown picture-band operation " + c.operation);
+                    }
+                }
                 if(playerSuites.includes(suite.suite) || suite.suite==="application" && playerOperations.includes(c.operation)){
                     expect(playerVector(suite.suite,c.operation,i)).toEqual(c.expected);
                     return;

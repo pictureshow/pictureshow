@@ -3,6 +3,7 @@ import { decodeCatalog } from "./server-text";
 import {subtitlePolicy,type SubtitleBurnIn} from "./playback-tuning";
 import { audioTrackIndex } from "./audio-track-selection";
 import type { PlaybackHttpOutcome } from "./rc26";
+export * from "./picture-band";
 export type Server = { id: string; name: string; url: string; version: string };
 export type Account = {
     server: Server;
