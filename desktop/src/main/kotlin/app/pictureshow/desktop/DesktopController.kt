@@ -129,7 +129,9 @@ class DesktopController(
         /** A downloaded copy playing from this computer: progress goes to its outbox, never to a play session (OFF-05/07). */
         val local: DesktopLocalPlay? = null,
         /** Stream E: where this viewing started, for a title picked while in a Watch-together group. */
-        val startMs: Long = 0
+        val startMs: Long = 0,
+        /** PLAY-63's band watch; an internal reopen of the same picture carries it over. */
+        val pictureWatch: DesktopPictureWatch = DesktopPictureWatch()
     )
     private fun takeCarriedReportError(): String? = carriedReportError.also { carriedReportError = null }
 
@@ -830,11 +832,13 @@ class DesktopController(
         val si = negotiatedSubtitle ?: StreamDefaults.choose(streams, MediaStreamType.Subtitle, decision.mediaSource.defaultSubtitleStreamIndex, java.util.Locale.getDefault().language)
         window?.let(player::attach)
         engine = player
-        val v = Viewing(a, item, decision, player, audioChosen = audioChosen, subtitleChosen = subtitleChosen, local = local, startMs = (start * 1000).toLong())
+        val v = Viewing(a, item, decision, player, audioChosen = audioChosen, subtitleChosen = subtitleChosen, local = local, startMs = (start * 1000).toLong(),
+            pictureWatch = carry?.pictureWatch ?: DesktopPictureWatch())
+        val zoom = (carry?.zoom ?: DesktopPictureZoom()).copy(zoomable = desktopPictureZoomable(streams, si))
         viewing = v
         val notice = if (mutable.value.settings.conversionNotice) ConversionNotice.of(decision, si, "this computer") else null
         publish(g) { it.copy(playback = DesktopPlaybackState(item, decision, notice, streams.filter { t -> t.type == MediaStreamType.Audio }, streams.filter { t -> t.type == MediaStreamType.Subtitle }, ai, si, positionSeconds = start, durationSeconds = (item.runTimeTicks ?: 0).toDouble() / 10_000_000, liveChannel = liveChannel,
-            extras = DesktopPlayerExtras(speed = carry?.speed ?: 1f, subtitleDelayMs = carry?.subtitleDelayMs ?: 0, autoSkipped = carry?.autoSkipped.orEmpty())), error = takeCarriedReportError()) }
+            extras = DesktopPlayerExtras(speed = carry?.speed ?: 1f, subtitleDelayMs = carry?.subtitleDelayMs ?: 0, autoSkipped = carry?.autoSkipped.orEmpty()), zoom = zoom), error = takeCarriedReportError()) }
         seekTarget = null; pausedLivePosition = null
         try {
             viewingMutex.withLock {
@@ -908,6 +912,7 @@ class DesktopController(
                 }
             }
         }
+        scope.launch { watchPicture(v, player) }
         if (liveChannel == null && !decision.isLive && local == null) scope.launch {
             val loaded = extrasLoader.load(a, item, decision.mediaSourceId)
             if (viewing === v) updateExtras { it.copy(chapters = loaded.chapters, trickplay = loaded.trickplay, segments = loaded.segments) }
@@ -933,6 +938,62 @@ class DesktopController(
         if (r is ClientResult.Failure && viewing === v) updateState { it.copy(error = "Progress could not be saved. ${r.error.message}") }
     }
     fun fullscreen(enabled: Boolean) { engine?.fullscreen(enabled) }
+    /** When the picture last started a zoom in or out: samples wait it out, so mpv's writes for the motion never queue behind a frame copy. */
+    @Volatile private var pictureMovedAt = 0L
+    private val pictureSettleNanos = (PICTURE_ZOOM_MILLIS + 250) * 1_000_000L
+    private fun updateZoom(v: Viewing, change: (DesktopPictureZoom) -> DesktopPictureZoom) = updateState { s ->
+        val p = s.playback
+        if (viewing !== v || p == null) s else {
+            val next = change(p.zoom)
+            if (next.zoomed != p.zoom.zoomed) pictureMovedAt = System.nanoTime()
+            if (next == p.zoom) s else s.copy(playback = p.copy(zoom = next))
+        }
+    }
+    /** PLAY-63's control: "Whole frame" / "Zoom to picture". The viewer's choice holds for the rest of this viewing. */
+    fun togglePictureZoom() {
+        val v = viewing ?: return
+        if (v.closing || v.stopped || mutable.value.playback?.zoom?.offered != true) return
+        updateZoom(v) { it.toggle() }
+        events.log("playback picture-zoom chosen=${mutable.value.playback?.zoom?.chosen}")
+    }
+    /** The page's 450 ms motion, frame by frame. */
+    fun pictureZoom(band: PictureBand?, progress: Float) { engine?.pictureZoom(band, progress) }
+    /**
+     * PLAY-63: while the picture plays, a 72-px-wide grey copy every 0.5 s (2 s once settled) feeds the band watch,
+     * which decides the zoom until the viewer chooses. Five unreadable copies in a row end it for the viewing.
+     */
+    private suspend fun watchPicture(v: Viewing, player: DesktopPlaybackEngine) {
+        val run = v.pictureWatch
+        var logged: PictureBand? = null
+        var timed = 0
+        while (currentCoroutineContext().isActive && viewing === v && !v.closing && !v.stopped) {
+            delay(run.nextDelayMs())
+            if (viewing !== v || v.closing || v.stopped) break
+            val p = mutable.value.playback ?: continue
+            if (p.zoom.chosen != null || !p.zoom.zoomable) break
+            if (!p.ready || p.paused || p.end != null) continue
+            if (System.nanoTime() - pictureMovedAt < pictureSettleNanos) continue
+            val aspect = player.pictureAspect() ?: continue
+            updateZoom(v) { run.restart(aspect, it) }
+            val watch = run.watch ?: continue
+            if (!watch.applies) continue
+            val started = System.nanoTime()
+            val frame = player.pictureSample(PictureBandRules.SAMPLE_WIDTH, PictureBandRules.sampleHeight(aspect))
+            val tookMs = (System.nanoTime() - started) / 1_000_000
+            if (frame == null) {
+                if (++run.failures >= 5) { events.log("playback picture-band copies-failing"); break }
+                continue
+            }
+            run.failures = 0
+            val found = watch.offer(frame)
+            if (timed < 3 || found != logged) {
+                timed++
+                events.log("playback picture-band band=${found?.let { "%.3f-%.3f".format(it.top, it.bottom) }} samples=${watch.samples} copyMs=$tookMs position=${"%.1f".format(p.positionSeconds)}")
+            }
+            logged = found
+            updateZoom(v) { it.decide(found) }
+        }
+    }
     fun videoViewport(topRatio: Double, bottomRatio: Double) { engine?.viewport(topRatio,bottomRatio) }
     fun videoViewportReceipt(): String? = engine?.viewportReceipt()
     fun nativeTrackSelection(): DesktopSelectedTracks? = engine?.selectedTracks()
@@ -1029,7 +1090,7 @@ class DesktopController(
         page(DesktopRoute.Player) { g ->
             finishViewing()
             prepareViewing(g, a, p.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, audio ?: p.audioIndex, subtitle ?: p.subtitleIndex, p.decision.mediaSourceId,
-                current.audioChosen || audio != null, current.subtitleChosen || subtitle != null, requestedSubtitleCodec, p.liveChannel, p.extras.carry())
+                current.audioChosen || audio != null, current.subtitleChosen || subtitle != null, requestedSubtitleCodec, p.liveChannel, p.extras.carry(p.zoom, current.pictureWatch))
         }
     }
     // Stream A player extras (PLAY-11/13/14/15/25/30, SUB-DL). Rules live in DesktopPlayerExtras.kt.
@@ -1132,7 +1193,7 @@ class DesktopController(
         page(DesktopRoute.Player) { g ->
             finishViewing()
             prepareViewing(g, a, p.item, p.positionSeconds, audioIndex.takeIf { it >= 0 } ?: p.audioIndex, subtitleIndex, p.decision.mediaSourceId,
-                true, true, null, null, p.extras.carry())
+                true, true, null, null, p.extras.carry(p.zoom, current.pictureWatch))
         }
     }
     /** Manual "Next episode" in the control bar, or Play now on the end card. */

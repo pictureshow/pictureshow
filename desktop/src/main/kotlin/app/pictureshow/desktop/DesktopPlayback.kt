@@ -62,6 +62,12 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun subtitleDelay(ms: Int) {}
     /** PLAY-25: whether encoded audio is going out undecoded right now (speed must stay 1x). */
     fun passthroughActive(): Boolean = false
+    /** PLAY-63: the playing picture's display shape (width / height), once the video is known. */
+    fun pictureAspect(): Float? = null
+    /** PLAY-63: a [width] x [height] grey copy of the decoded picture without subtitles, or null when it can't be copied. */
+    fun pictureSample(width: Int, height: Int): app.pictureshow.core.playback.LumaFrame? = null
+    /** PLAY-63: show the picture zoomed toward [band] by [progress] (0 the whole frame, 1 the band filling the video area). */
+    fun pictureZoom(band: PictureBand?, progress: Float) {}
 }
 data class DesktopSelectedTracks(
     val audioId: Int?, val subtitleId: Int?, val subtitleText: String, val subtitleVisible: Boolean,
@@ -226,6 +232,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         player.option("sub-use-margins", "no")
         player.option("sub-pos", "100")
         player.option("sub-margin-y", "24")
+        // PLAY-63 samples the decoded frame itself; a VO-rendered copy would carry this player's HDR output shaders.
+        runCatching { player.option("screenshot-sw", "yes") }
         // An option this libmpv doesn't know (an older build) is skipped, not fatal: the defaults still play.
         desktopMpvOptions(playbackPreferences).forEach { (name, value) -> runCatching { player.option(name, value) } }
         val local = decision.localFile()
@@ -292,7 +300,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             render.submit(owner)
             owner.created.get(40, TimeUnit.SECONDS)
             if (Platform.isMac()) nativeReceipt()?.let { File(directory, "native-surface.json").writeText(it) }
-            fun sync() { if (stopped.get()) return; val t = w.graphicsConfiguration.defaultTransform; pixels.set(Dimension((w.width * t.scaleX).toInt(), (w.height * t.scaleY).toInt())); surface?.let(bridge::ps_sync) }
+            fun sync() { if (stopped.get()) return; val t = w.graphicsConfiguration.defaultTransform; pixels.set(Dimension((w.width * t.scaleX).toInt(), (w.height * t.scaleY).toInt())); surface?.let(bridge::ps_sync); reapplyPictureZoom() }
             onEdt {
                 listener = object : ComponentAdapter() { override fun componentMoved(e: ComponentEvent) = sync(); override fun componentResized(e: ComponentEvent) = sync() }
                 w.addComponentListener(listener); sync()
@@ -448,6 +456,49 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         val (top,bottom)=viewportMargins.get()
         mpv?.set("video-margin-ratio-top", top.toString())
         mpv?.set("video-margin-ratio-bottom", bottom.toString())
+        reapplyPictureZoom()
+    }
+    override fun pictureAspect(): Float? = if (stopped.get()) null
+        else runCatching { mpv?.get("video-params/aspect")?.toFloatOrNull() }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
+    override fun pictureSample(width: Int, height: Int): app.pictureshow.core.playback.LumaFrame? =
+        if (stopped.get()) null else runCatching { mpv?.screenshotLuma(width, height) }.getOrNull()
+    // The zoom's property writes run on their own thread, latest first: an mpv call can wait behind a frame copy, and
+    // the page's animation must never wait with it.
+    private val zoomTarget = AtomicReference<Pair<PictureBand?, Float>>(null to 0f)
+    private val zoomQueued = AtomicBoolean(false)
+    private val zoomWriter = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-picture-zoom").apply { isDaemon = true } }
+    private var zoomWritten = DesktopPictureCrop.Whole
+    override fun pictureZoom(band: PictureBand?, progress: Float) {
+        zoomTarget.set(band to progress)
+        reapplyPictureZoom()
+    }
+    private fun reapplyPictureZoom() {
+        if (stopped.get() || !zoomQueued.compareAndSet(false, true)) return
+        runCatching { zoomWriter.execute {
+            zoomQueued.set(false)
+            if (stopped.get()) return@execute
+            val player = mpv ?: return@execute
+            val (band, progress) = zoomTarget.get()
+            runCatching {
+                val crop = if (band == null || progress <= 0f) DesktopPictureCrop.Whole else {
+                    val w = player.get("video-params/w")?.toIntOrNull() ?: return@runCatching
+                    val h = player.get("video-params/h")?.toIntOrNull() ?: return@runCatching
+                    val aspect = pictureAspect() ?: return@runCatching
+                    // The window's own size (set before this runs on a resize); mpv's osd-dimensions lag a frame behind.
+                    val (ow, oh) = if (Platform.isLinux()) {
+                        val osd = player.get("osd-dimensions")?.let { Json.parseToJsonElement(it).jsonObject } ?: return@runCatching
+                        (osd["w"]?.jsonPrimitive?.content?.toFloatOrNull() ?: return@runCatching) to (osd["h"]?.jsonPrimitive?.content?.toFloatOrNull() ?: return@runCatching)
+                    } else pixels.get().let { it.width.toFloat() to it.height.toFloat() }
+                    val (top, bottom) = if (Platform.isLinux()) 0.0 to 0.0 else viewportMargins.get()
+                    desktopPictureCrop(ow, oh * (1f - top.toFloat() - bottom.toFloat()), w, h, aspect, band, progress)
+                }
+                if (crop == zoomWritten) return@runCatching
+                if (crop.crop != zoomWritten.crop) player.set("video-crop", crop.crop)
+                if (crop.zoom != zoomWritten.zoom) player.set("video-zoom", crop.zoom.toString())
+                if (crop.panY != zoomWritten.panY) player.set("video-pan-y", crop.panY.toString())
+                zoomWritten = crop
+            }
+        } }
     }
     override fun fullscreen(enabled: Boolean) { if (stopped.get()) return; linux?.fullscreen(enabled); surface?.let { layer?.ps_fullscreen(it, if (enabled) 1 else 0) } }
     override fun close() {
@@ -467,6 +518,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             },
             { window?.let { w -> onEdt { savedTitle?.let { (w as? java.awt.Frame)?.title = it } } } },
             { render.shutdown() },
+            { zoomWriter.shutdown() },
             { proxy?.close(); proxy = null }
         )
         if (errors.isNotEmpty()) throw IllegalStateException("The player could not complete every native cleanup step", errors.first())
