@@ -13,7 +13,7 @@ struct PlayerScreen: View {
     var body: some View {
         Group {
             if let controller = holder.controller {
-                PlayerContent(controller: controller)
+                PlayerContent(controller: controller, zoom: controller.pictureZoom)
             } else {
                 Color.black
             }
@@ -43,19 +43,31 @@ struct PlayerScreen: View {
 /// Drawn on every platform over the video: subtitles, the conversion notice, skip and next-episode prompts.
 struct PlayerOverlays: View {
     @ObservedObject var controller: PlaybackController
+    @ObservedObject var zoom: PictureZoomModel
     var controlsVisible: Bool
+    /// False while the picture is in the picture-in-picture window, which always shows the whole frame.
+    var zoomShown = true
 
     var body: some View {
         ZStack {
             if let cue = controller.cue {
-                VStack {
-                    Spacer()
-                    SubtitleText(text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
-                        .padding(.bottom, controlsVisible ? platformValue(tv: 220, touch: 130) : platformValue(tv: 80, touch: 36))
-                        .padding(.horizontal, 40)
+                GeometryReader { geometry in
+                    let rect = subtitleRect(geometry)
+                    let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 130) : platformValue(tv: 80, touch: 36)
+                    VStack {
+                        Spacer()
+                        SubtitleText(text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
+                            // PLAY-63: zoomed, the same distance from the bottom of the screen when the band reaches it,
+                            // otherwise just inside the band's lower edge.
+                            .padding(.bottom, max(bottom - (geometry.size.height - rect.maxY), 12))
+                            .padding(.horizontal, rect.width < geometry.size.width ? 16 : 40)
+                    }
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
                 }
                 .allowsHitTesting(false)
                 .animation(.easeOut(duration: 0.2), value: controlsVisible)
+                .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
             }
             if controller.isBuffering, controller.error == nil {
                 ProgressView().controlSize(.large).tint(.white)
@@ -65,6 +77,19 @@ struct PlayerOverlays: View {
                 PlayerError(message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
             }
         }
+    }
+
+    /// Where subtitles may sit, in this view's space: the whole view, or (PLAY-63, zoomed) the part of it the band
+    /// covers. The video fills the screen edge to edge, so the band is found in screen space and then brought into this
+    /// view's safe area.
+    private func subtitleRect(_ geometry: GeometryProxy) -> CGRect {
+        let local = CGRect(origin: .zero, size: geometry.size)
+        guard zoomShown, zoom.zoomed else { return local }
+        let insets = geometry.safeAreaInsets
+        let screen = CGSize(width: geometry.size.width + insets.leading + insets.trailing, height: geometry.size.height + insets.top + insets.bottom)
+        guard let area = pictureZoomSubtitleArea(container: screen, videoSize: controller.videoSize, band: zoom.band) else { return local }
+        let inside = area.offsetBy(dx: -insets.leading, dy: -insets.top).intersection(local)
+        return inside.isNull || inside.height < 40 ? local : inside
     }
 }
 
@@ -210,13 +235,14 @@ struct NextEpisodeCard: View {
 /// Audio and subtitle choices are the server's tracks (not the stream's), so they go in custom transport-bar menus.
 struct PlayerContent: View {
     @ObservedObject var controller: PlaybackController
+    @ObservedObject var zoom: PictureZoomModel
     @State private var syncRevision = 0
     @State private var findingSubtitles = false
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            SystemPlayer(controller: controller, syncRevision: syncRevision) { findingSubtitles = true }
-            PlayerOverlays(controller: controller, controlsVisible: false)
+            SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision) { findingSubtitles = true }
+            PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: false)
             if controller.adjustingSubtitleTiming, controller.subtitleTimingOffer == .adjustable {
                 SubtitleTimingStatus(delayMs: controller.subtitleDelayMs)
                     .padding(.top, 60).padding(.leading, 80)
@@ -249,6 +275,8 @@ struct PlayerContent: View {
 
 struct SystemPlayer: UIViewControllerRepresentable {
     @ObservedObject var controller: PlaybackController
+    /// PLAY-63: the band and the viewer's choice.
+    @ObservedObject var zoom: PictureZoomModel
     /// Redraws the transport bar's Watch together menu when the group changes.
     var syncRevision = 0
     /// SUB-DL-01: opens the subtitle search panel over the player.
@@ -259,15 +287,27 @@ struct SystemPlayer: UIViewControllerRepresentable {
         vc.player = controller.player
         vc.delegate = context.coordinator
         vc.allowsPictureInPicturePlayback = false
-        update(vc)
+        // PLAY-63: the system player has no way to move its own picture, so once a band is found a second layer of the
+        // same player sits between its video and its controls and does the zoom; the controls stay above it.
+        if let overlay = vc.contentOverlayView {
+            let zoomView = context.coordinator.zoomView
+            zoomView.playerLayer.player = controller.player
+            zoomView.frame = overlay.bounds
+            zoomView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            zoomView.isHidden = true
+            overlay.addSubview(zoomView)
+        }
+        update(vc, context.coordinator)
         return vc
     }
 
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) { update(vc) }
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) { update(vc, context.coordinator) }
 
     func makeCoordinator() -> Coordinator { Coordinator(controller: controller) }
 
-    private func update(_ vc: AVPlayerViewController) {
+    private func update(_ vc: AVPlayerViewController, _ coordinator: Coordinator) {
+        coordinator.zoomView.isHidden = zoom.band == nil
+        coordinator.zoomView.update(videoSize: controller.videoSize, band: zoom.band, zoomed: zoom.zoomed)
         vc.transportBarCustomMenuItems = menus()
         var actions: [UIAction] = []
         if let segment = controller.skippable {
@@ -307,6 +347,13 @@ struct SystemPlayer: UIViewControllerRepresentable {
 
     private func menus() -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
+        if zoom.offered {
+            // PLAY-63: Android TV's button, with the same words.
+            menus.append(UIAction(title: zoom.zoomed ? "Whole frame" : "Zoom to picture",
+                                  image: UIImage(systemName: zoom.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")) { [weak zoom] _ in
+                zoom?.toggle()
+            })
+        }
         let audio = controller.audioStreams
         if audio.count > 1 {
             menus.append(UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: audio.map { stream in
@@ -363,6 +410,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let controller: PlaybackController
+        let zoomView = PictureZoomView()
         init(controller: PlaybackController) { self.controller = controller }
         func playerViewControllerShouldDismiss(_ playerViewController: AVPlayerViewController) -> Bool {
             // SwiftUI presents the cover. The embedded AVKit controller can request dismissal but cannot dismiss it.
@@ -385,6 +433,7 @@ enum WindowControls {
 
 struct PlayerContent: View {
     @ObservedObject var controller: PlaybackController
+    @ObservedObject var zoom: PictureZoomModel
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubbing: Double?
@@ -404,7 +453,9 @@ struct PlayerContent: View {
 
     var body: some View {
         ZStack {
-            VideoSurface(player: controller.player) { pip.attach($0) }
+            VideoSurface(player: controller.player, videoSize: controller.videoSize, band: zoom.band,
+                         // PLAY-63: the picture-in-picture window shows the whole frame.
+                         zoomed: zoom.zoomed && !pip.active) { pip.attach($0) }
                 .ignoresSafeArea()
                 .onTapGesture { if !pip.active { toggleControls() } }
                 .accessibilityHidden(true)
@@ -438,7 +489,7 @@ struct PlayerContent: View {
                 .accessibilityElement(children: .combine)
             }
             if !pip.active {
-                PlayerOverlays(controller: controller, controlsVisible: controlsVisible)
+                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible)
             }
             if controlsVisible && !pip.active { controls.transition(.opacity) }
             if !pip.active {
@@ -517,13 +568,23 @@ struct PlayerContent: View {
 
     private var moreMenu: some View {
         Menu {
-            Button {
-                #if DEBUG
-                if PictureInPictureHost.preview { pip.willStart(); return }
-                #endif
-                pip.start()
-            } label: { Label("Picture in picture", systemImage: "pip.enter") }
-                .accessibilityIdentifier("player-pip")
+            if zoom.offered {
+                // PLAY-63: Android's More item, with the same words.
+                Button { zoom.toggle() } label: {
+                    Label(zoom.zoomed ? "Whole frame" : "Zoom to picture",
+                          systemImage: zoom.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityIdentifier("player-picture-zoom")
+            }
+            if pictureInPictureOffered {
+                Button {
+                    #if DEBUG
+                    if PictureInPictureHost.preview { pip.willStart(); return }
+                    #endif
+                    pip.start()
+                } label: { Label("Picture in picture", systemImage: "pip.enter") }
+                    .accessibilityIdentifier("player-pip")
+            }
         } label: {
             Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
         }
@@ -579,7 +640,7 @@ struct PlayerContent: View {
                 SyncGroupChip(sync: controller.app.syncPlay) { showingGroup = true }
             }
             trackMenu
-            if pictureInPictureOffered { moreMenu }
+            if pictureInPictureOffered || zoom.offered { moreMenu }
             // SYN-10: AirPlay can't follow a group's timeline; the viewer is asked to leave the group first.
             if controller.sync != nil && controller.app.syncPlay.participating {
                 SyncAirPlayButton(sync: controller.app.syncPlay) { [weak controller] in controller?.airPlayAfterLeaving() }
@@ -711,24 +772,22 @@ struct PlayerContent: View {
     }
 }
 
-/// AVPlayerLayer-backed view.
+/// AVPlayerLayer-backed view, inside the PLAY-63 zoom box.
 struct VideoSurface: UIViewRepresentable {
     let player: AVPlayer
+    var videoSize: CGSize = .zero
+    var band: PictureBand?
+    var zoomed = false
     /// Hands the layer to picture-in-picture (TOUCH-15), which shrinks this same layer into the system window.
     var attached: (AVPlayerLayer) -> Void = { _ in }
-    func makeUIView(context: Context) -> PlayerLayerView {
-        let view = PlayerLayerView()
+    func makeUIView(context: Context) -> PictureZoomView {
+        let view = PictureZoomView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
-        view.backgroundColor = .black
         attached(view.playerLayer)
         return view
     }
-    func updateUIView(_ view: PlayerLayerView, context: Context) {}
-
-    final class PlayerLayerView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    func updateUIView(_ view: PictureZoomView, context: Context) {
+        view.update(videoSize: videoSize, band: band, zoomed: zoomed)
     }
 }
 

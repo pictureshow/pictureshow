@@ -10,6 +10,7 @@
 		0100B807A26C110198528541 /* InformationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62471EE4B103D973C242E55E /* InformationViews.swift */; };
 		01217037B07D1AF498719ECB /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95005E06BDB9445CEF5DEFF1 /* AccountStore.swift */; };
 		0536BC89B07BA3EDE11DE35F /* CatalogPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF4BE7B5C858C8D9C22AF100 /* CatalogPresentation.swift */; };
+		05919B984A9AEC50218B6083 /* PictureZoomAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB7DD1DDB9AFDE15265A7287 /* PictureZoomAppTests.swift */; };
 		06519DF114D2428C05B55CEA /* OfflineAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81EBF4E3F4237D733B2DFBD5 /* OfflineAppTests.swift */; };
 		0B99F18F8D129486022D92F3 /* ProfileLocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 771392D0B7A834239EEE71B2 /* ProfileLocks.swift */; };
 		0F554915C1643BA74ED1E79D /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DAE332122C47FC6A003F76E /* DownloadsView.swift */; };
@@ -83,10 +84,13 @@
 		6FB7EF793C86BF0504BF8FB8 /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1888E9F0F445CD4A406416E7 /* DetailView.swift */; };
 		7206CEBCDFC001684E844D45 /* ProfilePinViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C502B937F39A28F4CBDFBB /* ProfilePinViews.swift */; };
 		76F4A15E3BDE612CBD2B9D03 /* PlayerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78A1DE7E5968B6A48C7CCEE2 /* PlayerScreen.swift */; };
+		7822D511905E5351D19A0FAA /* PictureZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A07D166C41A969DD24F590F /* PictureZoom.swift */; };
 		79CAD6793667A07C82CA0C96 /* PhotoViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 092ED04B19DEB3FD3470984F /* PhotoViewer.swift */; };
 		7D9A936A94A860A3B1BAC7B4 /* LivePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91381893E406B89E3B1DF5C2 /* LivePlayback.swift */; };
 		7DF7023CD65E810707CB0E7E /* SeerrViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156D1D7A3EB3C5FBF4F64411 /* SeerrViews.swift */; };
+		7FCC7418797CD5968674FC61 /* PictureZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A07D166C41A969DD24F590F /* PictureZoom.swift */; };
 		7FCD0F32ABF0BEA9C1F89C1F /* ServerSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = E123C239BD9DD9EA2286BE38 /* ServerSocket.swift */; };
+		81D7A0373EE1C35246B6E5D6 /* PictureZoomAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB7DD1DDB9AFDE15265A7287 /* PictureZoomAppTests.swift */; };
 		8248A920EBD91166FAB959AB /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 224114EB014047E3E9DF3C3B /* Theme.swift */; };
 		828D2E25515440D482B24C69 /* LiveProgramDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898061CF477792FB6546D435 /* LiveProgramDetail.swift */; };
 		82D8464D821DB1259DFC90AD /* SupporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D35AB5CC3B6651E61C89B0D2 /* SupporterTests.swift */; };
@@ -200,6 +204,7 @@
 		146CE5A431A65C7334B37F8F /* WatchTogetherViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTogetherViews.swift; sourceTree = "<group>"; };
 		156D1D7A3EB3C5FBF4F64411 /* SeerrViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeerrViews.swift; sourceTree = "<group>"; };
 		1888E9F0F445CD4A406416E7 /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
+		1A07D166C41A969DD24F590F /* PictureZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureZoom.swift; sourceTree = "<group>"; };
 		1C0D2ABE06C1E90D75ABD906 /* SupporterModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupporterModel.swift; sourceTree = "<group>"; };
 		1C2D97A848BCA6199F8CF76B /* MusicStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicStore.swift; sourceTree = "<group>"; };
 		1CD5723AAA6FA2FF9EFD6B8F /* Pictureshow-iOS-UnitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "Pictureshow-iOS-UnitTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -249,6 +254,7 @@
 		A863BDF89C97DC08A9A73EB5 /* AccountBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountBookTests.swift; sourceTree = "<group>"; };
 		A9EB7CA269F68C47A9BFBD23 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		AA990F22DCBD5FE7258A5F28 /* hevc-main8-1080p30.mp4 */ = {isa = PBXFileReference; path = "hevc-main8-1080p30.mp4"; sourceTree = "<group>"; };
+		AB7DD1DDB9AFDE15265A7287 /* PictureZoomAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureZoomAppTests.swift; sourceTree = "<group>"; };
 		AF10883368366E8F842B16C4 /* MusicNowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicNowPlaying.swift; sourceTree = "<group>"; };
 		B0410CDF1784A91F03BC3B96 /* HomeEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeEditor.swift; sourceTree = "<group>"; };
 		B3C4E018F24A7810A30B593F /* ViewingSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewingSettings.swift; sourceTree = "<group>"; };
@@ -394,6 +400,7 @@
 			children = (
 				4243A2C974329BCE6C9FB79C /* NowPlayingBridge.swift */,
 				81298277BD56E4141639BCA9 /* PictureInPictureHost.swift */,
+				1A07D166C41A969DD24F590F /* PictureZoom.swift */,
 				C0A55C032D640A96B78FF9B1 /* PlaybackController.swift */,
 				78A1DE7E5968B6A48C7CCEE2 /* PlayerScreen.swift */,
 				588F00E3A8C0CF7F9A5E526B /* SubtitleDownloadView.swift */,
@@ -471,6 +478,7 @@
 				43B89D9898337A7314EE0529 /* MusicAppTests.swift */,
 				81EBF4E3F4237D733B2DFBD5 /* OfflineAppTests.swift */,
 				20457044766A5D62E09FF0C7 /* PictureInPictureAppTests.swift */,
+				AB7DD1DDB9AFDE15265A7287 /* PictureZoomAppTests.swift */,
 				FF33B0B8407CD212DEE99E2E /* PlayerExtrasAppTests.swift */,
 				D124BB4CFB2F44085DBFC595 /* ProfilePinAppTests.swift */,
 				D9A5B6C33DF619C8C187BB21 /* RemoteAppTests.swift */,
@@ -678,6 +686,7 @@
 				64A258E750FA41E87A267F30 /* MusicAppTests.swift in Sources */,
 				06519DF114D2428C05B55CEA /* OfflineAppTests.swift in Sources */,
 				6A39D438B44AA1076A6E5C1C /* PictureInPictureAppTests.swift in Sources */,
+				05919B984A9AEC50218B6083 /* PictureZoomAppTests.swift in Sources */,
 				AE16A3B7EB86E22A91138A3D /* PlayerExtrasAppTests.swift in Sources */,
 				B84CB51D157601ACFB857102 /* ProfilePinAppTests.swift in Sources */,
 				AF39E52FCF78F9BCF78B1A70 /* RemoteAppTests.swift in Sources */,
@@ -727,6 +736,7 @@
 				A89E21AFE9774C03A8774434 /* OfflineFiles.swift in Sources */,
 				CAEFB9C397ABD8BB2A8A71A9 /* PhotoViewer.swift in Sources */,
 				637CD8DB5AE4B8F49DEAD040 /* PictureInPictureHost.swift in Sources */,
+				7FCC7418797CD5968674FC61 /* PictureZoom.swift in Sources */,
 				E730A0CB4CA77A5F9B6806F4 /* PictureshowApp.swift in Sources */,
 				EACC66F116D9C5AFB78CD2AB /* PlaybackController.swift in Sources */,
 				688E2276F883D67112CAAE3F /* PlayerScreen.swift in Sources */,
@@ -795,6 +805,7 @@
 				6823A4F1B1D927786EA9988A /* OfflineFiles.swift in Sources */,
 				79CAD6793667A07C82CA0C96 /* PhotoViewer.swift in Sources */,
 				944A3FCB23D071C7F1F6276E /* PictureInPictureHost.swift in Sources */,
+				7822D511905E5351D19A0FAA /* PictureZoom.swift in Sources */,
 				98481734BB9413BFDC2210F4 /* PictureshowApp.swift in Sources */,
 				4ABA8DA848D8AF9BD02F7E13 /* PlaybackController.swift in Sources */,
 				76F4A15E3BDE612CBD2B9D03 /* PlayerScreen.swift in Sources */,
@@ -836,6 +847,7 @@
 				A755D1E3D1DB82A68857BED0 /* MusicAppTests.swift in Sources */,
 				45823F8FA5A16B487D51C6A9 /* OfflineAppTests.swift in Sources */,
 				396878130735C237629240D1 /* PictureInPictureAppTests.swift in Sources */,
+				81D7A0373EE1C35246B6E5D6 /* PictureZoomAppTests.swift in Sources */,
 				B9CDEF27C82775277D9BB8D1 /* PlayerExtrasAppTests.swift in Sources */,
 				C5A9E21D5F4592FA87FB3980 /* ProfilePinAppTests.swift in Sources */,
 				65BE9E44567717B4C20096A0 /* RemoteAppTests.swift in Sources */,

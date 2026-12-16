@@ -53,6 +53,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     var isLive: Bool { item.type == "TvChannel" || decision?.isLive == true }
 
     let player = AVPlayer()
+    /// PLAY-63: the band watch and zoom for this viewing.
+    let pictureZoom = PictureZoomModel()
     let app: AppModel
     let account: Account
     let client: JellyfinClient
@@ -111,6 +113,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         player.allowsExternalPlayback = sync == nil
         player.appliesMediaSelectionCriteriaAutomatically = false
         attachObservers()
+        pictureZoom.isPlaying = { [weak self] in self?.isPlaying ?? false }
+        pictureZoom.videoSize = { [weak self] in self?.videoSize ?? .zero }
         app.activeController = self
         nowPlaying.attach(self)
         if sync != nil {
@@ -209,6 +213,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard mine == generation else { try? await client.stopEncoding(account: account, decision: next); throw CancellationError() }
         let previous = decision
         decision = next
+        // PLAY-63: subtitles the server burns into the frame sit on the bars a zoom pushes off screen, so that path
+        // never zooms. Text subtitles are drawn by the app and keep to the band.
+        pictureZoom.setZoomable(subtitleTimingOffer != .burnedIn)
         log.notice("Negotiated item=\(next.itemID, privacy: .public) method=\(next.method.rawValue, privacy: .public) session=\(next.playSessionId ?? "none", privacy: .public)")
         notice = app.preferences.playback.showConversionNotice ? ConversionNotice.of(next, subtitleIndex: next.subtitleIndex ?? -1, device: DeviceIdentity.name) : nil
         noticeDismissed = false
@@ -255,6 +262,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         player.pause()
         player.replaceCurrentItem(with: nil)
         cueTask?.cancel(); countdownTask?.cancel(); liveTask?.cancel()
+        pictureZoom.stop()
         detachObservers()
         nowPlaying.detach()
         if app.activeController === self { app.activeController = nil }
@@ -548,6 +556,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     private func observe(_ playerItem: AVPlayerItem) {
         videoSize = .zero
+        pictureZoom.attach(playerItem, viewing: item.id)
         observations.append(playerItem.observe(\.presentationSize, options: [.new]) { [weak self] item, _ in
             let size = item.presentationSize
             Task { @MainActor in self?.videoSize = size }
@@ -874,6 +883,7 @@ extension PlaybackController {
         player.pause()
         player.replaceCurrentItem(with: nil)
         cueTask?.cancel()
+        pictureZoom.stop()
         detachObservers()
         nowPlaying.detach()
         if app.activeController === self { app.activeController = nil }
