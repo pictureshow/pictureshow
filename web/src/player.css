@@ -436,6 +436,11 @@ html[data-input="keyboard"]
 .player-overlay .orientation-control {
     display: none;
 }
+/* PLAY-63: zoomed, the video box is taller than the screen; System-size
+   captions keep the size they would have on the band (5% of it). */
+.player-overlay.picture-zoomed.caption-size-System video::cue {
+    font-size: var(--zoom-cue-font, 1.3rem);
+}
 .player-overlay.caption-size-Small video::cue {
     font-size: 0.975rem;
 }

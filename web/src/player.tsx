@@ -35,6 +35,7 @@ import { audioTrackIndex } from "../core/src/audio-track-selection";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { atNaturalEnd, playsNativeHls, trimSubFrameTail } from "./hls-end";
 import { PLAYER_SHORTCUTS, playerShortcut } from "./player-keys";
+import { usePictureZoom } from "./picture-zoom";
 import type Hls from "hls.js";
 import type { HlsConfig } from "hls.js";
 import {
@@ -631,6 +632,9 @@ export function Player({
         );
     const textSubtitle = localText(selectedSubtitle);
     const burned = subtitleIndex >= 0 && !textSubtitle;
+    // PLAY-63. Subtitles the server burns into the frame would sit on the bars a
+    // zoom pushes off screen, so that path never zooms.
+    const pictureZoom = usePictureZoom(video, root, !burned);
     const [selectionRevision, setSelectionRevision] = useState(0);
     // PLAY-25/26/27 state belongs to this viewing (the player is keyed by item).
     const noticeEnabled = useRef(
@@ -3293,10 +3297,19 @@ export function Player({
                         rect.bottom > bounds.top &&
                         rect.top < bounds.bottom,
                 );
-            if (!occupied.length || !bounds.height)
+            // PLAY-63: zoomed, the frame runs past the screen; captions keep to the band on screen.
+            const band = pictureZoom.visibleBand();
+            const zoomFont =
+                band && Math.max(16, (band.bottom - band.top) * 0.05);
+            if (zoomFont)
+                player.style.setProperty("--zoom-cue-font", `${zoomFont}px`);
+            if ((!occupied.length && !band) || !bounds.height)
                 safeCaptionLine.current = null;
             else {
-                const edge = Math.min(...occupied.map((rect) => rect.top));
+                const edge = Math.min(
+                    ...occupied.map((rect) => rect.top),
+                    band ? band.bottom : Infinity,
+                );
                 const rootFont =
                     parseFloat(
                         getComputedStyle(document.documentElement).fontSize,
@@ -3305,7 +3318,7 @@ export function Player({
                     preferences.subtitleSize &&
                     preferences.subtitleSize !== "System"
                         ? rootFont * 1.3 * size
-                        : Math.max(16, bounds.height * 0.05);
+                        : (zoomFont ?? Math.max(16, bounds.height * 0.05));
                 const rows = Math.max(
                     1,
                     ...Array.from(
@@ -3358,6 +3371,7 @@ export function Player({
         size,
         preferences.subtitleSize,
         subtitleBlob,
+        pictureZoom.zoomed,
     ]);
     // Playback info shows a divider and a top fade once its rows scroll under the title.
     const markScrolled = (e: React.UIEvent<HTMLElement>) =>
@@ -3645,6 +3659,17 @@ export function Player({
     const dialogueControls = useDialogue(video, playbackReady && !error);
     const secondaryTools = (
         <>
+            {pictureZoom.offered && (
+                <button
+                    data-picture-zoom
+                    onClick={() => {
+                        pictureZoom.toggle();
+                        if (panel === "More") closePanel();
+                    }}
+                >
+                    {pictureZoom.zoomed ? "Whole frame" : "Zoom to picture"}
+                </button>
+            )}
             <button onClick={(e) => openPanel("Quality", e.currentTarget)}>
                 Quality
             </button>
@@ -3796,7 +3821,7 @@ export function Player({
     return (
         <section
             ref={root}
-            className={`player player-overlay ${captionClass} caption-size-${preferences.subtitleSize ?? "System"} ${controls ? "controls-visible" : "controls-hidden"} ${orientation ? "orientation-wide" : ""}`}
+            className={`player player-overlay ${captionClass} caption-size-${preferences.subtitleSize ?? "System"} ${controls ? "controls-visible" : "controls-hidden"} ${orientation ? "orientation-wide" : ""}${pictureZoom.zoomed ? " picture-zoomed" : ""}`}
             style={{ "--caption-scale": size } as React.CSSProperties}
             aria-label={`Playing ${item.Name}`}
             onPointerDownCapture={(e) => {
