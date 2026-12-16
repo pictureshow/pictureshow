@@ -126,6 +126,8 @@ internal class Media3PlaybackOutput(
     private var mpvProxy: MpvHttpProxy? = null
 
     /** Playback info: mpv's own report of its decoders, or null under Media3. */
+    /** Whether the mpv engine plays now; set before its player is published and cleared after it is withdrawn. */
+    internal val usesMpv: Boolean get() = mpv != null
     internal val mpvReport: MpvReport? get() = mpv?.let { MpvReport(it.hwdec, it.videoCodec, it.audioCodec, it.gamma) }
     private var nativeGeneration = 0L
 

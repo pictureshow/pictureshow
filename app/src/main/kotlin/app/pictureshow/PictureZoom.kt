@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.PixelCopy
 import android.view.SurfaceControl
 import android.view.SurfaceView
@@ -44,6 +45,7 @@ import app.pictureshow.core.playback.PictureBandRules
 import app.pictureshow.core.playback.PictureBandWatch
 import app.pictureshow.core.playback.pictureZoomFrame
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -88,14 +90,32 @@ internal class PictureZoomState {
 
     fun toggle() = choose(!zoomed)
 
-    /** A new picture shape (a different video, or a quality change that changed it): start over. */
+    /**
+     * A new picture shape (a different video): start over. A quality change rounds the frame to new even sizes, which
+     * moves the aspect a little; that is the same picture, so the band and the viewer's choice stay.
+     */
     fun restart(frameAspect: Float) {
-        if (watch?.frameAspect == frameAspect) return
+        val current = watch?.frameAspect
+        if (current != null && abs(current - frameAspect) <= current * SAME_SHAPE) return
         watch = PictureBandWatch(frameAspect)
         band = null
         automatic = false
     }
+
+    /** No zoom on this engine (mpv draws its own subtitles into the frame): forget the band so no button shows. */
+    fun clear() {
+        watch = null
+        band = null
+        automatic = false
+    }
+
+    private companion object {
+        const val SAME_SHAPE = 0.02f
+    }
 }
+
+/** Silent unless a device turns it on: `adb shell setprop log.tag.PsZoom DEBUG`. */
+internal const val ZOOM_TAG = "PsZoom"
 
 /** How long the picture takes to zoom in or out. */
 internal const val PICTURE_ZOOM_MILLIS = 450
@@ -103,17 +123,20 @@ internal const val PICTURE_ZOOM_MILLIS = 450
 /**
  * The video surface: Media3's ContentFrame (fit, a black shutter until the first frame), plus PLAY-63. The surface
  * is our own SurfaceView so the band watch can copy its picture, and its layout moves between the fitted frame and the
- * band filling the screen.
+ * band filling the screen. [zoomable] is false on the mpv engine, which draws subtitles into the frame itself, so a
+ * zoom would push them off screen.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun PictureSurface(player: Player?, zoom: PictureZoomState?, modifier: Modifier = Modifier) {
+internal fun PictureSurface(player: Player?, zoom: PictureZoomState?, modifier: Modifier = Modifier, zoomable: Boolean = true) {
     val presentation = rememberPresentationState(player)
     val videoSize = presentation.videoSizeDp
     var surface by remember { mutableStateOf<SurfaceView?>(null) }
-    val target = if (zoom?.zoomed == true) 1f else 0f
+    val active = zoom?.takeIf { zoomable }
+    if (zoom != null && !zoomable) LaunchedEffect(zoom) { zoom.clear() }
+    val target = if (active?.zoomed == true) 1f else 0f
     val progress = animateFloatAsState(target, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
-    val band = zoom?.band
+    val band = active?.band
     Box(modifier) {
         AndroidView(
             factory = ::VideoSurfaceView,
@@ -143,8 +166,8 @@ internal fun PictureSurface(player: Player?, zoom: PictureZoomState?, modifier: 
         }
     }
     val aspect = videoSize?.let { it.width / it.height }
-    if (zoom != null && view != null && player != null && aspect != null && aspect.isFinite() && Build.VERSION.SDK_INT >= 24) {
-        PictureBandSampler(player, view, zoom, aspect, presentation.coverSurface)
+    if (active != null && view != null && player != null && aspect != null && aspect.isFinite() && Build.VERSION.SDK_INT >= 24) {
+        PictureBandSampler(player, view, active, aspect, presentation.coverSurface)
     }
 }
 
@@ -165,11 +188,25 @@ private class VideoSurfaceView(context: Context) : SurfaceView(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (Build.VERSION.SDK_INT == 34) post { holdNextDraw() }
+        if (Build.VERSION.SDK_INT == 34 && w > 0 && h > 0) post { holdNextDraw() }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT == 34) release()
+        super.onDetachedFromWindow()
+    }
+
+    @RequiresApi(34)
+    private fun release() {
+        (syncGroup as? SurfaceSyncGroup)?.markSyncReady()
+        syncGroup = null
     }
 
     @RequiresApi(34)
     private fun holdNextDraw() {
+        // During the zoom the size changes every frame: let the last hold go before taking the next.
+        release()
+        if (!isAttachedToWindow) return
         val root = rootSurfaceControl ?: return
         val group = SurfaceSyncGroup("pictureshow-surface")
         if (!group.add(root) {}) return
@@ -188,26 +225,33 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
         zoom.restart(aspect)
         val watch = zoom.watch ?: return@LaunchedEffect
         if (!watch.applies) return@LaunchedEffect
+        // Never recycled: a copy cancelled with this effect may still be writing into it. It is a few kilobytes.
         val bitmap = createBitmap(PictureBandRules.SAMPLE_WIDTH, PictureBandRules.sampleHeight(aspect))
         val pixels = IntArray(bitmap.width * bitmap.height)
         var failures = 0
-        try {
-            while (isActive) {
-                val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
-                delay(if (quick) PictureBandWatch.SAMPLE_EVERY_MS else PictureBandWatch.SAMPLE_SETTLED_MS)
-                if (!player.isPlaying || currentCovered || !view.holder.surface.isValid) continue
-                if (!copyPicture(view, bitmap)) {
-                    // A surface this device can't copy (a protected stream, say) never zooms.
-                    if (++failures >= 5) break
-                    continue
+        var last: PictureBand? = null
+        // Once the viewer has chosen, the choice holds for this viewing, so there is nothing left to watch for.
+        while (isActive && zoom.chosen == null) {
+            val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
+            delay(if (quick) PictureBandWatch.SAMPLE_EVERY_MS else PictureBandWatch.SAMPLE_SETTLED_MS)
+            if (zoom.chosen != null) break
+            if (!player.isPlaying || currentCovered || !view.holder.surface.isValid) continue
+            if (!copyPicture(view, bitmap)) {
+                // A surface this device can't copy (a protected stream, say) never zooms.
+                if (++failures >= 5) {
+                    if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "copies failing; no zoom for this viewing")
+                    break
                 }
-                failures = 0
-                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                val decision = withContext(Dispatchers.Default) { watch.offer(lumaFrame(bitmap.width, bitmap.height, pixels)) }
-                zoom.decide(decision)
+                continue
             }
-        } finally {
-            bitmap.recycle()
+            failures = 0
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val decision = withContext(Dispatchers.Default) { watch.offer(lumaFrame(bitmap.width, bitmap.height, pixels)) }
+            if (decision != last && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
+                Log.d(ZOOM_TAG, "band=$decision samples=${watch.samples} positionMs=${player.currentPosition}")
+            }
+            last = decision
+            if (zoom.chosen == null) zoom.decide(decision)
         }
     }
 }

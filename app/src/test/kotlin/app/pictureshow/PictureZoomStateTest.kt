@@ -43,5 +43,23 @@ class PictureZoomStateTest {
     @Test fun subtitlesKeepToTheBandOnScreen() {
         // A 9:16 frame zoomed on a 1920x1080 screen: the 16:9 band fills the screen.
         assertEquals(Rect(0, 0, 1920, 1080), pictureZoomSubtitleFrame(1920, 1080, 9f / 16f, band))
+        // A 4:3 band is as tall as the screen and pillarboxed: subtitles keep to its 1440 px in the middle.
+        assertEquals(Rect(240, 0, 1680, 1080), pictureZoomSubtitleFrame(1920, 1080, 9f / 16f, PictureBand(0.2890625f, 0.7109375f)))
+        // A band wider than the screen fills its width and is letterboxed: subtitles keep above the lower bar.
+        assertEquals(Rect(0, 130, 1920, 950), pictureZoomSubtitleFrame(1920, 1080, 9f / 16f, PictureBand(0.38f, 0.62f)))
+    }
+
+    @Test fun aQualityChangeKeepsTheBandAndTheChoice() {
+        val zoom = PictureZoomState()
+        zoom.restart(1080f / 1920f)
+        zoom.decide(band)
+        zoom.toggle()
+        // The same picture transcoded to 480x854 rounds to a slightly different shape.
+        zoom.restart(480f / 854f)
+        assertTrue(zoom.offered)
+        assertEquals(false, zoom.chosen)
+        // A different video shape starts over.
+        zoom.restart(1f / 2f)
+        assertFalse(zoom.offered)
     }
 }

@@ -24,6 +24,7 @@ enum PendingSpecCaseManifest {
         "cast-queue": "DMR queue identity and audio reload contracts await the Apple sender port.",
         "cast-session": "Pending audio reload reattachment awaits the Apple sender port.",
         "frame-rate-match": "Display-mode policy and native display qualification are not ported to Apple.",
+        "picture-band": "PLAY-63 zoom to a wide picture inside a tall frame (frame sampling, band rules, zoom layout) is not ported to Apple.",
         "live-presentation": "Android-only Compose geometry and constants (guide tick, lane, ruler and channel-column dp; focus-shift and guide-scroll bring-into-view; recording shelf pivot, tail and caption height; compact height; disclosure rotation; content inset; quality-menu scroll cues; seek glyph alphas; review-surface, label and mutation-slot dp), the Android TV review header's Left/Right event script, and Android touch-tab routing. The native Apple Live TV views own these measurements; every logic operation of the suite executes.",
         "playback-settings": "The merged playback tuning, network and preference policies are not ported to Apple.",
         "playback-settings-layout": "These eight measured Android Compose layouts require native Apple UI acceptance; a pure core answer would not prove them.",

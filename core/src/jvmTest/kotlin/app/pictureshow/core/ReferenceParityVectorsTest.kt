@@ -107,6 +107,8 @@ class ReferenceParityVectorsTest {
                         "settings-presentation",
                         "playback-settings-layout",
                         "frame-rate-match",
+                        // PictureBandVectorsTest executes PLAY-63 zoom to a wide picture inside a tall frame.
+                        "picture-band",
                         "playback-engine",
                         "playback-start",
                         // SeerrVectorsTest executes the Seerr request rules.

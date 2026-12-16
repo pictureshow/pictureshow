@@ -105,7 +105,6 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
-import androidx.media3.ui.compose.ContentFrame
 import app.pictureshow.core.Account
 import app.pictureshow.core.SegmentMode
 import app.pictureshow.core.activeSegment
@@ -202,6 +201,8 @@ private class PlayerCastOutput(private val host: PlaybackHostState) : CastLocalO
 internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, videoContent: (@Composable () -> Unit)? = null) {
     val ui = remember { TouchControlsState() }
     var moreOpen by remember { mutableStateOf(false) }
+    // PLAY-63: this viewing's zoom to a wide picture inside a tall frame.
+    val pictureZoom = remember(host.item.id) { PictureZoomState() }
     var qualityOpen by remember { mutableStateOf(false) }
     val offlineQuality = LocalOfflinePlayback.current != null
     val entry = LocalTouchPlayerCast.current
@@ -426,7 +427,11 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         }
     ) {
         val presentationPlayer = remember(host.player) { host.player?.let(::ListenerCleanupPlayer) }
-        if (videoContent == null) ContentFrame(presentationPlayer, Modifier.fillMaxSize()) else videoContent()
+        if (videoContent == null) {
+            PictureSurface(presentationPlayer, pictureZoom, Modifier.fillMaxSize(), zoomable = !host.output.usesMpv)
+        } else {
+            videoContent()
+        }
         if (controlsVisible) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)))
         // Skip and the next card sit at the top, so only the controls panel lifts the captions.
         val overlayTop = controlsTop.takeIf { controlsVisible }
@@ -435,7 +440,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             host.localPreferences.appearance,
             overlayTop?.minus(playerTop),
             host.output.subtitleDiagnostics,
-            onTopCues = { topCues = it }
+            onTopCues = { topCues = it },
+            zoom = pictureZoom.takeIf { videoContent == null }
         )
         // In the picture-in-picture window nothing but the picture and its captions: the window's own actions control it.
         if (pip.active) return@BoxWithConstraints
@@ -932,6 +938,17 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     onClick = {
                                         moreOpen = false
                                         pip.enterNow()
+                                    }
+                                )
+                            }
+                            if (pictureZoom.offered && videoContent == null) {
+                                DropdownMenuItem(
+                                    text = { Text(if (pictureZoom.zoomed) "Whole frame" else "Zoom to picture") },
+                                    modifier = Modifier.testTag("touch:picture-zoom"),
+                                    onClick = {
+                                        moreOpen = false
+                                        pictureZoom.toggle()
+                                        ui.interact()
                                     }
                                 )
                             }

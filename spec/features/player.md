@@ -133,12 +133,17 @@ player takes a 72-pixel-wide grey copy of the picture every 0.5 s of playback (e
 without a band), skipping all-black copies, and keeps the last five. A band is two edges that cross at least 80% of
 the width with a step of 16 or more at the same rows in some sample, plain near-black rows (spread under 6, mean at
 most 48) just outside both, few plain rows inside (at most 15%), a picture that moves between samples (mean step 2 or
-more), and a shape between 1.25 and 2.5 (width / height); the tallest such band wins, and one within 5% of 16:9 or 4:3
-is taken as exactly that shape around its centre. When the same band is found twice in a row the picture zooms
-(450 ms) until the band fills the screen at its own shape; when a picture fills the whole frame's height twice in a row
-it zooms back out. A real vertical video, a layout on white and a still image never zoom. On TV the controls then show
-"Whole frame" (or "Zoom to picture" after it), which sets the choice for the rest of that viewing; subtitles keep to
-the part of the picture on screen. `picture-band` vectors (operations `find`, `watch`, `zoom-frame`) freeze the rule.
+more), at most 10% of the rows outside it moving (bars hold still; a caption on them doesn't move, a video panel
+does), and a shape between 1.25 and 2.5 (width / height); the tallest such band wins, and one within 5% of 16:9 or 4:3
+is taken as exactly that shape around its centre. When the same band is found twice in a row (within 0.02 of the frame
+height) the picture zooms (450 ms) until the band fills the screen at its own shape. Zoomed, when in two samples in a
+row at least half the rows outside the band both changed since the sample before and are not plain black in the newest
+one, the picture zooms back out. A real vertical video (also one split into panels by black lines), a layout on white
+and a still image never zoom. The controls then offer "Whole frame" (or "Zoom to picture" after it): on TV a button,
+on phone and tablet an item in More playback options. The viewer's choice holds for the rest of that viewing and the
+watch stops; a quality change (the shape moving by up to 2%) keeps the band and the choice. Subtitles keep to the part
+of the picture on screen. An engine that draws subtitles into the frame itself (Android's mpv) doesn't zoom.
+`picture-band` vectors (operations `find`, `watch`, `zoom-frame`) freeze the rule.
 
 
 PLAY-01/09 use SET-13/14/16/19/21 in each PlaybackInfo request and local output selection. A player Quality action

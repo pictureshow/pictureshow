@@ -30,9 +30,9 @@ class LumaFrame(val width: Int, val height: Int, val luma: IntArray) {
 
 /**
  * Finds the band. Two straight edges cross the whole width at the same rows in every sample, the rows just outside
- * them are plain and near black, and the picture between them moves. Captions above or below the picture, a
- * channel logo inside it, and a slow fade don't matter; a designed vertical layout on white, a real vertical video,
- * and a still frame never qualify.
+ * them are plain and near black, the picture between them moves, and almost nothing outside them moves. Captions
+ * above or below the picture, a channel logo inside it, and a slow fade don't matter; a designed vertical layout on
+ * white, a real vertical video (also one split into panels by thin black lines), and a still frame never qualify.
  */
 object PictureBandRules {
     /** Width of the grey copy a player takes; its height follows the frame's aspect ([sampleHeight]). */
@@ -59,6 +59,12 @@ object PictureBandRules {
 
     /** The picture changes between two samples by at least this mean step (0..255). */
     const val MIN_MOTION = 2.0
+
+    /** Bars hold still: at most this share of the rows outside the band move (a caption doesn't; a video panel does). */
+    const val MAX_MOVING_OUTSIDE = 0.1
+
+    /** Zoomed, the bars are gone once at least this share of the rows outside the band holds moving picture. */
+    const val MIN_MOVING_GONE = 0.5
 
     /** Only frames narrower than this (width / height) are checked: a vertical or near-square frame. */
     const val MAX_FRAME_ASPECT = 0.9f
@@ -89,6 +95,7 @@ object PictureBandRules {
             edgeShare[y] = count.toDouble() / width
         }
         // Row y - 1 can blur the edge, so the bar is checked one row further out on each side.
+        val moving = rowMotion(frames)
         val tops = (2 until height - 1).filter { y -> edgeShare[y] >= EDGE_SHARE && dark[y - 2] && !plain[y + 1] }
         val bottoms = (2 until height - 1).filter { y -> edgeShare[y] >= EDGE_SHARE && dark[y + 1] && !plain[y - 2] }
         var best: Pair<Int, Int>? = null
@@ -102,6 +109,8 @@ object PictureBandRules {
                 val inside = (top + 1 until bottom - 1)
                 if (inside.count { plain[it] }.toDouble() / max(1, inside.count()) > MAX_PLAIN_INSIDE) continue
                 if (motion(frames, top + 1, bottom - 1) < MIN_MOTION) continue
+                val outside = (0 until top - 1) + (bottom + 1 until height)
+                if (outside.count { moving[it] >= MIN_MOTION }.toDouble() / max(1, outside.size) > MAX_MOVING_OUTSIDE) continue
                 best = top to bottom
             }
         }
@@ -109,10 +118,26 @@ object PictureBandRules {
         return snap(PictureBand(top.toFloat() / height, bottom.toFloat() / height), frameAspect)
     }
 
-    /** Whether the newest frame fills its whole height with picture, so a band seen before has gone. */
-    fun fillsFrame(frame: LumaFrame): Boolean {
-        val plainRows = (0 until frame.height).count { spread(frame, it) < FLAT_SPREAD }
-        return plainRows <= frame.height / 40
+    /**
+     * Whether picture is now where [band]'s bars were: in the newest of [frames], most rows outside the band hold
+     * something other than plain black and changed since the frame before. The video has left that layout (a vertical
+     * shot after the wide clip), so a zoom to the band would crop it. A caption changing on a bar moves too few rows.
+     */
+    fun barsGone(frames: List<LumaFrame>, band: PictureBand): Boolean {
+        if (frames.size < 2) return false
+        val pair = frames.takeLast(2)
+        val height = pair[1].height
+        if (pair[0].height != height || pair[0].width != pair[1].width) return false
+        val top = (band.top * height).toInt()
+        val bottom = kotlin.math.ceil(band.bottom * height).toInt()
+        val newest = pair[1]
+        val moving = rowMotion(pair)
+        val outside = (0 until top - 1) + (bottom + 1 until height)
+        if (outside.isEmpty()) return false
+        val picture = outside.count { y ->
+            moving[y] >= MIN_MOTION && !(spread(newest, y) < FLAT_SPREAD && rowMean(newest, y) <= FILLER_MAX)
+        }
+        return picture.toDouble() / outside.size >= MIN_MOVING_GONE
     }
 
     private fun snap(band: PictureBand, frameAspect: Float): PictureBand {
@@ -142,6 +167,22 @@ object PictureBandRules {
         return sum.toDouble() / frame.width
     }
 
+    /** Per row, the largest mean change between two consecutive frames. */
+    private fun rowMotion(frames: List<LumaFrame>): DoubleArray {
+        val width = frames[0].width
+        val result = DoubleArray(frames[0].height)
+        for (index in 1 until frames.size) {
+            val before = frames[index - 1]
+            val after = frames[index]
+            for (y in result.indices) {
+                var sum = 0
+                for (x in 0 until width) sum += abs(after[x, y] - before[x, y])
+                result[y] = max(result[y], sum.toDouble() / width)
+            }
+        }
+        return result
+    }
+
     /** The largest mean change of rows [from] until [until] between two consecutive frames. */
     private fun motion(frames: List<LumaFrame>, from: Int, until: Int): Double {
         if (until <= from) return 0.0
@@ -161,14 +202,14 @@ object PictureBandRules {
 
 /**
  * Decides, sample by sample while a video plays, whether to zoom to a band. A band has to be seen twice in a row
- * before the picture zooms, and a full-height picture twice in a row before it zooms back out, so one odd frame
- * (a black cut, a title card) changes nothing.
+ * before the picture zooms, and picture where the bars were twice in a row before it zooms back out, so one odd
+ * frame (a black cut, a title card) changes nothing.
  */
 class PictureBandWatch(val frameAspect: Float) {
     private val window = ArrayDeque<LumaFrame>()
     private var candidate: PictureBand? = null
     private var candidateSeen = 0
-    private var fullSeen = 0
+    private var goneSeen = 0
 
     /** Samples taken so far that carried a picture (black frames are skipped). */
     var samples: Int = 0
@@ -192,7 +233,7 @@ class PictureBandWatch(val frameAspect: Float) {
         if (window.size < MIN_FRAMES) return band
         val found = PictureBandRules.find(window.toList(), frameAspect)
         if (found != null) {
-            fullSeen = 0
+            goneSeen = 0
             val same = candidate?.let { near(it, found) } == true
             candidateSeen = if (same) candidateSeen + 1 else 1
             candidate = found
@@ -200,14 +241,15 @@ class PictureBandWatch(val frameAspect: Float) {
         } else {
             candidateSeen = 0
             candidate = null
-            if (band != null && PictureBandRules.fillsFrame(frame)) {
-                fullSeen++
-                if (fullSeen >= AGREE) {
+            val current = band
+            if (current != null && PictureBandRules.barsGone(window.toList(), current)) {
+                goneSeen++
+                if (goneSeen >= AGREE) {
                     band = null
-                    fullSeen = 0
+                    goneSeen = 0
                 }
             } else {
-                fullSeen = 0
+                goneSeen = 0
             }
         }
         return band
