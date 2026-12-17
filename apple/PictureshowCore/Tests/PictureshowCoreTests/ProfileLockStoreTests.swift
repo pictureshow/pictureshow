@@ -59,7 +59,7 @@ import XCTest
         let memory = Memory(), pins = store(memory)
         try await pins.set("a", pin: "2468", askOnStart: true)
         XCTAssertNotNil(memory.saved["a"])
-        XCTAssertFalse(memory.saved["a"]!.hash.contains("2468"))
+        XCTAssertFalse(pinStoredIn("2468", memory.saved["a"]!.hash))
         XCTAssertEqual(pins.unlocked, "a", "setting a PIN opens the viewer")
         // A new process: the unlock lived only in memory.
         let restarted = store(memory)
@@ -237,4 +237,10 @@ import XCTest
         XCTAssertNil(pins.lock("b"))
         XCTAssertNil(memory.saved["b"], "removing a viewer drops its PIN")
     }
+}
+
+/// Whether `pin` is saved as itself: a whole token of the saved text. The salt and hash are long hex runs that can
+/// contain any four digits by chance (about one save in 700 held "2468"), so a substring check fails at random.
+private func pinStoredIn(_ pin: String, _ saved: String) -> Bool {
+    saved.split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).contains { $0 == pin }
 }

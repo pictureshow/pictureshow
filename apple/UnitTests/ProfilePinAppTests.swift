@@ -52,7 +52,7 @@ import PictureshowCore
         let lock = ProfileLock(hash: try PBKDF2ProfilePinHasher(rounds: 1).create("2468"))
         try store.write(lock, key: viewer.key)
         let data = try XCTUnwrap(keychain.items[ProfileLockKeychain.service(viewer.key)])
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("2468"))
+        XCTAssertFalse(pinStoredIn("2468", String(decoding: data, as: UTF8.self)))
         XCTAssertEqual(store.read(viewer.key), .lock(lock))
         XCTAssertEqual(store.read(parent.key), .none)
     }
@@ -301,4 +301,10 @@ import PictureshowCore
         XCTAssertTrue(app.sceneMoved(to: .active, now: 20_000), "a monotonic clock below the saved time is a restart")
         XCTAssertTrue(app.pinGateNeeded(viewer))
     }
+}
+
+/// Whether `pin` is saved as itself: a whole token of the saved text. The salt and hash are long hex runs that can
+/// contain any four digits by chance (about one save in 700 held "2468"), so a substring check fails at random.
+private func pinStoredIn(_ pin: String, _ saved: String) -> Bool {
+    saved.split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).contains { $0 == pin }
 }
