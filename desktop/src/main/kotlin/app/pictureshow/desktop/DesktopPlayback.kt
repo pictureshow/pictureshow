@@ -70,7 +70,7 @@ interface DesktopPlaybackEngine : AutoCloseable {
     /** PLAY-63: the playback position when the picture is playing right now (not paused, buffering or idle), else null. */
     fun picturePlaying(): Double? = null
     /** PLAY-63: show the picture zoomed toward [band] by [progress] (0 the whole frame, 1 the band filling the video area). */
-    fun pictureZoom(band: PictureBand?, progress: Float) {}
+    fun pictureZoom(band: PictureBand?, progress: Float, zoomed: Boolean) {}
 }
 data class DesktopSelectedTracks(
     val audioId: Int?, val subtitleId: Int?, val subtitleText: String, val subtitleVisible: Boolean,
@@ -342,7 +342,9 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
         val ready = p.get("vo-configured") == "yes" && p.get("time-pos") != null
-        if (ready && zoomWritten != null) runCatching { pictureShape(p) }.getOrNull()?.let { if (it != zoomShape) reapplyPictureZoom() }
+        // PLAY-63: a placement not yet on screen, or one made for another shape, stored size or subtitle state (an
+        // adaptive stream, a subtitle switched on or off), is placed again.
+        if (ready && (zoomPending || (zoomWritten != null && runCatching { zoomInputs(p) }.getOrNull() != zoomPlacedFor))) reapplyPictureZoom()
         if (ready) pendingExternalSubtitle?.let { url ->
             pendingExternalSubtitle = null
             p.command("sub-add", url, "cached")
@@ -489,15 +491,28 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     // The zoom's property writes run on their own thread, latest first: an mpv call can wait behind a frame copy, and
     // the page's animation must never wait with it.
-    private val zoomTarget = AtomicReference<Pair<PictureBand?, Float>>(null to 0f)
+    private val zoomTarget = AtomicReference(Triple<PictureBand?, Float, Boolean>(null, 0f, false))
     private val zoomQueued = AtomicBoolean(false)
     private val zoomWriter = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-picture-zoom").apply { isDaemon = true } }
     private val linuxLayout = AtomicReference(Triple(0, 0, 0))
     @Volatile private var zoomWritten: DesktopPictureView? = null
-    @Volatile private var zoomShape: Pair<Float, Int>? = null
-    override fun pictureZoom(band: PictureBand?, progress: Float) {
-        zoomTarget.set(band to progress)
+    /** What the last complete write was placed for: the picture's shape and stored size, and whether subtitles show. */
+    @Volatile private var zoomPlacedFor: List<Any?>? = null
+    /** A wanted placement that isn't on screen yet (a write failed or mpv had no picture); the report loop retries it. */
+    @Volatile private var zoomPending = false
+    @Volatile private var zoomFailureLogged = 0L
+    override fun pictureZoom(band: PictureBand?, progress: Float, zoomed: Boolean) {
+        zoomTarget.set(Triple(band, progress, zoomed))
+        zoomPending = true
         reapplyPictureZoom()
+    }
+    /** The inputs a placement depends on besides the target: shape, rotation, stored size, a subtitle track on. */
+    private fun zoomInputs(player: Mpv): List<Any?>? {
+        val (aspect, rotate) = pictureShape(player) ?: return null
+        val w = player.get("video-params/w")?.toIntOrNull() ?: return null
+        val h = player.get("video-params/h")?.toIntOrNull() ?: return null
+        val subtitles = player.get("sid").let { it != null && it != "no" && it != "" }
+        return listOf(aspect, rotate, w, h, subtitles)
     }
     private fun reapplyPictureZoom() {
         if (stopped.get() || !zoomQueued.compareAndSet(false, true)) return
@@ -505,29 +520,41 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             zoomQueued.set(false)
             if (stopped.get()) return@execute
             val player = mpv ?: return@execute
-            val (band, progress) = zoomTarget.get()
-            runCatching {
-                val shape = pictureShape(player) ?: return@runCatching
-                zoomShape = shape
-                val aspect = desktopDisplayAspect(shape.first, shape.second)
-                val base = desktopMpvOptions(playbackPreferences).lastOrNull { it.first == "sub-pos" }?.second?.toDoubleOrNull() ?: 100.0
-                val view = if (Platform.isLinux()) {
-                    val (w, h, controls) = linuxLayout.get()
-                    if (w <= 0 || h <= 0) return@runCatching
-                    desktopPictureView(w.toFloat(), h.toFloat(), aspect, band, progress, base, controls.toFloat())
+            val (band, progress, zoomed) = zoomTarget.get()
+            val placed = runCatching {
+                val inputs = zoomInputs(player) ?: return@runCatching false
+                val (aspect, rotate, w, h, subtitles) = inputs
+                val shown = desktopDisplayAspect(aspect as Float, rotate as Int)
+                val (cw, ch) = if (Platform.isLinux()) {
+                    val (lw, lh, _) = linuxLayout.get()
+                    lw.toFloat() to lh.toFloat()
                 } else {
                     // The window's own size (set before this runs on a resize); mpv's osd-dimensions lag a frame behind.
                     val size = pixels.get()
                     val (top, bottom) = viewportMargins.get()
-                    desktopPictureView(size.width.toFloat(), size.height * (1f - top.toFloat() - bottom.toFloat()), aspect, band, progress, base)
+                    size.width.toFloat() to size.height * (1f - top.toFloat() - bottom.toFloat())
                 }
+                if (cw <= 0f || ch <= 0f) return@runCatching false
+                // With a subtitle track on, the zoomed picture is one crop (subtitles of every kind stay on it); the
+                // smooth zoom and pan only move a picture without subtitles.
+                val view = if (subtitles == true) desktopPictureCrop(cw, ch, w as Int, h as Int, rotate, shown, band, zoomed)
+                    else desktopPictureView(cw, ch, shown, band, progress)
                 val written = zoomWritten
-                if (view == written) return@runCatching
-                if (view.zoom != written?.zoom) player.set("video-zoom", view.zoom.toString())
-                if (view.panY != written?.panY) player.set("video-pan-y", view.panY.toString())
-                if (view.subPos != written?.subPos) player.set("sub-pos", view.subPos.toString())
-                zoomWritten = view
-            }
+                if (view != written) {
+                    if (view.crop != (written?.crop ?: "")) player.set("video-crop", view.crop)
+                    if (view.zoom != written?.zoom) player.set("video-zoom", view.zoom.toString())
+                    if (view.panY != written?.panY) player.set("video-pan-y", view.panY.toString())
+                    zoomWritten = view
+                }
+                zoomPlacedFor = inputs
+                true
+            }.onFailure {
+                // A property mpv refuses mid-reconfiguration: forget what was written so the retry writes it all.
+                zoomWritten = null
+                val now = System.nanoTime()
+                if (now - zoomFailureLogged > 10_000_000_000L) { zoomFailureLogged = now; System.err.println("picture zoom write failed: ${it.javaClass.simpleName}") }
+            }.getOrDefault(false)
+            if (placed && zoomTarget.get() == Triple(band, progress, zoomed)) zoomPending = false
         } }
     }
     override fun fullscreen(enabled: Boolean) { if (stopped.get()) return; linux?.fullscreen(enabled); surface?.let { layer?.ps_fullscreen(it, if (enabled) 1 else 0) } }

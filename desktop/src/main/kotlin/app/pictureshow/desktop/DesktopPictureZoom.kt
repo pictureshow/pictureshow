@@ -14,6 +14,7 @@ import app.pictureshow.core.playback.pictureZoomFrame
 import kotlin.math.abs
 import kotlin.math.log2
 import io.ktor.http.Url
+import kotlin.math.roundToInt
 
 /**
  * PLAY-63 for one viewing: the band the watch found and whether the picture is zoomed to it. The viewer's own choice
@@ -57,8 +58,8 @@ internal class DesktopPictureWatch {
     /** Failed copies in a row; five end the watch for the viewing (a picture this engine can't copy never zooms). */
     var failures = 0
 
-    /** The sampling job that feeds [watch]. A reopen stops it (and waits) before a new viewing takes the watch over. */
-    var job: kotlinx.coroutines.Job? = null
+    /** Set by the fifth failed copy in a row; it stays for the viewing, across internal reopens. */
+    val disabled: Boolean get() = failures >= MAX_FAILURES
 
     /** Playback position of the last copy, so a stalled stream's same frame is never counted twice. */
     var lastPosition: Double? = null
@@ -71,7 +72,7 @@ internal class DesktopPictureWatch {
         val current = watch?.frameAspect
         if (current != null && abs(current - frameAspect) <= current * SAME_SHAPE) return zoom
         watch = PictureBandWatch(frameAspect)
-        failures = 0
+        if (!disabled) failures = 0
         lastPosition = null
         return zoom.copy(band = null, automatic = false)
     }
@@ -84,18 +85,9 @@ internal class DesktopPictureWatch {
         return if (quick) PictureBandWatch.SAMPLE_EVERY_MS else PictureBandWatch.SAMPLE_SETTLED_MS
     }
 
-    private companion object {
-        const val SAME_SHAPE = 0.02f
-    }
-}
-
-/**
- * What mpv is told to show the picture zoomed: [crop] (`video-crop`, storage pixels, "" for none), then [zoom]
- * (`video-zoom`, log2) and [panY] (`video-pan-y`, in heights of the shown picture).
- */
-internal data class DesktopPictureCrop(val crop: String, val zoom: Double, val panY: Double) {
     companion object {
-        val Whole = DesktopPictureCrop("", 0.0, 0.0)
+        private const val SAME_SHAPE = 0.02f
+        const val MAX_FAILURES = 5
     }
 }
 
@@ -136,37 +128,77 @@ internal fun rotateLuma(frame: LumaFrame, rotate: Int): LumaFrame {
 }
 
 /**
- * What mpv is told to show the picture zoomed: [zoom] (`video-zoom`, log2 of the scale over the fitted size),
- * [panY] (`video-pan-y`, in heights of the scaled picture) and [subPos] (`sub-pos`, percent of the picture's height).
+ * What mpv is told to show the picture zoomed: [crop] (`video-crop`, stored pixels, "" for none), [zoom]
+ * (`video-zoom`, log2 of the scale over the fitted size) and [panY] (`video-pan-y`, in heights of the scaled picture).
  */
-internal data class DesktopPictureView(val zoom: Double, val panY: Double, val subPos: Double)
+internal data class DesktopPictureView(val zoom: Double, val panY: Double, val crop: String = "") {
+    companion object {
+        val Whole = DesktopPictureView(0.0, 0.0)
+    }
+}
 
 /**
  * The zoom at [progress] (0 whole frame, 1 band filling the area) in a [containerWidth] x [containerHeight] video
- * area, from the geometry Android lays its surface out with ([pictureZoomFrame]), so the band ends 2.5% past the
- * edges. Everything is a fraction of the shown picture, so a change of decoded resolution (an adaptive stream) or a
- * rotation tag needs nothing but the shape.
- *
- * mpv places text subtitles at [baseSubPos] percent of the scaled picture's height, which a zoom pushes off screen
- * into the bars. So the position moves to the same place within the part of the picture on screen, above
- * [subtitleFloor] px of controls drawn over the video (Linux's overlay; none elsewhere). `video-crop` would keep
- * subtitles in place by itself, but in mpv 0.42 every crop change resets the image parameters and, paused, seeks
- * to refresh the frame, so it can't be stepped through a 450 ms motion.
+ * area as mpv's zoom and pan, from the geometry Android lays its surface out with ([pictureZoomFrame]), so the band
+ * ends 2.5% past the edges. Everything is a fraction of the shown picture, so a change of decoded resolution needs
+ * nothing. This moves smoothly, but mpv places subtitles on the scaled picture, mostly off screen, so it is only for
+ * a picture with no subtitle track on; with one, [desktopPictureCrop] places the picture.
  */
 internal fun desktopPictureView(
-    containerWidth: Float, containerHeight: Float, frameAspect: Float, band: PictureBand?, progress: Float,
-    baseSubPos: Double = 100.0, subtitleFloor: Float = 0f
+    containerWidth: Float, containerHeight: Float, frameAspect: Float, band: PictureBand?, progress: Float
 ): DesktopPictureView {
-    if (containerWidth <= 0f || containerHeight <= 0f || !(frameAspect > 0f)) return DesktopPictureView(0.0, 0.0, baseSubPos)
-    val p = if (band == null) 0f else progress.coerceIn(0f, 1f)
-    val frame = pictureZoomFrame(containerWidth, containerHeight, frameAspect, 1f, band, p)
+    if (band == null || containerWidth <= 0f || containerHeight <= 0f || !(frameAspect > 0f)) return DesktopPictureView.Whole
+    val frame = pictureZoomFrame(containerWidth, containerHeight, frameAspect, 1f, band, progress.coerceIn(0f, 1f))
     val y = frame[1]; val h = frame[3]
     val fit = minOf(containerWidth / frameAspect, containerHeight)
     val zoom = log2((h / fit).toDouble()).takeIf { abs(it) > 1e-5 } ?: 0.0
     // mpv centres the scaled picture, then moves it by pan x its height; pictureZoomFrame puts its top at y.
     val pan = ((y - (containerHeight - h) / 2f) / h).toDouble().takeIf { abs(it) > 1e-5 } ?: 0.0
+    return DesktopPictureView(zoom, pan)
+}
+
+/**
+ * The zoomed picture with a subtitle track on: the part of the frame the full zoom leaves on screen, cropped
+ * (`video-crop`) so mpv fits it to the area, with zoom and pan neutral. mpv then draws every kind of subtitle (text,
+ * positioned ASS, bitmap) over the area as it does unzoomed, so none is pushed off screen (checked on libmpv 0.42's
+ * renderer, leg 206 `glue-desktop/shots/subcheck/`). A crop is applied once, not animated: each change reconfigures
+ * the video chain, and paused it seeks to redraw.
+ *
+ * The band is in the shown picture; [rotate] (mpv's `video-params/rotate`, clockwise) maps it back to the stored
+ * [storageWidth] x [storageHeight] frame the crop applies to. Zoom and pan stay only to place a cropped part that is
+ * still smaller than the area (a narrow window), where nothing is cut.
+ */
+internal fun desktopPictureCrop(
+    containerWidth: Float, containerHeight: Float, storageWidth: Int, storageHeight: Int, rotate: Int, frameAspect: Float,
+    band: PictureBand?, zoomed: Boolean
+): DesktopPictureView {
+    if (band == null || !zoomed || containerWidth <= 0f || containerHeight <= 0f || storageWidth <= 0 || storageHeight <= 0 ||
+        !(frameAspect > 0f)) return DesktopPictureView.Whole
+    val frame = pictureZoomFrame(containerWidth, containerHeight, frameAspect, 1f, band, 1f)
+    val x = frame[0]; val y = frame[1]; val w = frame[2]; val h = frame[3]
+    // The visible part of the shown frame, as fractions of it.
+    val left = ((0f - x) / w).coerceIn(0f, 1f)
+    val right = ((containerWidth - x) / w).coerceIn(0f, 1f)
     val top = ((0f - y) / h).coerceIn(0f, 1f)
-    val bottom = ((containerHeight - subtitleFloor.coerceIn(0f, containerHeight) - y) / h).coerceIn(top, 1f)
-    val subPos = ((top + (bottom - top) * baseSubPos / 100.0) * 100.0).coerceIn(0.0, 150.0)
-    return DesktopPictureView(zoom, pan, subPos)
+    val bottom = ((containerHeight - y) / h).coerceIn(0f, 1f)
+    // The same part of the stored frame: shown (x, y) is stored (y, 1 - x) at 90, (1 - x, 1 - y) at 180, (1 - y, x) at 270.
+    val (sl, st, sr, sb) = when (Math.floorMod(rotate, 360)) {
+        90 -> listOf(top, 1f - right, bottom, 1f - left)
+        180 -> listOf(1f - right, 1f - bottom, 1f - left, 1f - top)
+        270 -> listOf(1f - bottom, left, 1f - top, right)
+        else -> listOf(left, top, right, bottom)
+    }
+    val cx = (sl * storageWidth).roundToInt().coerceIn(0, storageWidth - 1)
+    val cy = (st * storageHeight).roundToInt().coerceIn(0, storageHeight - 1)
+    val cw = ((sr - sl) * storageWidth).roundToInt().coerceIn(1, storageWidth - cx)
+    val ch = ((sb - st) * storageHeight).roundToInt().coerceIn(1, storageHeight - cy)
+    if (cx == 0 && cy == 0 && cw == storageWidth && ch == storageHeight) return DesktopPictureView.Whole
+    // Where that part shows on screen, and where mpv would put it on its own (fitted, centred).
+    val shownHeight = (bottom - top) * h
+    val shownTop = maxOf(y, 0f)
+    val partAspect = frameAspect * (right - left) / (bottom - top)
+    val fittedHeight = minOf(containerHeight, containerWidth / partAspect)
+    val zoom = log2((shownHeight / fittedHeight).toDouble()).takeIf { abs(it) > 1e-4 } ?: 0.0
+    val pan = ((shownTop - (containerHeight - shownHeight) / 2f) / shownHeight).toDouble().takeIf { abs(it) > 1e-4 } ?: 0.0
+    return DesktopPictureView(zoom, pan, "${cw}x$ch+$cx+$cy")
 }

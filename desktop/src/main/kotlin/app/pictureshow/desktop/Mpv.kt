@@ -47,36 +47,45 @@ private const val MPV_FORMAT_NODE_ARRAY = 7
 private const val MPV_FORMAT_NODE_MAP = 8
 private const val MPV_FORMAT_BYTE_ARRAY = 9
 
-/** The rows a [shrinkToLuma] of an [h]-row picture to [height] rows reads: at most 4 per output row, spread evenly. */
-internal fun lumaSourceRows(h: Int, height: Int): IntArray = IntArray(height * 4) { i ->
-    val y = i / 4; val k = i % 4
-    val y0 = (y.toLong() * h / height).toInt(); val y1 = maxOf(y0 + 1, ((y + 1).toLong() * h / height).toInt())
-    (y0 + (y1 - y0) * k / 4).coerceAtMost(h - 1)
+/**
+ * The source points one output cell of [size] samples, cell [i] of [count] over [total] source pixels: up to 4
+ * distinct ones spread evenly, -1 for an unused slot (a cell smaller than 4 pixels).
+ */
+private fun cellPoints(total: Int, count: Int, i: Int, into: IntArray, at: Int) {
+    val start = (i.toLong() * total / count).toInt()
+    val end = maxOf(start + 1, ((i + 1).toLong() * total / count).toInt()).coerceAtMost(total)
+    val n = minOf(4, end - start)
+    for (k in 0 until 4) into[at + k] = if (k < n) (start + (end - start) * k / n).coerceAtMost(total - 1) else -1
 }
+
+/** The rows a [shrinkToLuma] of an [h]-row picture to [height] rows reads: 4 slots per output row, -1 unused. */
+internal fun lumaSourceRows(h: Int, height: Int): IntArray = IntArray(height * 4).also { rows -> for (y in 0 until height) cellPoints(h, height, y, rows, y * 4) }
 
 /**
  * Box-averages copied rows of a 4-byte-per-pixel picture [w] pixels wide down to [width] x [height] grey (BT.601
- * weights, as Android's copy). [rows] holds the bytes of [lumaSourceRows], in order. Each output pixel averages
- * 4 x 4 points of its source cell (fewer only where the cell is smaller), so a 4K frame costs what a small one does.
+ * weights, as Android's copy). [rows] holds the bytes of [lumaSourceRows], in order (empty for an unused slot). Each
+ * output pixel averages up to 4 x 4 distinct points of its source cell, each counted once, so a 4K frame costs what
+ * a small one does and a small cell is averaged exactly.
  */
 internal fun shrinkToLuma(rows: Array<ByteArray>, w: Int, r: Int, g: Int, b: Int, width: Int, height: Int): LumaFrame {
     val luma = IntArray(width * height)
-    val xs = IntArray(width * 4) { i ->
-        val x = i / 4; val k = i % 4
-        val x0 = (x.toLong() * w / width).toInt(); val x1 = maxOf(x0 + 1, ((x + 1).toLong() * w / width).toInt())
-        (x0 + (x1 - x0) * k / 4).coerceAtMost(w - 1)
-    }
+    val xs = IntArray(width * 4).also { for (x in 0 until width) cellPoints(w, width, x, it, x * 4) }
     for (y in 0 until height) {
         for (x in 0 until width) {
             var sum = 0L
+            var count = 0
             for (j in 0 until 4) {
                 val row = rows[y * 4 + j]
+                if (row.isEmpty()) continue
                 for (k in 0 until 4) {
-                    val o = xs[x * 4 + k] * 4
+                    val px = xs[x * 4 + k]
+                    if (px < 0) continue
+                    val o = px * 4
                     sum += (row[o + r].toInt() and 0xFF) * 299 + (row[o + g].toInt() and 0xFF) * 587 + (row[o + b].toInt() and 0xFF) * 114
+                    count++
                 }
             }
-            luma[y * width + x] = (sum / 16_000L).toInt()
+            luma[y * width + x] = if (count == 0) 0 else (sum / (count * 1000L)).toInt()
         }
     }
     return LumaFrame(width, height, luma)
@@ -185,7 +194,7 @@ class Mpv(val out: File, val probe: Boolean = true) : AutoCloseable {
                 // bgr0 / bgra / rgba / rgb0 are the 4-byte layouts mpv returns; anything else is not ours to read.
                 val channels = when (format) { "bgr0", "bgra" -> Triple(2, 1, 0); "rgb0", "rgba" -> Triple(0, 1, 2); else -> return null }
                 if (w <= 0 || h <= 0 || stride < w * 4 || size < stride * h) return null
-                val rows = lumaSourceRows(h.toInt(), height).map { y -> ByteArray(w.toInt() * 4).also { pixels.read(y * stride, it, 0, it.size) } }
+                val rows = lumaSourceRows(h.toInt(), height).map { y -> if (y < 0) ByteArray(0) else ByteArray(w.toInt() * 4).also { pixels.read(y * stride, it, 0, it.size) } }
                 copied = Triple(rows.toTypedArray(), w.toInt(), channels)
             } finally { api.mpv_free_node_contents(result) }
         } finally { lock.unlock() }
