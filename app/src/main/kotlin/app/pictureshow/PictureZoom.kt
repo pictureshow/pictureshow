@@ -281,8 +281,10 @@ private fun PictureBandSampler(
         if (route == PictureFrameRoute.None) return@LaunchedEffect
         val reader = frameSource?.takeIf { route == PictureFrameRoute.File && Build.VERSION.SDK_INT >= 27 }?.let(::PictureFrameReader)
         try {
-            val file = if (reader != null && Build.VERSION.SDK_INT >= 27) reader.picture() else null
-            var aspect = shown ?: file?.aspect ?: snapshotFlow { shown }.filterNotNull().first()
+            // Read while the video before it played: the shape is known, so nothing waits for this file to open.
+            val looks = frameSource?.itemId?.let(PictureBandAhead::get)
+            val file = if (looks == null && reader != null && Build.VERSION.SDK_INT >= 27) reader.picture() else null
+            var aspect = shown ?: file?.aspect ?: looks?.aspect ?: snapshotFlow { shown }.filterNotNull().first()
             zoom.restart(aspect)
             var watch = zoom.watch ?: return@LaunchedEffect
             val width = PictureBandRules.SAMPLE_WIDTH
@@ -298,6 +300,28 @@ private fun PictureBandSampler(
             var unconfirmed = false
             // Set only right after a frame was looked at: a skipped turn (paused, covered, memory low) always waits.
             var hurry = false
+            // Frames of this video read while the one before it played ([PictureBandLookAhead]): the watch starts with
+            // its answer, and zooms from the first frame when the last of them is the key frame the screen opens on.
+            val replay = looks?.let { pictureAheadReplay(it, aspect, player.currentPosition) }
+            if (replay != null && watch.applies && replay.frames.isNotEmpty()) {
+                val decided = withContext(Dispatchers.Default) { replay.frames.map(watch::offer).last() }
+                previous = replay.frames.last().luma
+                offered = decided
+                last = decided
+                if (replay.confirmed) {
+                    zoom.decide(decided)
+                } else {
+                    unconfirmed = decided != null
+                    hurry = unconfirmed
+                }
+                if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
+                    Log.d(
+                        ZOOM_TAG,
+                        "band=$decided samples=${watch.samples} from=ahead confirmed=${replay.confirmed} " +
+                            "positionMs=${player.currentPosition} firstFrameShown=${!currentCovered}"
+                    )
+                }
+            }
             // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
             while (isActive && zoom.watching) {
                 // The picture's own size, once known, is the shape: a new one (not the file's, or a new video) starts over.
@@ -328,7 +352,7 @@ private fun PictureBandSampler(
                 val height = PictureBandRules.sampleHeight(aspect)
                 val frame = when {
                     reader != null && Build.VERSION.SDK_INT >= 27 -> {
-                        val duration = player.duration.takeIf { it > 0 } ?: file?.durationMs ?: 0L
+                        val duration = player.duration.takeIf { it > 0 } ?: file?.durationMs ?: looks?.durationMs ?: 0L
                         val at = pictureFileSampleMs(player.currentPosition, duration, quick && !atScreen, lookAhead++)
                         reader.frame(at, width, height, atOrBefore = atScreen)?.let { decoded ->
                             if (frameMatchesPicture(decoded.width, decoded.height, aspect)) decoded else null.also { decoded.recycle() }

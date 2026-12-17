@@ -673,7 +673,7 @@ internal class Media3PlaybackOutput(
         }.also(exposed::addListener)
         // Only a whole file the server sends as it is can be read at any offset; a conversion or a live stream can't.
         mutableFrameSource.value = if (progressive && !serverSeek && decision.method == PlayMethod.DirectPlay && !decision.isLive) {
-            PictureFrameSource(requireNotNull(media.localConfiguration).uri, sourceData)
+            PictureFrameSource(requireNotNull(media.localConfiguration).uri, sourceData, decision.itemId)
         } else {
             null
         }

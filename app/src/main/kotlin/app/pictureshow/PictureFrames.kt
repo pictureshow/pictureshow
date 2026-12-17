@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  * The file playing, for the band watch to read frames from without copying the screen (PLAY-63): its address and the
  * player's own data source, which carries the server's headers only to the server's origin.
  */
-internal class PictureFrameSource(val uri: Uri, val data: DataSource.Factory)
+internal class PictureFrameSource(val uri: Uri, val data: DataSource.Factory, val itemId: String? = null)
 
 /** Where the band watch gets its frames. */
 internal enum class PictureFrameRoute {
@@ -150,7 +150,8 @@ internal fun filePicture(width: Int?, height: Int?, rotation: Int, durationMs: L
  * per viewing; its calls block, so they run one at a time off the main thread, and [close] waits for the last.
  */
 internal class PictureFrameReader(private val source: PictureFrameSource) {
-    private val lock = Mutex()
+    // One for every reader: the playing video's and the next one's ([PictureBandLookAhead]) decode one at a time.
+    private val lock = decoding
     private var retriever: MediaMetadataRetriever? = null
     private var reader: SourceReader? = null
     private var unreadable = false
@@ -208,6 +209,10 @@ internal class PictureFrameReader(private val source: PictureFrameSource) {
             reader?.close()
             reader = null
         }
+    }
+
+    private companion object {
+        val decoding = Mutex()
     }
 
     private fun open(): MediaMetadataRetriever? {

@@ -787,6 +787,11 @@ internal fun PlayerItemScreen(
                 zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex),
                 frameSource = frameSource
             )
+            PictureBandLookAhead(
+                frameSource,
+                host.nextEpisode,
+                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
+            )
             val controlsVisible =
                 controls && !sheetOpen && error == null && !switching
             val actionsVisible =

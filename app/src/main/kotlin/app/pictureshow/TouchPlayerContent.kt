@@ -450,6 +450,11 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex),
                 frameSource = frameSource
             )
+            PictureBandLookAhead(
+                frameSource,
+                host.nextEpisode,
+                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
+            )
         } else {
             videoContent()
         }
