@@ -3095,6 +3095,21 @@ enum SpecCaseManifest {
         search-presentation.library-from-visible-view|search-presentation/search-library-name
         search-presentation.ancestor-library-fallback|search-presentation/search-library-name
         search-presentation.no-guessed-folder|search-presentation/search-library-name
+        search-correction.typo-two-words|search-presentation/search-correction
+        search-correction.typo-swapped-neighbours|search-presentation/search-correction
+        search-correction.typo-one-word|search-presentation/search-correction
+        search-correction.typo-keeps-title-span|search-presentation/search-correction
+        search-correction.typo-accent|search-presentation/search-correction
+        search-correction.typo-apostrophe|search-presentation/search-correction
+        search-correction.gap-missing|search-presentation/search-correction
+        search-correction.gap-added|search-presentation/search-correction
+        search-correction.unfinished-last-word|search-presentation/search-correction
+        search-correction.words-in-another-order|search-presentation/search-correction
+        search-correction.nothing-close|search-presentation/search-correction
+        search-correction.short-word-needs-every-letter|search-presentation/search-correction
+        search-correction.already-the-title|search-presentation/search-correction
+        search-correction.punctuation-only|search-presentation/search-correction
+        search-correction.no-titles|search-presentation/search-correction
         detail-primary-next|application/detail-play-item
         detail-primary-unplayed|application/detail-play-item
         detail-primary-all-played|application/detail-play-item

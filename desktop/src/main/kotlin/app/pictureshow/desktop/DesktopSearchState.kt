@@ -8,6 +8,7 @@ import app.pictureshow.core.HomeRow
 data class DesktopSearchState(
     val query: String = "",
     val rows: List<HomeRow> = emptyList(),
+    val showingFor: String? = null,
     val loading: Boolean = false,
     val completed: Boolean = false,
     val someFailed: Boolean = false,

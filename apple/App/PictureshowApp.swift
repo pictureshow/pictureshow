@@ -133,7 +133,7 @@ struct MainShell: View {
             Tab(app.account?.username ?? "Account", systemImage: "person.crop.circle", value: MainTab.accounts) {
                 RoutedStack { ViewerAccounts(settings: { tab = .settings }) }
             }
-            Tab("Search", systemImage: "magnifyingglass", value: MainTab.search) { RoutedStack { SearchView() } }
+            Tab("Search", systemImage: "magnifyingglass", value: MainTab.search) { SearchView() }
             #endif
             Tab("Home", systemImage: "house", value: MainTab.home) {
                 RoutedStack {
@@ -172,7 +172,7 @@ struct MainShell: View {
             #endif
             #if os(iOS)
             Tab(value: MainTab.search, role: .search) {
-                RoutedStack { SearchView() }
+                SearchView()
             }
             Tab("Downloads", systemImage: "arrow.down.circle", value: MainTab.downloads) {
                 RoutedStack { DownloadsView() }
@@ -231,6 +231,7 @@ private struct LibraryDestination: View {
 /// A navigation stack that knows how to open every route the catalog produces.
 struct RoutedStack<Root: View>: View {
     @EnvironmentObject private var app: AppModel
+    var onOpenRootResult: (() -> Void)?
     @ViewBuilder var root: () -> Root
     @State private var path = NavigationPath()
     /// The mini player's height (0 while nothing plays), for the pages' bottom inset on tvOS.
@@ -274,6 +275,9 @@ struct RoutedStack<Root: View>: View {
                 .navigationDestination(for: SeerrTitleRoute.self) {
                     SeerrTitleView(route: $0).modifier(MiniPlayerClearance(height: miniPlayerHeight))
                 }
+        }
+        .onChange(of: path.count) { previous, count in
+            if previous == 0 && count > 0 { onOpenRootResult?() }
         }
     }
 }

@@ -11,6 +11,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import java.awt.Window
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
@@ -66,6 +67,8 @@ class DesktopController(
         scope = scope, storageBase = MacStoreStorage.packaged?.downloadFolder ?: directory),
         offlineApi, scope, state.map { it.account }, { mutable.value.account })
     private var pageJob: Job? = null
+    private val searchTitles = ConcurrentHashMap<Account, Deferred<List<String>?>>()
+    private var submittedSearch: Long? = null
     private var discoveryJob: Job? = null
     internal val history = mutableListOf<DesktopState>()
     private var pendingQuick: PendingQuickConnect? = null
@@ -155,6 +158,7 @@ class DesktopController(
     }
     private fun snapshotAccounts() {
         val s = store.snapshots.value; updateState { it.copy(accounts = s.accounts, rememberedServers = s.rememberedServers) }
+        searchTitles.keys.retainAll(s.accounts.filter { it.signedIn }.toSet())
         pins.retain(s.accounts.map { it.key }.toSet()); seerr.retain(s.accounts.filter { !it.signedOut }.map { it.key }.toSet())
     }
     @Synchronized internal fun page(route: DesktopRoute, remember: Boolean = false, block: suspend (Long) -> Unit) {
@@ -388,16 +392,27 @@ class DesktopController(
         val bounded = value.take(SEARCH_QUERY_LIMIT)
         val term = normalizeSearch(bounded)
         updateState { it.copy(search = it.search.copy(query = bounded, rows = if (retainResults) it.search.rows else emptyList(), loading = term.length >= 2,
+            showingFor = if (retainResults) it.search.showingFor else null,
             completed = false, someFailed = false, allFailed = false, libraries = if (retainResults) it.search.libraries else emptyMap(), libraryError = false)) }
         page(DesktopRoute.Search) { g ->
             if (term.length < 2) return@page
             if (!immediate) delay(300)
             val a = mutable.value.account ?: return@page
-            val results = coroutineScope {
-                SearchKind.entries.map { kind -> async { kind to client.search(a, term, kind) } }.awaitAll().toMap()
-            }
+            var results = searchAll(a, term)
             if (searchSessionEnded(g, a, results.values)) return@page
-            val rows = searchRows(results, term)
+            var rows = searchRows(results, term)
+            var showingFor: String? = null
+            val meant = if (rows.isEmpty() && results.values.all { it is ClientResult.Success }) corrected(a, term) else null
+            if (meant != null) {
+                val found = searchAll(a, meant)
+                if (searchSessionEnded(g, a, found.values)) return@page
+                val correctedRows = searchRows(found, meant)
+                if (correctedRows.isNotEmpty()) {
+                    rows = correctedRows
+                    results = found
+                    showingFor = meant
+                }
+            }
             val duplicates = searchDuplicateIds(rows.flatMap { it.items })
             val ancestors = coroutineScope {
                 duplicates.map { id -> async { id to client.searchAncestors(a, id) } }.awaitAll().toMap()
@@ -408,12 +423,33 @@ class DesktopController(
                     searchLibraryName(parents, mutable.value.sidebarLibraries())
                 } ?: if (response is ClientResult.Failure) "Library unavailable" else "Library not provided"
             }
-            publish(g) { it.copy(search = it.search.copy(rows = rows, loading = false, completed = true,
-                someFailed = results.values.any { result -> result is ClientResult.Failure },
-                allFailed = results.values.all { result -> result is ClientResult.Failure },
-                libraries = labels, libraryError = ancestors.values.any { response -> response is ClientResult.Failure })) }
-
+            publish(g) {
+                if (submittedSearch == g) saveSearch(a, showingFor ?: term)
+                it.copy(search = it.search.copy(rows = rows, showingFor = showingFor, loading = false, completed = true,
+                    someFailed = results.values.any { result -> result is ClientResult.Failure },
+                    allFailed = results.values.all { result -> result is ClientResult.Failure },
+                    libraries = labels, libraryError = ancestors.values.any { response -> response is ClientResult.Failure }))
+            }
         }
+    }
+    private suspend fun searchAll(account: Account, term: String) = coroutineScope {
+        SearchKind.entries.map { kind -> async { kind to client.search(account, term, kind) } }.awaitAll().toMap()
+    }
+
+    private suspend fun corrected(account: Account, term: String): String? {
+        // A new query can reuse a title read that its predecessor started.
+        val read = searchTitles.computeIfAbsent(account) {
+            scope.async {
+                val query = BrowseQuery(parentId = "", includeItemTypes = "Movie,Series,BoxSet", recursive = true)
+                (client.sortNames(account, query) as? ClientResult.Success)?.value?.items?.map(MediaItem::name)?.distinct()
+            }
+        }
+        val titles = read.await()
+        if (titles == null) {
+            searchTitles.remove(account, read)
+            return null
+        }
+        return correctedSearch(term, titles)
     }
     private suspend fun searchSessionEnded(g: Long, account: Account, results: Collection<ClientResult<*>>): Boolean {
         currentCoroutineContext().ensureActive()
@@ -424,12 +460,20 @@ class DesktopController(
         attempt<Unit>(g, account) { failure }
         return true
     }
-    fun rememberSearch(clear: Boolean = false) {
+    @Synchronized fun rememberSearch(clear: Boolean = false) {
         val a = mutable.value.account ?: return
-        val term = normalizeSearch(mutable.value.search.query)
+        val search = mutable.value.search
+        if (!clear && search.loading && search.rows.isEmpty()) {
+            submittedSearch = generation.get()
+            return
+        }
+        submittedSearch = null
+        saveSearch(a, if (clear) null else search.showingFor ?: normalizeSearch(search.query))
+    }
+    private fun saveSearch(a: Account, term: String?) {
         scope.launch {
             try {
-                if (clear) store.clearSearches(a.key) else if (term.length >= 2) store.recordSearch(a.key, term)
+                if (term == null) store.clearSearches(a.key) else if (term.length >= 2) store.recordSearch(a.key, term)
                 updateState { if (it.account?.key == a.key) it.copy(search = it.search.copy(recent = store.snapshots.value.recentSearches[a.key].orEmpty(), storageError = null)) else it }
             } catch (_: Exception) {
                 updateState { if (it.account?.key == a.key) it.copy(search = it.search.copy(storageError = "Could not save recent searches.")) else it }

@@ -43,6 +43,8 @@ import PictureshowCore
     var homeLayoutSaving: Bool { account.map { savingLayouts.contains($0.key) } ?? false }
     var homeLayoutError: String? { account.flatMap { layoutErrors[$0.key] } }
 
+    @Published private(set) var recentSearches: [String: [String]]
+    private static let recentSearchesKey = "recent-searches.v1"
     private let store: AccountStore
     private var clients: [String: JellyfinClient] = [:]
     /// Downloads for offline viewing (iOS and iPadOS; a TV says it can't).
@@ -75,6 +77,7 @@ import PictureshowCore
     init(store: AccountStore = AccountStore(), pinKeychain: KeychainBackend = SystemKeychain()) {
         self.store = store
         snapshot = store.load()
+        recentSearches = store.defaults.dictionary(forKey: Self.recentSearchesKey) as? [String: [String]] ?? [:]
         pins = ProfileLockStore(persistence: ProfileLockKeychain(keychain: pinKeychain))
         preferences = Preferences.load()
         downloads = Downloads(deviceName: DeviceIdentity.name, version: AppInfo.version)
@@ -103,6 +106,19 @@ import PictureshowCore
     var account: Account? { AccountBook.selected(in: snapshot) }
     var accounts: [Account] { snapshot.accounts }
     var servers: [Server] { snapshot.servers }
+
+    func recordSearch(_ words: String, for key: String) {
+        let term = CatalogRules.normalizedSearch(words)
+        guard term.count >= 2, account?.key == key else { return }
+        let previous = recentSearches[key, default: []].filter { $0.caseInsensitiveCompare(term) != .orderedSame }
+        recentSearches[key] = [term] + previous.prefix(7)
+        store.defaults.set(recentSearches, forKey: Self.recentSearchesKey)
+    }
+
+    func clearRecentSearches(for key: String) {
+        recentSearches[key] = nil
+        store.defaults.set(recentSearches, forKey: Self.recentSearchesKey)
+    }
 
     /// One client per viewer, carrying that viewer's device id.
     func client(for account: Account) -> JellyfinClient {
@@ -169,6 +185,7 @@ import PictureshowCore
         downloads.removeViewer(account)
         // SEERR-02: the account's Seerr connection goes with its sign-in.
         seerr.remove(account.key)
+        clearRecentSearches(for: account.key)
         homeLayoutGenerations[account.key, default: 0] += 1
         layoutErrors[account.key] = nil
         homeLayouts.removeValue(forKey: account.key)

@@ -41,7 +41,7 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
     val scope = rememberCoroutineScope()
     val field = remember { FocusRequester() }
     val firstTag = search.rows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "search:${row.key}:${it.id}" } }
-    val firstRowIndex = (if (search.storageError != null) 1 else 0) + (if (search.completed && (search.someFailed || search.libraryError)) 1 else 0)
+    val firstRowIndex = listOf(search.storageError != null, search.completed && (search.someFailed || search.libraryError), search.showingFor != null).count { it }
     val enterResults: () -> Unit = {
         firstTag?.let { tag -> scope.launch {
             list.scrollToItem(firstRowIndex)
@@ -116,6 +116,9 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
                         }
                     }
                     if (search.completed && !search.someFailed && search.rows.isEmpty()) item { SearchMessage("No results for “${normalizeSearch(search.query)}”", "Try another title, person or artist.") }
+                    search.showingFor?.let { meant ->
+                        item { Text("No results for “${normalizeSearch(search.query)}”. Showing “$meant”.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    }
                     items(search.rows, key = { it.key }) { row ->
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             CatalogHeading(row.title, section = true)

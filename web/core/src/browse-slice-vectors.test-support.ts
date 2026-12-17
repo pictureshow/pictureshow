@@ -14,6 +14,7 @@ export const browseSliceVectors: Record<
     Record<string, (i: any) => unknown>
 > = {
     "search-presentation": {
+        "search-correction": (i) => search.correctedSearch(i.query, i.titles),
         "search-group-order": (i) => search.searchGroupOrder(i.query, i.groups),
         "search-duplicate-ids": (i) => search.searchDuplicateIds(i.items),
         "search-library-name": (i) =>

@@ -2,6 +2,8 @@
 // Library browse rules shared with Android core (spec/features/home-browse.md,
 // BROWSE-01 to BROWSE-06; cases in spec/vectors/home-browse.json).
 
+import { letterFold } from "../core/src/letter-fold";
+
 export type Resolution = "ANY" | "SD" | "HD" | "FULL_HD" | "UHD";
 export const RESOLUTIONS: readonly {
     value: Resolution;
@@ -216,35 +218,10 @@ export function libraryBrowseScope(collectionType?: string | null): {
 
 /** BROWSE-05: the letter rail's 27 entries, "#" for anything not A–Z. */
 export const JUMP_LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"] as const;
-// Latin letters with marks file under their base letter ("Éclair" under E).
-const FOLD: Record<string, string> = {};
-for (const [base, marked] of Object.entries({
-    A: "ÀÁÂÃÄÅĀĂĄ",
-    C: "ÇĆĈĊČ",
-    D: "ĎĐ",
-    E: "ÈÉÊËĒĔĖĘĚ",
-    G: "ĜĞĠĢ",
-    H: "ĤĦ",
-    I: "ÌÍÎÏĨĪĬĮİ",
-    J: "Ĵ",
-    K: "Ķ",
-    L: "ĹĻĽĿŁ",
-    N: "ÑŃŅŇ",
-    O: "ÒÓÔÕÖØŌŎŐ",
-    R: "ŔŖŘ",
-    S: "ŚŜŞŠ",
-    T: "ŢŤŦ",
-    U: "ÙÚÛÜŨŪŬŮŰŲ",
-    W: "Ŵ",
-    Y: "ÝŸŶ",
-    Z: "ŹŻŽ",
-}))
-    for (const c of marked) FOLD[c] = base;
-
 /** The rail letter a title files under, from its server sort name. */
 export function jumpLetter(sortName: string): string {
     const first = [...sortName.trimStart()][0]?.toUpperCase() ?? "";
-    const base = FOLD[first] ?? first;
+    const base = letterFold[first] ?? first;
     return base >= "A" && base <= "Z" && base.length === 1 ? base : "#";
 }
 
@@ -335,7 +312,7 @@ export const showLetterRail = (
     letters.length >= 2 &&
     (total == null || total >= 30);
 export function sortNamesParameters(
-    parentId: string,
+    parentId: string | undefined,
     includeItemTypes: string | undefined,
     recursive: boolean,
     sort: string,

@@ -643,6 +643,323 @@
         "results": []
       },
       "expected": null
+    },
+    {
+      "id": "search-correction.typo-two-words",
+      "operation": "search-correction",
+      "input": {
+        "query": "advnture time",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Adventure Time"
+    },
+    {
+      "id": "search-correction.typo-swapped-neighbours",
+      "operation": "search-correction",
+      "input": {
+        "query": "adventrue tiem",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Adventure Time"
+    },
+    {
+      "id": "search-correction.typo-one-word",
+      "operation": "search-correction",
+      "input": {
+        "query": "dragns",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Dragons"
+    },
+    {
+      "id": "search-correction.typo-keeps-title-span",
+      "operation": "search-correction",
+      "input": {
+        "query": "boy and the herron",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "The Boy and the Heron"
+    },
+    {
+      "id": "search-correction.typo-accent",
+      "operation": "search-correction",
+      "input": {
+        "query": "pokemno",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Pokémon"
+    },
+    {
+      "id": "search-correction.typo-apostrophe",
+      "operation": "search-correction",
+      "input": {
+        "query": "bobs burgres",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Bob's Burgers"
+    },
+    {
+      "id": "search-correction.gap-missing",
+      "operation": "search-correction",
+      "input": {
+        "query": "spiderman",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Spider-Man"
+    },
+    {
+      "id": "search-correction.gap-added",
+      "operation": "search-correction",
+      "input": {
+        "query": "bat man",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Batman"
+    },
+    {
+      "id": "search-correction.unfinished-last-word",
+      "operation": "search-correction",
+      "input": {
+        "query": "advnt",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Adventure"
+    },
+    {
+      "id": "search-correction.words-in-another-order",
+      "operation": "search-correction",
+      "input": {
+        "query": "time adventure",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": "Adventure Time"
+    },
+    {
+      "id": "search-correction.nothing-close",
+      "operation": "search-correction",
+      "input": {
+        "query": "oppenheimer",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "search-correction.short-word-needs-every-letter",
+      "operation": "search-correction",
+      "input": {
+        "query": "hex",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "search-correction.already-the-title",
+      "operation": "search-correction",
+      "input": {
+        "query": "dragons",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "search-correction.punctuation-only",
+      "operation": "search-correction",
+      "input": {
+        "query": "!?",
+        "titles": [
+          "Adventure Time: Distant Lands",
+          "Adventure Time",
+          "The Adventures of Tintin",
+          "Dragons",
+          "Spider-Man: Homecoming",
+          "Spider-Man",
+          "Batman",
+          "Pokémon: The First Movie",
+          "Bob's Burgers",
+          "Her",
+          "Up",
+          "The Boy and the Heron"
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "search-correction.no-titles",
+      "operation": "search-correction",
+      "input": {
+        "query": "dragns",
+        "titles": []
+      },
+      "expected": null
     }
   ]
 }
