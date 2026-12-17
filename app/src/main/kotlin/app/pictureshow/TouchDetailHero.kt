@@ -257,12 +257,13 @@ internal fun TouchDetailHeroActions(
         TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else "play"), fromStart)
         val findSubtitles = androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)
         val offered = listOfNotNull("Download".takeIf { onDownload != null }, "Subtitles".takeIf { onSubtitles != null })
-        TouchHeroIconRow(listOf("Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {
+        TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {
             val cell = Modifier.weight(1f)
             val watched = played.state?.startsWith("Watched") == true
             TouchHeroIcon(
                 touchActionIcon(if (watched) "watched" else "watched-outline"),
-                touchHeroCaption("Watched", played.label),
+                // Under the empty ring a bare "Watched" read as a claim that it was; it says what a tap does, as on TV.
+                touchHeroCaption(if (watched) "Watched" else "Mark watched", played.label),
                 played.label,
                 played.enabled,
                 cell.testTag("touch:detail:played").semantics { played.state?.let { stateDescription = it } },
@@ -322,7 +323,10 @@ private fun TouchHeroIconRow(captions: List<String>, cells: Int, content: @Compo
     }
 }
 
-/** One short word that never wraps, so no state moves the row: the icon, the dimming and the spoken label say the rest. */
+/**
+ * A short caption that never wraps; the row's text size is set by the widest of every caption a cell can show, so no
+ * state moves the row. The icon, the dimming and the spoken label say the rest.
+ */
 private fun touchHeroCaption(name: String, label: String) = if (label.endsWith("requested")) "Requested" else name
 
 @Composable
