@@ -502,11 +502,17 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let account = self.account, client = self.client
         // Display only: the finishing episode shows its stop (ticked watched) on the pages until its report lands.
         let finishing = item.id
+        // PLAY-18: the card's Play now, its countdown and the end complete the episode; a Next before the card keeps resume.
+        let completes = PlaybackExtras.nextAdvanceCompletes(
+            positionMs: Int64(seconds * 1000),
+            triggerMs: PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments, earlyNext: true),
+            ended: reachedNaturalEnd)
         let token = viewingBegan ? decision.map { _ in
             app.stopReported(itemID: finishing, type: item.type,
                              positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
-                             runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: reachedNaturalEnd, next: next)
+                             runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: completes, next: next)
         } : nil
+        let marksPlayed = completes && viewingBegan
         reachedNaturalEnd = false
         viewingBegan = false
         let app = self.app
@@ -515,6 +521,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
                 acknowledged = (try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)) != nil
+                if marksPlayed { _ = try? await client.played(account: account, itemID: finishing, value: true) }
                 try? await client.stopEncoding(account: account, decision: decision)
                 // LIVE-04: the stopped report carried LiveStreamId; then the stream this client opened is closed.
                 if let owned = decision.ownedLiveStreamId { try? await client.closeLiveStream(account: account, liveStreamID: owned) }

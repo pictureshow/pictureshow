@@ -124,6 +124,13 @@ public enum PlaybackExtras {
         if earlyNext, let credits = creditsStart(durationMs: durationMs, segments: segments) { return credits }
         return durationMs - min(earlyNext ? 10_000 : 30_000, durationMs * nextCardMaxSharePercent / 100)
     }
+    /// PLAY-18: whether moving on to the next item completes the one being left. Only a move from the next card's window
+    /// (`triggerMs`, the moment the card appears) or after the physical end does; a Next pressed earlier is an ordinary
+    /// stop at the real position, and the server's own resume rules decide whether it counts as played. A nil trigger
+    /// (no known runtime) completes only at the end.
+    public static func nextAdvanceCompletes(positionMs: Int64, triggerMs: Int64?, ended: Bool) -> Bool {
+        ended || (triggerMs.map { positionMs >= $0 } ?? false)
+    }
     /// The next card's summary line, or nil. Importers leave ids in overviews ("vid:v0f044gc0000cuf107fog65gu7mvlelg",
     /// alone or before the real summary): every id-like word is left out, and the whole line when no letter is left.
     /// Real words with digits stay ("COVID-19", "S01E02", "Blade Runner 2049").

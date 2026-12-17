@@ -397,6 +397,7 @@ final class SpecVectorTests:XCTestCase {
         case "caption-language":let config=try (i["configuration"] as? [String:Any]).map{UserConfiguration(fields:try decode([String:JSONValue].self,$0))};return Captions.language(enabled:bool(i,"enabled"),configuration:config,deviceLanguage:text(i,"tvLanguage")) as Any? ?? NSNull()
         case "caption-index":return Captions.index(source:try decode(MediaSource.self,i["source"]!),preferredLanguage:text(i,"preferredLanguage")) as Any? ?? NSNull()
         case "active-segment":let modes=Dictionary(uniqueKeysWithValues:(i["modes"] as! [String:String]).compactMap{k,v in SegmentType(rawValue:k).flatMap{t in SegmentMode(rawValue:v).map{(t,$0)}}});return PlaybackExtras.activeSegment(try decode([MediaSegment].self,i["segments"]!),positionMs:integer(i,"positionMs"),modes:modes)?.id as Any? ?? NSNull()
+        case "next-advance":return PlaybackExtras.nextAdvanceCompletes(positionMs:integer(i,"positionMs"),triggerMs:(i["triggerMs"] as? NSNumber)?.int64Value,ended:try required(Bool.self,i,"ended"))
         case "next-trigger":return PlaybackExtras.nextTrigger(durationMs:integer(i,"durationMs"),segments:try decode([MediaSegment].self,i["segments"]!),earlyNext:(i["earlyNext"] as? Bool) ?? true) as Any? ?? NSNull()
         case "stop-rule":
             let stop = DetailReturn.reportedStop(positionTicks: integer(i, "positionTicks"), runtimeTicks: (i["runtimeTicks"] as? NSNumber)?.int64Value, naturalEnd: try required(Bool.self, i, "naturalEnd"), video: (i["video"] as? Bool) ?? true)

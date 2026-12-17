@@ -130,6 +130,11 @@ enum SpecCaseManifest {
         next.outside-duration|application/next-trigger
         next.implausible-credits|application/next-trigger
         next.short-clip-tenth|application/next-trigger
+        player-finish.next-advance-mid-episode-keeps-resume|player-finish/next-advance
+        player-finish.next-advance-at-card-window-completes|player-finish/next-advance
+        player-finish.next-advance-inside-credits-completes|player-finish/next-advance
+        player-finish.next-advance-physical-end-completes|player-finish/next-advance
+        player-finish.next-advance-no-runtime-keeps-resume|player-finish/next-advance
         next.keep-scenes-thirty|application/next-trigger
         next.keep-scenes-ignores-credits|application/next-trigger
         next.keep-scenes-short-clip|application/next-trigger
