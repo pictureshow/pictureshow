@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
@@ -181,9 +182,10 @@ class CardFramesAndChaptersTest {
                 }
             }
         }
-        compose.waitUntil(5_000) { asked.size >= 2 }
-        compose.waitForIdle()
-        compose.onNodeWithTag("chapter:frame", useUnmergedTree = true).assertExists()
+        // The frame is asked for, then checked for black off the main thread: wait for the picture itself.
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("chapter:frame", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         assertEquals(listOf(33_000L, 40_000L), asked)
     }
 
