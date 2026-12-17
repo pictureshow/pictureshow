@@ -8,9 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -96,7 +98,9 @@ class DetailPendingPresentationTest {
         }
         compose.mainClock.advanceTimeBy(160)
         compose.onNodeWithTag("detail:play-pending").assertIsFocused()
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play")
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(!hasContentDescription("Play when ready"))
         compose.onNodeWithTag("detail:play-pending").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.runOnIdle { assertEquals(1, queued) }
     }
@@ -118,9 +122,14 @@ class DetailPendingPresentationTest {
             }
         }
         compose.mainClock.advanceTimeBy(160)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play")
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(!hasContentDescription("Play when ready"))
         compose.mainClock.advanceTimeBy(1_600)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play when ready")
+        // The pill keeps its own words; only a screen reader hears that the press waits.
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(hasContentDescription("Play when ready"))
         compose.onNodeWithTag("detail:play-pending").assertIsFocused()
     }
 
@@ -131,7 +140,9 @@ class DetailPendingPresentationTest {
             PictureshowTheme { CatalogDetail(state.value, {}, {}, {}, {}, {}, origin = film, onPendingAction = { true }) }
         }
         compose.mainClock.advanceTimeBy(160)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play")
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(!hasContentDescription("Play when ready"))
         compose.runOnIdle { state.value = state.value.copy(loading = false, readSucceeded = true) }
         compose.mainClock.advanceTimeBy(160)
         compose.onNodeWithTag("detail:play").assertIsFocused()
@@ -167,9 +178,14 @@ class DetailPendingPresentationTest {
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.mainClock.advanceTimeBy(160)
         compose.onNodeWithTag("detail:play-pending").assertIsFocused()
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play")
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(!hasContentDescription("Play when ready"))
         compose.mainClock.advanceTimeBy(1_600)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play when ready")
+        // The pill keeps its own words; only a screen reader hears that the press waits.
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(hasContentDescription("Play when ready"))
     }
 
     @Test fun pausingARealHoldRestartsItsPresentationGrace() {
@@ -196,13 +212,21 @@ class DetailPendingPresentationTest {
             }
         }
         compose.mainClock.advanceTimeBy(1_800)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play when ready")
+        // The pill keeps its own words; only a screen reader hears that the press waits.
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(hasContentDescription("Play when ready"))
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
         compose.mainClock.advanceTimeBy(2_000)
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.mainClock.advanceTimeBy(160)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play")
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(!hasContentDescription("Play when ready"))
         compose.mainClock.advanceTimeBy(1_600)
-        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true).assertTextEquals("Play when ready")
+        // The pill keeps its own words; only a screen reader hears that the press waits.
+        compose.onNodeWithTag("detail:play-pending-label", useUnmergedTree = true)
+            .assertTextEquals("Play")
+            .assert(hasContentDescription("Play when ready"))
     }
 }

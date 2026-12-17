@@ -688,6 +688,37 @@ class ApplicationParityVectorsTest {
                         Json.decodeFromJsonElement(input.getValue("segments")),
                         input["earlyNext"]?.jsonPrimitive?.booleanOrNull ?: true
                     )?.let(::JsonPrimitive) ?: JsonNull
+                    "season-watched-shown" -> detailSeasonShownWatched(
+                        Json.decodeFromJsonElement<MediaItem>(input.getValue("season")),
+                        input.getValue("episodes").jsonArray.map {
+                            Json.decodeFromJsonElement<MediaItem>(it)
+                        },
+                        input.getValue("reportPending").jsonPrimitive.boolean
+                    ).let { shown -> buildJsonObject { put("Played", shown.userData.played) } }
+                    "stop-rule" -> reportedStop(
+                        input.getValue("positionTicks").jsonPrimitive.long,
+                        input["runtimeTicks"]?.jsonPrimitive?.long,
+                        input.getValue("naturalEnd").jsonPrimitive.boolean
+                    ).let { stop ->
+                        buildJsonObject {
+                            put("positionTicks", stop.positionTicks)
+                            put("ended", stop.ended)
+                        }
+                    }
+                    "reported-stop" -> detailDisplayedUserData(
+                        Json.decodeFromJsonElement<ItemUserData>(input.getValue("server")),
+                        input["reported"]?.jsonObject?.let {
+                            ReportedStop(it.getValue("positionTicks").jsonPrimitive.long, it.getValue("ended").jsonPrimitive.boolean)
+                        },
+                        input.getValue("reportPending").jsonPrimitive.boolean
+                    ).let { shown ->
+                        buildJsonObject {
+                            put("PlaybackPositionTicks", shown.playbackPositionTicks)
+                            put("Played", shown.played)
+                            put("IsFavorite", shown.isFavorite)
+                            put("PlayCount", shown.playCount)
+                        }
+                    }
                     "next-overview" -> nextCardOverview(
                         input["overview"]?.jsonPrimitive?.contentOrNull
                     )?.let(::JsonPrimitive) ?: JsonNull

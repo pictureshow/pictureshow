@@ -102,7 +102,9 @@ internal fun DetailPillButton(
     stableWidth: Dp? = null,
     maxWidth: Dp = 360.dp,
     /** CAT-05b: the Resume pill's watched fraction, drawn as a thin bar under the label; null draws none. */
-    progress: Float? = null
+    progress: Float? = null,
+    /** A press is queued behind a read: a small spinner stands in for the icon, the label stays as it is. */
+    working: Boolean = false
 ) {
     val pillHeight = with(LocalDensity.current) { maxOf(DETAIL_PILL_HEIGHT, 44.sp.toDp()) }
     val reservedWidth = stableWidth?.forDetailFontScale()
@@ -144,7 +146,7 @@ internal fun DetailPillButton(
             ) {
                 progress?.let { PillProgress(it, 26.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+                    PillIcon(icon, working)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         label,
@@ -160,7 +162,7 @@ internal fun DetailPillButton(
             Box(Modifier.heightIn(min = pillHeight - 20.dp).width(IntrinsicSize.Max), contentAlignment = Alignment.Center) {
                 progress?.let { PillProgress(it, 0.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+                    PillIcon(icon, working)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         label,
@@ -172,6 +174,19 @@ internal fun DetailPillButton(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PillIcon(icon: String, working: Boolean) {
+    if (working) {
+        androidx.compose.material3.CircularProgressIndicator(
+            modifier = Modifier.size(20.dp).padding(2.dp),
+            color = androidx.tv.material3.LocalContentColor.current,
+            strokeWidth = 2.dp
+        )
+    } else {
+        Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
 

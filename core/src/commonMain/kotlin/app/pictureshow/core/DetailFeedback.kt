@@ -293,3 +293,58 @@ fun detailPendingPlainLabel(target: String, known: Boolean, played: Boolean, fav
     target == "favorite" -> if (favorite) "Unfavorite" else "Favorite"
     else -> detailHeldActionLabel(target)
 }
+
+/**
+ * Where this device's player stopped an item, as its stop report said: [positionTicks] for a stop partway, or [ended]
+ * at a natural end. Display only; the report itself is the player's.
+ */
+data class ReportedStop(val positionTicks: Long, val ended: Boolean)
+
+/**
+ * The stop as the server will most likely record it, so a page doesn't show "Resume from 0:57" only to flip to watched
+ * a moment later: Jellyfin's stop rule for video with its default settings (MinResumePct 5, MaxResumePct 90,
+ * MinResumeDurationSeconds 300; `UserDataManager.UpdatePlayState`). A stop in the first 5 % keeps no position; past
+ * 90 %, within a second of the end, or anywhere in an item shorter than five minutes, counts as watched. A server set
+ * otherwise answers differently, and its answer replaces this one ([detailDisplayedUserData]). Unknown runtime: as
+ * reported.
+ */
+fun reportedStop(positionTicks: Long, runtimeTicks: Long?, naturalEnd: Boolean): ReportedStop {
+    val position = positionTicks.coerceAtLeast(0)
+    val runtime = runtimeTicks?.takeIf { it > 0 }
+    return when {
+        naturalEnd -> ReportedStop(0, ended = true)
+        runtime == null || position == 0L -> ReportedStop(position, ended = false)
+        position * 100 < runtime * 5 -> ReportedStop(0, ended = false)
+        position * 100 > runtime * 90 || position >= runtime - 10_000_000L -> ReportedStop(0, ended = true)
+        runtime < 300L * 10_000_000L -> ReportedStop(0, ended = true)
+        else -> ReportedStop(position, ended = false)
+    }
+}
+
+/**
+ * What a page shows for an item while its stop report is on its way: the stop the player just reported ("Resume from
+ * 15:55", none for a stop near the start, or watched at the end), so a page returned to shows the viewer's state from its first frame instead of
+ * the position before playback. Once the report has landed ([reportPending] false) the server's answer is shown as it
+ * is, even where it differs (it may mark a short item watched under its minimum-resume rule). Favorite and the rest of
+ * the server's data are never touched.
+ */
+fun detailDisplayedUserData(server: ItemUserData, reported: ReportedStop?, reportPending: Boolean): ItemUserData = when {
+    !reportPending || reported == null -> server
+    reported.ended -> server.copy(played = true, playbackPositionTicks = 0, playedPercentage = null)
+    else -> server.copy(playbackPositionTicks = reported.positionTicks, playedPercentage = null)
+}
+
+/**
+ * A season page shows itself watched while a stop report is on its way when every episode it has now shows watched
+ * (the last one just finished), as the server will most likely answer: a folder is played once all its children are.
+ * The server's answer replaces it when the report lands. Seasons only; a series page lists one season of its episodes.
+ */
+fun detailSeasonShownWatched(season: MediaItem, episodes: List<MediaItem>, reportPending: Boolean): MediaItem {
+    val available = episodes.filterNot { it.isMissing }
+    val allWatched = available.isNotEmpty() && available.all { it.userData.played }
+    return if (reportPending && season.type == "Season" && allWatched && !season.userData.played) {
+        season.copy(userData = season.userData.copy(played = true, unplayedItemCount = 0))
+    } else {
+        season
+    }
+}

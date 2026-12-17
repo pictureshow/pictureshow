@@ -284,7 +284,10 @@ internal class DetailPresentationProvider(
                 !node.isEnabled
             ) {
                 state.record(id)
-            } else if (state != null && id?.endsWith("-pending-label") == true && node.text?.contains("when ready") == true) {
+            } else if (state != null &&
+                id?.endsWith("-pending-label") == true &&
+                (node.contentDescription ?: node.text)?.contains("when ready") == true
+            ) {
                 val focused = original.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
                 try {
                     if (focused != null &&

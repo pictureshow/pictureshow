@@ -16,6 +16,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -268,7 +269,7 @@ class DetailRecoveryFollowup4Test {
                 .assert(SemanticsMatcher.expectValue(SemanticsPropertiesAndroid.TestTagsAsResourceId, true))
         }
         compose.mainClock.advanceTimeBy(1_600)
-        compose.onNodeWithText("Play when ready").assertExists()
+        compose.onNodeWithContentDescription("Play when ready", useUnmergedTree = true).assertExists()
     }
 
     @Test fun requestSemanticsUseRediscoveryWithoutAnUninterruptibleLiveRegion() {

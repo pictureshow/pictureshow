@@ -823,8 +823,13 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     reportScope,
                     Locale.getDefault().language,
                     onFinished = { catalog.refresh(item.id, report) },
-                    onCompletionPending = {
-                        catalog.playbackPending(item.id, report, setOfNotNull(item.seriesId, item.seasonId))
+                    onCompletionPending = { stoppedMs, naturalEnd ->
+                        catalog.playbackPending(
+                            item.id,
+                            report,
+                            setOfNotNull(item.seriesId, item.seasonId),
+                            app.pictureshow.core.reportedStop(stoppedMs.coerceAtLeast(0) * 10_000, item.runTimeTicks, naturalEnd)
+                        )
                     },
                     onCleanupDone = {
                         localOwner.cleanupDone()

@@ -314,7 +314,7 @@ class CatalogRecoveryOwnershipTest {
                 session.refresh(film.id, "advance")
                 finished = true
             },
-            onCompletionPending = { session.playbackPending(film.id, "advance") },
+            onCompletionPending = { _, _ -> session.playbackPending(film.id, "advance") },
             onCleanupDone = { cleaned = true }
         )
         player.start(0)

@@ -720,7 +720,7 @@ class PlaybackSessionTest {
                 Output(),
                 backgroundScope,
                 "en",
-                onCompletionPending = { events += "pending" },
+                onCompletionPending = { _, _ -> events += "pending" },
                 onFinished = { events += "fresh" }
             )
             session.start(0)
@@ -747,7 +747,7 @@ class PlaybackSessionTest {
             Output(),
             backgroundScope,
             "en",
-            onCompletionPending = { events += "pending" },
+            onCompletionPending = { _, _ -> events += "pending" },
             onFinished = { events += "fresh" }
         )
         session.close()
@@ -765,7 +765,7 @@ class PlaybackSessionTest {
             Output(),
             backgroundScope,
             "en",
-            onCompletionPending = {
+            onCompletionPending = { _, _ ->
                 pending++
                 session.close()
             },
