@@ -793,7 +793,7 @@ internal fun PlayerItemScreen(
                 presentationPlayer,
                 pictureZoom,
                 Modifier.fillMaxSize().clearAndSetSemantics {},
-                zoomable = !host.output.usesMpv
+                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
             )
             val controlsVisible =
                 controls && !sheetOpen && error == null && !switching

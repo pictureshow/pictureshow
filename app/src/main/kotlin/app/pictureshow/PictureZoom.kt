@@ -40,9 +40,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.state.rememberPresentationState
 import app.pictureshow.core.playback.LumaFrame
+import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PictureBand
 import app.pictureshow.core.playback.PictureBandRules
 import app.pictureshow.core.playback.PictureBandWatch
+import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.pictureZoomFrame
 import kotlin.coroutines.resume
 import kotlin.math.abs
@@ -76,6 +79,12 @@ internal class PictureZoomState {
     /** Whether a zoom button belongs in the controls: only for a video where a band has been seen. */
     val offered: Boolean get() = band != null
 
+    /**
+     * Whether frames still need copying: until the viewer chooses, and after a choice while there is no band (a new
+     * picture shape, or zoom off for a while), so the choice applies again once the band is found.
+     */
+    val watching: Boolean get() = chosen == null || band == null
+
     internal var watch: PictureBandWatch? = null
         private set
 
@@ -102,7 +111,10 @@ internal class PictureZoomState {
         automatic = false
     }
 
-    /** No zoom on this engine (mpv draws its own subtitles into the frame): forget the band so no button shows. */
+    /**
+     * No zoom for now (mpv draws its own subtitles into the frame; the server burns subtitles in): forget the band so no
+     * button shows. The viewer's choice stays, and the watch finds the band again when zoom is allowed back.
+     */
     fun clear() {
         watch = null
         band = null
@@ -111,6 +123,17 @@ internal class PictureZoomState {
 
     private companion object {
         const val SAME_SHAPE = 0.02f
+    }
+}
+
+/**
+ * Whether the server burns the chosen subtitles into the picture. They are drawn at the bottom of the whole frame, often
+ * in the bar a zoom would cut off, so there is no zoom while they are on (PLAY-63).
+ */
+internal fun subtitlesBurnedIn(decision: PlayDecision?, subtitleIndex: Int?): Boolean {
+    if (decision == null || subtitleIndex == null || subtitleIndex < 0) return false
+    return decision.mediaSource.mediaStreams.any {
+        it.index == subtitleIndex && it.type == MediaStreamType.Subtitle && it.deliveryMethod == SubtitleDeliveryMethod.Encode
     }
 }
 
@@ -230,11 +253,11 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
         val pixels = IntArray(bitmap.width * bitmap.height)
         var failures = 0
         var last: PictureBand? = null
-        // Once the viewer has chosen, the choice holds for this viewing, so there is nothing left to watch for.
-        while (isActive && zoom.chosen == null) {
+        // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
+        while (isActive && zoom.watching) {
             val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
             delay(if (quick) PictureBandWatch.SAMPLE_EVERY_MS else PictureBandWatch.SAMPLE_SETTLED_MS)
-            if (zoom.chosen != null) break
+            if (!zoom.watching) break
             if (!player.isPlaying || currentCovered || !view.holder.surface.isValid) continue
             if (!copyPicture(view, bitmap)) {
                 // A surface this device can't copy (a protected stream, say) never zooms.
@@ -251,7 +274,7 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
                 Log.d(ZOOM_TAG, "band=$decision samples=${watch.samples} positionMs=${player.currentPosition}")
             }
             last = decision
-            if (zoom.chosen == null) zoom.decide(decision)
+            zoom.decide(decision)
         }
     }
 }

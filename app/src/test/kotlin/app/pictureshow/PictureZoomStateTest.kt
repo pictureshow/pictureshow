@@ -5,7 +5,13 @@ package app.pictureshow
 
 import android.app.Application
 import android.graphics.Rect
+import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStream
+import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PictureBand
+import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.playback.PlayMethod
+import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -58,8 +64,50 @@ class PictureZoomStateTest {
         zoom.restart(480f / 854f)
         assertTrue(zoom.offered)
         assertEquals(false, zoom.chosen)
-        // A different video shape starts over.
+        // A different video shape starts over, and the watch looks for the new band to apply the choice to.
         zoom.restart(1f / 2f)
         assertFalse(zoom.offered)
+        assertTrue(zoom.watching)
+        zoom.decide(PictureBand(0.35f, 0.65f))
+        assertFalse("the viewer's Whole frame holds for the new band", zoom.zoomed)
+        assertFalse(zoom.watching)
+    }
+
+    @Test fun zoomOffForAWhileKeepsTheChoiceAndWatchesAgain() {
+        val zoom = PictureZoomState()
+        zoom.restart(1080f / 1920f)
+        zoom.decide(band)
+        zoom.toggle()
+        zoom.toggle()
+        assertFalse("chosen with a band: nothing left to watch for", zoom.watching)
+        // Burned-in subtitles (or the mpv engine) turn zoom off: no band, no button.
+        zoom.clear()
+        assertFalse(zoom.offered)
+        assertTrue("the watch must look for the band again, or the zoom never comes back", zoom.watching)
+        zoom.restart(1080f / 1920f)
+        zoom.decide(band)
+        assertTrue("the viewer's Zoom to picture applies again", zoom.zoomed)
+    }
+
+    @Test fun onlyServerBurnedSubtitlesTurnZoomOff() {
+        fun decision(method: SubtitleDeliveryMethod) = PlayDecision(
+            "item",
+            MediaSourceInfo(
+                id = "source",
+                mediaStreams = listOf(
+                    MediaStream(type = MediaStreamType.Video, index = 0),
+                    MediaStream(type = MediaStreamType.Subtitle, index = 2, deliveryMethod = method)
+                )
+            ),
+            PlayMethod.Transcode,
+            "https://example.test/stream",
+            emptyMap(),
+            "play"
+        )
+        assertTrue(subtitlesBurnedIn(decision(SubtitleDeliveryMethod.Encode), 2))
+        assertFalse(subtitlesBurnedIn(decision(SubtitleDeliveryMethod.External), 2))
+        assertFalse("subtitles off", subtitlesBurnedIn(decision(SubtitleDeliveryMethod.Encode), -1))
+        assertFalse("another track", subtitlesBurnedIn(decision(SubtitleDeliveryMethod.Encode), 0))
+        assertFalse(subtitlesBurnedIn(null, 2))
     }
 }

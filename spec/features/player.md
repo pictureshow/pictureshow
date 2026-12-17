@@ -142,8 +142,10 @@ row at least half the rows outside the band both changed since the sample before
 one, the picture zooms back out. A real vertical video (also one split into panels by black lines), a layout on white
 and a still image never zoom. The controls then offer "Whole frame" (or "Zoom to picture" after it): on TV a button,
 on phone and tablet an item in More playback options. The viewer's choice holds for the rest of that viewing and the
-watch stops; a quality change (the shape moving by up to 2%) keeps the band and the choice. Subtitles keep to the part
-of the picture on screen. An engine that draws subtitles into the frame itself (Android's mpv) doesn't zoom.
+watch stops once it has a band; a quality change (the shape moving by up to 2%) keeps the band and the choice, and a new
+shape or a spell with zoom off drops the band but keeps the choice, which applies again when the watch finds the band.
+Subtitles keep to the part of the picture on screen. There is no zoom while subtitles are burned in by the server
+(drawn at the bottom of the whole frame) or on an engine that draws subtitles into the frame itself (Android's mpv).
 `picture-band` vectors (operations `find`, `watch`, `zoom-frame`) freeze the rule.
 
 
