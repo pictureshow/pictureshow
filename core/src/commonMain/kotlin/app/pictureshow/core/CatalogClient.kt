@@ -67,6 +67,10 @@ interface CatalogService {
 
     suspend fun episodes(account: Account, seriesId: String, seasonId: String): ClientResult<ItemPage>
 
+    /** CAT-36: up to [limit] episodes that follow [itemId] in its season; a season can hold thousands, so never all of it. */
+    suspend fun episodesAfter(account: Account, seriesId: String, seasonId: String, itemId: String, limit: Int): ClientResult<ItemPage> =
+        ClientResult.Success(ItemPage())
+
     suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
 
     suspend fun favorite(account: Account, id: String, value: Boolean): ClientResult<ItemUserData>
@@ -319,6 +323,30 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         "Shows/${seriesId.encodeURLPathPart()}/Episodes",
         mapOf("seasonId" to seasonId, "fields" to RESUME_CARD_FIELDS)
     )
+
+    override suspend fun episodesAfter(
+        account: Account,
+        seriesId: String,
+        seasonId: String,
+        itemId: String,
+        limit: Int
+    ): ClientResult<ItemPage> = when (
+        val page = request<ItemPage>(
+            account,
+            "Shows/${seriesId.encodeURLPathPart()}/Episodes",
+            // The server starts at the named episode itself, so one more is read and that one dropped.
+            mapOf(
+                "seasonId" to seasonId,
+                "startItemId" to itemId,
+                "limit" to (limit + 1).toString(),
+                "isMissing" to "false",
+                "fields" to CARD_FIELDS
+            )
+        )
+    ) {
+        is ClientResult.Failure -> page
+        is ClientResult.Success -> ClientResult.Success(page.value.copy(items = page.value.items.filter { it.id != itemId }.take(limit)))
+    }
 
     override suspend fun played(account: Account, id: String, value: Boolean): ClientResult<ItemUserData> = request(
         account,

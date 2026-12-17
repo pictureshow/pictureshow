@@ -98,7 +98,7 @@ internal fun PlayerIconButton(
             IconButtonDefaults.iconButtonColors()
         }
     ) {
-        if (liveSeek || videoSeekBacking) {
+        if ((liveSeek || videoSeekBacking) && icon in setOf("back10", "forward10")) {
             LiveSeekMark(forward = icon == "forward10", live = liveSeek)
         } else {
             Icon(playerActionIcon(icon), null, Modifier.size(24.dp))

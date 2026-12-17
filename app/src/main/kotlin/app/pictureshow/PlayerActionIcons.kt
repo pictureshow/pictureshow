@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 
 /** Original player marks; play/pause/Cast reuse the app's existing action vectors. */
 internal fun playerActionIcon(action: String): ImageVector {
-    if (action in setOf("play", "pause", "cast", "casting")) return touchActionIcon(action)
+    if (action in setOf("play", "pause", "next", "cast", "casting")) return touchActionIcon(action)
     if (action == "rotate-portrait") return rotatePortraitIcon
     if (action == "rotate-landscape") return rotateLandscapeIcon
     return ImageVector.Builder(action, 24.dp, 24.dp, 24f, 24f).apply {

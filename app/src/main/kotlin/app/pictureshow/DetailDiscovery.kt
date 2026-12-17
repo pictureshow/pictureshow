@@ -34,7 +34,9 @@ import kotlinx.coroutines.launch
 data class DetailDiscoveryState(
     val localTrailers: List<MediaItem> = emptyList(),
     val extras: List<MediaItem> = emptyList(),
-    val similar: List<MediaItem> = emptyList()
+    val similar: List<MediaItem> = emptyList(),
+    /** CAT-36: the episodes after this one in its season. */
+    val following: List<MediaItem> = emptyList()
 )
 
 class DetailDiscoveryViewModel(private val account: Account, private val item: MediaItem, private val session: CatalogSession) :
@@ -44,6 +46,15 @@ class DetailDiscoveryViewModel(private val account: Account, private val item: M
 
     init {
         val reads = detailDiscoveryReads(item.type)
+        val seriesId = item.seriesId?.takeIf { it.isNotBlank() && item.type == "Episode" }
+        val seasonId = item.seasonId?.takeIf(String::isNotBlank)
+        if (seriesId != null && seasonId != null) {
+            viewModelScope.launch {
+                val read = session.call(account) { episodesAfter(account, seriesId, seasonId, item.id, FOLLOWING_EPISODES) }
+                val following = (read as? ClientResult.Success)?.value?.items.orEmpty()
+                mutableState.update { it.copy(following = following) }
+            }
+        }
         if (reads.any) {
             viewModelScope.launch {
                 val trailers = if (reads.trailers) async { session.call(account) { localTrailers(account, item.id) } } else null
@@ -52,7 +63,7 @@ class DetailDiscoveryViewModel(private val account: Account, private val item: M
                 val trailerItems = (trailers?.await() as? ClientResult.Success)?.value.orEmpty()
                 val extraItems = (extras?.await() as? ClientResult.Success)?.value.orEmpty()
                 val similarItems = (similar?.await() as? ClientResult.Success)?.value?.items.orEmpty()
-                mutableState.update { DetailDiscoveryState(trailerItems, extraItems, similarItems) }
+                mutableState.update { it.copy(localTrailers = trailerItems, extras = extraItems, similar = similarItems) }
             }
         }
     }
@@ -70,7 +81,32 @@ data class DiscoveryEntry(
 
 data class DiscoveryRow(val key: String, val title: String, val wide: Boolean, val entries: List<DiscoveryEntry>)
 
-internal val DISCOVERY_SECTIONS = setOf("trailers", "extras", "similar")
+internal val DISCOVERY_SECTIONS = setOf("season", "trailers", "extras", "similar")
+
+private const val FOLLOWING_EPISODES = 20
+
+/**
+ * CAT-36: an episode's page leads on to its show and to the episodes after it. The show's card comes first and needs no
+ * read of its own, so the row is there with the page and the episodes join it on the right, moving nothing.
+ */
+internal fun moreFromSeason(episode: MediaItem, following: List<MediaItem>): DiscoveryRow? {
+    val seriesId = episode.seriesId?.takeIf { it.isNotBlank() && episode.type == "Episode" } ?: return null
+    val series = MediaItem(
+        id = seriesId,
+        name = episode.seriesName?.takeIf(String::isNotBlank) ?: "Show",
+        type = "Series",
+        // Without a wide picture of the show, its poster stands in, cropped.
+        imageTags = listOfNotNull(episode.seriesPrimaryImageTag?.takeIf(String::isNotBlank)?.let { "Primary" to it }).toMap(),
+        parentBackdropItemId = episode.parentBackdropItemId?.takeIf { it == seriesId },
+        parentBackdropImageTags = episode.parentBackdropImageTags.takeIf { episode.parentBackdropItemId == seriesId }.orEmpty()
+    )
+    val title = when (val season = episode.parentIndexNumber) {
+        null -> "More from this show"
+        0 -> "More specials"
+        else -> if (season >= 1900) "More from $season" else "More from Season $season"
+    }
+    return DiscoveryRow("season", title, true, listOf(DiscoveryEntry(series, "All episodes")) + following.map { DiscoveryEntry(it, null) })
+}
 
 /** A video with no art of its own borrows the title's backdrop, so a trailer or extra never shows an empty card. */
 private fun MediaItem.withTitleArt(title: MediaItem): MediaItem =
@@ -90,6 +126,7 @@ fun discoveryRows(title: MediaItem?, state: DetailDiscoveryState): List<Discover
     if (title == null) return emptyList()
     val reads = detailDiscoveryReads(title.type)
     return buildList {
+        moreFromSeason(title, state.following)?.let(::add)
         if (reads.trailers) {
             val choices = trailerChoices(state.localTrailers, title.remoteTrailers)
             if (choices.isNotEmpty()) {

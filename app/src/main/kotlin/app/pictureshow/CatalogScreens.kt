@@ -2931,10 +2931,13 @@ fun CatalogDetail(
         }
         if (rowsShown && item?.type == "Series" && state.nextUp.isNotEmpty()) add("next" to state.nextUp)
         if (rowsShown && (!state.loading || pageOnScreen) && state.error == null) {
+            // CAT-36: an episode's way on to its show and its next episodes comes first; the show's card is there with the page.
+            discovery.filter { it.key == "season" }.forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
             // CAT-05: cast and crew come before extras and the other discovery shelves.
             if (cast.isNotEmpty()) add("people" to cast.map { it.touchPersonItem() })
             if (chapters.isNotEmpty()) add("chapters" to chapters.map { it.chapterItem(item!!) })
-            discovery.filter { it.key != "similar" }.forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
+            discovery.filter { it.key !in listOf("similar", "season") }
+                .forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
             discovery.filter { it.key == "similar" }.forEach { row -> add(row.key to row.entries.map(DiscoveryEntry::card)) }
         }
     }

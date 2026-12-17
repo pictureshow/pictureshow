@@ -482,7 +482,8 @@ private fun TouchCatalogSort(state: CatalogGridState, onSort: (String, Boolean) 
                         text = { Text(title) },
                         onClick = {
                             expanded = false
-                            onSort(key, state.descending)
+                            // A new order starts the way it is meant: newest, longest or best first. The same one again changes nothing.
+                            onSort(key, if (current) state.descending else app.pictureshow.core.defaultSortDescending(key))
                         },
                         trailingIcon = if (current) {
                             { Icon(touchActionIcon("check"), contentDescription = null, modifier = Modifier.size(18.dp)) }
@@ -592,6 +593,8 @@ internal fun TouchCatalogDetail(
             TouchDetailHeroArt(requireNotNull(item), state.account, list, heroHeight, state.loading)
             TouchDetailHeroStrip(list, heroHeight)
         }
+        val episodeList = rememberTouchEpisodes(state)
+        val episodeColumns = if (maxWidth >= TOUCH_EPISODES_TWO_ACROSS) 2 else 1
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().testTag("touch:detail"),
@@ -612,7 +615,8 @@ internal fun TouchCatalogDetail(
                         )
                     }
                     if (heroPage && item != null) {
-                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave)
+                        val show = discovery.firstOrNull { it.key == "season" }?.entries?.firstOrNull()
+                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave, show?.let { { onDiscovery(it) } })
                         phoneActions()
                         // PLAY-17: under the actions, so the line moves none of them.
                         state.finishedLine?.let { line ->
@@ -735,8 +739,11 @@ internal fun TouchCatalogDetail(
                     }
                 }
             }
-            if (item?.type == "Series" && state.nextUp.isNotEmpty()) {
-                item(key = "next") { TouchCatalogShelf("Next up", state.nextUp, state.account, true, onOpen = onOpen) }
+            // Play already names the episode to watch next, so Next up shows only what Play doesn't.
+            val playing = touchDetailPlayItem(state)
+            val nextUp = state.nextUp.filter { playing == null || it.id != playing.id }
+            if (item?.type == "Series" && nextUp.isNotEmpty() && playing != null) {
+                item(key = "next") { TouchCatalogShelf("Next up", nextUp, state.account, true, onOpen = onOpen) }
             }
             if (item?.type == "Series" && state.seasons.isNotEmpty()) {
                 item(key = "seasons") {
@@ -752,20 +759,14 @@ internal fun TouchCatalogDetail(
                                 )
                             }
                         }
-                        // Play the chosen season: its first episode the library has and the viewer hasn't finished,
-                        // resumed from its saved point (as Jellyfin plays a season; CAT-06, CAT-21).
-                        touchSeasonPlay(state)?.let { (season, episode) ->
-                            OutlinedButton(
-                                onClick = { onPlay(episode, resumesOnPress(episode)) },
-                                modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp)
-                                    .testTag("touch:detail:season-play")
-                            ) { Text(app.pictureshow.core.detailPlayLabel(season, episode)) }
-                        }
                     }
                 }
             }
-            if (item?.type in listOf("Series", "Season") && state.episodes.isNotEmpty()) {
-                item(key = "episodes") { TouchCatalogShelf("Episodes", state.episodes, state.account, true, onOpen = onOpen) }
+            if (item?.type in listOf("Series", "Season")) {
+                // Play the chosen season: its first episode the library has and the viewer hasn't finished, resumed from its
+                // saved point (as Jellyfin plays a season; CAT-06, CAT-21). The page's own Play covers the season it is in.
+                val seasonPlay = touchSeasonPlay(state)?.takeIf { (_, episode) -> episode.id != playing?.id }
+                touchEpisodeList(episodeList, state.account, episodeColumns, seasonPlay, { onPlay(it, resumesOnPress(it)) }, onOpen)
             }
             if (
                 showDetailEmptyState(

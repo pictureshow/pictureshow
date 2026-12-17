@@ -5,6 +5,9 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -169,11 +172,16 @@ class SeasonPlayTest {
         assertNull(touchSeasonPlay(state.copy(item = season2)))
 
         val played = mutableListOf<Pair<String, Boolean>>()
+        var shown by mutableStateOf(state)
         compose.setContent {
             PictureshowTheme {
-                TouchCatalogDetail(state, {}, {}, {}, {}, {}, { item, resume -> played += item.id to resume }, {})
+                TouchCatalogDetail(shown, {}, {}, {}, {}, {}, { item, resume -> played += item.id to resume }, {})
             }
         }
+        // The page's own Play already starts E3, so the season doesn't offer it a second time.
+        compose.onNodeWithTag("touch:detail:season-play").assertDoesNotExist()
+        // Next up is in another season: the page's Play goes there, and the season shown has its own.
+        shown = state.copy(nextUp = listOf(episode("other", 9)))
         compose.onNodeWithTag("touch:detail:season-play").performClick()
         compose.runOnIdle { assertEquals(listOf("e3" to true), played) }
     }

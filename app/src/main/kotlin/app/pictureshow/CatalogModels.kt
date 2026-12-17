@@ -1318,7 +1318,9 @@ class CatalogDetailViewModel(
                                 readFailed = listOf(next, seasons).any { result -> result is ClientResult.Failure }
                             )
                         }
+                        // A show opens on the season the viewer is in, the one its next episode belongs to.
                         val selected = state.value.seasons.firstOrNull { it.id == state.value.selectedSeasonId }
+                            ?: state.value.seasons.firstOrNull { it.id == state.value.nextUp.firstOrNull()?.seasonId }
                             ?: state.value.seasons.firstOrNull()
                         if (selected !=
                             null

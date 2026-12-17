@@ -170,6 +170,9 @@ private val TOUCH_NOTICE_MIN_BESIDE = 280.dp
 /** A bar action's text sits this far inside its target; hanging the target out by it puts the text on the panel's line. */
 /** Below this the player's title line has no room for words beside the title: a phone held upright. */
 private val TOUCH_PLAYER_NARROW = 480.dp
+
+/** Below this five controls across the middle need closer spacing: 48 dp targets and a 64 dp Play. */
+private val TOUCH_PLAYER_TIGHT = 400.dp
 private val TOUCH_BAR_TEXT_INSET = 8.dp
 
 /** The label takes the room of its widest wording, at any font scale, so its neighbours never move when it changes. */
@@ -549,7 +552,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         val noticeClearsControls = accessible ||
             !controlsVisible ||
             noticeBottom == null ||
-            controlsTop?.let { noticeBottom <= it - playerTop } == true
+            // On a small phone there is room above the panel but not for Play as well, so it waits there too.
+            controlsTop?.let { noticeBottom + with(density) { 96.dp.roundToPx() } <= it - playerTop } == true
         EngineFallbackNotice(
             host,
             shown = host.player != null && foreground && !host.state.preparing,
@@ -711,6 +715,10 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 constraints.maxHeight,
                 host.player?.videoSize ?: androidx.media3.common.VideoSize.UNKNOWN
             )
+            // As on TV: an episode with one after it has Next, except in a group, whose host moves it on.
+            val next = host.nextEpisode.takeUnless { host.isLive || host.item.type != "Episode" || host.sync?.participating == true }
+            val transportGap = if (next != null && maxWidth < TOUCH_PLAYER_TIGHT) 12.dp else 24.dp
+            val transportWidth = if (next == null) 208.dp else 64.dp + 48.dp * 4 + transportGap * 4
             val transportOffset = touchTransportPlacement(
                 constraints.maxWidth,
                 constraints.maxHeight,
@@ -719,7 +727,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 listOfNotNull(noticeBounds, actionsBounds?.takeIf { actionsHeight > 0 }, chipBounds?.takeIf { chipExpected }).map {
                     it.translate(-playerLeft.toFloat(), -playerTop.toFloat())
                 },
-                with(density) { 208.dp.roundToPx() },
+                with(density) { transportWidth.roundToPx() },
                 with(density) { 64.dp.roundToPx() },
                 safeArea = Rect(
                     WindowInsets.safeDrawing.getLeft(density, layoutDirection).toFloat(),
@@ -733,8 +741,10 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 Modifier.align(Alignment.TopCenter).offset { transportOffset }
                     .testTag("touch:transport").onGloballyPositioned { transportBounds = it.boundsInRoot() },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                horizontalArrangement = Arrangement.spacedBy(transportGap)
             ) {
+                // Next stands to the right of the three; an equal space on the left keeps Play in the middle.
+                if (next != null) Box(Modifier.size(48.dp))
                 val canSeek = !host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)
                 PlayerIconButton(
                     "back10",
@@ -772,6 +782,17 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 ) {
                     host.seek(TOUCH_SEEK_STEP_MS)
                 }
+                if (next != null) {
+                    PlayerIconButton(
+                        "next",
+                        "Next episode",
+                        Modifier.testTag("touch:next"),
+                        enabled = !host.exitRequested,
+                        videoSeekBacking = true
+                    ) {
+                        host.finish(next)
+                    }
+                }
             }
         }
         if (controlsVisible) {
@@ -797,14 +818,35 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     ) {
                         Icon(touchActionIcon("back"), stringResource(R.string.player_close))
                     }
-                    Text(
-                        if (host.isLive) host.liveProgram?.name ?: host.item.name else app.pictureshow.core.episodeTitle(host.item),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).testTag("touch:title")
-                    )
+                    // An episode says which show and which one it is, as on TV (CAT-02b); anything else has the one name.
+                    val episode = !host.isLive && host.item.type == "Episode" && !host.item.seriesName.isNullOrBlank()
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                host.isLive -> host.liveProgram?.name ?: host.item.name
+                                episode -> host.item.seriesName.orEmpty()
+                                else -> app.pictureshow.core.episodeTitle(host.item)
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = if (episode) 1 else 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("touch:title")
+                        )
+                        if (episode) {
+                            Text(
+                                listOfNotNull(
+                                    app.pictureshow.core.episodeCode(host.item),
+                                    app.pictureshow.core.episodeTitle(host.item).takeIf(String::isNotBlank)
+                                ).joinToString(" · "),
+                                color = Color.White.copy(alpha = .8f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("touch:subtitle")
+                            )
+                        }
+                    }
                     // P-5: a turned-off Watch together still answers a tap, saying why, and looks dimmed.
                     val syncUnavailable = when {
                         host.isLive -> stringResource(R.string.sync_live_unavailable)
@@ -1106,7 +1148,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     suspended
                                 )
                                 TouchNextEpisodeCard(
-                                    app.pictureshow.core.episodeTitle(next),
+                                    listOfNotNull(app.pictureshow.core.episodeCode(next), app.pictureshow.core.episodeTitle(next))
+                                        .joinToString(" · "),
                                     shown ?: 0,
                                     shown != null,
                                     play,

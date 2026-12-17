@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -161,7 +162,14 @@ internal fun TouchDetailHeroStrip(list: LazyListState, height: Dp) {
 
 /** The way back over the picture, and the title block at its foot. Grows with large text instead of cutting it. */
 @Composable
-internal fun TouchDetailHeroTitle(item: MediaItem, account: Account, height: Dp, onBack: () -> Unit) {
+internal fun TouchDetailHeroTitle(
+    item: MediaItem,
+    account: Account,
+    height: Dp,
+    onBack: () -> Unit,
+    /** Opens an episode's show from the name or logo above its title; null on a title that has none. */
+    onShow: (() -> Unit)? = null
+) {
     Box(Modifier.fillMaxWidth().heightIn(min = (height - TOUCH_HERO_OVERLAP).coerceAtLeast(56.dp))) {
         TouchBack(onBack, overArt = true)
         Column(
@@ -171,7 +179,20 @@ internal fun TouchDetailHeroTitle(item: MediaItem, account: Account, height: Dp,
             val logo = heroLogo(item)
             val episode = item.type == "Episode"
             val title = episodeTitle(item)
-            if (logo != null) TouchHeroLogo(logo, account, if (episode) item.seriesName.orEmpty() else title, heading = !episode)
+            val toShow = if (onShow == null) {
+                Modifier
+            } else {
+                Modifier.testTag("touch:detail:show").clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = "Go to show",
+                    role = Role.Button,
+                    onClick = onShow
+                )
+            }
+            if (logo != null) {
+                Box(toShow) { TouchHeroLogo(logo, account, if (episode) item.seriesName.orEmpty() else title, heading = !episode) }
+            }
             if (logo == null || episode) {
                 Text(
                     title,
@@ -181,7 +202,9 @@ internal fun TouchDetailHeroTitle(item: MediaItem, account: Account, height: Dp,
                 )
             }
             // The logo already names the series.
-            if (episode && logo == null) item.seriesName?.takeIf(String::isNotBlank)?.let { Text(it) }
+            if (episode && logo == null) {
+                item.seriesName?.takeIf(String::isNotBlank)?.let { Text(it, toShow.heightIn(min = 48.dp).wrapContentHeight()) }
+            }
             val facts = listOfNotNull(episodeCode(item).takeIf { episode }, touchDetailFacts(item).takeIf(String::isNotBlank))
                 .joinToString(" · ")
             if (facts.isNotEmpty()) Text(facts, color = MaterialTheme.colorScheme.onSurfaceVariant)

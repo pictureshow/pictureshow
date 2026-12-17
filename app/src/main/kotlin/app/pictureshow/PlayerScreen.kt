@@ -1926,7 +1926,9 @@ internal fun PlayerItemScreen(
 internal fun playerTitleLines(item: MediaItem): Pair<String, String?> {
     val series = item.seriesName?.takeIf { it.isNotBlank() && item.type == "Episode" }
     if (series != null) {
-        return series to listOfNotNull(episodeCode(item), item.name.takeIf(String::isNotBlank)).joinToString(" · ")
+        // The viewer's title, without an importer's file code ("s2025.e021066 - ").
+        return series to listOfNotNull(episodeCode(item), app.pictureshow.core.episodeTitle(item).takeIf(String::isNotBlank))
+            .joinToString(" · ")
     }
     return item.name to listOfNotNull(
         item.productionYear?.toString(),
