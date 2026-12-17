@@ -137,14 +137,14 @@ internal class SourceReader(private val data: DataSource.Factory, private val ur
         while (at < position) {
             val count = requireNotNull(open).read(skipped, 0, minOf(SKIP_CHUNK.toLong(), position - at).toInt())
             if (count == C.RESULT_END_OF_INPUT) return -1
-            at += count
+            at += progress(count)
         }
         val source = requireNotNull(open)
         var read = 0
         while (read < size) {
             val count = source.read(buffer, offset + read, size - read)
             if (count == C.RESULT_END_OF_INPUT) break
-            read += count
+            read += progress(count)
         }
         at += read
         return if (read == 0) -1 else read
@@ -154,6 +154,9 @@ internal class SourceReader(private val data: DataSource.Factory, private val ur
         open?.let { runCatching { it.close() } }
         open = null
     }
+
+    /** A read that returns nothing without ending would loop forever while the media service waits. */
+    private fun progress(count: Int): Int = if (count > 0) count else throw IOException("no bytes read")
 
     private fun seek(position: Long) {
         close()

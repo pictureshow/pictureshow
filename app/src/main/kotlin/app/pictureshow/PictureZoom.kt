@@ -297,8 +297,9 @@ private fun PictureBandSampler(
                 if (!memory.mayCopy()) continue
                 val frame = when {
                     reader != null && Build.VERSION.SDK_INT >= 27 ->
-                        reader.frame(player.currentPosition, width, height)
-                            ?.takeIf { frameMatchesPicture(it.width, it.height, aspect) }
+                        reader.frame(player.currentPosition, width, height)?.let { decoded ->
+                            if (frameMatchesPicture(decoded.width, decoded.height, aspect)) decoded else null.also { decoded.recycle() }
+                        }
                     screen != null && copyPicture(view, screen) -> screen
                     else -> null
                 }

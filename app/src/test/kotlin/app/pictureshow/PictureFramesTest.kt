@@ -12,6 +12,7 @@ import androidx.media3.datasource.DataSpec
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
@@ -91,6 +92,20 @@ class PictureFramesTest {
             assertEquals(0, reader.read(0, buffer, 0, 0))
             reader.close()
         }
+    }
+
+    @Test
+    fun aSourceThatReadsNothingWithoutEndingFailsInsteadOfHanging() {
+        val stalled = DataSource.Factory {
+            val bytes = ByteArrayDataSource(file)
+            object : DataSource by bytes {
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int = 0
+            }
+        }
+        val reader = SourceReader(stalled, uri)
+        assertFailsWith<java.io.IOException> { reader.read(0, ByteArray(8), 0, 8) }
+        assertFailsWith<java.io.IOException> { reader.read(1_000, ByteArray(8), 0, 8) }
+        reader.close()
     }
 
     private fun counted(known: Boolean = true, onOpen: () -> Unit = {}) = DataSource.Factory {
