@@ -34,6 +34,8 @@ import {
 import { audioTrackIndex } from "../core/src/audio-track-selection";
 import { nextCardOverview, nextTrigger } from "../core/src/parity";
 import { pictureOrientation } from "../core/src/picture-band";
+import { nextCardDue, PlaybackEnd } from "./player-end";
+import { PlayerOrientationLock } from "./player-orientation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { atNaturalEnd, playsNativeHls, trimSubFrameTail } from "./hls-end";
 import { PLAYER_SHORTCUTS, playerShortcut } from "./player-keys";
@@ -493,7 +495,7 @@ export function Player({
         completionSaved = useRef(false),
         completionProjection = useRef<number | undefined>(undefined),
         completionHandedOff = useRef(false),
-        ended = useRef(false),
+        ended = useRef(new PlaybackEnd()).current,
         pausedAtPhysicalEnd = useRef(false),
         completing = useRef(false),
         retries = useRef(0),
@@ -581,8 +583,17 @@ export function Player({
         stopStages = useRef({ reported: false, encodingStopped: false }),
         safeCaptionLine = useRef<number | null>(null),
         completionNext = useRef<Item | null | undefined>(undefined),
-        orientationOwned = useRef(false),
-        viewerTurned = useRef(false),
+        orientationLock = useRef(
+            new PlayerOrientationLock(
+                () =>
+                    screen.orientation as
+                        | (ScreenOrientation & {
+                              lock?: (value: string) => Promise<void>;
+                          })
+                        | undefined,
+                () => !!document.fullscreenElement,
+            ),
+        ).current,
         stopSnapshot = useRef<
             | {
                   decision: Decision;
@@ -1141,6 +1152,14 @@ export function Player({
         viewing.current.position = at;
         setPosition(at);
         pausedAtPhysicalEnd.current = false;
+        // Seeking back from the held final frame: the viewing goes on, so the
+        // next card follows the position again and a completion pending at the
+        // end is dropped.
+        if (ended.leave(at, duration)) {
+            completionDeferred.current = false;
+            completionNext.current = undefined;
+            setNotice("");
+        }
         if (at !== to) setNotice(at === 0 ? "At the beginning" : "At the end");
         setSeekPreview(at);
         clearTimeout(previewTimer.current);
@@ -1316,7 +1335,7 @@ export function Player({
         window.addEventListener("resize", changed);
         return () => {
             window.removeEventListener("resize", changed);
-            if (orientationOwned.current) screen.orientation?.unlock?.();
+            orientationLock.release();
         };
     }, []);
     useEffect(() => {
@@ -1775,6 +1794,7 @@ export function Player({
             return;
         if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
+        const endGeneration = ended.generation;
         tickSleep(true);
         // A held final frame represents the logical endpoint, not its 1ms
         // decoder clamp, including when explicit Play completes the viewing.
@@ -1800,7 +1820,12 @@ export function Player({
                 }
             }
         }
-        if (!alive.current || leaving.current) return;
+        if (
+            !alive.current ||
+            leaving.current ||
+            endGeneration !== ended.generation
+        )
+            return;
         completionNext.current = found;
         if (!backgroundPlayAllowed() || pauseIntent.current) {
             completionDeferred.current = true;
@@ -2918,9 +2943,7 @@ export function Player({
         preferences.postCredits,
     );
     const nextEligible =
-        !!next &&
-        !cancelNext &&
-        (ended.current || (nextAtMs !== null && position * 1000 >= nextAtMs));
+        !!next && !cancelNext && nextCardDue(ended, position * 1000, nextAtMs);
     const willAdvance = automaticNext({
         countdownSeconds,
         syncParticipating: false,
@@ -3152,23 +3175,13 @@ export function Player({
         pictureZoom.zoomed,
     );
     useEffect(() => {
-        if (
-            !orientationLockable ||
-            !fullscreen ||
-            !pictureTurn ||
-            viewerTurned.current
-        )
-            return;
-        const screenOrientation = screen.orientation as ScreenOrientation & {
-            lock?: (value: string) => Promise<void>;
-        };
-        screenOrientation
-            .lock?.(pictureTurn)
-            .then(() => {
-                orientationOwned.current = true;
+        // Leaving fullscreen gives the lock back, and voids one still pending.
+        orientationLock.fullscreenChanged(fullscreen);
+        if (!orientationLockable || !fullscreen || !pictureTurn) return;
+        void orientationLock.follow(pictureTurn).then((locked) => {
+            if (locked && alive.current)
                 setOrientation(pictureTurn === "landscape");
-            })
-            .catch(() => {});
+        });
     }, [orientationLockable, fullscreen, pictureTurn]);
     const audio = menus?.audio.streams ?? [],
         subtitles = menus?.subtitles.streams ?? [];
@@ -3840,9 +3853,8 @@ export function Player({
                                 root.current?.requestFullscreen
                             )
                                 await root.current.requestFullscreen();
-                            await screenOrientation.lock(target);
-                            orientationOwned.current = true;
-                            viewerTurned.current = true;
+                            if (!(await orientationLock.choose(target)))
+                                throw new Error("not fullscreen");
                             setOrientation(target === "landscape");
                         } catch {
                             setNotice(
