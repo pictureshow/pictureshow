@@ -110,7 +110,9 @@ data class MediaStream(
     @SerialName("IsHearingImpaired") val isHearingImpaired: Boolean = false,
     @SerialName("IsTextSubtitleStream") val isTextSubtitleStream: Boolean = false,
     @SerialName("DeliveryMethod") val deliveryMethod: SubtitleDeliveryMethod? = null,
-    @SerialName("DeliveryUrl") val deliveryUrl: String? = null
+    @SerialName("DeliveryUrl") val deliveryUrl: String? = null,
+    /** Degrees the picture is turned for display (a phone video's tag); Width and Height are the stored frame's. */
+    @SerialName("Rotation") val rotation: Int? = null
 ) {
     /** A subtitle DeliveryUrl carries the token as `ApiKey`; it is redacted here. */
     override fun toString(): String = "MediaStream(type=$type, index=$index, codec=$codec, profile=$profile, level=$level, " +

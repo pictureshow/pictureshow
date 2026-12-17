@@ -41,12 +41,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -57,6 +60,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -454,6 +458,43 @@ class TouchPlayerControlsTest {
         compose.runOnIdle { assertEquals(100, host.subtitleDelayMs) }
         compose.onNodeWithText("Reset").performClick()
         compose.runOnIdle { assertEquals(0, host.subtitleDelayMs) }
+    }
+
+    // rc53 phone, landscape: with the last track chosen the sheet opened half-scrolled, Off cut under the title.
+    @Config(qualifiers = "w914dp-h411dp-land-xxhdpi")
+    @Test
+    fun theSubtitlesSheetOpensAtTheTopInLandscapeAndSaysInSync() {
+        launch()
+        compose.runOnIdle {
+            val source = MediaSourceInfo(
+                id = "source",
+                mediaStreams = listOf("en", "fr", "vi").mapIndexed { i, language ->
+                    app.pictureshow.core.playback.MediaStream(
+                        type = app.pictureshow.core.playback.MediaStreamType.Subtitle,
+                        index = 3 + i,
+                        language = language,
+                        codec = "srt"
+                    )
+                }
+            )
+            host.stateSource = androidx.compose.runtime.mutableStateOf(
+                PlaybackState(
+                    preparing = false,
+                    decision = PlayDecision("movie", source, PlayMethod.DirectPlay, "https://example.test/video", emptyMap(), "session"),
+                    subtitleIndex = 5
+                )
+            )
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("touch:open:Subtitles").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:track:-1").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("touch:track:-1")))
+        // Bounds in root are clipped to the list, so a half-hidden Off would still look whole: read the scroll itself.
+        val opened = list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals(0f, opened.value(), "the sheet opens at the top, Off first")
+        list.performScrollToNode(hasTestTag("touch:subtitle-delay"))
+        compose.onNodeWithTag("touch:subtitle-delay").assertTextEquals("Subtitle delay: In sync")
     }
 
     // PLAY-08 (T-10): no subtitles at all reads as such, with no lone Off and no delay controls.
@@ -1143,9 +1184,9 @@ class TouchPlayerControlsTest {
         var smallestWidth by mutableStateOf(smallestWidth)
     }
 
-    @Test fun aPhonePlayerRequestsLandscapeAndLeavesNoLockOnExit() {
+    @Test fun aPhonePlayerHoldsTheWayItIsTurnedAndLeavesNoLockOnExit() {
         val probe = playerWindow(360, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         compose.runOnIdle { probe.showing = false }
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
@@ -1179,12 +1220,12 @@ class TouchPlayerControlsTest {
     /** The next episode's route composes while the last one is still leaving; the phone stayed landscape until a force-stop. */
     @Test fun theNextEpisodeTakingOverLeavesNoLockBehindOnceTheLastPlayerGoes() {
         val players = overlappingPlayers(ActivityInfo.SCREEN_ORIENTATION_SENSOR)
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         show { players.second = true }
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         // The one leaving mustn't rotate the one playing.
         show { players.first = false }
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         show { players.second = false }
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
     }
@@ -1192,7 +1233,7 @@ class TouchPlayerControlsTest {
     /** Android keeps the lock across a process death; the player that comes back must not take it for what was there before. */
     @Test fun aLockLeftOverFromBeforeARestartIsNotGivenBack() {
         val probe = playerWindow(360, ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE)
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         compose.runOnIdle { probe.showing = false }
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
@@ -1233,13 +1274,13 @@ class TouchPlayerControlsTest {
     // A foldable keeps the same player across the fold, so the rule has to follow the window while it plays.
     @Test fun unfoldingMidPlayHandsTheLockBackAndFoldingTakesItUpAgain() {
         val probe = playerWindow(360)
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         compose.runOnIdle { probe.smallestWidth = 673 }
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
         compose.runOnIdle { probe.smallestWidth = 360 }
         compose.waitForIdle()
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         compose.runOnIdle { probe.showing = false }
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)

@@ -32,11 +32,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -52,6 +54,7 @@ import app.pictureshow.core.playback.PlaybackInformation
 import app.pictureshow.core.playback.PlaybackSpeeds
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,7 +191,17 @@ private fun TouchTrackChoices(
     }
     val selectedIndex = if (type == MediaStreamType.Audio) host.state.audioIndex else host.state.subtitleIndex
     val first = menu.choices.indexOfFirst { it.first == selectedIndex }.coerceAtLeast(0)
-    LazyColumn(Modifier.selectableGroup(), state = rememberLazyListState(initialFirstVisibleItemIndex = first)) {
+    // Opens at the top, Off first. Only a list too long for the sheet scrolls, just far enough to show the current track:
+    // starting the list at it left a short list clamped half-way, Off cut under the title (rc53 phone, landscape).
+    val list = rememberLazyListState()
+    LaunchedEffect(list) {
+        val layout = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val shown = layout.visibleItemsInfo.firstOrNull { it.index == first }
+        if (shown == null || shown.offset + shown.size > layout.viewportEndOffset) {
+            list.scrollToItem(first, -(layout.viewportEndOffset - layout.viewportStartOffset) / 3)
+        }
+    }
+    LazyColumn(Modifier.selectableGroup(), state = list) {
         itemsIndexed(menu.choices, key = { _, choice -> choice.first }) { _, choice ->
             TouchChoiceRow(choice.second, choice.first == selectedIndex, "touch:track:${choice.first}") {
                 if (choice.first in menu.needsConnection && reconnect != null) {
@@ -205,7 +218,7 @@ private fun TouchTrackChoices(
                 // Set apart from the list, so it doesn't read as more rows; the buttons' words start on the margin.
                 HorizontalDivider(Modifier.padding(vertical = 16.dp))
                 if (burnedIn) Text("These subtitles are burned into the video. Timing and appearance cannot be changed during playback.")
-                Text("Subtitle delay: ${host.subtitleDelayMs} ms")
+                Text("Subtitle delay: ${subtitleDelayValue(host.subtitleDelayMs)}", Modifier.testTag("touch:subtitle-delay"))
                 Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(-100 to "Earlier", 0 to "Reset", 100 to "Later").forEach { (delta, label) ->
                         TextButton(enabled = !burnedIn, modifier = Modifier.heightIn(min = 48.dp), onClick = {

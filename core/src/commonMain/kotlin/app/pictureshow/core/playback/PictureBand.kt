@@ -311,3 +311,30 @@ fun pictureZoomFrame(
     val focus = 0.5f + (((band?.let { (it.top + it.bottom) / 2f }) ?: 0.5f) - 0.5f) * p
     return floatArrayOf((containerWidth - width) / 2f, containerHeight / 2f - focus * height, width, height)
 }
+
+/**
+ * The shape a frame shows at, width over height: [width] x [height] stored pixels of [pixelRatio] (width / height of
+ * one pixel), turned by [rotationDegrees] for display. A quarter turn either way (90, 270, -90) swaps the sides, so a
+ * phone's upright clip stored as 1920x1080 with a 90 tag is tall. Null when the size isn't known.
+ */
+fun frameDisplayAspect(width: Int?, height: Int?, pixelRatio: Float = 1f, rotationDegrees: Int? = 0): Float? {
+    if (width == null || height == null || width <= 0 || height <= 0) return null
+    val ratio = if (pixelRatio.isFinite() && pixelRatio > 0f) pixelRatio else 1f
+    val stored = width * ratio / height
+    val turned = ((rotationDegrees ?: 0) % 360 + 360) % 360
+    return if (turned == 90 || turned == 270) 1f / stored else stored
+}
+
+/** Which way a phone holds the player for a picture (TOUCH-10). */
+enum class PictureOrientation { Portrait, Landscape }
+
+/**
+ * TOUCH-10 with PLAY-63: the shape the viewer sees decides. A frame of [frameAspect] (displayed width / height)
+ * narrower than square plays upright; one zoomed to its wide [band] plays as the band does. Whole frame on a zoomed
+ * clip ([zoomed] false) is the tall frame again. Null while the shape isn't known.
+ */
+fun pictureOrientation(frameAspect: Float?, band: PictureBand?, zoomed: Boolean): PictureOrientation? {
+    if (frameAspect == null || !frameAspect.isFinite() || frameAspect <= 0f) return null
+    val shown = if (zoomed && band != null && band.height > 0f) band.aspect(frameAspect) else frameAspect
+    return if (shown < 1f) PictureOrientation.Portrait else PictureOrientation.Landscape
+}
