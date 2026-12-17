@@ -2514,6 +2514,78 @@
     1080.0
    ],
    "source": "without a band the frame stays fitted whatever the progress"
+  },
+  {
+   "id": "picture-band.orientation-upright-video",
+   "operation": "orientation",
+   "input": {
+    "frameAspect": 0.5625,
+    "band": null,
+    "zoomed": false
+   },
+   "expected": "portrait",
+   "source": "TOUCH-10: a 9:16 video plays upright on a phone (play-through rc53 played a TikTok sideways as a narrow strip)"
+  },
+  {
+   "id": "picture-band.orientation-wide-video",
+   "operation": "orientation",
+   "input": {
+    "frameAspect": 1.7778,
+    "band": null,
+    "zoomed": false
+   },
+   "expected": "landscape",
+   "source": "a 16:9 video plays in landscape"
+  },
+  {
+   "id": "picture-band.orientation-square-video",
+   "operation": "orientation",
+   "input": {
+    "frameAspect": 1.0,
+    "band": null,
+    "zoomed": false
+   },
+   "expected": "landscape",
+   "source": "a square frame is not tall, so landscape as before"
+  },
+  {
+   "id": "picture-band.orientation-zoomed-to-wide-band",
+   "operation": "orientation",
+   "input": {
+    "frameAspect": 0.5625,
+    "band": {
+     "top": 0.341796875,
+     "bottom": 0.658203125
+    },
+    "zoomed": true
+   },
+   "expected": "landscape",
+   "source": "PLAY-63 zoomed a 16:9 picture out of a 9:16 frame: the viewer sees a wide picture, so landscape"
+  },
+  {
+   "id": "picture-band.orientation-whole-frame-chosen",
+   "operation": "orientation",
+   "input": {
+    "frameAspect": 0.5625,
+    "band": {
+     "top": 0.341796875,
+     "bottom": 0.658203125
+    },
+    "zoomed": false
+   },
+   "expected": "portrait",
+   "source": "the band is known but the viewer chose Whole frame (or the watch hasn't zoomed yet): the tall frame decides"
+  },
+  {
+   "id": "picture-band.orientation-unknown-shape",
+   "operation": "orientation",
+   "input": {
+    "frameAspect": null,
+    "band": null,
+    "zoomed": false
+   },
+   "expected": null,
+   "source": "no size yet: no opinion, the platform keeps its default"
   }
  ]
 }

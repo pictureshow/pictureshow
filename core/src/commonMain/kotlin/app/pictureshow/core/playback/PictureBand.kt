@@ -311,3 +311,17 @@ fun pictureZoomFrame(
     val focus = 0.5f + (((band?.let { (it.top + it.bottom) / 2f }) ?: 0.5f) - 0.5f) * p
     return floatArrayOf((containerWidth - width) / 2f, containerHeight / 2f - focus * height, width, height)
 }
+
+/** Which way a phone holds the player for a picture (TOUCH-10). */
+enum class PictureOrientation { Portrait, Landscape }
+
+/**
+ * TOUCH-10 with PLAY-63: the shape the viewer sees decides. A frame of [frameAspect] (displayed width / height)
+ * narrower than square plays upright; one zoomed to its wide [band] plays as the band does. Whole frame on a zoomed
+ * clip ([zoomed] false) is the tall frame again. Null while the shape isn't known.
+ */
+fun pictureOrientation(frameAspect: Float?, band: PictureBand?, zoomed: Boolean): PictureOrientation? {
+    if (frameAspect == null || !frameAspect.isFinite() || frameAspect <= 0f) return null
+    val shown = if (zoomed && band != null && band.height > 0f) band.aspect(frameAspect) else frameAspect
+    return if (shown < 1f) PictureOrientation.Portrait else PictureOrientation.Landscape
+}

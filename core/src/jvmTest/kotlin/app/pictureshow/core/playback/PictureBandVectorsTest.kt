@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -59,6 +60,13 @@ class PictureBandVectorsTest {
                     if (wanted.indices.any { abs(wanted[it] - actual[it]) > 0.1f }) {
                         failures += "$id: expected $wanted, got ${actual.toList()}"
                     }
+                }
+                "orientation" -> {
+                    val aspect = input.getValue("frameAspect").let { if (it == JsonNull) null else it.jsonPrimitive.float }
+                    val band = input.getValue("band").let { if (it == JsonNull) null else band(it.jsonObject) }
+                    val actual = pictureOrientation(aspect, band, input.getValue("zoomed").jsonPrimitive.boolean)
+                    val wanted = if (expected == JsonNull) null else expected.jsonPrimitive.content
+                    if (wanted != actual?.name?.lowercase()) failures += "$id: expected $wanted, got $actual"
                 }
                 else -> failures += "$id: unknown operation"
             }
