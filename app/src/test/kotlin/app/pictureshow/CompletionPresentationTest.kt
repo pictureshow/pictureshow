@@ -74,9 +74,9 @@ class CompletionPresentationTest {
         }
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.onNodeWithTag("detail:play").performKeyInput { pressKey(Key.DirectionRight) }
-        // CAT-05/08: after a playback return the reserved Play from start stays beside Play for the life of the page,
-        // then Favorite; Mark watched sits after it.
-        compose.onNodeWithTag("detail:from-start").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        // CAT-05/08 (play-through 2026-12-17, tv43): a return with no resume point offers no Play from start, which
+        // would do what Play does; Favorite sits beside Play and Mark watched after it.
+        compose.onNodeWithTag("detail:from-start").assertDoesNotExist()
         compose.onNodeWithTag("detail:favorite").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithTag("detail:played").assertIsFocused()
         compose.onNodeWithText("Mark unwatched").assertIsDisplayed()

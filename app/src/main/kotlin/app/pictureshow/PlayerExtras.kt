@@ -483,17 +483,20 @@ internal fun NextEpisodeControl(
                     if (!compact) runCatching { playNowFocus.requestFocus() }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Only the focused choice is white, as in the rest of the TV player: a white Play now beside a
+                    // focused (white) Cancel left focus unreadable (play-through 2026-12-17, tv64-65).
                     Button(
                         scale = ButtonDefaults.scale(focusedScale = 1.06f),
                         colors = ButtonDefaults.colors(
-                            containerColor = Color.White,
-                            contentColor = CatalogBackground,
+                            containerColor = Color.White.copy(alpha = 0.22f),
+                            contentColor = Color(0xFFE6E9F0),
                             focusedContainerColor = Color.White,
                             focusedContentColor = CatalogBackground,
                             pressedContainerColor = Color(0xFFE8EBF3),
                             pressedContentColor = CatalogBackground
                         ),
                         border = ButtonDefaults.border(
+                            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))),
                             focusedBorder = Border(BorderStroke(3.dp, SelectedSeasonOutline), inset = (-3).dp)
                         ),
                         onClick = {

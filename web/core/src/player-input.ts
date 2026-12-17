@@ -15,15 +15,9 @@ export function heldSeekStep(heldMs: number, durationMs: number) {
 export function allowRepeat(repeats: number, last: number | null, now: number) {
     return repeats <= 0 || last === null || now < last || now - last >= 100;
 }
-export function playerBack(
-    controls: boolean,
-    hiddenAt: number | null,
-    now: number,
-) {
-    if (controls) return "HideControls";
-    return hiddenAt !== null && now >= hiddenAt && now - hiddenAt <= 3000
-        ? "ShowControls"
-        : "Exit";
+/** PLAY-05: Back with the controls up hides them; with them down it leaves. */
+export function playerBack(controls: boolean) {
+    return controls ? "HideControls" : "Exit";
 }
 export class BackPressGate {
     private path: "Key" | "System" | null = null;

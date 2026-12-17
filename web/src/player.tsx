@@ -1034,7 +1034,6 @@ export function Player({
                 setNotice((value) => (value === CONTROLS_HIDDEN ? "" : value));
         }, ms);
     }
-    const autoHiddenAt = useRef<number | null>(null);
     const backGate = useRef(new BackPressGate());
     const heldSeek = useRef<{
         key: string;
@@ -1054,7 +1053,6 @@ export function Player({
     }
     function hide() {
         controlsHiddenAt.current = performance.now();
-        autoHiddenAt.current = null;
         pendingPanel.current = undefined;
         setPanel(undefined);
         setControls(false);
@@ -1076,17 +1074,9 @@ export function Player({
             closePanel();
             return;
         }
-        const action = playerBack(
-            controls,
-            autoHiddenAt.current,
-            performance.now(),
-        );
+        const action = playerBack(controls);
         if (!error && action === "HideControls") {
             hide();
-            return;
-        }
-        if (!error && action === "ShowControls") {
-            reveal();
             return;
         }
         void leave(!!error);
@@ -1382,8 +1372,7 @@ export function Player({
             ) {
                 const active = document.activeElement;
                 if (active === video.current || active === document.body) {
-                    autoHiddenAt.current = controlsHiddenAt.current =
-                        performance.now();
+                    controlsHiddenAt.current = performance.now();
                     setControls(false);
                     video.current?.focus();
                     // A pointer brings them back by moving; a keyboard viewer

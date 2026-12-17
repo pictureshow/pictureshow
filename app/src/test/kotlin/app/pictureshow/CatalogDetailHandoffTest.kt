@@ -30,6 +30,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -84,7 +85,7 @@ class CatalogDetailHandoffTest {
 
     @Test fun pendingRightMovesFromTheFreshPrimaryInsteadOfBeingLost() {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-        val item = MediaItem("film", "Invented film", "Movie")
+        val item = resumableFilm
         val state = mutableStateOf(CatalogDetailState(account, item, loading = true, playbackPending = true))
         val handoff = PlaybackExitHandoff({ 0L }, {})
         handoff.begin("entry")
@@ -269,7 +270,7 @@ class CatalogDetailHandoffTest {
         }
         try {
             val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-            val item = MediaItem("film", "Invented film", "Movie")
+            val item = resumableFilm
             val owner = object : LifecycleOwner {
                 val registry = LifecycleRegistry(this)
                 override val lifecycle: Lifecycle = registry
@@ -840,7 +841,8 @@ class CatalogDetailHandoffTest {
     private fun assertStableStatus(type: String, fontScale: Float = 1f) {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
         val origin = MediaItem("item", "Invented item", type, childCount = 1)
-        val episode = MediaItem("episode", "Invented episode", "Episode")
+        // Play from start shows only beside a real resume point, so the episode a container plays has one.
+        val episode = MediaItem("episode", "Invented episode", "Episode", runTimeTicks = 72_000_000_000, userData = resumePoint)
         val state = mutableStateOf(CatalogDetailState(account, null, loading = true, playbackPending = true))
         compose.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current
@@ -1010,7 +1012,7 @@ class CatalogDetailHandoffTest {
 
     @Test fun pendingMediaThenRightThenSelectKeepsItsOriginalCommandOrder() {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-        val item = MediaItem("film", "Invented film", "Movie")
+        val item = resumableFilm
         val state = mutableStateOf(CatalogDetailState(account, item, loading = true, playbackPending = true))
         val handoff = PlaybackExitHandoff({ 0L }, {})
         handoff.begin("entry")
@@ -1063,7 +1065,7 @@ class CatalogDetailHandoffTest {
 
     @Test fun pendingPlayFromStartUsesFreshDataButNeverItsSavedResumePosition() {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-        val item = MediaItem("film", "Invented film", "Movie")
+        val item = resumableFilm
         val fresh = item.copy(userData = app.pictureshow.core.ItemUserData(playbackPositionTicks = 123_000_000))
         val state = mutableStateOf(CatalogDetailState(account, item, loading = true, playbackPending = true))
         val handoff = PlaybackExitHandoff({ 0L }, {})
@@ -1086,7 +1088,7 @@ class CatalogDetailHandoffTest {
 
     @Test fun anExpiredPendingSelectKeepsItsFocusAndActionBoundsWithHonestLabels() {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-        val item = MediaItem("film", "Invented film", "Movie")
+        val item = resumableFilm
         var time = 0L
         val handoff = PlaybackExitHandoff({ time }, {})
         handoff.begin("entry")
@@ -1168,3 +1170,8 @@ class CatalogDetailHandoffTest {
         compose.runOnIdle { assertEquals(0, plays) }
     }
 }
+
+/** Play from start is offered only beside a real resume point, so pending-return tests that use it start from one. */
+private val resumePoint = ItemUserData(playbackPositionTicks = 9_000_000_000)
+
+private val resumableFilm = MediaItem("film", "Invented film", "Movie", runTimeTicks = 72_000_000_000, userData = resumePoint)

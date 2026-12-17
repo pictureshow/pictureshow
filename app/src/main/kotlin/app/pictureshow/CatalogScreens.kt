@@ -3415,6 +3415,7 @@ fun CatalogDetail(
                                         onWrapped = { if (it) actionsWrapped = true },
                                         playsAgain = playsAgain,
                                         displayPlayItem = displayPlayItem,
+                                        stopUnknown = playbackLayout && state.item == null,
                                         onSubtitles = onSubtitleDownload
                                             ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
@@ -4087,6 +4088,11 @@ private fun DetailActions(
      * reported), while the authoritative [playItem] is still being read. Presses still queue behind the read.
      */
     displayPlayItem: MediaItem? = playItem,
+    /**
+     * A playback return on a page that has not read its item yet, so it can't know whether the stop left a resume
+     * point: Play from start keeps its slot until the read lands. A page that knows the stop shows only a real one.
+     */
+    stopUnknown: Boolean = false,
     onFocus: () -> Unit
 ) {
     val bringIntoView = remember { BringIntoViewRequester() }
@@ -4321,7 +4327,8 @@ private fun DetailActions(
                 }
         }
         if (compact) {
-            val showsFromStart = offersFromStart && (stableLayout || position > 0)
+            // Only a real resume point: on a return, [position] is the stop the server will keep (play-through tv43).
+            val showsFromStart = offersFromStart && (position > 0 || stopUnknown)
             recordingDetailActionOrder(showsFromStart, onDownload != null && pending == null).forEach { target ->
                 key(target) {
                     when (target) {
@@ -4405,7 +4412,8 @@ private fun DetailActions(
                 isMissing = item.isMissing,
                 hasProgress = position > 0,
                 playsAgain = playsAgain,
-                playbackReturn = stableLayout,
+                // Reserve the slot only while the stop is unknown; a known one shows what the server will do (tv43).
+                playbackReturn = stopUnknown,
                 canDownload = onDownload != null,
                 canFindSubtitles = onSubtitles != null,
                 hasTrailer = onTrailer != null,
@@ -4443,7 +4451,8 @@ private fun DetailActions(
                                             }
                                         ),
                                     labelModifier = Modifier.testTag("detail:play$suffix-label").then(labelSemantics("primary")),
-                                    stableWidth = if (stableLayout) {
+                                    // A Resume label's width holds while the fresh read lands; a plain Play stays its own size.
+                                    stableWidth = if (stableLayout && showsFromStart) {
                                         if (widePrimary) DETAIL_PRIMARY_WIDE_STABLE_WIDTH else DETAIL_PRIMARY_STABLE_WIDTH
                                     } else {
                                         null

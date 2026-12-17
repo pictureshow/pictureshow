@@ -169,7 +169,8 @@ class PlayerBackFeedbackTest {
         }
     }
 
-    @Test fun backWithinAutoHideGraceReshowsControlsInsteadOfExiting() {
+    /** PLAY-05 (play-through 2026-12-17): one rule, as the official TV client. Hidden controls: Back leaves, at once. */
+    @Test fun backRightAfterAutoHideLeavesLikeAnyBackWithControlsHidden() {
         launch(false)
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
         compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
@@ -179,31 +180,14 @@ class PlayerBackFeedbackTest {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
-        // BACK within 3 s of auto-hide re-shows controls instead of exiting.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1_500))
-        compose.mainClock.autoAdvance = true
-        compose.onRoot().performKeyInput { pressKey(Key.Back) }
-        compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(0, exits) }
-    }
-
-    @Test fun backAfterAutoHideGraceExpiresExitsPlayback() {
-        launch(false)
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
-        compose.mainClock.autoAdvance = false
-        compose.mainClock.advanceTimeBy(11_000)
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
-        // Wait past the 3 s auto-hide grace window.
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3_500))
         compose.mainClock.autoAdvance = true
         compose.onRoot().performKeyInput { pressKey(Key.Back) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             exits == 1
         }
+        compose.onNodeWithText("Audio & subtitles").assertDoesNotExist()
     }
 
     @Test fun pairedKeyAndSystemBackHidesControlsOnceWithoutExitingPlayback() {

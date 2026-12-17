@@ -95,9 +95,7 @@ class ApplicationParityVectorsTest {
                     )
                     "tv-player-back" -> JsonPrimitive(
                         app.pictureshow.core.playback.tvPlayerBackAction(
-                            input.getValue("controlsVisible").jsonPrimitive.boolean,
-                            input["autoHiddenAtMs"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.longOrNull,
-                            input.getValue("nowMs").jsonPrimitive.long
+                            input.getValue("controlsVisible").jsonPrimitive.boolean
                         ).name
                     )
                     "tv-player-back-gate" -> {

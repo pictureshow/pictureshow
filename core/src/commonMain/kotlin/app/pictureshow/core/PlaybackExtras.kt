@@ -85,6 +85,15 @@ fun nextEpisodeTriggerMs(durationMs: Long, segments: List<MediaSegment>, earlyNe
 }
 
 /**
+ * PLAY-18: whether moving on to the next item completes the one being left. Only a move from the next card's window
+ * ([triggerMs], the same moment the card appears) or after the physical end ([ended]) does; a Next pressed earlier is
+ * an ordinary stop at the real position, and the server's own resume rules decide whether that counts as played (as the
+ * official Jellyfin clients do). A null trigger (no known runtime) completes only at the end.
+ */
+fun nextAdvanceCompletes(positionMs: Long, triggerMs: Long?, ended: Boolean): Boolean =
+    ended || (triggerMs != null && positionMs >= triggerMs)
+
+/**
  * The number a next card shows, or null when its countdown is not running (TOUCH-13). A credits count is wall-clock
  * seconds until the physical end comes first; with no credits the card waits for the end. Either way the number is
  * real time at the current speed.

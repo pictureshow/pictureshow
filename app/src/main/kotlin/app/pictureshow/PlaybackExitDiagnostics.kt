@@ -15,12 +15,18 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
+import app.pictureshow.core.MediaItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
-/** Call at the navigation host, so removing the player cannot cancel its bounded exit observation. */
+/**
+ * Call at the navigation host, so removing the player cannot cancel its bounded exit observation. The exit takes the
+ * item the player shows when it leaves: after Next, Back returns to that episode's page in place of the one it was
+ * opened from ([playbackExitReplacesDetail]).
+ */
 @Composable
-internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitHandoff? = null): () -> Unit {
+internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitHandoff? = null): (MediaItem?) -> Unit {
     val scope = rememberCoroutineScope()
     val host = LocalView.current
     DisposableEffect(nav, handoff) {
@@ -30,9 +36,18 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
         nav.addOnDestinationChangedListener(listener)
         onDispose { nav.removeOnDestinationChangedListener(listener) }
     }
-    return remember<() -> Unit>(nav, scope, host, handoff) {
-        {
-            nav.popBackStack()
+    return remember<(MediaItem?) -> Unit>(nav, scope, host, handoff) {
+        { current ->
+            val below = nav.previousBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "item" }
+            val started = nav.currentBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "player" }
+                ?.arguments?.getString("item")?.let { runCatching { Json.decodeFromString<MediaItem>(it) }.getOrNull() }
+            val shown = below?.arguments?.getString("item")?.let { runCatching { Json.decodeFromString<MediaItem>(it) }.getOrNull() }
+            if (below != null && current != null && playbackExitReplacesDetail(started?.id, shown?.id, current)) {
+                // One transaction: the player and the left episode's page go, the playing episode's page opens.
+                nav.navigate(itemRoute(current)) { popUpTo(below.destination.id) { inclusive = true } }
+            } else {
+                nav.popBackStack()
+            }
             nav.currentBackStackEntry?.takeIf { it.destination.route?.substringBefore('?') == "item" }?.let {
                 handoff?.begin(it.id)
             }
@@ -40,6 +55,14 @@ internal fun rememberPlaybackExit(nav: NavHostController, handoff: PlaybackExitH
         }
     }
 }
+
+/**
+ * The page under the player was the started episode's own, and the player moved on (Next, the card or autoplay) to
+ * another item: Back lands on the page of what was playing, not on the one left behind (play-through 2026-12-17,
+ * tv23). A page of something else (the series, a season, a collection) stays, and updates itself.
+ */
+internal fun playbackExitReplacesDetail(startedId: String?, detailId: String?, current: MediaItem): Boolean =
+    startedId != null && detailId == startedId && current.id != startedId && current.type in setOf("Episode", "Movie", "Video")
 
 /** Read Compose input focus without depending on an accessibility service having queried its nodes. */
 internal fun playbackContentFocused(host: View): Boolean? = runCatching {

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -39,6 +40,9 @@ class DetailRecoveryAccessibilityTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val account = Account(Server("s", "Demo", "https://example.test", "12"), User("u", "Viewer"), "fake")
     private val film = MediaItem("film", "Invented film", "Movie")
+
+    /** Play from start is offered only beside a real resume point, so tests that hold it return to one. */
+    private val resumedFilm = film.copy(runTimeTicks = 72_000_000_000, userData = ItemUserData(playbackPositionTicks = 9_000_000_000))
     private val failure = "The server took too long to respond. Try again."
 
     @Test fun firstErrorPublishesRetryAndReasonInOneFocusedNode() {
@@ -89,7 +93,7 @@ class DetailRecoveryAccessibilityTest {
     }
 
     @Test fun heldFreshActionIsSemanticallyDisabledButKeepsInputFocusAndThenSpeaksReady() {
-        val state = mutableStateOf(CatalogDetailState(account, film, loading = true, playbackPending = true))
+        val state = mutableStateOf(CatalogDetailState(account, resumedFilm, loading = true, playbackPending = true))
         var expired = false
         compose.setContent {
             PictureshowTheme {
@@ -97,7 +101,7 @@ class DetailRecoveryAccessibilityTest {
                     state.value, {}, {}, {}, {}, {
                         state.value = state.value.copy(loading = true, error = null, readFailed = false)
                     },
-                    origin = film, onPendingAction = { false }, onPendingQueueExpired = { expired }
+                    origin = resumedFilm, onPendingAction = { false }, onPendingQueueExpired = { expired }
                 )
             }
         }
@@ -122,20 +126,21 @@ class DetailRecoveryAccessibilityTest {
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         }
         compose.runOnIdle { state.value = state.value.copy(playbackPending = false, playbackReportFinished = true) }
+        // Ready speaks the resume point's time left and nothing about the hold.
         compose.onNodeWithTag("detail:play").assertIsFocused()
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1h 45m left"))
         assertEquals(heldNode, compose.onNodeWithTag("detail:play").fetchSemanticsNode().id)
     }
 
     @Test fun heldFreshPublicationKeepsEveryActionSlotInEveryComposition() {
-        val state = mutableStateOf(CatalogDetailState(account, film, loading = true, playbackPending = true))
+        val state = mutableStateOf(CatalogDetailState(account, resumedFilm, loading = true, playbackPending = true))
         var expired = false
         compose.setContent {
             PictureshowTheme {
                 CatalogDetail(
                     state.value, {}, {}, {}, {}, {
                         state.value = state.value.copy(loading = true, error = null, readFailed = false)
-                    }, origin = film, onPendingAction = { false }, onPendingQueueExpired = { expired }
+                    }, origin = resumedFilm, onPendingAction = { false }, onPendingQueueExpired = { expired }
                 )
             }
         }

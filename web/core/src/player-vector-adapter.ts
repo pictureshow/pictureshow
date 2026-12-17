@@ -16,6 +16,7 @@ import {
     emptyTrackMessage,
 } from "../../src/player-track-labels";
 import { languageOption } from "./track-language";
+import { nextAdvanceCompletes } from "./parity";
 import { carryTracks, carrySources } from "./track-carry";
 import { automaticNext, countdownFraction, SleepTimer } from "./continuation";
 import {
@@ -213,6 +214,8 @@ export function playerVector(suite: string, operation: string, i: any) {
                     };
                 });
             }
+            if (operation === "next-advance")
+                return nextAdvanceCompletes(i.positionMs, i.triggerMs, i.ended);
             if (operation === "dialogue-boost-availability")
                 return i.cases.map((c: any) =>
                     boostAvailability(c.encodedAudio, c.engineSupports),
@@ -259,11 +262,7 @@ export function playerVector(suite: string, operation: string, i: any) {
                         i.eventTimeMs,
                     );
                 case "tv-player-back":
-                    return playerBack(
-                        i.controlsVisible,
-                        i.autoHiddenAtMs,
-                        i.nowMs,
-                    );
+                    return playerBack(i.controlsVisible);
                 case "tv-player-back-gate": {
                     const gate = new BackPressGate();
                     return i.events.map(

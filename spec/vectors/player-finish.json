@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "suite": "player-finish",
-  "description": "PLAY-34 sleep timer (fire, hold the next episode, wake) and PLAY-35 dialogue boost availability and compressor curve. Times are a monotonic clock in milliseconds.",
+  "description": "PLAY-34 sleep timer (fire, hold the next episode, wake) and PLAY-35 dialogue boost availability and compressor curve; PLAY-18 next-advance (whether moving on completes the item being left). Times are a monotonic clock in milliseconds.",
   "cases": [
     {
       "id": "player-finish.sleep-30-counts-across-autoplayed-episodes",
@@ -94,6 +94,46 @@
         "Night": { "gainDb": [0.0, -3.04, -6.0, -9.0, -18.0, -25.5], "makeupDb": 12.0 },
         "ceilingDbtp": -1.5
       }
+    },
+    {
+      "id": "player-finish.next-advance-mid-episode-keeps-resume",
+      "operation": "next-advance",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt",
+      "note": "Next pressed at 8:14 of a 21:32 episode whose card opens at 21:22: an ordinary stop at the real position, not Played (play-through 2026-12-17).",
+      "input": { "positionMs": 494000, "triggerMs": 1282000, "ended": false },
+      "expected": false
+    },
+    {
+      "id": "player-finish.next-advance-at-card-window-completes",
+      "operation": "next-advance",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt",
+      "note": "Next (the card's Play now or the transport) once the card's window has opened.",
+      "input": { "positionMs": 1282000, "triggerMs": 1282000, "ended": false },
+      "expected": true
+    },
+    {
+      "id": "player-finish.next-advance-inside-credits-completes",
+      "operation": "next-advance",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt",
+      "note": "Inside the credits, past the card's trigger.",
+      "input": { "positionMs": 1300000, "triggerMs": 1282000, "ended": false },
+      "expected": true
+    },
+    {
+      "id": "player-finish.next-advance-physical-end-completes",
+      "operation": "next-advance",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt",
+      "note": "After the physical end, whatever the clock says.",
+      "input": { "positionMs": 0, "triggerMs": 1282000, "ended": true },
+      "expected": true
+    },
+    {
+      "id": "player-finish.next-advance-no-runtime-keeps-resume",
+      "operation": "next-advance",
+      "source": "core/src/commonMain/kotlin/app/pictureshow/core/PlaybackExtras.kt",
+      "note": "No runtime, so no card window: only the end completes.",
+      "input": { "positionMs": 60000, "triggerMs": null, "ended": false },
+      "expected": false
     }
   ]
 }

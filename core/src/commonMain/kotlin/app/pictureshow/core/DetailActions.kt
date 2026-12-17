@@ -22,8 +22,9 @@ data class DetailActionSlot(val target: String, val presentation: DetailActionPr
  * CAT-05/06: which actions a TV detail, series or season page shows, in traversal order, and how each renders.
  *
  * One prominent Play/Resume pill leads; Play from start sits right beside it only when the resolved playable title has
- * saved progress (or during a playback-return handoff so pending->fresh never shifts nodes), never for missing episodes
- * (CAT-21) or after a natural-end finish (PLAY-17). The remaining actions form a compact row of round icon buttons with
+ * saved progress (or during a playback-return handoff whose stop the page can't know yet, so pending->fresh never shifts
+ * nodes), never for missing episodes (CAT-21) or after a natural-end finish (PLAY-17). A return that knows the stop the
+ * server will keep passes it as [hasProgress] and [playbackReturn] false: Play from start only beside a real resume. The remaining actions form a compact row of round icon buttons with
  * captions in a fixed order: Favorite, optional Download, optional Find subtitles (playable leaf items only), optional
  * Trailer (Movie and Series only), optional Shuffle (Series only: a random episode), and Mark watched last — never
  * beside Play.

@@ -27,7 +27,7 @@ import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-/** Executes spec/vectors/player-finish.json: PLAY-34 sleep timer and PLAY-35 dialogue boost rules. */
+/** Executes spec/vectors/player-finish.json: PLAY-34 sleep timer, PLAY-35 dialogue boost and PLAY-18 next-advance rules. */
 class PlayerFinishVectorsTest {
     @Test fun vectors() {
         val source = requireNotNull(javaClass.classLoader.getResourceAsStream("parity-vectors/player-finish.json"))
@@ -92,6 +92,14 @@ class PlayerFinishVectorsTest {
                         put("ceilingDbtp", DialogueBoostTuning.CEILING_DBTP)
                     }
                 }
+
+                "next-advance" -> JsonPrimitive(
+                    nextAdvanceCompletes(
+                        input.getValue("positionMs").jsonPrimitive.long,
+                        (input.getValue("triggerMs") as? JsonPrimitive)?.takeUnless { it is JsonNull }?.long,
+                        input.getValue("ended").jsonPrimitive.boolean
+                    )
+                )
 
                 else -> error("Unknown player-finish operation $operation in $id")
             }

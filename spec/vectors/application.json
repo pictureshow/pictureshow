@@ -10925,59 +10925,16 @@
       "id": "tv-player-back-hides-visible-controls",
       "operation": "tv-player-back",
       "input": {
-        "controlsVisible": true,
-        "autoHiddenAtMs": null,
-        "nowMs": 10000
+        "controlsVisible": true
       },
       "expected": "HideControls"
     },
     {
-      "id": "tv-player-back-exits-after-deliberate-hide",
+      "id": "tv-player-back-exits-with-controls-hidden",
       "operation": "tv-player-back",
+      "note": "However the controls went (Back, auto-hide a moment ago, never shown): one rule, as the official Android TV client (play-through 2026-12-17).",
       "input": {
-        "controlsVisible": false,
-        "autoHiddenAtMs": null,
-        "nowMs": 10000
-      },
-      "expected": "Exit"
-    },
-    {
-      "id": "tv-player-back-reshows-within-auto-hide-grace",
-      "operation": "tv-player-back",
-      "input": {
-        "controlsVisible": false,
-        "autoHiddenAtMs": 10000,
-        "nowMs": 12500
-      },
-      "expected": "ShowControls"
-    },
-    {
-      "id": "tv-player-back-reshows-at-grace-boundary",
-      "operation": "tv-player-back",
-      "input": {
-        "controlsVisible": false,
-        "autoHiddenAtMs": 10000,
-        "nowMs": 13000
-      },
-      "expected": "ShowControls"
-    },
-    {
-      "id": "tv-player-back-exits-after-grace-expires",
-      "operation": "tv-player-back",
-      "input": {
-        "controlsVisible": false,
-        "autoHiddenAtMs": 10000,
-        "nowMs": 13001
-      },
-      "expected": "Exit"
-    },
-    {
-      "id": "tv-player-back-clock-backwards-exits",
-      "operation": "tv-player-back",
-      "input": {
-        "controlsVisible": false,
-        "autoHiddenAtMs": 10000,
-        "nowMs": 9999
+        "controlsVisible": false
       },
       "expected": "Exit"
     },

@@ -556,6 +556,7 @@ internal fun TouchPictureshow(
                     PlayerRestoration(item, onRestore = {
                         if (nav.currentBackStackEntry?.id == entry.id) recoverPlaybackEntry(nav, it)
                     }) { onCurrentItem ->
+                        var playing by remember(entry) { mutableStateOf(item) }
                         CompositionLocalProvider(
                             LocalTouchPlayerCast provides TouchPlayerCast(cast, remote),
                             LocalSyncOpen provides entry.savedStateHandle.syncOpen(),
@@ -566,8 +567,11 @@ internal fun TouchPictureshow(
                                 item,
                                 entry.arguments?.getLong("start") ?: 0,
                                 catalog,
-                                onCurrentItem,
-                                onExit = exitPlayback
+                                {
+                                    playing = it
+                                    onCurrentItem(it)
+                                },
+                                onExit = { exitPlayback(playing) }
                             )
                         }
                     }
