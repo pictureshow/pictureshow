@@ -353,11 +353,8 @@ internal fun NextEpisodeControl(
             val metaLine = listOfNotNull(runtimeText, endsAtText).joinToString(" · ")
             val synopsis = app.pictureshow.core.nextCardOverview(next.overview)
             val nextCode = app.pictureshow.core.episodeCode(next)
-            val episodeHeading = if (next.indexNumber != null && nextCode != null) {
-                "$nextCode · ${next.name}"
-            } else {
-                next.name
-            }
+            val nextTitle = app.pictureshow.core.episodeTitle(next)
+            val episodeHeading = if (next.indexNumber != null && nextCode != null) "$nextCode · $nextTitle" else nextTitle
             val cardWidth = if (compact) 520.dp else 568.dp
             val thumbWidth = if (compact) 184.dp else 224.dp
             val thumbHeight = if (compact) 104.dp else 126.dp

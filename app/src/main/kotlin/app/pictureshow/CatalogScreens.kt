@@ -565,18 +565,31 @@ fun CatalogHome(
             }
         }
     }
-    // Back below the first shelf returns to the top of home, where it opened; Back at the top leaves the app.
+    // Back below the first shelf returns to the top of home, where it opened. Along the first shelf it returns to that
+    // shelf's first card: twenty cards into Continue watching, one press used to close the app. Back there leaves it.
     val belowTop =
         rows.isNotEmpty() &&
             selectedRow.isNotEmpty() &&
             selectedRow !in listOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", rows.first().key)
+    val alongTop = rows.isNotEmpty() && selectedRow == rows.first().key && (rowPositions[selectedRow] ?: 0) > 0
     val pendingReturn = returning && !restored
     var entryBackSwallowed by remember { mutableStateOf(false) }
-    BackHandler(enabled = if (pendingReturn) !entryBackSwallowed else belowTop && homeLifecycle == Lifecycle.State.RESUMED) {
+    BackHandler(
+        enabled = if (pendingReturn) !entryBackSwallowed else (belowTop || alongTop) && homeLifecycle == Lifecycle.State.RESUMED
+    ) {
         if (BuildConfig.DEBUG) android.util.Log.d("CatalogFocus", "home-back lifecycle=$homeLifecycle pending=$pendingReturn")
         // One physical Back can finish after the destination it reveals has attached. Absorb
         // one dispatch during arrival; another Back can still exit if loading never completes.
-        if (pendingReturn) entryBackSwallowed = true else moveRow(0)
+        when {
+            pendingReturn -> entryBackSwallowed = true
+
+            alongTop -> {
+                movement?.cancel()
+                movement = scope.launch { focusRow(0, selections = emptyMap(), positions = emptyMap()) }
+            }
+
+            else -> moveRow(0)
+        }
     }
     fun leaveRail() = moveRow(selectedRowIndex.coerceIn(0, rows.lastIndex.coerceAtLeast(0)))
     val railEntries = buildList {

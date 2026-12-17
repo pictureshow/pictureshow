@@ -71,9 +71,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
@@ -97,6 +99,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
@@ -121,6 +124,7 @@ import app.pictureshow.core.playback.pictureInPictureAllowed
 import app.pictureshow.core.playback.pictureOrientation
 import app.pictureshow.core.playback.touchPlayerBack
 import app.pictureshow.core.trickplayTile
+import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1156,7 +1160,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     cancel,
                                     announcement = catalogAnnouncement(next),
                                     skipLabel = skip?.let { "Skip ${segmentLabel(it.type)}" },
-                                    onSkip = { skip?.let { host.seekTo(it.endMs) } }
+                                    onSkip = { skip?.let { host.seekTo(it.endMs) } },
+                                    picture = app.pictureshow.core.imageUrl(account.server, next, 480, wide = true)
                                 )
                             }
                         )
@@ -1458,7 +1463,8 @@ internal fun TouchNextEpisodeCard(
     onCancel: () -> Unit,
     announcement: String = name,
     skipLabel: String? = null,
-    onSkip: () -> Unit = {}
+    onSkip: () -> Unit = {},
+    picture: String? = null
 ) {
     Surface(Modifier.fillMaxWidth().testTag("next:card"), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1476,7 +1482,24 @@ internal fun TouchNextEpisodeCard(
                     }
                 )
             }
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (picture != null) {
+                    AsyncImage(
+                        picture,
+                        contentDescription = null,
+                        modifier = Modifier.size(width = 96.dp, height = 54.dp).clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                Text(
+                    name,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             // Skip comes last, so it can arrive or leave without moving Play now or Cancel.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(

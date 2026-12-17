@@ -179,6 +179,25 @@ class HomeSettingsAndBackTest {
         compose.onNodeWithTag("home:resume:film-1").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("home:search").assertIsDisplayed()
         compose.onNodeWithTag("home:hero").assertIsDisplayed()
+        // Then the shelf's first card, and only from there out of the app.
+        key(Key.Back)
+        assertFalse(compose.activity.isFinishing)
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused().assertIsDisplayed()
+        key(Key.Back)
+        assertTrue(compose.activity.isFinishing)
+    }
+
+    @Test
+    fun backFarAlongTheFirstShelfReturnsToItsFirstCardBeforeLeaving() {
+        compose.setContent { Harness() }
+        repeat(7) { key(Key.DirectionRight) }
+        compose.onNodeWithTag("home:resume:film-7").assertIsFocused()
+        key(Key.Back)
+        assertFalse(compose.activity.isFinishing)
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("home:resume:film-1").assertIsFocused()
+        key(Key.Back)
         key(Key.Back)
         assertTrue(compose.activity.isFinishing)
     }
