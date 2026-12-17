@@ -687,6 +687,12 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
     val pauseIntent by output.pauseIntent.collectAsState()
     SyncPlaybackBinding(host)
     host.remote?.let { RemoteTargetBinding(host, it, account, catalog, paused) }
+    DisposableEffect(host) {
+        // A remote's or a headset's Next key does what the player's Next button does.
+        val next = { host.nextEpisode?.let { host.finish(it, reason = "next-key") } ?: Unit }
+        PlaybackMediaSession.onNext = next
+        onDispose { if (PlaybackMediaSession.onNext === next) PlaybackMediaSession.onNext = null }
+    }
     DisposableEffect(host, catalog) {
         // A new viewing ends any earlier finished line; this one's end sets its own.
         catalog.clearFinished()

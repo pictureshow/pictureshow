@@ -112,12 +112,19 @@ internal fun pictureFileLooksAtScreen(quick: Boolean, attempt: Int): Boolean = !
 
 /**
  * Whether to act on the watch's answer now. A frame from ahead can help the watch decide sooner but never starts a
- * zoom on its own: a zoom in waits for a frame of what the screen shows, which must have the bars too, so a real
+ * zoom on its own: a zoom in waits for a frame of what the screen shows, which must have the bars too ([agrees]), so a real
  * vertical part keeps its whole frame. No band (stay or zoom out) is acted on at once.
  */
-internal fun pictureZoomTakes(found: PictureBand?, fromFile: Boolean, atScreen: Boolean): Boolean = found == null || !fromFile || atScreen
+internal fun pictureZoomTakes(found: PictureBand?, fromFile: Boolean, atScreen: Boolean, agrees: Boolean): Boolean =
+    found == null || !fromFile || (atScreen && agrees)
 
 internal const val FILE_LOOK_STEPS = 4
+
+/**
+ * A short clip can have a single key frame, so every look gives the same one. After a full round of repeats the watch
+ * decodes the exact frame on screen instead, at most this many times: it costs every frame since the key frame.
+ */
+internal const val FILE_EXACT_LOOKS = 3
 
 /** Looks ahead for this many tries at most; a long upright video then settles rather than keep the decoder busy. */
 internal const val FILE_QUICK_TRIES = 48
@@ -176,31 +183,37 @@ internal class PictureFrameReader(private val source: PictureFrameSource) {
 
     /**
      * A key frame scaled to fit [width] x [height], or null when this file gives none: the last one at or before
-     * [positionMs] when [atOrBefore] (what the screen shows now), else the nearest.
+     * [positionMs] when [atOrBefore] (what the screen shows now), else the nearest. [exact] decodes up to the frame at
+     * [positionMs] itself.
      */
     @RequiresApi(27)
-    suspend fun frame(positionMs: Long, width: Int, height: Int, atOrBefore: Boolean): Bitmap? = withContext(Dispatchers.IO) {
-        lock.withLock {
-            val started = SystemClock.elapsedRealtime()
-            val current = retriever ?: open() ?: return@withLock null
-            val opened = SystemClock.elapsedRealtime()
-            val frame = try {
-                val option = if (atOrBefore) MediaMetadataRetriever.OPTION_PREVIOUS_SYNC else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                current.getScaledFrameAtTime(positionMs * 1_000, option, width, height)
-            } catch (_: RuntimeException) {
-                null
+    suspend fun frame(positionMs: Long, width: Int, height: Int, atOrBefore: Boolean, exact: Boolean = false): Bitmap? =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val started = SystemClock.elapsedRealtime()
+                val current = retriever ?: open() ?: return@withLock null
+                val opened = SystemClock.elapsedRealtime()
+                val frame = try {
+                    val option = when {
+                        exact -> MediaMetadataRetriever.OPTION_CLOSEST
+                        atOrBefore -> MediaMetadataRetriever.OPTION_PREVIOUS_SYNC
+                        else -> MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    }
+                    current.getScaledFrameAtTime(positionMs * 1_000, option, width, height)
+                } catch (_: RuntimeException) {
+                    null
+                }
+                if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
+                    val done = SystemClock.elapsedRealtime()
+                    Log.d(
+                        ZOOM_TAG,
+                        "file frame at ${positionMs}ms${if (exact) " exact" else ""}: ${frame?.width}x${frame?.height} " +
+                            "open=${opened - started}ms decode=${done - opened}ms requests=${reader?.requests} bytes=${reader?.bytes}"
+                    )
+                }
+                frame
             }
-            if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
-                val done = SystemClock.elapsedRealtime()
-                Log.d(
-                    ZOOM_TAG,
-                    "file frame at ${positionMs}ms: ${frame?.width}x${frame?.height} open=${opened - started}ms " +
-                        "decode=${done - opened}ms requests=${reader?.requests} bytes=${reader?.bytes}"
-                )
-            }
-            frame
         }
-    }
 
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
         lock.withLock {

@@ -48,8 +48,9 @@ internal object PictureBandAhead {
 
 /**
  * How a viewing starts from looks read ahead: the frames to give its watch, in order, and whether the last of them is
- * what the screen opens on. Only then may a band they find zoom from the first frame (the screen-moment rule,
- * [pictureZoomTakes]); otherwise the watch has its answer and the first look at the screen confirms it. Null when the
+ * what the screen opens on. Only then may a band zoom from the first frame, and only if that frame has the bars too
+ * ([PictureBandWatch.agrees]); otherwise the watch has its answer and the first look at the screen confirms it. A file
+ * with few key frames gives them twice over, as the watch sees them when it reads such a file itself. Null when the
  * picture isn't the shape that was read (another version, a conversion that changed it).
  */
 internal class PictureAheadReplay(val frames: List<LumaFrame>, val confirmed: Boolean)
@@ -57,8 +58,12 @@ internal class PictureAheadReplay(val frames: List<LumaFrame>, val confirmed: Bo
 internal fun pictureAheadReplay(looks: PictureLooksAhead, aspect: Float, startMs: Long): PictureAheadReplay? {
     if (!pictureSameShape(looks.aspect, aspect)) return null
     val opensOnStart = abs(startMs - looks.startMs) <= AHEAD_START_SLACK_MS
-    return PictureAheadReplay(if (opensOnStart) looks.ahead + looks.start else looks.ahead, opensOnStart)
+    val once = if (opensOnStart) looks.ahead + looks.start else looks.ahead
+    return PictureAheadReplay(if (once.size in 2 until AHEAD_DECIDES) once + once else once, opensOnStart)
 }
+
+/** The next step ahead: a repeat means key frames are further apart than the step, so it doubles, within reason. */
+internal fun pictureAheadStepMs(stepMs: Long, repeat: Boolean): Long = if (repeat) (stepMs * 2).coerceAtMost(AHEAD_STEP_MAX_MS) else stepMs
 
 /**
  * The next video's file at the same server, read the way this one is ([PictureFrameSource]): the original file, by id.
@@ -81,7 +86,7 @@ internal fun pictureNextStartMs(next: MediaItem): Long = app.pictureshow.core.re
  * While a video plays from its file, reads the next one's ([next]) for the band watch, so a run of clips (a saved
  * TikTok folder) zooms each from its first frame: no zoom a few seconds in, no turn of the phone mid-clip. It waits
  * until the playing video's own watch has had its quick looks, reads one key frame at a time with a pause between
- * (the media service decodes them in software on a TV), and stops once the watch decides.
+ * (the media service decodes them in software on a TV), and stops once the watch has enough to decide.
  */
 @Composable
 internal fun PictureBandLookAhead(frameSource: PictureFrameSource?, next: MediaItem?, zoomable: Boolean) {
@@ -110,9 +115,9 @@ private suspend fun lookAhead(reader: PictureFrameReader, next: MediaItem, memor
         if (!PictureBandRules.appliesTo(file.aspect)) return
         val width = PictureBandRules.SAMPLE_WIDTH
         val height = PictureBandRules.sampleHeight(file.aspect)
-        suspend fun look(atMs: Long, atOrBefore: Boolean): LumaFrame? {
+        suspend fun look(atMs: Long, atOrBefore: Boolean, exact: Boolean = false): LumaFrame? {
             while (!memory.mayCopy()) delay(AHEAD_PAUSE_MS)
-            val frame = reader.frame(atMs, width, height, atOrBefore) ?: return null
+            val frame = reader.frame(atMs, width, height, atOrBefore, exact) ?: return null
             val matches = frameMatchesPicture(frame.width, frame.height, file.aspect)
             val pixels = IntArray(frame.width * frame.height).takeIf { matches }
             pixels?.let { frame.getPixels(it, 0, frame.width, 0, 0, frame.width, frame.height) }
@@ -121,39 +126,52 @@ private suspend fun lookAhead(reader: PictureFrameReader, next: MediaItem, memor
         }
         val startMs = pictureNextStartMs(next)
         val start = look(startMs, atOrBefore = true) ?: return
-        val watch = PictureBandWatch(file.aspect)
-        watch.offer(start)
         val ahead = mutableListOf<LumaFrame>()
-        var atMs = startMs
-        var steps = 0
-        while (steps++ < AHEAD_LOOKS) {
-            if (watch.band != null) break
-            atMs += AHEAD_STEP_MS
-            if (file.durationMs != null && atMs >= file.durationMs) break
+        fun add(frame: LumaFrame): Boolean {
+            // The nearest key frame is often one already seen: a repeat is not a second look.
+            if ((ahead + start).any { it.luma.contentEquals(frame.luma) }) return false
+            ahead += frame
+            // Kept as they come: the viewer may move on before the last.
+            PictureBandAhead.put(next.id, PictureLooksAhead(file.aspect, startMs, start, ahead.toList(), file.durationMs))
+            return true
+        }
+        PictureBandAhead.put(next.id, PictureLooksAhead(file.aspect, startMs, start, emptyList(), file.durationMs))
+        val endMs = file.durationMs?.minus(1_000) ?: Long.MAX_VALUE
+        var step = AHEAD_STEP_MS
+        var atMs = startMs + step
+        var tries = 0
+        while (tries++ < AHEAD_TRIES && ahead.size < AHEAD_DECIDES - 1 && atMs <= endMs) {
             delay(AHEAD_PAUSE_MS)
             val frame = look(atMs, atOrBefore = false) ?: break
-            // The nearest key frame is often one already seen: a repeat is not a second look.
-            if (frame.luma.contentEquals(start.luma) || ahead.any { it.luma.contentEquals(frame.luma) }) continue
-            ahead += frame
-            withContext(Dispatchers.Default) { watch.offer(frame) }
+            step = pictureAheadStepMs(step, repeat = !add(frame))
+            atMs += step
         }
-        PictureBandAhead.put(next.id, PictureLooksAhead(file.aspect, startMs, start, ahead, file.durationMs))
-        if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
-            Log.d(ZOOM_TAG, "read ahead item=${next.id} band=${watch.band} looks=${ahead.size + 1} startMs=$startMs")
+        // A short clip can have a single key frame: two exact frames near its start, which decode little more than itself.
+        if (ahead.isEmpty()) {
+            for (offset in longArrayOf(1_000, 2_000)) {
+                if (startMs + offset > endMs) break
+                delay(AHEAD_PAUSE_MS)
+                add(look(startMs + offset, atOrBefore = false, exact = true) ?: break)
+            }
         }
+        if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "read ahead item=${next.id} looks=${ahead.size + 1} startMs=$startMs")
     } finally {
         reader.close()
     }
 }
 
 /** How long the playing video plays before the next one is read: its own watch has its quick looks first. */
-private const val AHEAD_AFTER_MS = 8_000L
+private const val AHEAD_AFTER_MS = 3_000L
 
 /** The pause between two key frames read ahead, so the media service decodes one at a time. */
 private const val AHEAD_PAUSE_MS = 1_000L
 
 private const val AHEAD_STEP_MS = 2_000L
-private const val AHEAD_LOOKS = 10
+private const val AHEAD_STEP_MAX_MS = 8_000L
+private const val AHEAD_TRIES = 8
+
+/** Frames the watch needs to decide on a band, the one the screen opens on included. */
+internal const val AHEAD_DECIDES = PictureBandWatch.MIN_FRAMES + PictureBandWatch.AGREE - 1
 
 /** A start this close to the one read ahead opens on the same key frame (key frames are a second or more apart). */
 internal const val AHEAD_START_SLACK_MS = 500L

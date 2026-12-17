@@ -19,8 +19,10 @@ import android.view.SurfaceControl
 import android.view.SurfaceView
 import android.window.SurfaceSyncGroup
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -167,7 +169,10 @@ internal fun PictureSurface(
     val active = zoom?.takeIf { zoomable }
     if (zoom != null && !zoomable) LaunchedEffect(zoom) { zoom.clear() }
     val target = if (active?.zoomed == true) 1f else 0f
-    val progress = animateFloatAsState(target, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
+    // Decided before the first frame shows: the picture opens zoomed, it doesn't grow into place.
+    val motion: AnimationSpec<Float> =
+        if (presentation.coverSurface) snap() else tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing)
+    val progress = animateFloatAsState(target, motion, label = "picture-zoom")
     val band = active?.band
     Box(modifier) {
         AndroidView(
@@ -300,6 +305,9 @@ private fun PictureBandSampler(
             var unconfirmed = false
             // Set only right after a frame was looked at: a skipped turn (paused, covered, memory low) always waits.
             var hurry = false
+            // Every key frame in reach is the same one: the next look decodes the frame on screen itself.
+            var exact = false
+            var exactLooks = 0
             // Frames of this video read while the one before it played ([PictureBandLookAhead]): the watch starts with
             // its answer, and zooms from the first frame when the last of them is the key frame the screen opens on.
             val replay = looks?.let { pictureAheadReplay(it, aspect, player.currentPosition) }
@@ -308,7 +316,7 @@ private fun PictureBandSampler(
                 previous = replay.frames.last().luma
                 offered = decided
                 last = decided
-                if (replay.confirmed) {
+                if (replay.confirmed && watch.agrees) {
                     zoom.decide(decided)
                 } else {
                     unconfirmed = decided != null
@@ -348,19 +356,20 @@ private fun PictureBandSampler(
                 if (!pictureSampleTurn(reader != null, quick, lookAhead, player.isPlaying, currentCovered)) continue
                 if (screen != null && !view.holder.surface.isValid) continue
                 if (!memory.mayCopy()) continue
-                val atScreen = reader == null || unconfirmed || pictureFileLooksAtScreen(quick, lookAhead)
+                val atScreen = reader == null || unconfirmed || exact || pictureFileLooksAtScreen(quick, lookAhead)
                 val height = PictureBandRules.sampleHeight(aspect)
                 val frame = when {
                     reader != null && Build.VERSION.SDK_INT >= 27 -> {
                         val duration = player.duration.takeIf { it > 0 } ?: file?.durationMs ?: looks?.durationMs ?: 0L
                         val at = pictureFileSampleMs(player.currentPosition, duration, quick && !atScreen, lookAhead++)
-                        reader.frame(at, width, height, atOrBefore = atScreen)?.let { decoded ->
+                        reader.frame(at, width, height, atOrBefore = atScreen, exact = exact)?.let { decoded ->
                             if (frameMatchesPicture(decoded.width, decoded.height, aspect)) decoded else null.also { decoded.recycle() }
                         }
                     }
                     screen != null && copyPicture(view, screen) -> screen
                     else -> null
                 }
+                exact = false
                 if (frame == null) {
                     // A surface this device can't copy (a protected stream, say), or a file it can't decode, never zooms.
                     if (++failures >= 5) {
@@ -381,9 +390,12 @@ private fun PictureBandSampler(
                 if (previous?.contentEquals(luma.luma) == true) {
                     repeats++
                     hurry = reader != null && pictureFilePause(quick, memory.lowEnd, repeats, lookAhead) == 0L
-                    if (repeats >= FILE_LOOK_STEPS) repeats = 0
+                    if (repeats >= FILE_LOOK_STEPS) {
+                        repeats = 0
+                        exact = reader != null && quick && exactLooks++ < FILE_EXACT_LOOKS
+                    }
                     // What the screen shows is the newest look the watch has: its answer stands for the screen too.
-                    if (atScreen && offered != null) zoom.decide(offered)
+                    if (atScreen && offered != null && pictureZoomTakes(offered, reader != null, true, watch.agrees)) zoom.decide(offered)
                     if (atScreen) unconfirmed = false
                     continue
                 }
@@ -399,7 +411,7 @@ private fun PictureBandSampler(
                     )
                 }
                 last = decision
-                val takes = pictureZoomTakes(decision, reader != null, atScreen)
+                val takes = pictureZoomTakes(decision, reader != null, atScreen, watch.agrees)
                 if (takes) zoom.decide(decision)
                 unconfirmed = !takes
                 hurry = unconfirmed || (reader != null && pictureFilePause(quick, memory.lowEnd, 0, lookAhead) == 0L)

@@ -22,6 +22,9 @@ internal object PlaybackMediaSession {
     private var active: Handle? = null
     private val openingMetadata = ThreadLocal<MediaMetadata?>()
 
+    /** What the viewing does with a Next key (a remote's, a headset's); the player sets it while it shows. */
+    internal var onNext: (() -> Unit)? = null
+
     /** The synchronous output-open call owns this scope, including decoder replacements and failures. */
     fun <T> withMetadata(metadata: MediaMetadata, open: () -> T): T {
         val previous = openingMetadata.get()
@@ -122,7 +125,8 @@ internal object PlaybackMediaSession {
         KeyEvent.KEYCODE_MEDIA_PAUSE,
         KeyEvent.KEYCODE_MEDIA_STOP,
         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
-        KeyEvent.KEYCODE_MEDIA_REWIND
+        KeyEvent.KEYCODE_MEDIA_REWIND,
+        KeyEvent.KEYCODE_MEDIA_NEXT
     )
 }
 

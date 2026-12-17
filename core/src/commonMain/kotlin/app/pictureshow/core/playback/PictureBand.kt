@@ -219,6 +219,12 @@ class PictureBandWatch(val frameAspect: Float) {
     var band: PictureBand? = null
         private set
 
+    /**
+     * Whether the newest frame shows [band] too. A band found in other frames stays until picture is seen where its bars
+     * were, so a frame read out of order (the one on screen, after frames ahead of it) has to be asked.
+     */
+    val agrees: Boolean get() = band?.let { zoomed -> candidate?.let { near(it, zoomed) } } == true
+
     val applies: Boolean get() = PictureBandRules.appliesTo(frameAspect)
 
     fun offer(frame: LumaFrame): PictureBand? {

@@ -43,6 +43,21 @@ class AnonymousMediaButtonsTest {
     }
 
     @Test
+    fun nextKeyMovesTheViewingOnOncePerPress() = withSession { session, _ ->
+        var moved = 0
+        assertFalse(key(session, KeyEvent.KEYCODE_MEDIA_NEXT), "no video player showing: Media3's own path")
+        PlaybackMediaSession.onNext = { moved++ }
+        try {
+            assertTrue(key(session, KeyEvent.KEYCODE_MEDIA_NEXT))
+            assertTrue(key(session, KeyEvent.KEYCODE_MEDIA_NEXT, repeat = 1))
+            assertTrue(key(session, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_UP))
+            assertEquals(1, moved)
+        } finally {
+            PlaybackMediaSession.onNext = null
+        }
+    }
+
+    @Test
     fun namedCallersAndNonMediaKeysRemainOnTheNormalMedia3Path() = withSession { session, player ->
         assertFalse(key(session, KeyEvent.KEYCODE_MEDIA_PAUSE, caller = "example.remote"))
         assertTrue(player.playWhenReady)

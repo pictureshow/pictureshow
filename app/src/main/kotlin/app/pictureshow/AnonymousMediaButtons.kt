@@ -24,6 +24,15 @@ internal object AnonymousMediaButtons : MediaSession.Callback {
     internal fun handle(session: MediaSession, intent: Intent, origin: String): Boolean {
         if (intent.action != Intent.ACTION_MEDIA_BUTTON) return false
         val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+        if (key.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+            // The player holds one video, so its own "next" does nothing: the viewing moves to the next episode.
+            val next = PlaybackMediaSession.onNext ?: return false
+            if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
+                PlaybackDiagnostics.write("media-button origin=$origin code=${key.keyCode} eventMs=${key.eventTime}")
+                next()
+            }
+            return true
+        }
         val command = when (key.keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> Player.COMMAND_PLAY_PAUSE
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> Player.COMMAND_SEEK_FORWARD

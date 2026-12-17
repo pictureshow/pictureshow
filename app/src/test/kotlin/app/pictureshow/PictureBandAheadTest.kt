@@ -40,16 +40,16 @@ class PictureBandAheadTest {
 
     @Test fun theFrameTheScreenOpensOnComesLastSoItsBandZoomsFromTheFirstFrame() {
         val start = frame(1)
-        val ahead = listOf(frame(2), frame(3))
+        val ahead = listOf(frame(2), frame(3), frame(4))
         val looks = PictureLooksAhead(0.5625f, 12_000, start, ahead)
         val opens = assertNotNull(pictureAheadReplay(looks, 0.5625f, 12_000))
         assertTrue(opens.confirmed)
         assertSame(start, opens.frames.last())
-        assertEquals(3, opens.frames.size)
+        assertEquals(4, opens.frames.size)
         // Opening elsewhere (from the start instead of the resume point): the watch has its answer, the screen confirms it.
         val elsewhere = assertNotNull(pictureAheadReplay(looks, 0.5625f, 0))
         assertFalse(elsewhere.confirmed)
-        assertEquals(ahead, elsewhere.frames)
+        assertEquals(ahead + ahead, elsewhere.frames, "too few to decide once, so twice over, never the opening frame")
         // Another shape (another version, a conversion): nothing read applies.
         assertNull(pictureAheadReplay(looks, 1.7778f, 12_000))
     }
@@ -70,6 +70,43 @@ class PictureBandAheadTest {
         assertEquals(expected.getValue("top").jsonPrimitive.float, band.top, 0.0005f)
         assertEquals(expected.getValue("bottom").jsonPrimitive.float, band.bottom, 0.0005f)
         assertTrue(replay.confirmed)
+    }
+
+    @Test fun aFileWithFewKeyFramesStillDecidesFromTwoOfThem() {
+        val (aspect, frames) = banded()
+        val looks = PictureLooksAhead(aspect, 0, frames.last(), listOf(frames[frames.size - 2]))
+        val replay = assertNotNull(pictureAheadReplay(looks, aspect, 0))
+        val watch = PictureBandWatch(aspect)
+        replay.frames.forEach(watch::offer)
+        assertNotNull(watch.band)
+        assertTrue(watch.agrees)
+        // One frame alone never decides.
+        val single = assertNotNull(pictureAheadReplay(PictureLooksAhead(aspect, 0, frames.last(), emptyList()), aspect, 0))
+        assertNull(PictureBandWatch(aspect).also { single.frames.forEach(it::offer) }.band)
+    }
+
+    @Test fun aVideoThatOpensUprightIsNotZoomedByABandFurtherIn() {
+        val (aspect, frames) = banded()
+        val upright = frames.last().let { LumaFrame(it.width, it.height, IntArray(it.luma.size) { at -> 70 + at * 37 % 120 }) }
+        val replay = assertNotNull(pictureAheadReplay(PictureLooksAhead(aspect, 0, upright, frames), aspect, 0))
+        val watch = PictureBandWatch(aspect)
+        replay.frames.forEach(watch::offer)
+        assertNotNull(watch.band, "one frame without bars doesn't drop a band on its own")
+        assertFalse(watch.agrees, "but the opening frame has no bars, so nothing zooms on it")
+    }
+
+    @Test fun theStepGrowsWhileKeyFramesRepeat() {
+        assertEquals(2_000L, pictureAheadStepMs(2_000, repeat = false))
+        assertEquals(4_000L, pictureAheadStepMs(2_000, repeat = true))
+        assertEquals(8_000L, pictureAheadStepMs(8_000, repeat = true))
+    }
+
+    private fun banded(): Pair<Float, List<LumaFrame>> {
+        val input = Json.parseToJsonElement(vectors().readText()).jsonObject.getValue("cases").jsonArray
+            .map { it.jsonObject }
+            .first { it.getValue("id").jsonPrimitive.content == "picture-band.watch-zooms-on-second-agreement" }
+            .getValue("input").jsonObject
+        return input.getValue("frameAspect").jsonPrimitive.float to input.getValue("frames").jsonArray.map { decode(it as JsonArray) }
     }
 
     private fun frame(value: Int) = LumaFrame(2, 2, IntArray(4) { value })

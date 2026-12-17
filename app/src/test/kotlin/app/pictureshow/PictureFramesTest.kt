@@ -205,10 +205,11 @@ class PictureFramesTest {
         assertFalse(pictureFileLooksAtScreen(quick = true, attempt = 1))
         assertTrue(pictureFileLooksAtScreen(quick = true, attempt = FILE_LOOK_STEPS))
         assertTrue(pictureFileLooksAtScreen(quick = false, attempt = 3), "once decided, every look is at the screen")
-        assertFalse(pictureZoomTakes(band, fromFile = true, atScreen = false))
-        assertTrue(pictureZoomTakes(band, fromFile = true, atScreen = true))
-        assertTrue(pictureZoomTakes(null, fromFile = true, atScreen = false), "no band: stay whole or zoom out at once")
-        assertTrue(pictureZoomTakes(band, fromFile = false, atScreen = false), "a screen copy is what the screen shows")
+        assertFalse(pictureZoomTakes(band, fromFile = true, atScreen = false, agrees = true))
+        assertTrue(pictureZoomTakes(band, fromFile = true, atScreen = true, agrees = true))
+        assertFalse(pictureZoomTakes(band, fromFile = true, atScreen = true, agrees = false), "the screen's frame has no bars")
+        assertTrue(pictureZoomTakes(null, fromFile = true, atScreen = false, agrees = false), "no band: stay whole or zoom out at once")
+        assertTrue(pictureZoomTakes(band, fromFile = false, atScreen = false, agrees = false), "a screen copy is what the screen shows")
     }
 
     private fun counted(known: Boolean = true, onOpen: () -> Unit = {}) = DataSource.Factory {
