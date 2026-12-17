@@ -597,8 +597,8 @@ internal fun TouchCatalogDetail(
         ) {
             item(key = "body") {
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (heroPage && item != null) {
-                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave)
+                    // A phone's actions, held either way up.
+                    val phoneActions: @Composable () -> Unit = {
                         TouchDetailHeroActions(
                             page.actions,
                             startDownload.takeIf { downloadOffered },
@@ -606,6 +606,10 @@ internal fun TouchCatalogDetail(
                             findSubtitles,
                             !state.loading
                         )
+                    }
+                    if (heroPage && item != null) {
+                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave)
+                        phoneActions()
                         // PLAY-17: under the actions, so the line moves none of them.
                         state.finishedLine?.let { line ->
                             Text(
@@ -643,7 +647,7 @@ internal fun TouchCatalogDetail(
                                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (item.type in listOf("Movie", "Episode", "Video", "Series", "Season")) {
-                                        TouchDetailActionGrid(page.actions)
+                                        if (shortWindow) phoneActions() else TouchDetailActionGrid(page.actions)
                                         // PLAY-17: under the grid, so the line moves none of its actions.
                                         state.finishedLine?.let { line ->
                                             Text(
@@ -687,7 +691,7 @@ internal fun TouchCatalogDetail(
                                             } else {
                                                 null
                                             }
-                                        TouchDetailMoreActions(downloadButton, subtitlesButton)
+                                        if (!shortWindow) TouchDetailMoreActions(downloadButton, subtitlesButton)
                                     }
                                     // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
                                     app.pictureshow.core.nextCardOverview(item.overview)?.let { Text(it, Modifier.widthIn(max = 640.dp)) }
@@ -904,11 +908,9 @@ private fun TouchDetailActionGrid(actions: List<TouchDetailAction>) {
     val favorite = actions.first { it.target == "favorite" }
     val tv = actions.filter { it.target in TOUCH_TV_ACTIONS }
     val cell = Modifier.fillMaxHeight()
-    val shortWindow = isShortTouchWindow()
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("touch:detail:actions")) {
-        // Five cells only with the room to hold "Resume from 0:35" on a line; a portrait tablet's 640 dp doesn't. A short
-        // window keeps them anyway, since three rows would take most of its height.
-        if (maxWidth >= 720.dp || shortWindow && maxWidth >= 600.dp) {
+        // Five cells only with the room to hold "Resume from 0:35" on a line; a portrait tablet's 640 dp doesn't.
+        if (maxWidth >= 720.dp) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(2f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TouchDetailActionButton(primary, cell.weight(1f))

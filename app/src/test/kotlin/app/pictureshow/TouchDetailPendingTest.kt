@@ -377,13 +377,18 @@ class TouchDetailPendingTest {
     @Test
     fun aLandscapeTabletKeepsFiveCellsOnALine() = assertFiveCellsOnALine()
 
-    // Three rows would take most of a short window's height, which matters more here than a two-line label.
+    // Turned, a phone keeps its icon row: the page has one design either way up.
     @Config(qualifiers = "w914dp-h411dp-land-xxhdpi")
     @Test
-    fun aLandscapePhoneKeepsFiveCellsOnALine() = assertFiveCellsOnALine()
+    fun aLandscapePhoneKeepsItsIconsInOneRow() {
+        Page(fresh(resumable))
+        val tops = listOf("played", "favorite", "tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top }
+        assertEquals(1, tops.distinct().size, tops.toString())
+        assertTrue(compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot().bottom <= tops.first())
+    }
 
-    // On a line of its own (a small phone turned), Play on TV's label shares a centre with Play's, chevron or not.
-    @Config(qualifiers = "w700dp-h380dp-land-xhdpi")
+    // On a line of its own (an upright tablet, beside its poster), Play on TV's label shares a centre with Play's, chevron or not.
+    @Config(qualifiers = "w760dp-h1000dp-port-xhdpi")
     @Test
     fun playOnTvsLabelSharesPlaysCentre() {
         Page(fresh())
@@ -448,7 +453,7 @@ class TouchDetailPendingTest {
     }
 
     // Phone N2: the chevron stays at the button's end whatever the wording, so it doesn't hop when the page is ready.
-    @Config(qualifiers = "w700dp-h380dp-land-xhdpi")
+    @Config(qualifiers = "w760dp-h1000dp-port-xhdpi")
     @Test
     fun theTvChevronStaysAtTheButtonsEnd() {
         val page = Page(pending())
