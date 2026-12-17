@@ -61,46 +61,44 @@ class DesktopPictureZoomTest {
         assertNull(other.band); assertNotSame(first, run.watch)
     }
 
-    @Test fun theZoomFillsTheAreaWithTheBandAndMovesSubtitlesToItsBottom() {
-        assertEquals(DesktopPictureView(0.0, 0.0, 100.0), desktopPictureView(1280f, 624f, 0.5625f, band, 0f))
-        assertEquals(DesktopPictureView(0.0, 0.0, 100.0), desktopPictureView(1280f, 624f, 0.5625f, null, 1f))
+    @Test fun withoutSubtitlesTheZoomFillsTheAreaWithTheBand() {
+        assertEquals(DesktopPictureView.Whole, desktopPictureView(1280f, 624f, 0.5625f, band, 0f))
+        assertEquals(DesktopPictureView.Whole, desktopPictureView(1280f, 624f, 0.5625f, null, 1f))
         val full = desktopPictureView(1280f, 624f, 0.5625f, band, 1f)
         // The band (405 of 1280 rows) fills the area's height 2.5% past it: scale 1280/405 x 1.025 over the fitted frame.
         assertEquals(kotlin.math.log2(1280.0 / 405 * 1.025), full.zoom, 1e-3)
-        // Centred on the band, whose middle is at 0.4996 of the frame.
+        // Centred on the band, whose middle is at 0.4996 of the frame; no crop.
         assertEquals(0.5 - (437 + 842) / 2560.0, full.panY, 1e-3)
-        // Subtitles at the bottom of the part on screen: the band's bottom less the 2.5% overscan, not the frame's.
-        val visibleBottom = (437 + 842) / 2560.0 + 405 / 1280.0 / 2 / 1.025
-        assertEquals(visibleBottom * 100, full.subPos, 0.5)
-        // "Top" subtitles (sub-pos 10) stay near the top of the picture on screen.
-        val top = desktopPictureView(1280f, 624f, 0.5625f, band, 1f, baseSubPos = 10.0)
-        assertTrue(top.subPos in 34.0..40.0, "${top.subPos}")
-    }
-
-    @Test fun theZoomIsAFractionOfThePictureSoAResolutionChangeNeedsNothing() {
+        assertEquals("", full.crop)
         // Geometry depends only on the shape: an adaptive switch from 720x1280 to 1080x1920 leaves every value as it was.
-        val a = desktopPictureView(1280f, 624f, 720f / 1280f, band, 1f)
-        val b = desktopPictureView(1280f, 624f, 1080f / 1920f, band, 1f)
-        assertEquals(a, b)
-    }
-
-    @Test fun subtitlesKeepAboveControlsDrawnOverTheVideo() {
-        // Linux draws its controls over the video's bottom: 160 px of a 1080 px fullscreen window.
-        val free = desktopPictureView(1920f, 1080f, 0.5625f, band, 1f)
-        val covered = desktopPictureView(1920f, 1080f, 0.5625f, band, 1f, subtitleFloor = 160f)
-        assertEquals(free.zoom, covered.zoom); assertEquals(free.panY, covered.panY)
-        val frameHeight = 1080.0 * 1280 / 405 * 1.025
-        assertEquals(free.subPos - 160 / frameHeight * 100, covered.subPos, 0.3)
-        // A resize (the window going fullscreen) changes the zoom with it.
-        assertNotEquals(desktopPictureView(960f, 640f, 0.5625f, band, 1f), free)
-    }
-
-    @Test fun aNarrowAreaCentresTheBandByPanningThePictureItCannotEnlarge() {
-        // A tall window: the band can only grow to the area's width (2.5% past it), and the pan moves it to the middle.
-        val high = PictureBand(0.2f, 0.45f)
-        val narrow = desktopPictureView(400f, 1000f, 0.5625f, high, 1f)
+        assertEquals(full, desktopPictureView(1280f, 624f, 1080f / 1920f, band, 1f))
+        // A narrow window: the band only grows to the area's width (2.5% past it), and the pan centres it.
+        val narrow = desktopPictureView(400f, 1000f, 0.5625f, PictureBand(0.2f, 0.45f), 1f)
         assertEquals(kotlin.math.log2(1.025), narrow.zoom, 1e-4)
         assertEquals(0.5 - 0.325, narrow.panY, 0.01)
+    }
+
+    @Test fun withSubtitlesTheZoomIsOneCropWithZoomAndPanNeutral() {
+        // What the full zoom shows of a 720x1280 frame in a 1280x624 area: rows 442..837, all columns.
+        val zoomed = desktopPictureCrop(1280f, 624f, 720, 1280, 0, 0.5625f, band, zoomed = true)
+        assertEquals(DesktopPictureView(0.0, 0.0, "720x395+0+442"), zoomed)
+        assertEquals(DesktopPictureView.Whole, desktopPictureCrop(1280f, 624f, 720, 1280, 0, 0.5625f, band, zoomed = false))
+        assertEquals(DesktopPictureView.Whole, desktopPictureCrop(1280f, 624f, 720, 1280, 0, 0.5625f, null, zoomed = true))
+        // A new decoded resolution of the same picture crops the same part in its own pixels.
+        assertEquals("1080x593+0+663", desktopPictureCrop(1280f, 624f, 1080, 1920, 0, 0.5625f, band, zoomed = true).crop)
+        // A resize (the window going fullscreen) crops what the new area shows.
+        assertNotEquals(zoomed, desktopPictureCrop(1920f, 1080f, 720, 1280, 0, 0.5625f, band, zoomed = true))
+    }
+
+    @Test fun aRotatedPictureIsCroppedInItsStoredFrame() {
+        // A phone clip stored 1280x720 and shown tall (720x1280) by a rotation tag, band rows 437..842 as shown.
+        val shown = desktopDisplayAspect(1280f / 720f, 90)
+        // 90 clockwise: shown rows are stored columns, left to right.
+        assertEquals("395x720+442+0", desktopPictureCrop(1280f, 624f, 1280, 720, 90, shown, band, zoomed = true).crop)
+        // 270: shown rows are stored columns, right to left.
+        assertEquals("395x720+443+0", desktopPictureCrop(1280f, 624f, 1280, 720, 270, shown, band, zoomed = true).crop)
+        // 180: stored rows bottom to top.
+        assertEquals("720x395+0+443", desktopPictureCrop(1280f, 624f, 720, 1280, 180, 0.5625f, band, zoomed = true).crop)
     }
 
     @Test fun aRotationTagTurnsTheCopyAndTheShape() {
@@ -119,12 +117,19 @@ class DesktopPictureZoomTest {
         assertEquals(1080f / 1920f, desktopDisplayAspect(1920f / 1080f, 270), 1e-6f)
     }
 
-    @Test fun theShrinkAveragesFourByFourPointsPerCell() {
-        // 7 x 7 source cells (a 504 x 7 strip to 72 x 1): rows and columns at 0, 1, 3, 5 of each cell, never all 7.
+    @Test fun theShrinkAveragesUpToFourDistinctPointsPerAxis() {
+        // A 7-pixel cell reads 4 points (0, 1, 3, 5), never all 7.
         assertEquals(listOf(0, 1, 3, 5), lumaSourceRows(7, 1).toList())
         val w = 504
         val row = ByteArray(w * 4).also { bytes -> for (x in 0 until w) if (x % 7 == 6) { bytes[x * 4] = -1; bytes[x * 4 + 1] = -1; bytes[x * 4 + 2] = -1 } }
-        val grey = shrinkToLuma(Array(4) { row }, w, 2, 1, 0, 72, 1)
-        assertEquals(0, grey.luma.max(), "the 7th column of each cell is not one of the four points")
+        assertEquals(0, shrinkToLuma(Array(4) { row }, w, 2, 1, 0, 72, 1).luma.max(), "the 7th column of each cell is not one of the four points")
+        // Cells of 1, 2, 3 and 4 pixels average every pixel exactly once: columns 0, 0, 48 average 16, not 12.
+        for (cell in 1..4) {
+            val width = 72 * cell
+            val grey = ByteArray(width * 4).also { bytes -> for (x in 0 until width) if (x % cell == cell - 1 && cell > 1) for (c in 0..2) bytes[x * 4 + c] = 48 }
+            val rows = lumaSourceRows(cell, 1).map { if (it < 0) ByteArray(0) else grey }.toTypedArray()
+            val expected = if (cell == 1) 0 else 48 / cell
+            assertEquals(expected, shrinkToLuma(rows, width, 2, 1, 0, 72, 1).luma[0], "a $cell-pixel cell")
+        }
     }
 }

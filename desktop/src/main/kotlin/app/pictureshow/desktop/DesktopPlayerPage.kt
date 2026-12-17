@@ -119,7 +119,7 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
     }
     // PLAY-63: the picture moves between the whole frame and the band in 450 ms; mpv is told each step.
     val zoomProgress by animateFloatAsState(if (p.zoom.zoomed) 1f else 0f, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
-    LaunchedEffect(p.decision, p.ready, p.zoom.band, zoomProgress) { if (p.ready) c.pictureZoom(p.zoom.band, zoomProgress) }
+    LaunchedEffect(p.decision, p.ready, p.zoom.band, p.zoom.zoomed, zoomProgress) { if (p.ready) c.pictureZoom(p.zoom.band, zoomProgress, p.zoom.zoomed) }
     val surfaceFocus = remember { FocusRequester() }
     var menu by remember { mutableStateOf<String?>(null) }
     var infoOpener by remember { mutableStateOf("playback-info") }

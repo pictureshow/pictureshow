@@ -50,7 +50,7 @@ class DesktopPlayerExtrasControllerTest {
                 if (!vertical && (y < top || y >= bottom)) 0 else 60 + (x * 7 + y * 13 + n * 29) % 160
             })
         }
-        override fun pictureZoom(band: PictureBand?, progress: Float) { zooms += band to progress }
+        override fun pictureZoom(band: PictureBand?, progress: Float, zoomed: Boolean) { zooms += band to progress }
     }
 
     private class Fixture : AutoCloseable {
