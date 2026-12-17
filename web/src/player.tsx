@@ -32,6 +32,13 @@ import {
     type ViewerConfiguration,
 } from "../core/src/track-carry";
 import { audioTrackIndex } from "../core/src/audio-track-selection";
+import { nextCardOverview, nextTrigger } from "../core/src/parity";
+import {
+    frameDisplayAspect,
+    pictureOrientation,
+} from "../core/src/picture-band";
+import { nextCardDue, PlaybackEnd } from "./player-end";
+import { PlayerOrientationLock } from "./player-orientation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { atNaturalEnd, playsNativeHls, trimSubFrameTail } from "./hls-end";
 import { PLAYER_SHORTCUTS, playerShortcut } from "./player-keys";
@@ -362,6 +369,9 @@ export function Player({
         barrier: Promise<void>,
         retryReport?: () => Promise<void>,
         outcome?: "finished",
+        /** Where the stop report says this viewing stopped (display hint for
+         * the returning page); absent when no report goes out. */
+        stop?: { positionTicks: number; naturalEnd: boolean },
     ) => void;
     preferences?: PlayerPreferences;
 }) {
@@ -491,7 +501,7 @@ export function Player({
         completionSaved = useRef(false),
         completionProjection = useRef<number | undefined>(undefined),
         completionHandedOff = useRef(false),
-        ended = useRef(false),
+        ended = useRef(new PlaybackEnd()).current,
         pausedAtPhysicalEnd = useRef(false),
         completing = useRef(false),
         retries = useRef(0),
@@ -579,7 +589,17 @@ export function Player({
         stopStages = useRef({ reported: false, encodingStopped: false }),
         safeCaptionLine = useRef<number | null>(null),
         completionNext = useRef<Item | null | undefined>(undefined),
-        orientationOwned = useRef(false),
+        orientationLock = useRef(
+            new PlayerOrientationLock(
+                () =>
+                    screen.orientation as
+                        | (ScreenOrientation & {
+                              lock?: (value: string) => Promise<void>;
+                          })
+                        | undefined,
+                () => !!document.fullscreenElement,
+            ),
+        ).current,
         stopSnapshot = useRef<
             | {
                   decision: Decision;
@@ -952,7 +972,18 @@ export function Player({
             if (stopError.current) throw new Error(stopError.current);
         });
         if (onLeaving) {
-            onLeaving(barrier, retryFinalReport);
+            const reported = stopSnapshot.current;
+            onLeaving(
+                barrier,
+                retryFinalReport,
+                undefined,
+                viewing.current.started && reported
+                    ? {
+                          positionTicks: ticks(reported.position),
+                          naturalEnd: ended.current,
+                      }
+                    : undefined,
+            );
             return;
         }
         await barrier.catch(() => {});
@@ -1138,6 +1169,14 @@ export function Player({
         viewing.current.position = at;
         setPosition(at);
         pausedAtPhysicalEnd.current = false;
+        // Seeking back from the held final frame: the viewing goes on, so the
+        // next card follows the position again and a completion pending at the
+        // end is dropped.
+        if (ended.leave(at, duration)) {
+            completionDeferred.current = false;
+            completionNext.current = undefined;
+            setNotice("");
+        }
         if (at !== to) setNotice(at === 0 ? "At the beginning" : "At the end");
         setSeekPreview(at);
         clearTimeout(previewTimer.current);
@@ -1313,7 +1352,7 @@ export function Player({
         window.addEventListener("resize", changed);
         return () => {
             window.removeEventListener("resize", changed);
-            if (orientationOwned.current) screen.orientation?.unlock?.();
+            orientationLock.release();
         };
     }, []);
     useEffect(() => {
@@ -1723,7 +1762,10 @@ export function Player({
             // The returning detail now owns this barrier and its retry. Ordinary
             // page teardown must not cancel that intentional ownership transfer.
             completionHandedOff.current = true;
-            onLeaving(barrier, () => saveCompleted(true), "finished");
+            onLeaving(barrier, () => saveCompleted(true), "finished", {
+                positionTicks: ticks(viewing.current.position),
+                naturalEnd: true,
+            });
             return;
         }
         try {
@@ -1772,6 +1814,7 @@ export function Player({
             return;
         if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
+        const endGeneration = ended.generation;
         tickSleep(true);
         // A held final frame represents the logical endpoint, not its 1ms
         // decoder clamp, including when explicit Play completes the viewing.
@@ -1797,7 +1840,12 @@ export function Player({
                 }
             }
         }
-        if (!alive.current || leaving.current) return;
+        if (
+            !alive.current ||
+            leaving.current ||
+            endGeneration !== ended.generation
+        )
+            return;
         completionNext.current = found;
         if (!backgroundPlayAllowed() || pauseIntent.current) {
             completionDeferred.current = true;
@@ -2893,27 +2941,29 @@ export function Player({
         )
             video.current?.focus();
     }, [segmentKey]);
-    const credits = segments
-        .filter(
-            (s) =>
-                s.Type === "Outro" &&
-                usableSegment(s) &&
-                s.StartTicks / 1e7 < duration,
-        )
-        .sort((a, b) => a.StartTicks - b.StartTicks)[0];
+    // The card waits for the credits only under post-credits "Next episode"
+    // (Android's creditsCountdown); KeepScenes shows it for the end instead.
+    const earlyNext = preferences.postCredits === "NextEpisode";
+    const credits = earlyNext
+        ? segments
+              .filter(
+                  (s) =>
+                      s.Type === "Outro" &&
+                      usableSegment(s) &&
+                      s.StartTicks / 1e7 < duration,
+              )
+              .sort((a, b) => a.StartTicks - b.StartTicks)[0]
+        : undefined;
+    const nextAtMs =
+        duration > 0
+            ? nextTrigger(Math.round(duration * 1000), segments, earlyNext)
+            : null;
     const allowAtCredits = tuning.allowEarlyNext(
         !!credits && credits.EndTicks / 1e7 < duration - 1,
         preferences.postCredits,
     );
     const nextEligible =
-        !!next &&
-        !cancelNext &&
-        (ended.current ||
-            (duration > 0 &&
-                position >=
-                    (credits
-                        ? credits.StartTicks / 1e7
-                        : Math.max(0, duration - (countdownSeconds || 10)))));
+        !!next && !cancelNext && nextCardDue(ended, position * 1000, nextAtMs);
     const willAdvance = automaticNext({
         countdownSeconds,
         syncParticipating: false,
@@ -3133,6 +3183,37 @@ export function Player({
         matchMedia("(pointer: coarse)").matches &&
         typeof (screen.orientation as { lock?: unknown } | undefined)?.lock ===
             "function";
+    // TOUCH-10: in fullscreen on a phone the player turns to the picture: an
+    // upright frame upright, a wide one (or a tall one zoomed to its wide band)
+    // landscape. Only where the browser lets fullscreen lock orientation; the
+    // viewer's own turn (the toggle) wins for the rest of the viewing, and the
+    // lock is given back when the player closes.
+    // The decoded size once known (browsers report it already turned, as Media3
+    // does), else the server's video stream turned by its Rotation tag.
+    const [frameW, frameH] = videoSize.split("×").map(Number);
+    const serverVideo = activeSource?.MediaStreams?.find(
+        (s) => s.Type === "Video",
+    );
+    const pictureTurn = pictureOrientation(
+        frameDisplayAspect(frameW, frameH) ??
+            frameDisplayAspect(
+                serverVideo?.Width,
+                serverVideo?.Height,
+                1,
+                serverVideo?.Rotation,
+            ),
+        pictureZoom.band,
+        pictureZoom.zoomed,
+    );
+    useEffect(() => {
+        // Leaving fullscreen gives the lock back, and voids one still pending.
+        orientationLock.fullscreenChanged(fullscreen);
+        if (!orientationLockable || !fullscreen || !pictureTurn) return;
+        void orientationLock.follow(pictureTurn).then((locked) => {
+            if (locked && alive.current)
+                setOrientation(pictureTurn === "landscape");
+        });
+    }, [orientationLockable, fullscreen, pictureTurn]);
     const audio = menus?.audio.streams ?? [],
         subtitles = menus?.subtitles.streams ?? [];
     const labels =
@@ -3803,8 +3884,8 @@ export function Player({
                                 root.current?.requestFullscreen
                             )
                                 await root.current.requestFullscreen();
-                            await screenOrientation.lock(target);
-                            orientationOwned.current = true;
+                            if (!(await orientationLock.choose(target)))
+                                throw new Error("not fullscreen");
                             setOrientation(target === "landscape");
                         } catch {
                             setNotice(
@@ -3997,6 +4078,11 @@ export function Player({
                             />
                         )}
                         <p>{next?.Name}</p>
+                        {nextCardOverview(next?.Overview) && (
+                            <p className="next-overview">
+                                {nextCardOverview(next?.Overview)}
+                            </p>
+                        )}
                         <div className="next-actions action-row">
                             <button
                                 className="primary"

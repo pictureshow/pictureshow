@@ -274,3 +274,42 @@ export function pictureZoomFrame(
     const focus = f(0.5 + f(f(centre - 0.5) * p));
     return [f((cw - width) / 2), f(ch / 2 - f(focus * height)), width, height];
 }
+
+/** Which way a phone holds the player for a picture (TOUCH-10). */
+export type PictureOrientation = "portrait" | "landscape";
+
+/**
+ * TOUCH-10 with PLAY-63: the shape the viewer sees decides. A frame of
+ * `frameAspect` (displayed width / height) narrower than square plays upright;
+ * one zoomed to its wide `band` plays as the band does. Whole frame on a zoomed
+ * clip (`zoomed` false) is the tall frame again. Null while the shape is unknown.
+ */
+export function pictureOrientation(
+    frameAspect: number | null | undefined,
+    band: PictureBand | null,
+    zoomed: boolean,
+): PictureOrientation | null {
+    if (frameAspect == null || !Number.isFinite(frameAspect) || frameAspect <= 0) return null;
+    const shown = zoomed && band && band.height > 0 ? band.aspect(frameAspect) : f(frameAspect);
+    return shown < 1 ? "portrait" : "landscape";
+}
+
+/**
+ * The shape a frame shows at, width over height: `width` x `height` stored
+ * pixels of `pixelRatio` (width / height of one pixel), turned by
+ * `rotationDegrees` for display. A quarter turn either way (90, 270, -90) swaps
+ * the sides, so a phone's upright clip stored as 1920x1080 with a 90 tag is
+ * tall. Null when the size isn't known.
+ */
+export function frameDisplayAspect(
+    width: number | null | undefined,
+    height: number | null | undefined,
+    pixelRatio = 1,
+    rotationDegrees: number | null | undefined = 0,
+): number | null {
+    if (width == null || height == null || width <= 0 || height <= 0) return null;
+    const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? f(pixelRatio) : 1;
+    const stored = f(f(width * ratio) / height);
+    const turned = ((((rotationDegrees ?? 0) % 360) + 360) % 360);
+    return turned === 90 || turned === 270 ? f(1 / stored) : stored;
+}

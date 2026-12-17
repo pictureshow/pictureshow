@@ -30,6 +30,8 @@ export type Stream = {
     BitDepth?: number;
     Width?: number;
     Height?: number;
+    /** Degrees the picture is turned for display (a phone video's tag); Width and Height are the stored frame's. */
+    Rotation?: number | null;
     BitRate?: number;
     RealFrameRate?: number;
     DeliveryUrl?: string;

@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { homeVectorOperations } from "./home-vector-adapter";
+import {
+    detailDisplayedUserData,
+    detailSeasonShownWatched,
+    reportedStop,
+} from "./detail-return";
 import { runDvrVector } from "./live-dvr-vectors";
 import { livePresentationVectors } from "./live-presentation-vectors";
 import { livePosition } from "./live-player";
@@ -22,6 +27,8 @@ import {
     PictureBandRules,
     PictureBandWatch,
     pictureZoomFrame,
+    pictureOrientation,
+    frameDisplayAspect,
     addressCandidates,
     authorization,
     sameOrigin,
@@ -45,6 +52,7 @@ import {
     endPosition,
     activeSegment,
     nextTrigger,
+    nextCardOverview,
     gridVerticalMove,
     nextCountdown,
     nextAdjacency,
@@ -689,6 +697,17 @@ for (const file of files) {
                                 expect(Math.abs(v - c.expected[index])).toBeLessThanOrEqual(0.1));
                             return;
                         }
+                        case "display-aspect": {
+                            const actual = frameDisplayAspect(i.width, i.height, i.pixelRatio, i.rotation);
+                            if (c.expected === null) expect(actual).toBeNull();
+                            else expect(Math.abs((actual ?? NaN) - c.expected)).toBeLessThanOrEqual(0.001);
+                            return;
+                        }
+                        case "orientation": {
+                            const band = i.band === null ? null : new PictureBand(i.band.top, i.band.bottom);
+                            expect(pictureOrientation(i.frameAspect, band, i.zoomed)).toBe(c.expected);
+                            return;
+                        }
                         default:
                             throw new Error("Unknown picture-band operation " + c.operation);
                     }
@@ -1312,7 +1331,46 @@ for (const file of files) {
                                 ?.Id ?? null;
                         break;
                     case "next-trigger":
-                        value = nextTrigger(i.durationMs, i.segments);
+                        value = nextTrigger(
+                            i.durationMs,
+                            i.segments,
+                            i.earlyNext ?? true,
+                        );
+                        break;
+                    case "stop-rule":
+                        value = reportedStop(
+                            i.positionTicks,
+                            i.runtimeTicks,
+                            i.naturalEnd,
+                            i.video ?? true,
+                        );
+                        break;
+                    case "reported-stop": {
+                        const shown = detailDisplayedUserData(
+                            i.server,
+                            i.reported,
+                            i.reportPending,
+                        );
+                        value = {
+                            PlaybackPositionTicks:
+                                shown.PlaybackPositionTicks ?? 0,
+                            Played: shown.Played ?? false,
+                            IsFavorite: shown.IsFavorite ?? false,
+                            PlayCount: shown.PlayCount ?? 0,
+                        };
+                        break;
+                    }
+                    case "season-watched-shown":
+                        value = {
+                            Played: !!detailSeasonShownWatched(
+                                i.season,
+                                i.episodes,
+                                i.reportPending,
+                            ).UserData?.Played,
+                        };
+                        break;
+                    case "next-overview":
+                        value = nextCardOverview(i.overview ?? null);
                         break;
                     case "grid-vertical-move":
                         value = gridVerticalMove(

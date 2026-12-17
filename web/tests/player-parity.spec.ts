@@ -401,7 +401,11 @@ async function creditsEpisode(page: Page, automatic: boolean) {
         ({ automatic }) =>
             localStorage.setItem(
                 "pictureshow.preferences",
-                JSON.stringify({ screenReader: !automatic }),
+                // Next-card trigger rule: the card comes at the credits only under post-credits "Next episode"; KeepScenes waits for the end.
+                JSON.stringify({
+                    screenReader: !automatic,
+                    postCredits: "NextEpisode",
+                }),
             ),
         { automatic },
     );

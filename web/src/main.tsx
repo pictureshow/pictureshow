@@ -15,6 +15,7 @@ import { RailLibraries } from "./home-rail";
 import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
 import { Player } from "./player";
+import { returnStop, type ReturnStop } from "./return-stop";
 import { Home, Detail, Search, Libraries, type CatalogRoute } from "./catalog";
 import {
     AccountChooser,
@@ -126,6 +127,9 @@ function App() {
         [returnBarrier, setReturnBarrier] = useState<Promise<void> | undefined>(
             undefined,
         ),
+        // Display only: where the player stopped, shown by the page it
+        // returns to until the stop report and a read after it are in.
+        [returnStopHint, setReturnStopHint] = useState<ReturnStop>(),
         [returnReportRetry, setReturnReportRetry] = useState<
             (() => Promise<void>) | undefined
         >(undefined),
@@ -955,6 +959,7 @@ function App() {
                         client={client}
                         id={route.id}
                         reportBarrier={returnBarrier}
+                        returnStop={returnStopHint}
                         retryReport={returnReportRetry}
                         navigate={navigate}
                         onError={fail}
@@ -982,8 +987,24 @@ function App() {
                             barrier: Promise<void>,
                             retryReport?: () => Promise<void>,
                             outcome?: "finished",
+                            stopped?: {
+                                positionTicks: number;
+                                naturalEnd: boolean;
+                            },
                         ) => {
                             void barrier.catch(() => {});
+                            const hint = stopped
+                                ? returnStop(
+                                      route.item,
+                                      stopped.positionTicks,
+                                      stopped.naturalEnd,
+                                  )
+                                : undefined;
+                            if (hint)
+                                void barrier
+                                    .catch(() => {})
+                                    .then(() => (hint.settled = true));
+                            setReturnStopHint(hint);
                             setReturnBarrier(barrier);
                             setReturnReportRetry(() => retryReport);
                             if (outcome === "finished") {

@@ -263,3 +263,29 @@ public func pictureZoomFrame(
     let focus = 0.5 + (centre - 0.5) * p
     return [(containerWidth - width) / 2, containerHeight / 2 - focus * height, width, height]
 }
+
+/// Which way a phone holds the player for a picture (TOUCH-10).
+public enum PlayerOrientation: String, Equatable, Sendable {
+    case portrait, landscape
+
+    /// TOUCH-10 with PLAY-63: the shape the viewer sees decides. A frame of `frameAspect` (displayed width / height)
+    /// narrower than square plays upright; one zoomed to its wide `band` plays as the band does. Whole frame on a
+    /// zoomed clip (`zoomed` false) is the tall frame again. Nil while the shape isn't known.
+    public static func forPicture(frameAspect: Float?, band: PictureBand?, zoomed: Bool) -> PlayerOrientation? {
+        guard let frameAspect, frameAspect.isFinite, frameAspect > 0 else { return nil }
+        let shown: Float
+        if zoomed, let band, band.height > 0 { shown = band.aspect(frameAspect: frameAspect) } else { shown = frameAspect }
+        return shown < 1 ? .portrait : .landscape
+    }
+}
+
+/// The shape a frame shows at, width over height: `width` x `height` stored pixels of `pixelRatio` (width / height of
+/// one pixel), turned by `rotationDegrees` for display. A quarter turn either way (90, 270, -90) swaps the sides, so a
+/// phone's upright clip stored as 1920x1080 with a 90 tag is tall. Nil when the size isn't known.
+public func frameDisplayAspect(width: Int?, height: Int?, pixelRatio: Float = 1, rotationDegrees: Int? = 0) -> Float? {
+    guard let width, let height, width > 0, height > 0 else { return nil }
+    let ratio: Float = pixelRatio.isFinite && pixelRatio > 0 ? pixelRatio : 1
+    let stored = Float(width) * ratio / Float(height)
+    let turned = ((rotationDegrees ?? 0) % 360 + 360) % 360
+    return turned == 90 || turned == 270 ? 1 / stored : stored
+}

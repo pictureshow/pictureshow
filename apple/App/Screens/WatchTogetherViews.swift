@@ -7,11 +7,13 @@ import PictureshowCore
 struct WatchTogetherButton: View {
     @EnvironmentObject private var app: AppModel
     let item: MediaItem?
+    /// Apple TV Detail: a round icon button with its name under it.
+    var captioned = false
     @State private var showing = false
 
     var body: some View {
         Button { showing = true } label: { Label("Watch together", systemImage: "person.2") }
-            .secondaryAction()
+            .secondaryAction(captioned: captioned)
             .accessibilityIdentifier("watch-together")
             .sheet(isPresented: $showing) { WatchTogetherSheet(sync: app.syncPlay, item: item).environmentObject(app) }
     }

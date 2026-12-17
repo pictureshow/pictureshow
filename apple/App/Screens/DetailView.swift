@@ -17,6 +17,8 @@ struct DetailContent {
     /// CAT-30 and CAT-31: trailers (local first, then online) and extras worth watching.
     var trailers: [TrailerChoice] = []
     var extras: [MediaItem] = []
+    /// The catalog revision this was read at: a read from before a stop report landed still shows that stop.
+    var readRevision = 0
 }
 
 struct DetailView: View {
@@ -29,7 +31,8 @@ struct DetailView: View {
     var body: some View {
         Group {
             if let value = content.value {
-                DetailPage(content: value, finishedLine: arrival.flatMap { app.finishedViewings.line(detailID: seed.id, arrival: $0) })
+                // A return from the player shows the stop it just reported until a read after the report replaces it.
+                DetailPage(content: app.returnStops.shown(value), finishedLine: arrival.flatMap { app.finishedViewings.line(detailID: seed.id, arrival: $0) })
             } else if case .failed(let message) = content.phase {
                 MessageView(symbol: "exclamationmark.triangle", title: "Couldn't open \(seed.name)", message: message, actionTitle: "Try again") { Task { await reload() } }
             } else {
@@ -47,10 +50,10 @@ struct DetailView: View {
     }
 
     private func reload() async {
-        let seed = seed
+        let seed = seed, revision = app.catalogRevision
         await content.load(app: app) { account, client in
             let item = try await client.item(account: account, id: seed.id)
-            var result = DetailContent(item: item)
+            var result = DetailContent(item: item, readRevision: revision)
             switch item.type {
             case "Series":
                 async let seasons = client.seasons(account: account, seriesID: item.id)
@@ -226,34 +229,53 @@ struct DetailPage: View {
 
     private var actions: some View {
         #if os(tvOS)
-        HStack(spacing: 14) { playButtons; secondaryButtons }
-            .focusSection()
-        #else
-        // One row when it fits; on a phone the play button takes its own full-width row, and the
-        // secondary buttons drop their words before they would push the page wider than the screen.
+        // Labels are never cut short: when the labelled row is wider than the screen, the secondary actions become
+        // round icon buttons with their name under them, as on Android TV.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { playButtons; secondaryButtons }
+            HStack(spacing: 14) { playButtons; secondaryButtons() }
                 .fixedSize(horizontal: true, vertical: false)
-            stackedActions.labelStyle(.titleAndIcon)
-            stackedActions.labelStyle(.iconOnly)
+            HStack(alignment: .top, spacing: 14) {
+                playButtons
+                HStack(alignment: .top, spacing: 18) { secondaryButtons(captioned: true) }
+                    .padding(.leading, 10)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .focusSection()
+        #else
+        // One row when it fits; on a phone the play button takes its own full-width row (From the beginning beside it as
+        // an icon), and the secondary buttons drop their words, then wrap, rather than push the page wider than the
+        // screen (a fixed-width row there shifted the whole page left and cut its edge off).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { playButtons; secondaryButtons() }
+                .fixedSize(horizontal: true, vertical: false)
+            stackedActions(iconsOnly: false)
+            stackedActions(iconsOnly: true)
         }
         #endif
     }
 
     #if !os(tvOS)
-    private var stackedActions: some View {
+    private func stackedActions(iconsOnly: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let target = playTarget {
-                Button { play(target) } label: {
-                    Label(playLabel(target), systemImage: "play.fill").labelStyle(.titleAndIcon).frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    Button { play(target) } label: {
+                        Label(playLabel(target), systemImage: "play.fill").labelStyle(.titleAndIcon).frame(maxWidth: .infinity)
+                    }
+                    .primaryAction()
+                    if offersRestart { restartButton.labelStyle(.iconOnly) }
                 }
-                .primaryAction()
             }
-            HStack(spacing: 12) {
-                if playTarget != nil, offersRestart { restartButton }
-                secondaryButtons
+            if iconsOnly {
+                // The last choice always fits: the icons wrap to a second line where one is too narrow.
+                WrappingRow(spacing: 8, lineSpacing: 10) { secondaryButtons() }
+                    .labelStyle(.iconOnly)
+            } else {
+                HStack(spacing: 12) { secondaryButtons() }
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .fixedSize(horizontal: true, vertical: false)
         }
     }
     #endif
@@ -284,26 +306,33 @@ struct DetailPage: View {
             .secondaryAction()
     }
 
-    @ViewBuilder private var secondaryButtons: some View {
+    /// `captioned` (Apple TV, when the labelled row doesn't fit): round icon buttons with their name under them.
+    @ViewBuilder private func secondaryButtons(captioned: Bool = false) -> some View {
         #if os(iOS)
         if playable { DownloadControl(item: item) }
         if let target = playTarget { PlayOnButton(remote: app.remote, item: target) }
         #endif
         // SYN-11: live and infinite sources have no shared timeline to watch together.
-        if let target = playTarget, !["TvChannel", "Program"].contains(target.type) { WatchTogetherButton(item: target) }
+        if let target = playTarget, !["TvChannel", "Program"].contains(target.type) {
+            WatchTogetherButton(item: target, captioned: captioned)
+        }
         Button { Task { await toggleWatched() } } label: {
             Label(item.isWatched ? "Watched" : "Mark watched", systemImage: item.isWatched ? "checkmark.circle.fill" : "checkmark.circle")
         }
-        .secondaryAction()
+        .secondaryAction(captioned: captioned)
         .accessibilityLabel(item.isWatched ? "Mark as unwatched" : "Mark as watched")
         Button { Task { await toggleFavorite() } } label: {
-            Image(systemName: item.userData.isFavorite ? "heart.fill" : "heart")
+            if captioned {
+                Label(item.userData.isFavorite ? "Favorite" : "Add favorite", systemImage: item.userData.isFavorite ? "heart.fill" : "heart")
+            } else {
+                Image(systemName: item.userData.isFavorite ? "heart.fill" : "heart")
+            }
         }
-        .secondaryAction()
+        .secondaryAction(captioned: captioned)
         .accessibilityLabel(item.userData.isFavorite ? "Remove from favorites" : "Add to favorites")
         if SubtitleDownloadOffer.offered(item) {
             Button { findingSubtitles = true } label: { Label("Find subtitles", systemImage: "captions.bubble") }
-                .secondaryAction()
+                .secondaryAction(captioned: captioned)
         }
     }
 
@@ -314,13 +343,13 @@ struct DetailPage: View {
     private func toggleWatched() async {
         guard let account = app.account, let client = app.client else { return }
         _ = try? await client.played(account: account, itemID: item.id, value: !item.isWatched)
-        app.catalogChanged()
+        app.viewerChanged(itemID: item.id)
     }
 
     private func toggleFavorite() async {
         guard let account = app.account, let client = app.client else { return }
         _ = try? await client.favorite(account: account, itemID: item.id, value: !item.userData.isFavorite)
-        app.catalogChanged()
+        app.viewerChanged(itemID: item.id)
     }
 }
 
@@ -331,7 +360,10 @@ struct SeasonBrowser: View {
     let seasons: [MediaItem]
     let initialSeasonID: String?
     @State private var selected: String?
-    @State private var episodes: [MediaItem] = []
+    @State private var read: [MediaItem] = []
+    /// The season and catalog revision `read` came from: a stop report that lands after it doesn't apply its answer.
+    @State private var readSeason: String?
+    @State private var readRevision = 0
     @State private var loading = false
     @State private var loadError: String?
     @FocusState private var focusedSeason: String?
@@ -398,9 +430,15 @@ struct SeasonBrowser: View {
                     episodeList
                 }
             }
-            .task(id: current) { await load() }
+            // A return from the player reads the season again; its rows stay on screen until the fresh list replaces them.
+            .task(id: LoadKey(season: current, revision: app.catalogRevision)) { await load() }
         }
     }
+
+    private struct LoadKey: Equatable { let season: String?; let revision: Int }
+
+    /// The rows as read, with the stop the player just reported while its report is on its way.
+    private var episodes: [MediaItem] { app.returnStops.shown(read, readRevision: readRevision) }
 
     private var current: String? { selected ?? initialSeasonID.flatMap { id in seasons.first { $0.id == id }?.id } ?? seasons.first?.id }
 
@@ -444,13 +482,16 @@ struct SeasonBrowser: View {
     private func load() async {
         guard let season = current, let account = app.account, let client = app.client else { return }
         let seriesID = series.type == "Series" ? series.id : (series.seriesId ?? series.id)
+        let revision = app.catalogRevision
         loading = true
         loadError = nil
-        episodes = []
+        if readSeason != season { read = []; readSeason = nil }
         do {
             let list = try await client.episodes(account: account, seriesID: seriesID, seasonID: season)
             guard !Task.isCancelled, current == season else { return }
-            episodes = list
+            read = list
+            readSeason = season
+            readRevision = revision
             loading = false
         } catch is CancellationError {
         } catch ClientError.invalidCredentials {

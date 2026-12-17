@@ -40,6 +40,22 @@ enum PictureBandVectorRunner {
             guard actual.count == wanted.count, zip(wanted, actual).allSatisfy({ abs($0.floatValue - $1) <= 0.1 }) else {
                 throw Failure.mismatch(expected: String(describing: wanted), actual: String(describing: actual))
             }
+        case "display-aspect":
+            guard let width = input["width"] as? NSNumber, let height = input["height"] as? NSNumber,
+                  let ratio = input["pixelRatio"] as? NSNumber, input["rotation"] != nil else { throw Failure.malformedVector }
+            let actual = frameDisplayAspect(width: width.intValue, height: height.intValue, pixelRatio: ratio.floatValue,
+                                            rotationDegrees: (input["rotation"] as? NSNumber)?.intValue)
+            let wanted = (expected as? NSNumber)?.floatValue
+            let same = wanted == nil || actual == nil ? (wanted == nil) == (actual == nil) : abs(wanted! - actual!) <= 0.001
+            guard same else { throw Failure.mismatch(expected: String(describing: wanted), actual: String(describing: actual)) }
+        case "orientation":
+            guard let bandValue = input["band"], let zoomed = input["zoomed"] as? Bool else { throw Failure.malformedVector }
+            let aspect = (input["frameAspect"] as? NSNumber)?.floatValue
+            let actual = PlayerOrientation.forPicture(frameAspect: aspect, band: try band(bandValue), zoomed: zoomed)?.rawValue
+            let wanted = expected as? String
+            guard actual == wanted else {
+                throw Failure.mismatch(expected: String(describing: wanted), actual: String(describing: actual))
+            }
         default:
             throw Failure.malformedVector
         }

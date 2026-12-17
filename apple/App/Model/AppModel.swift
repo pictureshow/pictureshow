@@ -61,6 +61,7 @@ import PictureshowCore
     let seerr = SeerrConnections()
     private var seerrChanges: AnyCancellable?
     private var downloadChanges: AnyCancellable?
+    private var userDataChanges: ServerSocket.Subscription?
     /// Profile PINs on this device (AUTH-16..19); which viewer is unlocked lives only here, in memory.
     let pins: ProfileLockStore
     /// A viewer chosen while its PIN is asked for; it becomes current only once the PIN is right (AUTH-16).
@@ -90,6 +91,7 @@ import PictureshowCore
         // MUS-10: downloaded tracks play from this device, and a download that finishes is used the next time its track starts.
         if Downloads.supported { music.local = DownloadsMusicLocal(downloads: downloads) }
         downloadChanges = downloads.$viewers.receive(on: RunLoop.main).sink { [weak self] _ in self?.music.downloadsChanged() }
+        userDataChanges = socket.subscribe(["UserDataChanged"]) { [weak self] _, _, object in self?.serverUserDataChanged(object) }
         pins.load(keys: snapshot.accounts.map(\.key))
         seerr.load(keys: snapshot.accounts.filter { !$0.signedOut }.map(\.key))
         seerrChanges = seerr.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -222,6 +224,42 @@ import PictureshowCore
     }
 
     func catalogChanged() { catalogRevision += 1 }
+
+    /// Display only: the stops this device's player reported, shown by the page the viewer returns to (`ReturnStops`).
+    @Published private(set) var returnStops = ReturnStops()
+
+    /// The player armed a stop report: from now until it lands, pages show the stop as the server will most likely
+    /// record it. Call before the player closes, so the returning page's first frame already shows it.
+    /// `type` is the item's Jellyfin type: video types are predicted by the server's video rule, others shown as reported.
+    func stopReported(itemID: String, type: String, positionTicks: Int64, runtimeTicks: Int64?, naturalEnd: Bool, next: MediaItem? = nil) -> Int {
+        returnStops.reported(itemID: itemID, stop: DetailReturn.reportedStop(positionTicks: positionTicks, runtimeTicks: runtimeTicks, naturalEnd: naturalEnd,
+                                                                             video: Self.reportedStopVideoTypes.contains(type)),
+                             next: next)
+    }
+
+    /// Jellyfin's Video items, whose stop the server records by its video rule (`UserDataManager.UpdatePlayState`).
+    static let reportedStopVideoTypes: Set<String> = ["Movie", "Episode", "Video", "MusicVideo", "Trailer", "Recording"]
+
+    /// The stop report finished: pages read again. `acknowledged` false (the report failed, or a download's stop went to
+    /// its local outbox): the pages keep showing the stop until the server says something newer.
+    func stopReportLanded(itemID: String, token: Int, acknowledged: Bool = true) {
+        returnStops.landed(itemID: itemID, token: token, revision: catalogRevision + 1, acknowledged: acknowledged)
+        catalogChanged()
+    }
+
+    /// The viewer changed an item's watch state or favorite here: its server answer replaces any unconfirmed stop.
+    func viewerChanged(itemID: String) {
+        returnStops.viewerChanged(itemID)
+        catalogChanged()
+    }
+
+    private func serverUserDataChanged(_ object: [String: Any]) {
+        let list = ((object["Data"] as? [String: Any])?["UserDataList"] as? [[String: Any]]) ?? []
+        let ids = list.compactMap { $0["ItemId"] as? String }
+        guard !ids.isEmpty, returnStops.entries.values.contains(where: \.unconfirmed) else { return }
+        returnStops.superseded(ids)
+        catalogChanged()
+    }
 
     /// A title's own Play uses its ready download, online or not, unless the viewer chose to stream (OFF-04a).
     func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false) {

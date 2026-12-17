@@ -397,7 +397,19 @@ final class SpecVectorTests:XCTestCase {
         case "caption-language":let config=try (i["configuration"] as? [String:Any]).map{UserConfiguration(fields:try decode([String:JSONValue].self,$0))};return Captions.language(enabled:bool(i,"enabled"),configuration:config,deviceLanguage:text(i,"tvLanguage")) as Any? ?? NSNull()
         case "caption-index":return Captions.index(source:try decode(MediaSource.self,i["source"]!),preferredLanguage:text(i,"preferredLanguage")) as Any? ?? NSNull()
         case "active-segment":let modes=Dictionary(uniqueKeysWithValues:(i["modes"] as! [String:String]).compactMap{k,v in SegmentType(rawValue:k).flatMap{t in SegmentMode(rawValue:v).map{(t,$0)}}});return PlaybackExtras.activeSegment(try decode([MediaSegment].self,i["segments"]!),positionMs:integer(i,"positionMs"),modes:modes)?.id as Any? ?? NSNull()
-        case "next-trigger":return PlaybackExtras.nextTrigger(durationMs:integer(i,"durationMs"),segments:try decode([MediaSegment].self,i["segments"]!)) as Any? ?? NSNull()
+        case "next-trigger":return PlaybackExtras.nextTrigger(durationMs:integer(i,"durationMs"),segments:try decode([MediaSegment].self,i["segments"]!),earlyNext:(i["earlyNext"] as? Bool) ?? true) as Any? ?? NSNull()
+        case "stop-rule":
+            let stop = DetailReturn.reportedStop(positionTicks: integer(i, "positionTicks"), runtimeTicks: (i["runtimeTicks"] as? NSNumber)?.int64Value, naturalEnd: try required(Bool.self, i, "naturalEnd"), video: (i["video"] as? Bool) ?? true)
+            return ["positionTicks": stop.positionTicks, "ended": stop.ended]
+        case "reported-stop":
+            let server = try decode(ItemUserData.self, i["server"]!)
+            let reported = (i["reported"] as? [String: Any]).map { ReportedStop(positionTicks: integer($0, "positionTicks"), ended: ($0["ended"] as? Bool) ?? false) }
+            let shown = DetailReturn.displayedUserData(server: server, reported: reported, reportPending: try required(Bool.self, i, "reportPending"))
+            return ["PlaybackPositionTicks": shown.playbackPositionTicks, "Played": shown.played, "IsFavorite": shown.isFavorite, "PlayCount": shown.playCount ?? 0]
+        case "season-watched-shown":
+            let shown = DetailReturn.seasonShownWatched(season: try decode(MediaItem.self, i["season"]!), episodes: try decode([MediaItem].self, i["episodes"]!), reportPending: try required(Bool.self, i, "reportPending"))
+            return ["Played": shown.userData.played]
+        case "next-overview":return PlaybackExtras.nextCardOverview(i["overview"] as? String) as Any? ?? NSNull()
         case "next-adjacency":let current=try decode(MediaItem.self,i["item"]!);let nextClient=mockClient(["responses":[["status":200,"body":["Items":i["items"]!]]]],identity:identity);let next=try await nextClient.nextEpisode(account:account,item:current);if current.type == "Episode",let series=current.seriesId,!series.isEmpty {XCTAssertEqual(VectorProtocol.requests.count,1);XCTAssertEqual(VectorProtocol.requests.first?["path"] as? String,"/jellyfin/Shows/\(ServerURLs.encode(series))/Episodes");XCTAssertEqual(VectorProtocol.requests.first?["query"] as? [String:[String]],["userId":[account.userId],"adjacentTo":[current.id],"isMissing":["false"],"enableUserData":["true"],"fields":["Overview"]])}else{XCTAssertTrue(VectorProtocol.requests.isEmpty)};return next?.id as Any? ?? NSNull()
         case "user-configuration":var c=UserConfiguration(fields:try decode([String:JSONValue].self,i["fields"]!));if let change=i["change"] as? [String:Any]{c=try c.withPreference(text(change,"name"),value:text(change,"value"))};let fields=try JSONSerialization.jsonObject(with:JSONEncoder().encode(c.fields));return ["audioLanguage":c.audioLanguage,"subtitleLanguage":c.subtitleLanguage,"subtitleMode":c.subtitleMode,"fields":fields]
         case "address":do{return ["urls":try ServerURLs.candidates(text(i,"value")).map(\.absoluteString)]}catch{return ["error":"IllegalArgumentException"]}

@@ -203,6 +203,13 @@ struct NextEpisodeCard: View {
                     Text(countdownText).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent)
                     Text(next.name).font(.headline).foregroundStyle(.white).lineLimit(2)
                     Text(Format.episode(next)).font(.caption).foregroundStyle(.white.opacity(0.75))
+                    // An importer's id in place of a summary (vid:…, a hash) is left out (core nextCardOverview).
+                    if let overview = PlaybackExtras.nextCardOverview(next.overview) {
+                        Text(overview).font(.caption).foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(platformValue(tv: 3, touch: 2))
+                            .frame(maxWidth: platformValue(tv: 560, touch: 320), alignment: .leading)
+                            .accessibilityIdentifier("next-synopsis")
+                    }
                 }
                 if showsButtons { HStack(spacing: 12) {
                     if controller.askingStillWatching {
@@ -452,8 +459,28 @@ struct PlayerContent: View {
     @State private var showingGroup = false
     @State private var findingSubtitles = false
     @StateObject private var pip = PictureInPictureHost()
+    @StateObject private var turn = PlayerTurn()
     /// Read so a rotation re-evaluates `topClearance`.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// The video shows on this screen: not in the Picture in Picture window, not on an AirPlay screen.
+    private var videoShownHere: Bool { !pip.active && !zoom.externalPlayback }
+    private struct TurnInput: Equatable { let picture: PlayerOrientation?; let local: Bool }
+
+    /// The way the picture asks to be held (TOUCH-10), nil until its shape is known.
+    /// The shape is the presented size once known (AVFoundation reports it turned for display), else the server's video
+    /// stream turned by its Rotation tag, so a phone's upright clip doesn't start sideways.
+    private var pictureTurn: PlayerOrientation? {
+        let size = controller.videoSize
+        let aspect: Float?
+        if size.width > 0, size.height > 0 {
+            aspect = Float(size.width / size.height)
+        } else {
+            let video = controller.source?.mediaStreams.first { $0.type == "Video" }
+            aspect = frameDisplayAspect(width: video?.width, height: video?.height, rotationDegrees: video?.rotation)
+        }
+        return PlayerOrientation.forPicture(frameAspect: aspect, band: zoom.band, zoomed: zoom.zoomed)
+    }
 
     /// The player draws edge to edge, so in portrait the top bar would sit under the Dynamic Island or notch, where
     /// taps go to the system (OBSERVED: the group chip under the island didn't respond). Landscape has no top inset.
@@ -545,6 +572,12 @@ struct PlayerContent: View {
         .sheet(isPresented: $showingGroup) {
             WatchTogetherSheet(sync: controller.app.syncPlay, item: nil).environmentObject(controller.app)
         }
+        // TOUCH-10: a phone turns to the picture's shape once it is known, and again when the zoom or Whole frame
+        // changes it; the window in Picture in Picture keeps whatever is on screen.
+        .onChange(of: TurnInput(picture: pictureTurn, local: videoShownHere), initial: true) { _, input in
+            turn.follow(input.picture, local: input.local)
+        }
+        .onDisappear { turn.release() }
         .onAppear {
             pip.controller = controller
             // AUTH-18: the window keeps Pictureshow in use only while it plays.
@@ -870,6 +903,138 @@ struct RoutePicker: UIViewRepresentable {
 #endif
 
 #if os(iOS)
+/// TOUCH-10 on iPhone, without UIKit: what the player holds the window to and when it asks for a turn, like
+/// Android's touchPlayerOrientationRequest. Until the shape is known it holds the way the window is turned now, so
+/// nothing swings away and back. Once the phone is physically held the picture's way the hold is let go and turning
+/// the phone turns the player. A new shape (the zoom, Whole frame) holds again. While the video isn't on this screen
+/// (Picture in Picture, AirPlay) there is no hold, and the picture is followed again when it comes back.
+struct PlayerTurnState: Equatable {
+    /// The way the window is held to; nil: the app's own orientations.
+    private(set) var held: PlayerOrientation?
+    private(set) var target: PlayerOrientation?
+    private(set) var met = false
+
+    /// `wanted` is the picture's way (nil while unknown), `window` the way the window is turned now, `device` the way
+    /// the phone is held (nil flat or unknown), `local` whether the video shows on this screen. Returns the way to
+    /// request a turn to, if the window must turn.
+    mutating func follow(_ wanted: PlayerOrientation?, window: PlayerOrientation, device: PlayerOrientation?, local: Bool) -> PlayerOrientation? {
+        guard local else { suspend(); return nil }
+        guard let wanted else {
+            if target == nil { held = window }
+            return nil
+        }
+        guard wanted != target else { return nil }
+        target = wanted
+        met = device == wanted
+        held = met ? nil : wanted
+        return wanted == window ? nil : wanted
+    }
+
+    /// The phone turned. Once it meets the picture's way it is the viewer's to turn; only the first meeting matters.
+    mutating func deviceTurned(_ device: PlayerOrientation?) {
+        guard let target, !met, device == target else { return }
+        met = true
+        held = nil
+    }
+
+    /// No hold and no target: the next `follow` starts over.
+    mutating func suspend() {
+        held = nil
+        target = nil
+        met = false
+    }
+}
+
+/// Applies `PlayerTurnState` to the window: the app delegate reports `held`, and a turn is requested when needed.
+/// Closing the player, or the video leaving this screen, leaves no hold and turns the window back to the way the phone
+/// is held (iOS would otherwise keep it until the phone moves). iPad does not hold.
+@MainActor final class PlayerTurn: ObservableObject {
+    /// What the app delegate reports as supported while a phone player holds the window; nil: the app's own set.
+    static var held: UIInterfaceOrientationMask?
+    private var state = PlayerTurnState()
+    private var observer: NSObjectProtocol?
+    private var active = false
+    /// The way the window was turned when the player opened: where it goes back to when the phone can't say.
+    private var openedWay: PlayerOrientation = .portrait
+
+    func follow(_ wanted: PlayerOrientation?, local: Bool) {
+        guard UIDevice.current.userInterfaceIdiom == .phone, let scene = Self.scene else { return }
+        if !active {
+            active = true
+            openedWay = scene.interfaceOrientation.isLandscape ? .landscape : .portrait
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.deviceTurned() }
+            }
+        }
+        let window: PlayerOrientation = scene.interfaceOrientation.isLandscape ? .landscape : .portrait
+        let device = Self.way(UIDevice.current.orientation)
+        let turn = state.follow(wanted, window: window, device: device, local: local)
+        apply(in: scene)
+        // Off this screen (Picture in Picture, AirPlay) the window goes back to the way the phone is held.
+        if !local { settle(scene, device: device); return }
+        guard let turn else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: Self.mask(turn))) { error in
+            NSLog("player turn refused: %@", error.localizedDescription)
+        }
+    }
+
+    /// The player is going: give the window back as the app set it, with no turn requested.
+    func release() {
+        guard active else { return }
+        active = false
+        let device = Self.way(UIDevice.current.orientation)
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        state.suspend()
+        guard let scene = Self.scene else { return }
+        apply(in: scene)
+        settle(scene, device: device)
+    }
+
+    /// With no hold left, iOS keeps the window as it is until the phone moves: turn it back to the way the phone is
+    /// held now (as Android's unspecified request follows the sensor), or when the phone can't say (lying flat, a
+    /// simulator), the way it was when the player opened. One request; nothing stays held.
+    private func settle(_ scene: UIWindowScene, device: PlayerOrientation?) {
+        let way = device ?? openedWay
+        guard way != (scene.interfaceOrientation.isLandscape ? .landscape : .portrait) else { return }
+        NSLog("player settle to %@ (device %@)", way.rawValue, device?.rawValue ?? "unknown")
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: Self.mask(way))) { error in
+            NSLog("player settle refused: %@", error.localizedDescription)
+        }
+    }
+
+    private func deviceTurned() {
+        state.deviceTurned(Self.way(UIDevice.current.orientation))
+        if let scene = Self.scene { apply(in: scene) }
+    }
+
+    private func apply(in scene: UIWindowScene) {
+        let mask = state.held.map(Self.mask)
+        guard mask != Self.held else { return }
+        Self.held = mask
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+
+    private static func mask(_ orientation: PlayerOrientation) -> UIInterfaceOrientationMask {
+        orientation == .portrait ? .portrait : .landscape
+    }
+
+    private static func way(_ device: UIDeviceOrientation) -> PlayerOrientation? {
+        switch device {
+        case .portrait, .portraitUpsideDown: return .portrait
+        case .landscapeLeft, .landscapeRight: return .landscape
+        default: return nil
+        }
+    }
+
+    private static var scene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+}
+
 /// A line of information in a SwiftUI menu. A bare `Text` there becomes a disabled menu item, which iOS draws in the
 /// faint disabled grey (about 2.5:1 on the dark menu); an enabled item draws in the label colour. Choosing it only
 /// closes the menu.

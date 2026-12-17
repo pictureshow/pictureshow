@@ -53,23 +53,18 @@ struct SettingsView: View {
             #endif
             Section("Skip segments") {
                 ForEach([SegmentType.intro, .outro, .recap, .preview, .commercial], id: \.self) { type in
-                    Picker(segmentTitle(type), selection: segmentBinding(type)) {
-                        Text("Show a Skip button").tag(SegmentMode.ask)
-                        Text("Skip automatically").tag(SegmentMode.automatic)
-                        Text("Don't skip").tag(SegmentMode.off)
-                    }
+                    SettingsChoice(segmentTitle(type), selection: segmentBinding(type), options: [
+                        (SegmentMode.ask, "Show a Skip button"), (SegmentMode.automatic, "Skip automatically"), (SegmentMode.off, "Don't skip"),
+                    ])
                 }
             }
             MusicQualitySection()
             LanguageSection()
             SeerrSettingsSection()
             Section("Subtitles") {
-                Picker("Size", selection: $app.preferences.playback.subtitleSize) {
-                    ForEach(SubtitleSize.allCases, id: \.self) { Text(sizeTitle($0)).tag($0) }
-                }
-                Picker("Background", selection: $app.preferences.playback.subtitleBackground) {
-                    ForEach(SubtitleBackground.allCases, id: \.self) { Text(backgroundTitle($0)).tag($0) }
-                }
+                SettingsChoice("Size", selection: $app.preferences.playback.subtitleSize, options: SubtitleSize.allCases.map { ($0, sizeTitle($0)) })
+                SettingsChoice("Background", selection: $app.preferences.playback.subtitleBackground,
+                               options: SubtitleBackground.allCases.map { ($0, backgroundTitle($0)) })
             }
             #if os(iOS)
             Section("Appearance") {
@@ -165,27 +160,21 @@ struct SettingsView: View {
 
     private var playback: some View {
         Section {
-            Picker("Streaming quality", selection: $app.preferences.playback.bitrateMbps) {
-                ForEach(PlaybackPreferences.bitrates, id: \.self) { value in
-                    Text(value.map { "Up to \($0) Mbps" } ?? "Best available").tag(value)
-                }
-            }
+            SettingsChoice("Streaming quality", selection: $app.preferences.playback.bitrateMbps,
+                           options: PlaybackPreferences.bitrates.map { value in (value, value.map { "Up to \($0) Mbps" } ?? "Best available") })
             // PLAY-30: Off is the old "don't play the next episode automatically".
             VStack(alignment: .leading, spacing: 4) {
-                Picker("Next episode countdown", selection: Binding(
+                SettingsChoice("Next episode countdown", selection: Binding(
                     get: { app.preferences.autoplayNextEpisode ? viewing.countdownSeconds : 0 },
                     set: { seconds in
                         app.preferences.autoplayNextEpisode = seconds > 0
                         if seconds > 0 { viewing.countdownSeconds = seconds }
-                    })) {
-                    ForEach(ViewingSettings.countdownChoices, id: \.self) { Text(ViewingSettings.countdownTitle($0)).tag($0) }
-                }
+                    }), options: ViewingSettings.countdownChoices.map { ($0, ViewingSettings.countdownTitle($0)) })
                 Text(ViewingSettings.countdownDetail(app.preferences.autoplayNextEpisode ? viewing.countdownSeconds : 0)).font(.footnote).foregroundStyle(Theme.muted)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Picker("Ask if I'm still watching", selection: $viewing.stillWatching) {
-                    ForEach(StillWatching.allCases, id: \.self) { Text(ViewingSettings.stillWatchingTitle($0)).tag($0) }
-                }
+                SettingsChoice("Ask if I'm still watching", selection: $viewing.stillWatching,
+                               options: StillWatching.allCases.map { ($0, ViewingSettings.stillWatchingTitle($0)) })
                 Text(ViewingSettings.stillWatchingDetail(viewing.stillWatching)).font(.footnote).foregroundStyle(Theme.muted)
             }
             // Apple devices offer no app-level passthrough switch, so this is a read-only line rather than
@@ -211,12 +200,10 @@ struct SettingsView: View {
     /// SAVER-01: Apple TV lets no app replace the system screensaver, so this one runs inside Pictureshow.
     private var screensaver: some View {
         Section {
-            Picker("Screensaver", selection: $viewing.screensaverMinutes) {
-                ForEach(Discovery.screensaverMinutes, id: \.self) { Text(ViewingSettings.screensaverTitle($0)).tag($0) }
-            }
-            Picker("Screensaver ratings", selection: $viewing.screensaverMaxAge) {
-                ForEach([nil] + Discovery.screensaverAges.map(Optional.some), id: \.self) { Text(ViewingSettings.ageTitle($0)).tag($0) }
-            }
+            SettingsChoice("Screensaver", selection: $viewing.screensaverMinutes,
+                           options: Discovery.screensaverMinutes.map { ($0, ViewingSettings.screensaverTitle($0)) })
+            SettingsChoice("Screensaver ratings", selection: $viewing.screensaverMaxAge,
+                           options: ([nil] + Discovery.screensaverAges.map(Optional.some)).map { ($0, ViewingSettings.ageTitle($0)) })
             .disabled(viewing.screensaverMinutes == 0)
         } header: {
             Text("Screensaver")
@@ -276,21 +263,14 @@ struct LanguageSection: View {
     var body: some View {
         Section {
             if let configuration {
-                Picker("Audio language", selection: binding("AudioLanguagePreference", configuration.audioLanguage)) {
-                    Text("No preference").tag("")
-                    ForEach(Self.languages, id: \.code) { Text($0.name).tag($0.code) }
-                }
-                Picker("Subtitle language", selection: binding("SubtitleLanguagePreference", configuration.subtitleLanguage)) {
-                    Text("No preference").tag("")
-                    ForEach(Self.languages, id: \.code) { Text($0.name).tag($0.code) }
-                }
-                Picker("Subtitles", selection: binding("SubtitleMode", configuration.subtitleMode)) {
-                    Text("Default").tag("Default")
-                    Text("Always on").tag("Always")
-                    Text("Only forced").tag("OnlyForced")
-                    Text("When audio is another language").tag("Smart")
-                    Text("Off").tag("None")
-                }
+                SettingsChoice("Audio language", selection: binding("AudioLanguagePreference", configuration.audioLanguage),
+                               options: [("", "No preference")] + Self.languages.map { ($0.code, $0.name) })
+                SettingsChoice("Subtitle language", selection: binding("SubtitleLanguagePreference", configuration.subtitleLanguage),
+                               options: [("", "No preference")] + Self.languages.map { ($0.code, $0.name) })
+                SettingsChoice("Subtitles", selection: binding("SubtitleMode", configuration.subtitleMode), options: [
+                    ("Default", "Default"), ("Always", "Always on"), ("OnlyForced", "Only forced"),
+                    ("Smart", "When audio is another language"), ("None", "Off"),
+                ])
                 if let saveError {
                     Text("Couldn't save: \(saveError). Your previous choice is kept.").font(.footnote).foregroundStyle(Theme.warning)
                 }
@@ -358,10 +338,68 @@ struct MusicQualitySection: View {
     @State private var quality = MusicSettings.quality
     var body: some View {
         Section {
-            Picker("Music quality", selection: $quality) {
-                ForEach(MusicQuality.choices, id: \.self) { Text(MusicSettings.label($0)).tag($0) }
-            }
+            SettingsChoice("Music quality", selection: $quality, options: MusicQuality.choices.map { ($0, MusicSettings.label($0)) })
             .onChange(of: quality) { _, value in MusicSettings.quality = value }
         } header: { Text("Music") } footer: { Text("Applies from the next track.") }
     }
 }
+
+/// A settings choice. iPhone and iPad show the system picker. Apple TV's pushed picker pages opened blank on tvOS 27
+/// (the automatic and navigation-link styles alike, and Menu there then left the app), so on Apple TV the row opens our
+/// own list, with a checkmark on the current choice; picking one goes back.
+struct SettingsChoice<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+
+    init(_ title: String, selection: Binding<Value>, options: [(Value, String)]) {
+        self.title = title; _selection = selection; self.options = options
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        NavigationLink {
+            SettingsChoiceList(title: title, selection: $selection, options: options)
+        } label: {
+            LabeledContent(title, value: options.first { $0.0 == selection }?.1 ?? "")
+        }
+        #else
+        Picker(title, selection: $selection) {
+            ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(options[index].0) }
+        }
+        #endif
+    }
+}
+
+#if os(tvOS)
+private struct SettingsChoiceList<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(options.indices, id: \.self) { index in
+                    let option = options[index]
+                    Button {
+                        selection = option.0
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(option.1)
+                            Spacer()
+                            if option.0 == selection { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        }
+                    }
+                    .accessibilityAddTraits(option.0 == selection ? .isSelected : [])
+                }
+            } header: {
+                // As on the Settings page, the title is content, not a pinned navigation title.
+                Text(title).font(.title2.weight(.bold)).foregroundStyle(.primary).textCase(nil).accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+}
+#endif

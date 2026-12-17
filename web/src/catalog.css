@@ -575,10 +575,30 @@
     }
 }
 
-.catalog-requested-label small {
-    display: block;
-    font-size: 0.8em;
-    line-height: 1.25;
+.catalog-requested-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    white-space: nowrap;
+}
+.catalog-requested-spinner {
+    flex: none;
+    width: 0.95em;
+    height: 0.95em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: catalog-requested-spin 0.8s linear infinite;
+}
+@keyframes catalog-requested-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .catalog-requested-spinner {
+        animation-duration: 2.4s;
+    }
 }
 .catalog-page h1[tabindex="-1"]:focus {
     border-radius: 0.5rem;
@@ -591,11 +611,6 @@
     padding-top: 4px;
     padding-bottom: 4px;
     line-height: 1.1;
-}
-.catalog-requested-label small {
-    font-size: 0.75em;
-    line-height: 1.1;
-    white-space: nowrap;
 }
 .catalog-error {
     margin-bottom: 2rem;

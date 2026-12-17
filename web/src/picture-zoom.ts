@@ -105,6 +105,8 @@ export function fastOutSlowIn(t: number): number {
 export interface PictureZoom {
     offered: boolean;
     zoomed: boolean;
+    /** The picture's band once found (TOUCH-10 turns a phone to it while zoomed). */
+    band: PictureBand | null;
     toggle(): void;
     /** Where the band sits on screen right now (viewport px), while zoomed; subtitles keep inside it. */
     visibleBand(): { top: number; bottom: number } | null;
@@ -284,6 +286,7 @@ export function usePictureZoom(
     return {
         offered: band !== null,
         zoomed,
+        band,
         toggle() {
             state.toggle();
             render();

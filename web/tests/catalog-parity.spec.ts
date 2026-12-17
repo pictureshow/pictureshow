@@ -827,7 +827,8 @@ test("CAT-09/11 pending Watched is accepting (not aria-disabled) and runs after 
         "Runs when this item is ready",
     );
     await press(watched);
-    await expect(watched).toContainText("already requested");
+    // On screen the button keeps its label with a spinner; screen readers hear "already requested".
+    await expect(watched).not.toContainText("already requested");
     await expect(watched).toHaveAccessibleName("Watched already requested");
     expect(writes).toBe(0);
     phase = "ok";

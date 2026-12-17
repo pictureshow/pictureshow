@@ -55,6 +55,7 @@ import {
 } from "../core/src/catalog-search";
 import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
 import { PlaylistArt } from "./playlist-art";
+import { presentReturn, ReturnHint, type ReturnStop } from "./return-stop";
 import { Chapters, DiscoveryRows, PhotoViewer } from "./catalog-discovery";
 import {
     LibrarySections,
@@ -900,12 +901,15 @@ export function Detail({
     navigate,
     onError,
     reportBarrier,
+    returnStop,
     retryReport,
     onBack,
     finished,
 }: Props & {
     id: string;
     reportBarrier?: Promise<void>;
+    /** Where the player that returned here stopped; shown until its report and a read after it are in. */
+    returnStop?: ReturnStop;
     retryReport?: () => Promise<void>;
     onBack?: () => void;
     /** Name of the title that just played to its end and returned here. */
@@ -930,7 +934,15 @@ export function Detail({
         episodeRef = useRef<string | undefined>(seasonSelections.get(cacheKey)),
         [feedback, setFeedback] = useState(""),
         [focusedAction, setFocusedAction] = useState<string>(),
-        [graceElapsed, setGraceElapsed] = useState(false);
+        [graceElapsed, setGraceElapsed] = useState(false),
+        // Created once per visit, only while the stop report is still on its way.
+        [hint, setHint] = useState(() =>
+            returnStop && reportBarrier && !returnStop.settled
+                ? new ReturnHint(returnStop.id, returnStop.stop)
+                : undefined,
+        );
+    const hintRef = useRef(hint);
+    hintRef.current = hint;
     const dataRef = useRef(data),
         readyRef = useRef(false),
         queue = useRef<{ action: PendingAction; expires: number }[]>([]),
@@ -1038,6 +1050,9 @@ export function Detail({
             error === undefined &&
             detailReadConfirmedCompletion(client, id, latestRead.current)
         ) {
+            // That read already is the server's answer after the report.
+            hintRef.current?.end();
+            setHint(undefined);
             setReportError("");
             setLoading(false);
             return;
@@ -1066,6 +1081,7 @@ export function Detail({
         setSavingReport(true);
         try {
             await retry();
+            hintRef.current?.reportLanded();
             if (alive.current && barrierIdentity.current === owner)
                 publishReportOutcome();
         } catch (error) {
@@ -1084,9 +1100,12 @@ export function Detail({
         let live = true;
         reportBarrier
             ?.then(() => {
+                hintRef.current?.reportLanded();
                 if (live) publishReportOutcome();
             })
             .catch((error) => {
+                // A failed report never landed: the hint keeps the stop over
+                // what the server still says until a retry lands it.
                 // A report failure is separate from a watched/favorite write. Read
                 // current server data now, but guard commands until explicit report
                 // retry succeeds when the player supplied a snapshot retry callback.
@@ -1100,7 +1119,8 @@ export function Detail({
         const gen = ++readGen.current,
             ticket = beginDetailRead(),
             controller = new AbortController(),
-            revision = mutations.get(cacheKey) ?? 0;
+            revision = mutations.get(cacheKey) ?? 0,
+            afterReport = hintRef.current?.readStarted() ?? true;
         let live = true;
         readyRef.current = false;
         setLoading(true);
@@ -1126,6 +1146,11 @@ export function Detail({
                 detailCache.set(cacheKey, value);
                 dataRef.current = value;
                 setData(value);
+                const shownHint = hintRef.current;
+                if (shownHint) {
+                    shownHint.readLanded(afterReport);
+                    if (!shownHint.active) setHint(undefined);
+                }
                 setHeader((old) => old ?? value.item);
                 setSeason((old) =>
                     value.item.Type === "Season"
@@ -1409,6 +1434,11 @@ export function Detail({
                     );
                     if (!alive.current) return;
                     mutations.set(cacheKey, (mutations.get(cacheKey) ?? 0) + 1);
+                    // The viewer's own choice replaces a stop shown from the player.
+                    if (hintRef.current?.id === id) {
+                        hintRef.current.end();
+                        setHint(undefined);
+                    }
                     const next = {
                         ...current,
                         item: {
@@ -1549,21 +1579,26 @@ export function Detail({
                     : "Favorite";
         return `${noun} already requested`;
     }
+    // A held button keeps its own label on screen; "… when ready" is only
+    // in what a reader hears (its accessible name), as on Android.
+    function pendingName(kind: PendingAction["kind"], normal: string) {
+        return (
+            queuedActionName(kind) ??
+            (!readyRef.current && graceElapsed && !readError
+                ? `${normal} when ready`
+                : normal)
+        );
+    }
+    // A press queued behind the read keeps the button's label; a small
+    // spinner shows it is on its way, and "already requested" is only in the
+    // accessible name (pendingName), as on Android.
     function actionLabel(kind: PendingAction["kind"], normal: string) {
-        const requested = queuedActionName(kind);
-        if (requested)
-            return (
-                <span className="catalog-requested-label">
-                    {requested.slice(0, -" already requested".length)}{" "}
-                    <small>already requested</small>
-                </span>
-            );
-        return !readyRef.current && graceElapsed && !readError ? (
+        if (!queuedActionName(kind)) return normal;
+        return (
             <span className="catalog-requested-label">
-                {normal} <small>when ready</small>
+                <span className="catalog-requested-spinner" aria-hidden="true" />
+                {normal}
             </span>
-        ) : (
-            normal
         );
     }
     const readRecovery = readError ? (
@@ -1669,7 +1704,10 @@ export function Detail({
         }
     }
     const root = useScrollMemory(`detail:${cacheKey}`, !!data),
-        shown = header ?? data?.item;
+        shown = header ?? data?.item,
+        // What the page shows: on a return from the player, the stop it just
+        // reported stands over the data until the server's answer is in.
+        view = useMemo(() => data && presentReturn(data, hint), [data, hint]);
     if (!shown)
         return (
             <div
@@ -1695,7 +1733,7 @@ export function Detail({
                             ref={primaryRef}
                             className="primary"
                             data-focus="play"
-                            aria-label={queuedActionName("play")}
+                            aria-label={pendingName("play", "Play")}
                             data-autofocus
                             {...slotState(false)}
                             onClick={() => offer({ kind: "play" })}
@@ -1706,7 +1744,10 @@ export function Detail({
                             // A finished viewing leaves no resume position (W-20).
                             <button
                                 data-focus="restart"
-                                aria-label={queuedActionName("restart")}
+                                aria-label={pendingName(
+                                    "restart",
+                                    "Play from start",
+                                )}
                                 {...slotState(false)}
                                 onClick={() => offer({ kind: "restart" })}
                             >
@@ -1716,7 +1757,7 @@ export function Detail({
                         <button
                             ref={favoriteRef}
                             data-focus="favorite"
-                            aria-label={queuedActionName("favorite")}
+                            aria-label={pendingName("favorite", "Favorite")}
                             {...slotState(false)}
                             onClick={() =>
                                 offer({ kind: "favorite", desired: true })
@@ -1726,7 +1767,7 @@ export function Detail({
                         </button>
                         <button
                             data-focus="watched"
-                            aria-label={queuedActionName("watched")}
+                            aria-label={pendingName("watched", "Watched")}
                             {...slotState(false)}
                             onClick={() =>
                                 offer({ kind: "watched", desired: true })
@@ -1761,11 +1802,11 @@ export function Detail({
                 }
             />
         );
-    const current = projectCompletion(client, data?.item ?? shown),
-        target = data
+    const current = projectCompletion(client, view?.item ?? shown),
+        target = view
             ? ((shown.Type === "Season"
-                  ? data.episodes.find((e) => e.Id === episodeId && playable(e))
-                  : undefined) ?? detailPlay(data))
+                  ? view.episodes.find((e) => e.Id === episodeId && playable(e))
+                  : undefined) ?? detailPlay(view))
             : undefined,
         isContainer = ["Series", "Season"].includes(shown.Type),
         isLibrary = ["CollectionFolder", "Folder", "UserView"].includes(
@@ -1773,14 +1814,17 @@ export function Detail({
         ),
         empty =
             isEmptyContainer(current) ||
-            (isContainer && data && !data.episodes.length),
+            (isContainer && view && !view.episodes.length),
         canMark = shown.Type !== "Person" && !empty,
         art = imagePath(shown, 900, shown.Type === "Episode"),
         primary =
             (finished && !isContainer ? "▶ " : "") +
             primaryLabel(shown, target, !!finished),
+        // With the page's data on screen (a return shows the reported stop),
+        // a held page shows what it knows; presses still wait for the read.
+        known = ready || !!view,
         remainingTime =
-            ready && target && !isContainer ? timeLeft(target) : undefined,
+            known && target && !isContainer ? timeLeft(target) : undefined,
         headerItem = shown.Type === "Season" && target ? target : shown,
         facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
         credits = creditsChoices(shown.People ?? [])[0],
@@ -1789,38 +1833,42 @@ export function Detail({
             isMissing: missing(shown),
             hasProgress: (target?.UserData?.PlaybackPositionTicks ?? 0) > 0,
             hasTrailer,
-            canShuffle: data?.episodes.some(playable),
+            canShuffle: view?.episodes.some(playable),
             pending: !ready,
             playsAgain: !!finished,
         }),
         seriesContext =
             shown.SeriesName ??
             (shown.Type === "Season"
-                ? data?.episodes.find((e) => e.SeriesName)?.SeriesName
+                ? view?.episodes.find((e) => e.SeriesName)?.SeriesName
                 : undefined),
         acceptedWatched = watched(current),
         acceptedFavorite = !!current.UserData?.IsFavorite;
     // A failed completion restores its own known raw value even while report
     // recovery holds commands. Unrelated cached controls retain neutral state
     // until their current read succeeds.
-    if (current !== (data?.item ?? shown)) presentedCompletion.current = true;
+    if (current !== (view?.item ?? shown)) presentedCompletion.current = true;
     const episodes =
-        data?.episodes.filter(
+        view?.episodes.filter(
             (item) =>
                 !season ||
                 shown.Type !== "Series" ||
                 item.SeasonId === season ||
-                data.seasons.find((s) => s.Id === season)?.IndexNumber ==
+                view.seasons.find((s) => s.Id === season)?.IndexNumber ==
                     null ||
                 item.ParentIndexNumber ===
-                    data.seasons.find((s) => s.Id === season)?.IndexNumber,
+                    view.seasons.find((s) => s.Id === season)?.IndexNumber,
         ) ?? [];
     const detailStatus = (!readError || savingReport) &&
         !reportError &&
         !writeError &&
         (!ready || pendingMessage) && (
             <div
-                className="catalog-detail-status"
+                // The page is already on screen here, so the wait is told to
+                // screen readers only: a pill saying "Waiting for fresh item
+                // information" read as unfinished (Android shows a spinner in
+                // the pressed button and nothing else).
+                className="catalog-detail-status sr-only"
                 aria-live="off"
                 ref={statusRef}
             >
@@ -1848,9 +1896,9 @@ export function Detail({
             {reportRecovery}
             {detailStatus}
             <article aria-label={shown.Name}>
-                {shown.Type === "Season" && data && data.seasons.length > 1 && (
+                {shown.Type === "Season" && view && view.seasons.length > 1 && (
                     <nav aria-label="Seasons" className="catalog-season-chips">
-                        {data.seasons.map((v) => (
+                        {view.seasons.map((v) => (
                             <button
                                 key={v.Id}
                                 data-focus={"season-tab:" + v.Id}
@@ -1962,13 +2010,15 @@ export function Detail({
                                         className="primary"
                                         data-focus="play"
                                         aria-label={
-                                            queuedActionName("play") ??
-                                            (remainingTime
-                                                ? primary
-                                                : undefined)
+                                            ready
+                                                ? (queuedActionName("play") ??
+                                                  (remainingTime
+                                                      ? primary
+                                                      : undefined))
+                                                : pendingName("play", "Play")
                                         }
                                         aria-describedby={
-                                            remainingTime
+                                            ready && remainingTime
                                                 ? "detail-primary-time-left"
                                                 : undefined
                                         }
@@ -1977,7 +2027,7 @@ export function Detail({
                                         disabled={!target && !loading}
                                         onClick={() => offer({ kind: "play" })}
                                     >
-                                        {ready ? (
+                                        {known && !queuedActionName("play") ? (
                                             <>
                                                 {primary}
                                                 {remainingTime && (
@@ -2009,9 +2059,16 @@ export function Detail({
                                     !initial && (
                                         <button
                                             data-focus="restart"
-                                            aria-label={queuedActionName(
-                                                "restart",
-                                            )}
+                                            aria-label={
+                                                ready
+                                                    ? queuedActionName(
+                                                          "restart",
+                                                      )
+                                                    : pendingName(
+                                                          "restart",
+                                                          "Play from start",
+                                                      )
+                                            }
                                             {...slotState(false)}
                                             onClick={() =>
                                                 offer({ kind: "restart" })
@@ -2031,9 +2088,16 @@ export function Detail({
                                         0) > 0 && (
                                         <button
                                             data-focus="restart"
-                                            aria-label={queuedActionName(
-                                                "restart",
-                                            )}
+                                            aria-label={
+                                                ready
+                                                    ? queuedActionName(
+                                                          "restart",
+                                                      )
+                                                    : pendingName(
+                                                          "restart",
+                                                          "Play from start",
+                                                      )
+                                            }
                                             {...slotState(!target && !loading)}
                                             disabled={!target && !loading}
                                             onClick={() =>
@@ -2051,7 +2115,14 @@ export function Detail({
                                 <button
                                     ref={favoriteRef}
                                     data-focus="favorite"
-                                    aria-label={queuedActionName("favorite")}
+                                    aria-label={
+                                        ready
+                                            ? queuedActionName("favorite")
+                                            : pendingName(
+                                                  "favorite",
+                                                  "Favorite",
+                                              )
+                                    }
                                     aria-pressed={
                                         ready ? acceptedFavorite : undefined
                                     }
@@ -2066,7 +2137,7 @@ export function Detail({
                                     {writing &&
                                     writePending.current?.kind === "favorite"
                                         ? "Saving favorite…"
-                                        : ready
+                                        : known && !queuedActionName("favorite")
                                           ? acceptedFavorite
                                               ? "Remove favorite"
                                               : "Add favorite"
@@ -2088,12 +2159,12 @@ export function Detail({
                                     </button>
                                 )}
                                 {slots.some((s) => s.target === "shuffle") &&
-                                    data && (
+                                    view && (
                                         <button
                                             data-focus="series-shuffle"
                                             onClick={() => {
                                                 const es =
-                                                    data.episodes.filter(
+                                                    view.episodes.filter(
                                                         playable,
                                                     );
                                                 const ep =
@@ -2115,7 +2186,11 @@ export function Detail({
                                     )}
                                 <button
                                     data-focus="watched"
-                                    aria-label={queuedActionName("watched")}
+                                    aria-label={
+                                        ready
+                                            ? queuedActionName("watched")
+                                            : pendingName("watched", "Watched")
+                                    }
                                     aria-pressed={
                                         ready ||
                                         (presentedCompletion.current &&
@@ -2136,7 +2211,7 @@ export function Detail({
                                     {writing &&
                                     writePending.current?.kind === "watched"
                                         ? "Saving watched…"
-                                        : ready
+                                        : known && !queuedActionName("watched")
                                           ? acceptedWatched
                                               ? "Mark unwatched"
                                               : "Mark watched"
@@ -2182,19 +2257,19 @@ export function Detail({
                         label="Retry saving"
                     />
                 )}
-                {data &&
-                    shown.Overview !== data.item.Overview &&
-                    data.item.Overview && (
+                {view &&
+                    shown.Overview !== view.item.Overview &&
+                    view.item.Overview && (
                         <section>
                             <h2>More details</h2>
-                            <p>{data.item.Overview}</p>
+                            <p>{view.item.Overview}</p>
                         </section>
                     )}
-                {data && shown.Type !== "Season" && data.seasons.length > 0 && (
+                {view && shown.Type !== "Season" && view.seasons.length > 0 && (
                     <section aria-label="Seasons">
                         <h2>Seasons</h2>
                         <div className="catalog-season-chips">
-                            {data.seasons.map((s) => (
+                            {view.seasons.map((s) => (
                                 <button
                                     key={s.Id}
                                     data-focus={`season:${s.Id}`}
@@ -2231,16 +2306,16 @@ export function Detail({
                         onClick={() => navigate({ kind: "detail", id: season })}
                     >
                         Open{" "}
-                        {data?.seasons.find((s) => s.Id === season)?.Name ??
+                        {view?.seasons.find((s) => s.Id === season)?.Name ??
                             "season"}
                     </button>
                 )}
-                {!!data?.episodes.length && (
+                {!!view?.episodes.length && (
                     <Cards
                         row={{
                             key: `episodes:${id}:${season ?? "all"}`,
                             title: (() => {
-                                const chosen = data.seasons.find(
+                                const chosen = view.seasons.find(
                                     (s) => s.Id === season,
                                 )?.Name;
                                 return chosen
@@ -2279,7 +2354,7 @@ export function Detail({
                         onError={onError}
                     />
                 )}
-                {data?.next && (
+                {view?.next && (
                     <Cards
                         onSelect={(ep) => {
                             if (ready && playable(ep))
@@ -2297,7 +2372,7 @@ export function Detail({
                         row={{
                             key: `next:${id}`,
                             title: "Next up",
-                            items: [data.next],
+                            items: [view.next],
                         }}
                         client={client}
                         navigate={navigate}
@@ -2314,7 +2389,7 @@ export function Detail({
                         Episode details
                     </button>
                 )}
-                {data && (
+                {view && (
                     <Chapters
                         client={client}
                         item={shown}
@@ -2371,7 +2446,7 @@ export function Detail({
                         onError={onError}
                     />
                 )}
-                {data && (
+                {view && (
                     <DiscoveryRows
                         onTrailers={setHasTrailer}
                         client={client}

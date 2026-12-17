@@ -436,6 +436,13 @@ for (const [size, width, height] of [
         page,
     }) => {
         await page.setViewportSize({ width, height });
+        // Next-card trigger rule: the card comes at the credits only under post-credits "Next episode"; KeepScenes waits for the end.
+        await page.addInitScript(() =>
+            localStorage.setItem(
+                "pictureshow.preferences",
+                JSON.stringify({ postCredits: "NextEpisode" }),
+            ),
+        );
         await library(page, true);
         await page.route("**/MediaSegments/movie?**", (route) =>
             route.fulfill({

@@ -129,6 +129,41 @@ enum SpecCaseManifest {
         next.unknown-duration|application/next-trigger
         next.outside-duration|application/next-trigger
         next.implausible-credits|application/next-trigger
+        next.short-clip-tenth|application/next-trigger
+        next.keep-scenes-thirty|application/next-trigger
+        next.keep-scenes-ignores-credits|application/next-trigger
+        next.keep-scenes-short-clip|application/next-trigger
+        next-overview.importer-id|application/next-overview
+        next-overview.hash|application/next-overview
+        next-overview.summary|application/next-overview
+        next-overview.short-word|application/next-overview
+        next-overview.blank|application/next-overview
+        next-overview.keyed-id-before-summary|application/next-overview
+        next-overview.hash-after-summary|application/next-overview
+        next-overview.id-and-separator|application/next-overview
+        next-overview.bracketed-uuid|application/next-overview
+        next-overview.only-ids|application/next-overview
+        next-overview.real-words-with-digits|application/next-overview
+        next-overview.lone-real-word|application/next-overview
+        next-overview.url|application/next-overview
+        reported-stop.partway-before-answer|application/reported-stop
+        reported-stop.natural-end-before-answer|application/reported-stop
+        reported-stop.server-answer-wins|application/reported-stop
+        stop-rule.partway|application/stop-rule
+        stop-rule.first-five-percent|application/stop-rule
+        stop-rule.past-ninety-percent|application/stop-rule
+        stop-rule.last-second|application/stop-rule
+        stop-rule.short-item|application/stop-rule
+        stop-rule.natural-end|application/stop-rule
+        stop-rule.unknown-runtime|application/stop-rule
+        stop-rule.unknown-runtime-at-start|application/stop-rule
+        stop-rule.not-video|application/stop-rule
+        stop-rule.not-video-with-runtime|application/stop-rule
+        season-watched-shown.last-episode-finished|application/season-watched-shown
+        season-watched-shown.server-answer-wins|application/season-watched-shown
+        season-watched-shown.one-left|application/season-watched-shown
+        season-watched-shown.missing-episode-ignored|application/season-watched-shown
+        season-watched-shown.series-page|application/season-watched-shown
         next.adjacent-inserted-special|application/next-adjacency
         next.cross-season|application/next-adjacency
         next.last-episode|application/next-adjacency
@@ -3705,6 +3740,18 @@ enum SpecCaseManifest {
         picture-band.zoom-frame-50|picture-band/zoom-frame
         picture-band.zoom-frame-100|picture-band/zoom-frame
         picture-band.zoom-frame-no-band|picture-band/zoom-frame
+        picture-band.orientation-upright-video|picture-band/orientation
+        picture-band.orientation-wide-video|picture-band/orientation
+        picture-band.orientation-square-video|picture-band/orientation
+        picture-band.orientation-zoomed-to-wide-band|picture-band/orientation
+        picture-band.orientation-whole-frame-chosen|picture-band/orientation
+        picture-band.orientation-unknown-shape|picture-band/orientation
+        picture-band.display-aspect-wide|picture-band/display-aspect
+        picture-band.display-aspect-phone-upright-tagged-90|picture-band/display-aspect
+        picture-band.display-aspect-tagged-minus-90|picture-band/display-aspect
+        picture-band.display-aspect-tagged-180|picture-band/display-aspect
+        picture-band.display-aspect-anamorphic|picture-band/display-aspect
+        picture-band.display-aspect-unknown|picture-band/display-aspect
         """
         return Dictionary(uniqueKeysWithValues: rows.split(separator: "\n").map {
             let pair = $0.split(separator: "|", maxSplits: 1)

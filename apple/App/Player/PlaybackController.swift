@@ -80,12 +80,17 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var endObserver: NSObjectProtocol?
     private var lastReport = Date.distantPast
     private var started = false
+    /// The current item reached the screen (ready to play) at least once; a viewing that never began reports no stop
+    /// for the pages to show.
+    private var viewingBegan = false
     private var pendingSeek: Double?
     private var generation = 0
     private var triedTranscodeFallback = false
     private var nextCardDismissed = false
     /// The viewing played into its end and stays there on the next card (countdown Off or "still watching?").
     private var heldAtEnd = false
+    /// The current item ran into its end (AVPlayer's played-to-end), for the stop the returning page shows.
+    private var reachedNaturalEnd = false
     private var countdownTask: Task<Void, Never>?
 
     // Watch together (SYN-03..10).
@@ -296,19 +301,37 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         nowPlaying.detach()
         if app.activeController === self { app.activeController = nil }
         let account = self.account, client = self.client, app = self.app
+        let naturalEnd = reason == .NATURAL_END || reachedNaturalEnd
+        let runtimeTicks = durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks
         if let local {
             let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
             if durationMs > 0 && ms == durationMs { app.downloads.recordCompleted(local.accountKey, itemID: local.entry.itemId) }
             else { app.downloads.recordViewing(local.accountKey, itemID: local.entry.itemId, positionTicks: ms * 10_000) }
+            // Display only: a download's stop goes to the local outbox, not straight to the server, so the pages keep showing
+            // it until the server says something newer about the item (its synced progress, another device).
+            let itemID = local.entry.itemId
+            let token = viewingBegan
+                ? app.stopReported(itemID: itemID, type: item.type, positionTicks: ms * 10_000, runtimeTicks: runtimeTicks, naturalEnd: naturalEnd)
+                : nil
             app.player = nil
-            Task { await app.downloads.sync(local.accountKey); app.catalogChanged() }
+            Task {
+                await app.downloads.sync(local.accountKey)
+                if let token { app.stopReportLanded(itemID: itemID, token: token, acknowledged: false) } else { app.catalogChanged() }
+            }
             return
         }
         let itemID = item.id
+        // Display only: armed before the player closes, so the page it returns to shows this stop from its first frame.
+        let token = decision != nil && !isLive && viewingBegan && item.type != "TvChannel"
+            ? app.stopReported(itemID: itemID, type: item.type,
+                               positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
+                               runtimeTicks: runtimeTicks, naturalEnd: naturalEnd, next: nextEpisode)
+            : nil
         Task {
+            var acknowledged = false
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
-                try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)
+                acknowledged = (try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)) != nil
                 // A grouped natural end reports Played once, after Stopped (sync-completion-reporting).
                 if reportPlayed { _ = try? await client.played(account: account, itemID: itemID, value: true) }
                 try? await client.stopEncoding(account: account, decision: decision)
@@ -316,7 +339,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 if let owned = decision.ownedLiveStreamId { try? await client.closeLiveStream(account: account, liveStreamID: owned) }
             }
             app.downloads.onlineViewingStopped(account: account, itemID: itemID)
-            app.catalogChanged()
+            if let token { app.stopReportLanded(itemID: itemID, token: token, acknowledged: acknowledged) } else { app.catalogChanged() }
         }
         app.player = nil
     }
@@ -477,14 +500,26 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let decision = self.decision
         let seconds = currentSeconds, durationMs = Int64(duration * 1000)
         let account = self.account, client = self.client
+        // Display only: the finishing episode shows its stop (ticked watched) on the pages until its report lands.
+        let finishing = item.id
+        let token = viewingBegan ? decision.map { _ in
+            app.stopReported(itemID: finishing, type: item.type,
+                             positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
+                             runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: reachedNaturalEnd, next: next)
+        } : nil
+        reachedNaturalEnd = false
+        viewingBegan = false
+        let app = self.app
         Task {
+            var acknowledged = false
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
-                try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)
+                acknowledged = (try? await client.reportStopped(account: account, decision: decision, positionTicks: ms * 10_000)) != nil
                 try? await client.stopEncoding(account: account, decision: decision)
                 // LIVE-04: the stopped report carried LiveStreamId; then the stream this client opened is closed.
                 if let owned = decision.ownedLiveStreamId { try? await client.closeLiveStream(account: account, liveStreamID: owned) }
             }
+            if let token { app.stopReportLanded(itemID: finishing, token: token, acknowledged: acknowledged) }
         }
         self.decision = nil
         // The finishing episode is retired now, not when the next one opens: while the next one's details load, its end,
@@ -650,6 +685,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private func itemStatusChanged(_ status: AVPlayerItem.Status, message: String?) {
         switch status {
         case .readyToPlay:
+            viewingBegan = true
             if duration == 0, let ticks = item.runTimeTicks { duration = Ticks.seconds(ticks) }
             if let seek = pendingSeek {
                 // The start position lands before the group sees this renderer as prepared.
@@ -736,7 +772,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // SYN-09: the group's queue owns continuation; no local next-episode countdown.
         guard let _ = nextEpisode, !nextCardDismissed, duration > 0, !grouped else { return }
         let durationMs = Int64(duration * 1000)
-        guard let trigger = PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments), ms >= trigger else {
+        // Apple has no post-credits (KeepScenes) setting yet, so the card keeps the default: at the credits, else
+        // for the last 10 s, capped at the last tenth of a short clip.
+        guard let trigger = PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments, earlyNext: true), ms >= trigger else {
             if nextCountdown != nil { nextCountdown = nil; countdownTask?.cancel() }
             return
         }
@@ -766,6 +804,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             return
         }
         guard current else { return }
+        reachedNaturalEnd = true
         if let local {
             app.downloads.recordCompleted(local.accountKey, itemID: local.entry.itemId)
             // Read again at the end, so an episode that finished downloading during this one follows it.

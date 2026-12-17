@@ -238,6 +238,17 @@ html[data-input="keyboard"]
 .player-overlay .next-episode p {
     margin: 0.5rem 0;
 }
+/* The next item's summary: secondary, never more than two lines over the picture. */
+.player-overlay .next-episode .next-overview {
+    margin-top: -0.25rem;
+    font-size: 0.9rem;
+    opacity: 0.8;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+}
 .player-overlay .next-episode button {
     margin: 0.2rem 0.5rem 0.2rem 0;
 }
@@ -935,6 +946,11 @@ html[data-input="keyboard"]
     .player-overlay .next-episode p {
         margin: 0.25rem 0;
     }
+    /* Even one summary line pushed the card into the transport at 640x400
+       (200% zoom): a short window drops the secondary summary. */
+    .player-overlay .next-episode .next-overview {
+        display: none;
+    }
     .player-overlay .next-episode button {
         font-size: 0.8rem;
         padding: 0.5rem 0.65rem;
@@ -1049,14 +1065,20 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
     width: 100%;
     height: 100%;
 }
+/* One pill that reads "Audio & Subtitles", with each word its own target: the outline is the group's, not each button's. */
 .track-entry {
     display: inline-flex;
     align-items: stretch;
     background: rgba(24, 26, 30, 0.9);
+    border: 1px solid var(--border);
     border-radius: 2rem;
 }
 .track-entry button {
     background: transparent;
+    border-color: transparent;
+}
+.track-entry button:hover {
+    background: #36323e;
 }
 .track-entry button:first-child {
     padding-right: 0.2rem;

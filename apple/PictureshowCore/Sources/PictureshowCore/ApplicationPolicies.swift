@@ -114,7 +114,38 @@ public struct MediaSegment: Codable, Equatable, Sendable, Identifiable {
 public enum PlaybackExtras {
     public static func activeSegment(_ segments: [MediaSegment], positionMs: Int64, modes: [SegmentType:SegmentMode] = [:]) -> MediaSegment? { segments.filter { $0.isPlausible && positionMs >= $0.startMs && positionMs < $0.endMs && modes[$0.type] != .off }.min { $0.startTicks < $1.startTicks } }
     public static func creditsStart(durationMs: Int64, segments: [MediaSegment]) -> Int64? { segments.filter { $0.type == .outro && $0.isPlausible && $0.startMs < durationMs }.map(\.startMs).min() }
-    public static func nextTrigger(durationMs: Int64, segments: [MediaSegment]) -> Int64? { guard durationMs > 0 else { return nil }; return creditsStart(durationMs: durationMs, segments: segments) ?? max(0,durationMs - 10_000) }
+    /// The most of an item a next card without credits may sit over: a tenth, so an 81 s clip gets 8 s, not 30.
+    public static let nextCardMaxSharePercent: Int64 = 10
+    /// When the next card appears. With `earlyNext` (post-credits "Next episode") at the credits, or for the last 10 s
+    /// without them; without it (KeepScenes) for the last 30 s, credits or not. Either lead without credits is capped at
+    /// a tenth of the item.
+    public static func nextTrigger(durationMs: Int64, segments: [MediaSegment], earlyNext: Bool = true) -> Int64? {
+        guard durationMs > 0 else { return nil }
+        if earlyNext, let credits = creditsStart(durationMs: durationMs, segments: segments) { return credits }
+        return durationMs - min(earlyNext ? 10_000 : 30_000, durationMs * nextCardMaxSharePercent / 100)
+    }
+    /// The next card's summary line, or nil. Importers leave ids in overviews ("vid:v0f044gc0000cuf107fog65gu7mvlelg",
+    /// alone or before the real summary): every id-like word is left out, and the whole line when no letter is left.
+    /// Real words with digits stay ("COVID-19", "S01E02", "Blade Runner 2049").
+    public static func nextCardOverview(_ overview: String?) -> String? {
+        guard let overview else { return nil }
+        let words = overview.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let text = words.filter { !isOverviewId($0) }.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-–—|·•:;,").union(.whitespacesAndNewlines))
+        return text.unicodeScalars.contains(where: CharacterSet.letters.contains) ? text : nil
+    }
+
+    /// An id, not a word: a colon-prefixed key with a digit after it, or a token of 16+ letters, digits, `-` and `_`
+    /// mixing letters and digits with digits a quarter or more of it. Brackets and trailing punctuation don't count.
+    public static func isOverviewId(_ word: String) -> Bool {
+        let core = word.trimmingCharacters(in: CharacterSet(charactersIn: "()[]{}\"'<>,.;!?"))
+        guard !core.isEmpty else { return false }
+        if core.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:\S*\d\S*$"#, options: .regularExpression) != nil { return true }
+        guard core.range(of: #"^[A-Za-z0-9_-]{16,}$"#, options: .regularExpression) != nil else { return false }
+        let digits = core.unicodeScalars.filter(CharacterSet.decimalDigits.contains).count
+        let letters = core.unicodeScalars.filter(CharacterSet.letters.contains).count
+        return letters > 0 && digits > 0 && digits * 4 >= digits + letters
+    }
     public static func adjacentEpisode(current: MediaItem, items: [MediaItem]) -> MediaItem? { guard current.type == "Episode", let series = current.seriesId, !series.isEmpty, let index = items.firstIndex(where: { $0.id == current.id }), index + 1 < items.count else { return nil }; let next = items[index+1]; return next.id != current.id && next.type == "Episode" ? next : nil }
 }
 public struct PersonCredit: Codable, Equatable, Sendable, Identifiable { public var id: String; public var name: String; public var type: String?; public var role: String?; public init(id: String, name: String, type: String? = nil, role: String? = nil) { self.id = id; self.name = name; self.type = type; self.role = role }; enum CodingKeys: String, CodingKey { case id = "Id", name = "Name", type = "Type", role = "Role" } }

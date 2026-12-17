@@ -88,9 +88,10 @@ extension View {
         #endif
     }
 
-    @ViewBuilder func secondaryAction() -> some View {
+    /// Apple TV: `captioned` draws a round icon button with its name under it (a Detail row that would not fit labelled).
+    @ViewBuilder func secondaryAction(captioned: Bool = false) -> some View {
         #if os(tvOS)
-        self.buttonStyle(TVActionStyle(prominent: false))
+        if captioned { self.buttonStyle(TVCaptionedIconStyle()) } else { self.buttonStyle(TVActionStyle(prominent: false)) }
         #else
         self.buttonStyle(SecondaryActionStyle())
         #endif
@@ -197,6 +198,45 @@ extension String {
 /// Apple TV action button. The system bordered styles took the app tint for both fill and label, so a
 /// secondary button's words vanished on the dark theme. Focus is white with dark text and a lift, as
 /// in the system apps; unfocused, primary is the accent and secondary a translucent pill.
+/// A round icon button with its name under it (Apple TV Detail, when the labelled action row would not fit).
+struct TVCaptionedIconStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(TVCaptionedIconLabel(pressed: configuration.isPressed))
+    }
+}
+
+private struct TVCaptionedIconLabel: LabelStyle {
+    let pressed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        TVCaptionedIconBody(configuration: configuration, pressed: pressed)
+    }
+}
+
+private struct TVCaptionedIconBody: View {
+    let configuration: LabelStyleConfiguration
+    let pressed: Bool
+    @Environment(\.isFocused) private var focused
+
+    var body: some View {
+        VStack(spacing: 12) {
+            configuration.icon
+                .font(.headline)
+                .frame(width: 80, height: 80)
+                .foregroundStyle(focused ? Color.black : Color.white)
+                .background(Circle().fill(focused ? Color.white : Color.white.opacity(0.16)))
+                .scaleEffect(pressed ? 0.97 : (focused ? 1.08 : 1))
+                .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
+            configuration.title
+                .font(.caption)
+                .foregroundStyle(focused ? Color.white : Theme.muted)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
 struct TVActionStyle: ButtonStyle {
     var prominent: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -269,5 +309,50 @@ struct DestructiveLabel: View {
         #else
         .red
         #endif
+    }
+}
+
+/// Lays its children out left to right and starts a new line when the next one would pass the offered width, so a row
+/// of buttons never makes its page wider than the screen.
+struct WrappingRow: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = lines.map(\.width).max() ?? 0
+        let height = lines.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(0, lines.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in line.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += line.height + lineSpacing
+        }
+    }
+
+    private struct Line { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Line] {
+        var lines: [Line] = [Line()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let extra = lines[lines.count - 1].indices.isEmpty ? size.width : spacing + size.width
+            if !lines[lines.count - 1].indices.isEmpty && lines[lines.count - 1].width + extra > width {
+                lines.append(Line())
+            }
+            let added = lines[lines.count - 1].indices.isEmpty ? size.width : spacing + size.width
+            lines[lines.count - 1].indices.append(index)
+            lines[lines.count - 1].width += added
+            lines[lines.count - 1].height = max(lines[lines.count - 1].height, size.height)
+        }
+        return lines.filter { !$0.indices.isEmpty }
     }
 }
