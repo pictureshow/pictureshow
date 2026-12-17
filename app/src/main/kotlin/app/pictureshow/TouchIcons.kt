@@ -192,7 +192,7 @@ internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
                     close()
                 }
             }
-            // A check in a disc once watched, in a ring before: a bare check read as done on an unwatched film.
+            // An empty ring until it is watched, then a disc with a check: any check read as done on an unwatched film.
             "watched", "watched-outline" -> {
                 moveTo(22f, 12f)
                 arcTo(10f, 10f, 0f, true, true, 2f, 12f)
@@ -203,14 +203,15 @@ internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
                     arcTo(8f, 8f, 0f, true, true, 4f, 12f)
                     arcTo(8f, 8f, 0f, true, true, 20f, 12f)
                     close()
+                } else {
+                    moveTo(10.6f, 16.6f)
+                    lineTo(6.4f, 12.4f)
+                    lineTo(7.8f, 11f)
+                    lineTo(10.6f, 13.8f)
+                    lineTo(16.2f, 8.2f)
+                    lineTo(17.6f, 9.6f)
+                    close()
                 }
-                moveTo(10.6f, 16.6f)
-                lineTo(6.4f, 12.4f)
-                lineTo(7.8f, 11f)
-                lineTo(10.6f, 13.8f)
-                lineTo(16.2f, 8.2f)
-                lineTo(17.6f, 9.6f)
-                close()
             }
             // An arrow onto a tray.
             "download" -> {

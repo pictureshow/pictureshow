@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -48,6 +50,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
@@ -62,6 +65,10 @@ import app.pictureshow.core.heroBackdrop
 import app.pictureshow.core.heroLogo
 import app.pictureshow.core.imageRefUrl
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.transformations
+import coil3.size.Size
 
 /*
  * An upright phone's title page (operator's pick, 2026-12-17): the picture fills the top behind the title's own logo, as
@@ -79,57 +86,84 @@ private val TOUCH_HERO_OVERLAP = 64.dp
 private fun heroArt(item: MediaItem): ImageRef? = heroBackdrop(item)
     ?: item.imageTags["Primary"]?.takeIf { it.isNotBlank() && !artworkWithheld(item) }?.let { ImageRef(item.id, "Primary", it) }
 
-/** As wide as the phone and square, but never more than half of a short one's height; a title without art needs little. */
-internal fun touchHeroHeight(width: Dp, height: Dp, hasArt: Boolean): Dp = if (hasArt) width.coerceAtMost(height * 0.5f) else 120.dp
-
-internal fun touchHasHeroArt(item: MediaItem) = heroArt(item) != null
+/** As wide as the phone and square, but never more than half of a short one's height. */
+internal fun touchHeroHeight(width: Dp, height: Dp): Dp = width.coerceAtMost(height * 0.5f)
 
 /** Behind the page, from the window's top edge, and leaving with the page as it scrolls. */
 @Composable
-internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyListState, height: Dp) {
-    val art = heroArt(item) ?: return
+internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyListState, height: Dp, loading: Boolean) {
+    val art = heroArt(item)
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     val ground = MaterialTheme.colorScheme.background
+    val poster = art?.type == "Primary"
+    // The words stand on the page's own ground, so a wide still ends above them and keeps more of its width.
+    val shown = (height + with(LocalDensity.current) { statusBar.toDp() }) * if (poster) 1f else 0.78f
     Box(
-        Modifier.fillMaxWidth().height(
-            height + with(LocalDensity.current) {
-                statusBar.toDp()
-            }
-        ).testTag("touch:detail:hero").graphicsLayer {
+        Modifier.fillMaxWidth().height(shown).testTag("touch:detail:hero").graphicsLayer {
             val gone = list.firstVisibleItemIndex > 0
             translationY = -statusBar - if (gone) 0f else list.firstVisibleItemScrollOffset.toFloat()
             alpha = if (gone) 0f else 1f
         }
     ) {
-        AsyncImage(
-            model = imageRefUrl(account.server, art, 1920, quality = 85),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            // A poster's faces and title sit high.
-            alignment = if (art.type == "Primary" && item.type != "Episode") Alignment.TopCenter else Alignment.Center,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (art != null) {
+            AsyncImage(
+                model = imageRefUrl(account.server, art, 1920, quality = 85),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                // A poster's faces and title sit high.
+                alignment = if (poster && item.type != "Episode") Alignment.TopCenter else Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (!loading) {
+            // The card's own stand-in, once the read has said there is no picture.
+            TouchCatalogArtwork(item, account, true, Modifier.fillMaxSize())
+        }
         // The clock and the way back stay readable over a bright picture; the foot becomes the page.
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.5f),
-                    0.25f to Color.Transparent,
-                    0.38f to Color.Transparent,
-                    0.62f to ground.copy(alpha = 0.72f),
-                    0.8f to ground.copy(alpha = 0.92f),
-                    1f to ground
-                )
+                if (poster) {
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.6f),
+                        0.25f to Color.Transparent,
+                        0.38f to Color.Transparent,
+                        0.62f to ground.copy(alpha = 0.72f),
+                        0.8f to ground.copy(alpha = 0.92f),
+                        1f to ground
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.6f),
+                        0.32f to Color.Transparent,
+                        0.48f to ground.copy(alpha = 0f),
+                        0.79f to ground.copy(alpha = 0.72f),
+                        1f to ground
+                    )
+                }
             )
         )
     }
+}
+
+/** Once the words reach the clock, its strip becomes the page, so they slide under it and not across the picture. */
+@Composable
+internal fun TouchDetailHeroStrip(list: LazyListState, height: Dp) {
+    val density = LocalDensity.current
+    val statusBar = WindowInsets.statusBars.getTop(density).toFloat()
+    val words = with(density) { (height - TOUCH_HERO_OVERLAP - TOUCH_HERO_LOGO - 56.dp).toPx() }.coerceAtLeast(1f)
+    val ground = MaterialTheme.colorScheme.background
+    Box(
+        Modifier.fillMaxWidth().height(with(density) { statusBar.toDp() }).graphicsLayer {
+            translationY = -statusBar
+            alpha = if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / words).coerceIn(0f, 1f)
+        }.background(ground)
+    )
 }
 
 /** The way back over the picture, and the title block at its foot. Grows with large text instead of cutting it. */
 @Composable
 internal fun TouchDetailHeroTitle(item: MediaItem, account: Account, height: Dp, onBack: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = (height - TOUCH_HERO_OVERLAP).coerceAtLeast(56.dp))) {
-        TouchBack(onBack, overArt = heroArt(item) != null)
+        TouchBack(onBack, overArt = true)
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(top = 56.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -141,7 +175,7 @@ internal fun TouchDetailHeroTitle(item: MediaItem, account: Account, height: Dp,
             if (logo == null || episode) {
                 Text(
                     title,
-                    style = if (episode) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                    style = if (episode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -166,8 +200,13 @@ private fun TouchHeroLogo(logo: ImageRef, account: Account, name: String, headin
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.alpha(if (shown) 0f else 1f).semantics { if (heading) heading() }
         )
+        val context = LocalContext.current
         AsyncImage(
-            model = imageRefUrl(account.server, logo, 800),
+            model = remember(logo) {
+                // Whole, so the trimmed drawing still has the pixels to fill the box.
+                ImageRequest.Builder(context).data(imageRefUrl(account.server, logo, 800)).size(Size.ORIGINAL)
+                    .allowHardware(false).transformations(TrimLogo).build()
+            },
             contentDescription = null,
             contentScale = ContentScale.Fit,
             alignment = Alignment.BottomStart,
@@ -193,7 +232,9 @@ internal fun TouchDetailHeroActions(
     val favorite = actions.first { it.target == "favorite" }
     Column(Modifier.fillMaxWidth().testTag("touch:detail:actions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else "play"), fromStart)
-        Row(Modifier.fillMaxWidth()) {
+        val findSubtitles = androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)
+        val offered = listOfNotNull("Download".takeIf { onDownload != null }, "Subtitles".takeIf { onSubtitles != null })
+        TouchHeroIconRow(listOf("Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {
             val cell = Modifier.weight(1f)
             val watched = played.state?.startsWith("Watched") == true
             TouchHeroIcon(
@@ -229,12 +270,31 @@ internal fun TouchDetailHeroActions(
                 TouchHeroIcon(
                     playerActionIcon("cc"),
                     "Subtitles",
-                    androidx.compose.ui.res.stringResource(R.string.subtitle_find_action),
+                    findSubtitles,
                     subtitlesEnabled,
                     cell.testTag("touch:detail:subtitles"),
                     onClick = onSubtitles
                 )
             }
+        }
+    }
+}
+
+/** Every caption in the row at the one size that fits them all: a row of labels in several sizes looks broken. */
+@Composable
+private fun TouchHeroIconRow(captions: List<String>, cells: Int, content: @Composable RowScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val style = MaterialTheme.typography.labelSmall
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val room = with(density) { (maxWidth / cells - 8.dp).toPx() }
+        val widest = remember(captions, style, density) { captions.maxOf { measurer.measure(it, style, maxLines = 1).size.width } }
+        // Never under 0.8 of its size at 1x text.
+        val scale = (room / widest).coerceIn((0.8f / density.fontScale).coerceAtMost(1f), 1f)
+        CompositionLocalProvider(
+            LocalTextStyle provides style.copy(fontSize = style.fontSize * scale, letterSpacing = style.letterSpacing * scale)
+        ) {
+            Row(Modifier.fillMaxWidth(), content = content)
         }
     }
 }
@@ -264,10 +324,7 @@ private fun TouchHeroIcon(
         val dim = if (enabled) 1f else 0.5f
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = strong.copy(alpha = dim))
         Box(Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }) {
-            CompositionLocalProvider(
-                LocalTextStyle provides MaterialTheme.typography.labelSmall,
-                LocalContentColor provides quiet.copy(alpha = dim)
-            ) { TouchNavLabel(caption, smallest = 0.8f) }
+            Text(caption, color = quiet.copy(alpha = dim), maxLines = 1, softWrap = false)
         }
     }
 }
@@ -286,7 +343,7 @@ private fun TouchHeroTv(actions: List<TouchDetailAction>, modifier: Modifier) {
             Modifier.fillMaxWidth().testTag("touch:detail:tv").touchMenuButton(expanded, "Show TV actions") { expanded = true },
             onClick = { expanded = true }
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = MaterialTheme.shapes.medium) {
             actions.forEach { action -> TouchTvMenuItem(action) { expanded = false } }
         }
     }
@@ -321,7 +378,8 @@ internal fun TouchDetailSummary(summary: String) {
     var open by remember(summary) { mutableStateOf(false) }
     var cut by remember(summary) { mutableStateOf(false) }
     val toggle = if (cut || open) {
-        Modifier.clickable(onClickLabel = if (open) "Show less" else "Show more") { open = !open }
+        Modifier.clickable(onClickLabel = if (open) "Show less" else "Show more", role = Role.Button) { open = !open }
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
     } else {
         Modifier
     }

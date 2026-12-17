@@ -384,6 +384,9 @@ internal fun rememberTouchDetailPresentation(
     val position = playItem?.userData?.playbackPositionTicks ?: 0L
     val primaryFresh = when {
         playsAgain -> "Play again"
+        // A show's Play names the episode it starts, as on the TV; the page below shows that episode's title.
+        item?.type in setOf("Series", "Season") && playItem != null ->
+            app.pictureshow.core.detailPlayLabel(requireNotNull(item), playItem).substringBefore(" · ")
         position > 0 -> resumeLabel(position)
         else -> detailHeldActionLabel("primary")
     }

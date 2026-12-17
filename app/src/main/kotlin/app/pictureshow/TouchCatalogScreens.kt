@@ -586,8 +586,12 @@ internal fun TouchCatalogDetail(
             ?.takeIf { item != null && subtitleDownloadOffered(item.type) && !item.isMissing }
             ?.let { find -> { item?.let(find) } }
         val heroPage = item != null && item.type in TOUCH_PLAYABLE_DETAILS && !shortWindow && maxWidth < TOUCH_HERO_MAX_WIDTH
-        val heroHeight = if (heroPage) touchHeroHeight(maxWidth, pageHeight, touchHasHeroArt(requireNotNull(item))) else 0.dp
-        if (heroPage) TouchDetailHeroArt(requireNotNull(item), state.account, list, heroHeight)
+        // One height whatever art there is: a card can open this page before the read that names its art, and nothing may move.
+        val heroHeight = if (heroPage) touchHeroHeight(maxWidth, pageHeight) else 0.dp
+        if (heroPage) {
+            TouchDetailHeroArt(requireNotNull(item), state.account, list, heroHeight, state.loading)
+            TouchDetailHeroStrip(list, heroHeight)
+        }
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().testTag("touch:detail"),
@@ -637,7 +641,12 @@ internal fun TouchCatalogDetail(
                         BoxWithConstraints {
                             val information: @Composable () -> Unit = {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    TouchCatalogHeading(app.pictureshow.core.episodeTitle(item))
+                                    Text(
+                                        app.pictureshow.core.episodeTitle(item),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
                                     if (item.type ==
                                         "Episode"
                                     ) {
@@ -701,7 +710,7 @@ internal fun TouchCatalogDetail(
                             if (maxWidth >= 720.dp || shortWindow && maxWidth >= 520.dp) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                                     TouchCatalogArtwork(
-                                        item,
+                                        touchPosterItem(item),
                                         state.account,
                                         false,
                                         Modifier.width(if (shortWindow) 140.dp else 200.dp).aspectRatio(2f / 3f)
@@ -795,7 +804,8 @@ internal fun TouchCatalogDetail(
                                     modifier = Modifier.width(136.dp).heightIn(min = 48.dp)
                                         .testTag("touch:person:${person.id}").semantics(mergeDescendants = true) {
                                             contentDescription = listOfNotNull(person.name, credit).joinToString(", ")
-                                        }
+                                        },
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                                 ) {
                                     TouchCatalogArtwork(linkedItem, state.account, false, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
                                     Column(
@@ -946,6 +956,17 @@ private fun TouchDetailActionGrid(actions: List<TouchDetailAction>) {
     }
 }
 
+/**
+ * What a poster beside the text shows: a show's episode has only a wide still, which a poster's frame cuts to a sliver,
+ * so it shows the show's own. A saved clip (no show artwork behind it) keeps its upright picture.
+ */
+internal fun touchPosterItem(item: MediaItem): MediaItem {
+    val series = item.seriesId
+    val tag = item.seriesPrimaryImageTag
+    if (item.type != "Episode" || series == null || tag.isNullOrBlank() || item.parentBackdropImageTags.isEmpty()) return item
+    return MediaItem(series, item.seriesName ?: item.name, "Series", imageTags = mapOf("Primary" to tag))
+}
+
 private val TOUCH_PLAYABLE_DETAILS = setOf("Movie", "Episode", "Video", "Series", "Season")
 
 internal fun touchDetailFacts(item: MediaItem): String = listOfNotNull(
@@ -964,13 +985,22 @@ private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<Strin
     }
 }
 
-/** Play takes the larger share of a phone's line, so "Resume from 1:32:10" stays on it. */
+/**
+ * A phone's Play line. Play from start takes what its words need and Play the rest, so both stay on one line; every
+ * wording is at most two short lines, which the row's height already holds, so no state moves what is below.
+ */
 @Composable
 internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDetailAction?) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
-        TouchDetailActionButton(primary, cell.weight(1.5f))
-        fromStart?.let { TouchDetailActionButton(it, cell.weight(1f)) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val half = (maxWidth - 8.dp) / 2
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
+            TouchDetailActionButton(primary.copy(reserve = listOf("Play when ready")), cell.weight(1f), compact = true)
+            fromStart?.let {
+                val wordings = listOf("Play from start when ready", "Start requested", "Start unavailable")
+                TouchDetailActionButton(it.copy(reserve = wordings, requested = false), cell.widthIn(max = half), compact = true)
+            }
+        }
     }
 }
 
@@ -1033,13 +1063,13 @@ private fun TouchDetailReservedWording(label: String, reserve: List<String>) {
 }
 
 @Composable
-private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier) {
+private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier, compact: Boolean = false) {
     val icon = action.icon ?: "check".takeIf { action.requested }
     val content: @Composable RowScope.() -> Unit = {
         // The reserve is measured beside an icon's width, so a check arriving cannot wrap the label and move the row.
         Box(contentAlignment = Alignment.Center) {
             action.reserve.forEach { wording ->
-                TouchDetailWording(wording, Modifier.alpha(0f).padding(start = 24.dp), spoken = false)
+                TouchDetailWording(wording, Modifier.alpha(0f).padding(start = if (compact) 0.dp else 24.dp), spoken = false)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
@@ -1053,7 +1083,7 @@ private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifie
     val sized = modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
         action.state?.let { stateDescription = it }
     }
-    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    val padding = PaddingValues(horizontal = if (compact) 8.dp else 12.dp, vertical = 8.dp)
     val disabledLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     if (action.target == "primary") {
         Button(
