@@ -96,6 +96,7 @@ internal class PhysicalPlaybackEnd(
         var lastProgress = emptyList<VideoEndSnapshot>()
         var stalledSincePositionUs = C.TIME_UNSET
         var wasStalledCandidate = false
+        var soundLeftSinceUs = C.TIME_UNSET
         var observedGeneration = generation.get()
         fun afterRender() {
             val currentGeneration = generation.get()
@@ -104,6 +105,7 @@ internal class PhysicalPlaybackEnd(
                 stalledSincePositionUs = C.TIME_UNSET
                 lastProgress = emptyList()
                 wasStalledCandidate = false
+                soundLeftSinceUs = C.TIME_UNSET
             }
             val enabled = renderers.filter { it.state != Renderer.STATE_DISABLED }
             val audio = enabled.filter { it.trackType == C.TRACK_TYPE_AUDIO }
@@ -127,7 +129,14 @@ internal class PhysicalPlaybackEnd(
             // accepted/produced nothing while the active media clock advances past that tail.
             // A known timeline end also protects the display duration of a final still frame.
             // The existing selected-A/V drain path does not consult that timeline. Any input, output, decoder restart or seek starts a fresh window.
-            val snapshots = if (audioDrained && !allDrained) videoSnapshots() else emptyList()
+            // The other way round: the picture has ended and every sound sample was read, but the sound never says it
+            // has finished, so the clock runs on past the end over a still frame (saved TikToks, 2026-12-17).
+            val soundLeft = !audioDrained &&
+                audio.isNotEmpty() &&
+                audio.all { it.isCurrentStreamFinal } &&
+                video.isNotEmpty() &&
+                video.all { it.isCurrentStreamFinal && it.isEnded }
+            val snapshots = if ((audioDrained && !allDrained) || soundLeft) videoSnapshots() else emptyList()
             val progress = snapshots.map { it.progress() }
             val stalledCandidate = audioDrained &&
                 video.isNotEmpty() &&
@@ -146,9 +155,16 @@ internal class PhysicalPlaybackEnd(
             }
             lastProgress = progress
             wasStalledCandidate = stalledCandidate
-            val stalled =
-                stalledCandidate &&
+            val soundStuck = soundLeft && isPlaying() && videoTail.extracted && videoTail.durationUs > 0 && videoPositionUs != C.TIME_UNSET
+            if (!soundStuck || soundLeftSinceUs == C.TIME_UNSET || videoPositionUs < soundLeftSinceUs) {
+                soundLeftSinceUs = if (soundStuck) videoPositionUs else C.TIME_UNSET
+            }
+            val stalled = when {
+                stalledCandidate ->
                     videoPositionUs - maxOf(stalledSincePositionUs, videoTail.lastSampleUs, videoTail.durationUs) >= 3_000_000
+                soundStuck -> videoPositionUs - maxOf(soundLeftSinceUs, videoTail.durationUs) >= SOUND_LEFT_US
+                else -> false
+            }
             if (!allDrained && !stalled) return
             if (signalled.getAndSet(token) != token) {
                 handler.post {
@@ -156,6 +172,7 @@ internal class PhysicalPlaybackEnd(
                         if (canEnd() &&
                             (!stalled || (canEndVideoStalled() && isPlaying() && videoSnapshots().map { it.progress() } == progress))
                         ) {
+                            if (soundStuck) diagnostic("event=sound-never-ended positionUs=$videoPositionUs")
                             if (stalled && !allDrained) onVideoStalled() else onEnd()
                         } else {
                             // The app thread may still mask a completed seek as BUFFERING. A
@@ -196,5 +213,10 @@ internal class PhysicalPlaybackEnd(
                 }
             }
         }.toTypedArray()
+    }
+
+    private companion object {
+        /** Longer than any sound still held by the output once its last sample was read. */
+        const val SOUND_LEFT_US = 5_000_000L
     }
 }

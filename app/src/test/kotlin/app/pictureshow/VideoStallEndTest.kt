@@ -191,6 +191,40 @@ class VideoStallEndTest {
         assertEquals(listOf("video-stalled"), f.ends, "Rejected main-thread delivery remains available after resume")
     }
 
+    /** Saved TikToks, 2026-12-17: the picture ended, every sound sample was read, and the sound never said it was done. */
+    @Test
+    fun soundThatNeverEndsAfterTheLastFrameStillEndsTheTitle() {
+        fun stuck() = Fixture().apply {
+            audioEnded = false
+            videoEnded = true
+        }
+        val f = stuck()
+        f.render(0)
+        f.render(4_900_000)
+        assertEquals(emptyList(), f.ends, "Sound already read may still be playing")
+        f.render(5_000_000)
+        assertEquals(listOf("video-stalled"), f.ends)
+        f.render(20_000_000)
+        assertEquals(1, f.ends.size)
+
+        val paused = stuck().apply { playing = false }
+        paused.render(0)
+        paused.render(20_000_000)
+        assertEquals(emptyList(), paused.ends, "A pause never ends a title")
+
+        val longer = stuck().apply { tail.durationUs = 90_000_000 }
+        longer.render(0)
+        longer.render(30_000_000)
+        assertEquals(emptyList(), longer.ends, "A still picture under sound that runs on is not an end")
+
+        val finishes = stuck()
+        finishes.render(0)
+        finishes.render(3_000_000)
+        finishes.audioEnded = true
+        finishes.render(3_100_000)
+        assertEquals(listOf("av-drained"), finishes.ends)
+    }
+
     private class Fixture(completeBody: Boolean = true, canEndVideoStalled: () -> Boolean = { true }) {
         var playing = true
         var available = true

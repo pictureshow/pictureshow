@@ -27,6 +27,10 @@ class DialogueBoostControl {
 class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : BaseAudioProcessor() {
     private var boost: DialogueBoost? = null
     private var scratch = FloatArray(0)
+    private var tail = Tail.None
+
+    /** The look-ahead's last frames: asked for by the end signal, then written once. */
+    private enum class Tail { None, Due, Written }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val encoding = inputAudioFormat.encoding
@@ -38,6 +42,11 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        if (tail == Tail.Due && !inputBuffer.hasRemaining()) {
+            writeTail()
+            return
+        }
+        if (!inputBuffer.hasRemaining()) return
         val format = inputAudioFormat
         val dsp = boost ?: DialogueBoost(format.sampleRate, format.channelCount).also { boost = it }
         dsp.mode = control.mode
@@ -56,8 +65,20 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
         write(scratch, samples, float)
     }
 
-    /** Emit the look-ahead's last frames so the end of a title is not cut by 5 ms. */
+    /**
+     * The look-ahead's last frames still have to come out, so the end of a title is not cut by 5 ms. Media3 repeats
+     * this signal on every pass while the processor before has ended, so only the first asks for them: answering each
+     * one kept the sound, and the title, going forever. They are written at the next [queueInput], which comes once
+     * the output before them has been taken.
+     */
     override fun onQueueEndOfStream() {
+        if (boost != null && tail == Tail.None) tail = Tail.Due
+    }
+
+    override fun isEnded(): Boolean = tail != Tail.Due && super.isEnded()
+
+    private fun writeTail() {
+        tail = Tail.Written
         val dsp = boost ?: return
         val samples = dsp.latencyFrames * inputAudioFormat.channelCount
         if (scratch.size < samples) scratch = FloatArray(samples)
@@ -77,6 +98,7 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        tail = Tail.None
         val format = inputAudioFormat
         val dsp = boost
         // A new format arrives through flush: rebuild for it; otherwise a seek clears the history.
@@ -84,6 +106,7 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
     }
 
     override fun onReset() {
+        tail = Tail.None
         boost = null
         scratch = FloatArray(0)
     }
