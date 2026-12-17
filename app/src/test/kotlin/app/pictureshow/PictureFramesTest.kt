@@ -161,6 +161,17 @@ class PictureFramesTest {
     }
 
     @Test
+    fun theWatchStartsOverForANewShapeButNotWhenThePlayersSizeFirstArrives() {
+        val shapes = PictureShapeChanges()
+        assertEquals(0, shapes.of(null), "no size yet: the file's shape")
+        assertEquals(0, shapes.of(0.5625f), "the player's size arrives")
+        assertEquals(0, shapes.of(0.5664f), "a quality change")
+        assertEquals(1, shapes.of(1.7778f), "a new shape, even after the viewer chose")
+        assertEquals(1, shapes.of(null))
+        assertEquals(2, shapes.of(0.5625f))
+    }
+
+    @Test
     fun aRepeatedKeyFrameTriesTheNextPlaceStraightAwayButNotForever() {
         val later = FILE_EAGER_TRIES
         assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = 0, tries = later))

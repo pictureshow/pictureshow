@@ -69,6 +69,28 @@ internal fun pictureSampleTurn(fromFile: Boolean, quick: Boolean, tries: Int, pl
 internal fun pictureSameShape(a: Float, b: Float): Boolean = abs(a - b) <= a * 0.02f
 
 /**
+ * Counts the times the picture took a new shape ([pictureSameShape] says when), not its first appearance: the watch
+ * starts from the file's shape before the player has a size, and must not start over when that size arrives.
+ */
+internal class PictureShapeChanges {
+    private var last: Float? = null
+    private var count = 0
+
+    fun of(aspect: Float?): Int {
+        val before = last
+        when {
+            aspect == null -> Unit
+            before == null -> last = aspect
+            !pictureSameShape(before, aspect) -> {
+                last = aspect
+                count++
+            }
+        }
+        return count
+    }
+}
+
+/**
  * A frame from the file only counts if it has the shape the screen shows (within 4%): a rotation the retriever left
  * unapplied, or pixels that aren't square, would put the band in the wrong place.
  */

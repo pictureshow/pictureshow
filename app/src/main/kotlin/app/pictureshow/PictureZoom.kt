@@ -272,7 +272,10 @@ private fun PictureBandSampler(
         context.registerComponentCallbacks(memory)
         onDispose { context.unregisterComponentCallbacks(memory) }
     }
-    LaunchedEffect(player, view, zoom, frameSource) {
+    // A new shape once one is known (not its first appearance, which the running watch takes over from the file's)
+    // starts the watch over, also after the viewer's choice ended it.
+    val shapes = remember(player, frameSource) { PictureShapeChanges() }.of(shownAspect)
+    LaunchedEffect(player, view, zoom, frameSource, shapes) {
         val route = pictureFrameRoute(memory.lowEnd, Build.VERSION.SDK_INT, frameSource != null)
         if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "frames from $route")
         if (route == PictureFrameRoute.None) return@LaunchedEffect
