@@ -1161,6 +1161,358 @@
       "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
     },
     {
+      "id": "reported-stop.partway-before-answer",
+      "operation": "reported-stop",
+      "input": {
+        "server": {
+          "PlaybackPositionTicks": 7200000000,
+          "IsFavorite": true,
+          "PlayCount": 1
+        },
+        "reported": {
+          "positionTicks": 9550000000,
+          "ended": false
+        },
+        "reportPending": true
+      },
+      "expected": {
+        "PlaybackPositionTicks": 9550000000,
+        "Played": false,
+        "IsFavorite": true,
+        "PlayCount": 1
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
+      "id": "reported-stop.natural-end-before-answer",
+      "operation": "reported-stop",
+      "input": {
+        "server": {
+          "PlaybackPositionTicks": 7200000000,
+          "IsFavorite": true,
+          "PlayCount": 1
+        },
+        "reported": {
+          "positionTicks": 0,
+          "ended": true
+        },
+        "reportPending": true
+      },
+      "expected": {
+        "PlaybackPositionTicks": 0,
+        "Played": true,
+        "IsFavorite": true,
+        "PlayCount": 1
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
+      "id": "reported-stop.server-answer-wins",
+      "operation": "reported-stop",
+      "input": {
+        "server": {
+          "PlaybackPositionTicks": 0,
+          "Played": true,
+          "PlayCount": 2
+        },
+        "reported": {
+          "positionTicks": 140000000,
+          "ended": false
+        },
+        "reportPending": false
+      },
+      "expected": {
+        "PlaybackPositionTicks": 0,
+        "Played": true,
+        "IsFavorite": false,
+        "PlayCount": 2
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; the server marked a short item watched under its minimum-resume rule"
+    },
+    {
+      "id": "stop-rule.partway",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 9000000000,
+        "naturalEnd": false,
+        "runtimeTicks": 12000000000
+      },
+      "expected": {
+        "positionTicks": 9000000000,
+        "ended": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "stop-rule.first-five-percent",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 300000000,
+        "naturalEnd": false,
+        "runtimeTicks": 12000000000
+      },
+      "expected": {
+        "positionTicks": 0,
+        "ended": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "stop-rule.past-ninety-percent",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 11400000000,
+        "naturalEnd": false,
+        "runtimeTicks": 12000000000
+      },
+      "expected": {
+        "positionTicks": 0,
+        "ended": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "stop-rule.last-second",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 7199000000,
+        "naturalEnd": false,
+        "runtimeTicks": 7200000000
+      },
+      "expected": {
+        "positionTicks": 0,
+        "ended": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "stop-rule.short-item",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 140000000,
+        "naturalEnd": false,
+        "runtimeTicks": 600000000
+      },
+      "expected": {
+        "positionTicks": 0,
+        "ended": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "stop-rule.natural-end",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 3000000000,
+        "naturalEnd": true,
+        "runtimeTicks": 12000000000
+      },
+      "expected": {
+        "positionTicks": 0,
+        "ended": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "stop-rule.unknown-runtime",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 4200000000,
+        "naturalEnd": false
+      },
+      "expected": {
+        "positionTicks": 4200000000,
+        "ended": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+    },
+    {
+      "id": "season-watched-shown.last-episode-finished",
+      "operation": "season-watched-shown",
+      "input": {
+        "season": {
+          "Id": "s1",
+          "Name": "Season 1",
+          "Type": "Season",
+          "UserData": {
+            "Played": false
+          }
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "e1",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "e2",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          }
+        ],
+        "reportPending": true
+      },
+      "expected": {
+        "Played": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
+      "id": "season-watched-shown.server-answer-wins",
+      "operation": "season-watched-shown",
+      "input": {
+        "season": {
+          "Id": "s1",
+          "Name": "Season 1",
+          "Type": "Season",
+          "UserData": {
+            "Played": false
+          }
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "e1",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "e2",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          }
+        ],
+        "reportPending": false
+      },
+      "expected": {
+        "Played": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
+      "id": "season-watched-shown.one-left",
+      "operation": "season-watched-shown",
+      "input": {
+        "season": {
+          "Id": "s1",
+          "Name": "Season 1",
+          "Type": "Season",
+          "UserData": {
+            "Played": false
+          }
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "e1",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "e2",
+            "Type": "Episode",
+            "UserData": {
+              "Played": false
+            }
+          }
+        ],
+        "reportPending": true
+      },
+      "expected": {
+        "Played": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
+      "id": "season-watched-shown.missing-episode-ignored",
+      "operation": "season-watched-shown",
+      "input": {
+        "season": {
+          "Id": "s1",
+          "Name": "Season 1",
+          "Type": "Season",
+          "UserData": {
+            "Played": false
+          }
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "e1",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "e2",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            },
+            "LocationType": "Virtual"
+          }
+        ],
+        "reportPending": true
+      },
+      "expected": {
+        "Played": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
+      "id": "season-watched-shown.series-page",
+      "operation": "season-watched-shown",
+      "input": {
+        "season": {
+          "Id": "s1",
+          "Name": "Season 1",
+          "Type": "Series",
+          "UserData": {
+            "Played": false
+          }
+        },
+        "episodes": [
+          {
+            "Id": "e1",
+            "Name": "e1",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          },
+          {
+            "Id": "e2",
+            "Name": "e2",
+            "Type": "Episode",
+            "UserData": {
+              "Played": true
+            }
+          }
+        ],
+        "reportPending": true
+      },
+      "expected": {
+        "Played": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt"
+    },
+    {
       "id": "next.unknown-duration",
       "operation": "next-trigger",
       "input": {

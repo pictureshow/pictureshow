@@ -185,6 +185,33 @@ Input: `overview`, a string or null. Expected is the trimmed string, or null whe
 than a summary: one unbroken token (no whitespace) of at least 8 characters containing a digit, such as an importer's
 `vid:…` id, a hash or a URL. The next-episode card shows no summary line for null.
 
+## `season-watched-shown`
+
+Input: `season` (a Jellyfin item with `Type` and `UserData.Played`), `episodes` (the page's episodes as shown, with
+`UserData.Played` and optional `LocationType`) and boolean `reportPending`. Expected `Played`: true when a stop report
+is pending, the item is a `Season`, and every episode that isn't missing (`LocationType: "Virtual"`) shows played (the
+server marks a folder played once all its children are); otherwise the season's own value. Display only: the server's
+answer wins once the report lands. A `Series` page lists one season, so it is never predicted.
+
+## `stop-rule`
+
+Input: integer `positionTicks` (where the player stopped), optional integer `runtimeTicks` and boolean `naturalEnd`.
+Expected: `positionTicks` and `ended`, the stop as a Jellyfin server with default settings records it for video
+(`UserDataManager.UpdatePlayState`: MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300). A natural end is
+ended at 0; with no runtime or a zero position, the position as reported; under 5 % of the runtime, position 0; past
+90 %, or within one second of the end, ended at 0; an item shorter than 300 s stopped anywhere else, ended at 0;
+otherwise the position as reported. Display only: it predicts the server's answer so a returning page doesn't flip;
+the server's actual answer wins (`reported-stop`).
+
+## `reported-stop`
+
+Input: `server` (the item's user data as last read: `PlaybackPositionTicks`, `Played`, `IsFavorite`, `PlayCount`),
+`reported` (where this device's player stopped: integer `positionTicks` and boolean `ended`, or absent) and boolean
+`reportPending` (the stop report has not landed yet). Expected is the user data a Detail page shows: while the report is
+pending, an `ended` stop shows played at position 0 and any other stop shows its `positionTicks` (0 clears the resume
+point) with `Played` left as the server had it; everything else is the server's. Once the report has landed, or with nothing reported, the server's data is shown as it
+is, even where it differs (the server may mark a short item watched). Display only; the report itself is unchanged.
+
 ## `next-countdown`
 
 Input: integers `wallSeconds` and `mediaLeftMs`, number `speed`, booleans `creditsCountdown`, `autoPlay`, `ended`,
