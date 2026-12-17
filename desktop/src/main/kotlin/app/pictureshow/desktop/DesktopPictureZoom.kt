@@ -202,3 +202,44 @@ internal fun desktopPictureCrop(
     val pan = ((shownTop - (containerHeight - shownHeight) / 2f) / shownHeight).toDouble().takeIf { abs(it) > 1e-4 } ?: 0.0
     return DesktopPictureView(zoom, pan, "${cw}x$ch+$cx+$cy")
 }
+
+/**
+ * Writes PLAY-63 placements to mpv through [set], remembering what is on screen. A write mpv refuses leaves the
+ * placement [pending] with nothing known written, so the retry writes every property, a crop to clear included.
+ *
+ * Going between the smooth zoom (no subtitles) and the crop (subtitles on) changes both. mpv draws a zoom change on
+ * its next frame but a crop only once a new frame has passed the video chain, so the old zoom and pan stay until
+ * [awaitCrop] sees the crop on mpv's output (it is given [cropMarker]'s value from before the crop): no frame shows
+ * the whole frame between the two (0 such frames while playing in leg 206's `harness/swap2.py` on libmpv 0.42).
+ */
+internal class DesktopPictureZoomWriter(
+    private val set: (String, String) -> Unit,
+    private val cropMarker: () -> String? = { null },
+    private val awaitCrop: (String?) -> Unit = {}
+) {
+    @Volatile var written: DesktopPictureView? = null
+        private set
+    @Volatile var pending = false
+
+    /** Puts [view] on screen; false (and [pending]) when mpv refused a write. */
+    fun place(view: DesktopPictureView): Boolean {
+        val was = written
+        if (view == was) return true
+        return try {
+            val cropChanges = was == null || view.crop != was.crop
+            val zoomChanges = was == null || view.zoom != was.zoom || view.panY != was.panY
+            val swap = was != null && cropChanges && zoomChanges
+            val before = if (swap) cropMarker() else null
+            if (cropChanges) set("video-crop", view.crop)
+            if (swap) awaitCrop(before)
+            if (was == null || view.zoom != was.zoom) set("video-zoom", view.zoom.toString())
+            if (was == null || view.panY != was.panY) set("video-pan-y", view.panY.toString())
+            written = view
+            true
+        } catch (e: Exception) {
+            written = null
+            pending = true
+            false
+        }
+    }
+}
