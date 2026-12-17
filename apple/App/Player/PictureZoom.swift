@@ -127,6 +127,16 @@ enum SystemSubtitles {
 
     private enum Legible { case unknown, absent, group(AVMediaSelectionGroup) }
 
+    /// The asset's subtitle group and its video's rotation (identity when it lists no video track, as a stream doesn't);
+    /// replaceable so tests can make them slow or fail.
+    var loadLegible: @Sendable (AVAsset) async throws -> AVMediaSelectionGroup? = { asset in
+        try await asset.loadMediaSelectionGroup(for: .legible)
+    }
+    var loadTransform: @Sendable (AVAsset) async throws -> CGAffineTransform = { asset in
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { return .identity }
+        return try await track.load(.preferredTransform)
+    }
+
     private var output: AVPlayerItemVideoOutput?
     private weak var outputItem: AVPlayerItem?
     private var captions: AVPlayerItemLegibleOutput?
@@ -375,19 +385,24 @@ enum SystemSubtitles {
     }
 
     /// The item's subtitle group; an unknown one is tried again when the item is ready and when its selection changes.
-    private func describeLegible(_ item: AVPlayerItem) {
+    private func describeLegible(_ item: AVPlayerItem, retried: Bool = false) {
         legibleTask?.cancel()
+        let load = loadLegible
         legibleTask = Task { [weak self] in
             let found: Legible
             do {
-                found = try await item.asset.loadMediaSelectionGroup(for: .legible).map(Legible.group) ?? .absent
+                found = try await load(item.asset).map(Legible.group) ?? .absent
             } catch {
                 found = .unknown
             }
             guard !Task.isCancelled, let self, self.item === item else { return }
             self.legibleTask = nil
-            // A failed try leaves it unknown, for the next one.
-            if case .unknown = found { return }
+            // A failed try leaves it unknown, for the next one: the item's readiness, or now if it came while this one
+            // was under way (it won't come again).
+            if case .unknown = found {
+                if self.itemReady, !retried { self.describeLegible(item, retried: true) }
+                return
+            }
             self.legible = found
             self.checkLegible()
         }
@@ -398,20 +413,21 @@ enum SystemSubtitles {
     /// ready, after which a failure keeps the picture whole.
     private func describeOrientation(_ item: AVPlayerItem, final: Bool) {
         orientationTask?.cancel()
+        let load = loadTransform
         orientationTask = Task { [weak self] in
             var found = PictureOrientation.unknown
             do {
-                let tracks = try await item.asset.loadTracks(withMediaType: .video)
-                if let track = tracks.first {
-                    found = .known(try await track.load(.preferredTransform))
-                } else {
-                    found = .known(.identity)
-                }
+                found = .known(try await load(item.asset))
             } catch {
                 found = final ? .unreadable : .unknown
             }
             guard !Task.isCancelled, let self, self.item === item else { return }
             self.orientationTask = nil
+            // The item became ready while the first try was under way, so readiness won't ask again: this is that try.
+            if found == .unknown, self.itemReady, self.orientation == .unknown {
+                self.describeOrientation(item, final: true)
+                return
+            }
             guard found != .unknown, self.orientation == .unknown else { return }
             self.orientationResolved(found)
         }

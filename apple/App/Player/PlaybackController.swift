@@ -212,17 +212,22 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         case "Recording": decision?.source.id
         default: source?.id ?? item.mediaSources.first?.id
         }
-        var next = try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: subtitle,
-                                            forceTranscode: forceTranscode, mediaSourceID: pinned,
-                                            preferences: app.preferences.playback, externalTextSubtitle: textSubtitle)
+        // A failure belongs to its viewing too: one that arrives after the viewing moved on says nothing about the new one.
+        func owned<T>(_ work: () async throws -> T) async throws -> T {
+            do { return try await work() } catch { guard current else { throw CancellationError() }; throw error }
+        }
+        var next = try await owned { try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: subtitle,
+                                                              forceTranscode: forceTranscode, mediaSourceID: pinned,
+                                                              preferences: app.preferences.playback, externalTextSubtitle: textSubtitle) }
         guard current else { await discard(next); throw CancellationError() }
         // The server may pick a default subtitle we didn't know about until now.
         if !textSubtitle, let chosen = next.subtitleIndex, chosen >= 0,
            let picked = next.source.mediaStreams.first(where: { $0.type == "Subtitle" && $0.index == chosen }), Captions.isText(picked) {
             await discard(next)
             guard current else { throw CancellationError() }
-            next = try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
-                                            forceTranscode: forceTranscode, mediaSourceID: next.source.id, preferences: app.preferences.playback, externalTextSubtitle: true)
+            let source = next.source.id
+            next = try await owned { try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
+                                                              forceTranscode: forceTranscode, mediaSourceID: source, preferences: app.preferences.playback, externalTextSubtitle: true) }
             guard current else { await discard(next); throw CancellationError() }
         }
         let previous = decision

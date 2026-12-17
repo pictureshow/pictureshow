@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import AVFoundation
+import Combine
 import XCTest
 import PictureshowCore
 #if os(tvOS)
@@ -285,6 +286,36 @@ final class PictureZoomAppTests: XCTestCase {
         }
     }
 
+    /// The item became ready while the first rotation and subtitle-track requests were under way, and both then failed:
+    /// readiness won't ask again, so each is tried once more rather than leave the watch off for the viewing.
+    func testMetadataThatFailsAfterTheItemIsReadyIsTriedAgain() async throws {
+        let model = PictureZoomModel()
+        let gate = Gate(), transforms = Counter(), groups = Counter()
+        model.loadTransform = { _ in
+            transforms.add()
+            if transforms.value == 1 { while !gate.isOpen { try await Task.sleep(for: .milliseconds(5)) }; throw URLError(.timedOut) }
+            return .identity
+        }
+        model.loadLegible = { _ in
+            groups.add()
+            if groups.value == 1 { while !gate.isOpen { try await Task.sleep(for: .milliseconds(5)) }; throw URLError(.timedOut) }
+            return nil
+        }
+        let item = AVPlayerItem(url: URL(fileURLWithPath: "/tmp/picture-zoom-test.mp4"))
+        model.attach(item, viewing: "v1")
+        model.readyForTests()
+        model.sizeChanged(CGSize(width: 720, height: 1280), of: item)
+        model.playing = true
+        XCTAssertFalse(model.hasOutput)
+        gate.open()
+        for _ in 0..<200 where !model.hasOutput { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(transforms.value, 2)
+        XCTAssertEqual(groups.value, 2)
+        XCTAssertEqual(model.legibleShowing, false)
+        XCTAssertTrue(model.hasOutput, "the watch stayed off after one failed request")
+        model.stop()
+    }
+
     /// Five copies it can't read stop the watch for this item (a gap with no frame doesn't count); a new size tries again.
     func testFiveUnusableCopiesStopTheWatchUntilANewSize() async {
         let (model, item) = watching()
@@ -405,6 +436,7 @@ private final class Gate: @unchecked Sendable {
     private var inside = false
     private var opened = false
     var entered: Bool { lock.lock(); defer { lock.unlock() }; return inside }
+    var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return opened }
     func wait() {
         lock.lock()
         if opened { lock.unlock(); return }
@@ -608,6 +640,34 @@ final class PlaybackOwnershipTests: XCTestCase {
         XCTAssertNotNil(controller.player.currentItem)
         XCTAssertFalse(controller.player.currentItem === finishing)
         XCTAssertEqual(ScriptedServer.requests.filter { $0 == "POST /Items/b/PlaybackInfo" }.count, 1, "the next episode started once")
+        controller.close()
+    }
+
+    /// An audio change on the finishing episode is still negotiating when the next one starts; its failure arrives after
+    /// and belongs to the old episode, so no error covers the new one.
+    func testAStaleNegotiationsFailureLeavesTheNextEpisodeAlone() async throws {
+        ScriptedServer.reset(Self.episodes)
+        let app = try app()
+        let controller = PlaybackController(app: app, request: PlayerRequest(account: account, item: MediaItem(id: "a", name: "Episode 1", runTimeTicks: 12_000_000_000), fromStart: true))
+        await controller.start()
+        XCTAssertEqual(controller.nextEpisode?.id, "b")
+        var errors: [String] = []
+        let watching = controller.$error.sink { if let e = $0 { errors.append(e) } }
+        defer { watching.cancel() }
+        ScriptedServer.reset({ method, path, query in
+            method == "POST" && path == "/Items/a/PlaybackInfo" ? (500, "") : Self.episodes(method: method, path: path, query: query)
+        }, holding: ["POST /Items/a/PlaybackInfo"])
+        controller.selectAudio(7)
+        for _ in 0..<200 where ScriptedServer.heldCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(ScriptedServer.heldCount, 1, "the audio change is negotiating")
+        controller.playNext()
+        for _ in 0..<200 where !ScriptedServer.requests.contains("POST /Items/b/PlaybackInfo") { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where controller.player.currentItem == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(controller.item.id, "b")
+        ScriptedServer.release()
+        try await Task.sleep(for: .milliseconds(300))
+        let stale = ClientError.server(500).localizedDescription
+        XCTAssertFalse(errors.contains(stale), "the old episode's failure covered the new one: \(errors)")
         controller.close()
     }
 

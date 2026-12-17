@@ -146,6 +146,8 @@ watch stops once it has a band; a quality change (the shape moving by up to 2%) 
 shape or a spell with zoom off drops the band but keeps the choice, which applies again when the watch finds the band.
 Subtitles keep to the part of the picture on screen. There is no zoom while subtitles are burned in by the server
 (drawn at the bottom of the whole frame) or on an engine that draws subtitles into the frame itself (Android's mpv).
+On Apple, where the system draws closed captions, the zoom stays off from the first closed-caption cue received for
+the rest of the viewing; when captions start mid-zoom, that first cue itself may be cut.
 `picture-band` vectors (operations `find`, `watch`, `zoom-frame`) freeze the rule.
 
 
