@@ -295,8 +295,8 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
  * Each copy of the playing picture makes the render thread import the video buffer, and on a TV short of memory that
  * import can fail; hwui then aborts the whole app on the GL error (the projector, 2026-12-17: "GL error: Out of
  * memory!" in RenderThread while the system was killing apps for memory). So on a device with 2 GB or less the watch
- * copies less often once it has settled, and no device copies while the system says memory is low or after it has
- * asked the app to trim because memory is critical.
+ * copies less often once it has settled, and no device copies while the system says memory is low (checked before
+ * every copy) or for 30 s after a running-low trim warning (delivered to apps up to Android 13; the projector is 11).
  */
 internal class SampleMemory(context: Context) : ComponentCallbacks2 {
     private val activities = context.getSystemService(ActivityManager::class.java)
@@ -307,12 +307,20 @@ internal class SampleMemory(context: Context) : ComponentCallbacks2 {
         manager.isLowRamDevice || ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem <= LOW_END_TOTAL_BYTES
     } ?: false
 
+    private var allowed = true
+
     fun mayCopy(): Boolean {
         val low = activities?.let {
             it.getMemoryInfo(info)
             info.lowMemory
         } ?: false
-        return pictureCopyAllowed(low, trimmedUntil, SystemClock.elapsedRealtime())
+        val now = pictureCopyAllowed(low, trimmedUntil, SystemClock.elapsedRealtime())
+        if (now != allowed && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
+            val state = if (now) "resume" else "paused"
+            Log.d(ZOOM_TAG, "copies $state: lowMemory=$low availMb=${info.availMem shr 20} thresholdMb=${info.threshold shr 20}")
+        }
+        allowed = now
+        return now
     }
 
     override fun onTrimMemory(level: Int) {
@@ -344,10 +352,13 @@ internal fun pictureSamplePause(quick: Boolean, lowEnd: Boolean): Long = when {
 
 internal fun pictureCopyAllowed(lowMemory: Boolean, trimmedUntilMs: Long, nowMs: Long): Boolean = !lowMemory && nowMs >= trimmedUntilMs
 
-/** A foreground app hears RUNNING_LOW and RUNNING_CRITICAL before the system starts killing what it can see. */
+/**
+ * A foreground app hears RUNNING_LOW and RUNNING_CRITICAL (and any level added between them and UI_HIDDEN) before the
+ * system starts killing what it can see; UI_HIDDEN and above mean the app is in the background, where nothing is copied.
+ */
 @Suppress("DEPRECATION")
 internal fun pictureCopyTrimPauses(level: Int): Boolean =
-    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
 
 @RequiresApi(24)
 private suspend fun copyPicture(view: SurfaceView, bitmap: Bitmap): Boolean = suspendCancellableCoroutine { done ->
