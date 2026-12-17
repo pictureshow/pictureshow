@@ -1064,14 +1064,20 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
     width: 100%;
     height: 100%;
 }
+/* One pill that reads "Audio & Subtitles", with each word its own target: the outline is the group's, not each button's. */
 .track-entry {
     display: inline-flex;
     align-items: stretch;
     background: rgba(24, 26, 30, 0.9);
+    border: 1px solid var(--border);
     border-radius: 2rem;
 }
 .track-entry button {
     background: transparent;
+    border-color: transparent;
+}
+.track-entry button:hover {
+    background: #36323e;
 }
 .track-entry button:first-child {
     padding-right: 0.2rem;
