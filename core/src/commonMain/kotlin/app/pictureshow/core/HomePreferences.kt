@@ -250,23 +250,25 @@ suspend fun readShowsLastWatched(
     timeoutMs: Long = 1_200,
     read: suspend (BrowseQuery) -> List<MediaItem>
 ): Map<String, String> = coroutineScope {
-    next.filter { !it.isResumable && it.homeSeriesId() != null }.distinctBy { it.id }.take(24).map { item ->
-        async {
-            withTimeoutOrNull(timeoutMs) {
-                read(
-                    BrowseQuery(
-                        item.homeSeriesId().orEmpty(),
-                        "Episode",
-                        recursive = true,
-                        sortBy = "DatePlayed",
-                        descending = true,
-                        limit = 1,
-                        fields = ""
+    // One read per show: the same show can appear twice (copies in two libraries), and each copy takes its date.
+    next.filter { !it.isResumable && it.homeSeriesId() != null }.distinctBy { it.id }
+        .groupBy { it.homeSeriesId().orEmpty() }.entries.take(24).map { (series, episodes) ->
+            async {
+                withTimeoutOrNull(timeoutMs) {
+                    read(
+                        BrowseQuery(
+                            series,
+                            "Episode",
+                            recursive = true,
+                            sortBy = "DatePlayed",
+                            descending = true,
+                            limit = 1,
+                            fields = ""
+                        )
                     )
-                )
-            }?.firstOrNull()?.userData?.lastPlayedDate?.takeIf { it.isNotBlank() }?.let { item.id to it }
-        }
-    }.awaitAll().filterNotNull().toMap()
+                }?.firstOrNull()?.userData?.lastPlayedDate?.takeIf { it.isNotBlank() }?.let { date -> episodes.map { it.id to date } }
+            }
+        }.awaitAll().filterNotNull().flatten().toMap()
 }
 
 /** Most recent evidenced activity per series wins; hiding Next Up never removes a Resume entry or marks it played. */
