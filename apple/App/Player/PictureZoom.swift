@@ -33,18 +33,12 @@ struct PictureZoomState {
     mutating func choose(_ zoom: Bool) { chosen = zoom }
     mutating func toggle() { choose(!zoomed) }
 
-    /// A new picture shape (a different video): start over. A quality change rounds the frame to new even sizes, which
-    /// moves the aspect a little; that is the same picture, so the band and the viewer's choice stay.
+    /// A new picture shape: the old band would crop the wrong rows, so it goes until the watch finds the new one. The
+    /// viewer's choice stays and applies to that band. A quality change rounds the frame to new even sizes, which moves
+    /// the aspect a little; that is the same picture, so the band stays too.
     mutating func restart(frameAspect: Float) {
         if let current = watch?.frameAspect, abs(current - frameAspect) <= current * Self.sameShape { return }
         watch = PictureBandWatch(frameAspect: frameAspect)
-        band = nil
-        automatic = false
-    }
-
-    /// No zoom on this path (the server burns the subtitles into the frame): forget the band so no control shows.
-    mutating func clear() {
-        watch = nil
         band = nil
         automatic = false
     }
@@ -55,187 +49,358 @@ let pictureZoomSeconds: TimeInterval = 0.45
 
 /// Watches the playing item for a band (PLAY-63) and publishes what the video surface and controls need.
 ///
-/// Sampling: an `AVPlayerItemVideoOutput` on each item gives the decoded frame; its luma plane is averaged down to a
-/// 72-px-wide grey copy at the watch's pace, only while the viewing plays, and stops once the viewer chose or five
-/// copies in a row failed (a protected stream, say).
+/// Sampling: an `AVPlayerItemVideoOutput` gives the decoded frame; its luma plane is averaged down to a 72-px-wide grey
+/// copy at the watch's pace. The output is on the item only while frames can still teach the watch something (a tall
+/// frame, a path that may zoom, the picture on this screen, no band-and-choice yet), and copies run only while it plays.
+/// Every input that changes that is an event here, so nothing polls while it can't be used.
 @MainActor final class PictureZoomModel: ObservableObject {
-    @Published private(set) var state = PictureZoomState()
-    /// False where a zoom would cut subtitles off (the server burns them into the frame's bars).
+    /// The band, the watch's wish and the viewer's choice. Internal so tests can put the model in a known state.
+    @Published var state = PictureZoomState()
+    /// False where a zoom would cut subtitles off (the server burns them into the frame's bars). A pause, not a reset:
+    /// the band and the viewer's choice come back with the subtitles off.
     @Published private(set) var zoomable = true
-    /// True while AVFoundation draws a subtitle track of the stream itself (chosen in AVKit's own Subtitles menu on
-    /// Apple TV). It draws them inside the video layer, near the bottom of the whole frame, which a zoom pushes off
-    /// screen; so while one shows, the picture stays whole and the control goes away. The band and choice are kept.
-    @Published private(set) var systemSubtitles = false
+    /// Whether AVFoundation draws (or may be drawing) a subtitle track of the stream itself, as Apple TV's own
+    /// Subtitles menu makes it do: nil while the item's subtitle tracks are still unknown. AVFoundation draws them near
+    /// the bottom of the whole frame, which a zoom pushes off screen, so the picture stays whole until this is false.
+    @Published private(set) var legibleShowing: Bool? = false
 
+    var systemSubtitles: Bool { legibleShowing != false }
     var zoomed: Bool { zoomable && !systemSubtitles && state.zoomed }
     var offered: Bool { zoomable && !systemSubtitles && state.offered }
     var band: PictureBand? { zoomable && !systemSubtitles ? state.band : nil }
 
-    /// Read by the sampler: whether the viewing is playing right now.
-    var isPlaying: () -> Bool = { false }
-    /// Read by the sampler: the item's display size (pixel aspect applied), zero until known.
-    var videoSize: () -> CGSize = { .zero }
+    /// Whether the viewing is playing (set by the controller).
+    var playing = false { didSet { if playing != oldValue { reconcile() } } }
+    /// The picture is in the picture-in-picture window, which shows the whole frame.
+    var pictureInPicture = false { didSet { if pictureInPicture != oldValue { reconcile() } } }
+    /// The picture is on an AirPlay receiver, not this screen.
+    var externalPlayback = false { didSet { if externalPlayback != oldValue { reconcile() } } }
+    private var background = false
+
+    private enum Legible { case unknown, absent, group(AVMediaSelectionGroup) }
 
     private var output: AVPlayerItemVideoOutput?
+    private weak var outputItem: AVPlayerItem?
     private weak var item: AVPlayerItem?
     private var viewing: String?
     private var task: Task<Void, Never>?
+    private var describeTask: Task<Void, Never>?
+    private var legible = Legible.unknown
+    /// The stream's closed-caption option while it is still the one AVFoundation picked on its own (see checkLegible).
+    private var automaticCaption: AVMediaSelectionOption?
+    private var transform = CGAffineTransform.identity
     private var failures = 0
-    private var legible: AVMediaSelectionGroup?
-    private var selectionObserver: NSObjectProtocol?
+    private var gaveUp = false
+    private var closed = false
+    private var observers: [NSObjectProtocol] = []
+    private var itemObservers: [NSObjectProtocol] = []
+    private var statusObservation: NSKeyValueObservation?
 
     static let copyFailures = 5
 
-    /// The viewer picked "Whole frame" or "Zoom to picture".
-    func toggle() {
-        mutate { $0.toggle() }
-        log.info("chosen=\(self.state.zoomed, privacy: .public)")
+    /// For tests: settle the item's subtitle tracks as AVFoundation would report them.
+    func legibleKnownForTests(showing: Bool) {
+        legible = .absent
+        legibleShowing = showing
+        reconcile()
     }
 
-    /// Changes the state, publishing only when something a view reads moved (the sampler runs twice a second).
-    private func mutate(_ change: (inout PictureZoomState) -> Void) {
-        var next = state
-        change(&next)
-        if next.band != state.band || next.automatic != state.automatic || next.chosen != state.chosen || next.watch !== state.watch {
-            state = next
-        }
+    /// For tests: whether an output is on the item, and whether the copy loop runs.
+    var hasOutput: Bool { output != nil }
+    var sampling: Bool { task != nil }
+
+    init() {
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.background = true; self?.reconcile() }
+        })
+        observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.background = false; self?.reconcile() }
+        })
+    }
+
+    /// The viewer picked "Whole frame" or "Zoom to picture".
+    func toggle() {
+        state.toggle()
+        log.info("chosen=\(self.state.zoomed, privacy: .public)")
+        reconcile()
     }
 
     /// A viewing (`id`) opened `item`. A new viewing starts over; a reopened item of the same viewing (quality, audio or
-    /// subtitle change, retry) keeps the band and the choice unless its shape changes by more than 2%.
+    /// subtitle change, retry) keeps the band and the choice until its size says the shape changed by more than 2%.
     func attach(_ item: AVPlayerItem, viewing id: String) {
+        guard !closed else { return }
         if viewing != id {
             viewing = id
             state = PictureZoomState()
         }
-        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-        ])
-        item.add(output)
-        self.output = output
+        detachItem()
         self.item = item
         failures = 0
-        watchSystemSubtitles(item)
-        start()
+        gaveUp = false
+        transform = .identity
+        legible = .unknown
+        legibleShowing = nil
+        automaticCaption = nil
+        itemObservers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: item, queue: .main) { [weak self, weak item] _ in
+            MainActor.assumeIsolated {
+                guard let self, let item, self.item === item else { return }
+                if case .unknown = self.legible { self.describe(item) } else { self.checkLegible() }
+            }
+        })
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self, weak item] observed, _ in
+            let ready = observed.status == .readyToPlay
+            Task { @MainActor in
+                guard ready, let self, let item, self.item === item else { return }
+                // A first try can fail before the stream is open; try again once it is.
+                if case .unknown = self.legible { self.describe(item) }
+                self.reconcile()
+            }
+        }
+        describe(item)
+        reconcile()
     }
 
-    private func watchSystemSubtitles(_ item: AVPlayerItem) {
-        if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
-        legible = nil
-        systemSubtitles = false
-        selectionObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: item, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.checkSystemSubtitles() }
-        }
-        Task { [weak self] in
-            let group = try? await item.asset.loadMediaSelectionGroup(for: .legible)
-            guard let self, self.item === item else { return }
-            self.legible = group
-            self.checkSystemSubtitles()
-        }
+    /// The item's display size changed: a new shape (more than 2% off) drops the band until the watch finds the new
+    /// one; the viewer's choice stays and applies to it.
+    func sizeChanged(_ size: CGSize, of item: AVPlayerItem) {
+        guard item === self.item, size.width > 0, size.height > 0 else { return }
+        state.restart(frameAspect: Float(size.width / size.height))
+        reconcile()
     }
 
-    private func checkSystemSubtitles() {
-        guard let item, let legible else { return }
-        let showing = item.currentMediaSelection.selectedMediaOption(in: legible) != nil
-        if showing != systemSubtitles {
-            systemSubtitles = showing
-            log.info("system subtitles=\(showing, privacy: .public)")
-        }
-    }
-
-    /// Whether this path may zoom. Turning it off forgets the band, so no control shows.
+    /// Whether this path may zoom (false while the server burns subtitles in).
     func setZoomable(_ value: Bool) {
         guard value != zoomable else { return }
         zoomable = value
-        if !value { mutate { $0.clear() } }
-        start()
+        reconcile()
     }
 
+    /// The viewing ended: nothing may start again.
     func stop() {
-        task?.cancel()
-        task = nil
+        closed = true
+        detachItem()
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+    }
+
+    private func detachItem() {
+        task?.cancel(); task = nil
+        describeTask?.cancel(); describeTask = nil
+        removeOutput()
+        itemObservers.forEach(NotificationCenter.default.removeObserver)
+        itemObservers = []
+        statusObservation?.invalidate(); statusObservation = nil
+        item = nil
+    }
+
+    private func removeOutput() {
+        if let output, let outputItem { outputItem.remove(output) }
         output = nil
-        if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
-        selectionObserver = nil
+        outputItem = nil
     }
 
-    private func start() {
-        task?.cancel()
-        task = nil
-        guard zoomable, state.chosen == nil, output != nil else { return }
-        task = Task { [weak self] in await self?.run() }
+    /// Whether frames could still change anything on this screen.
+    var wantsFrames: Bool {
+        guard !closed, item != nil, zoomable, legibleShowing != true, !pictureInPicture, !externalPlayback, !background, !gaveUp,
+              let watch = state.watch, watch.applies else { return false }
+        // A band and a choice: the choice holds for the viewing, so there is nothing left to learn.
+        return state.band == nil || state.chosen == nil
     }
 
-    private func run() async {
-        while !Task.isCancelled {
-            let watch = state.watch
-            let quick = watch == nil || (watch?.band == nil && (watch?.samples ?? 0) < PictureBandWatch.quickSamples)
-            let wait = quick ? PictureBandWatch.sampleEveryMs : PictureBandWatch.sampleSettledMs
-            try? await Task.sleep(for: .milliseconds(wait))
-            // Once the viewer has chosen, the choice holds for this viewing, so there is nothing left to watch for.
-            if Task.isCancelled || state.chosen != nil || !zoomable { return }
-            let size = videoSize()
-            guard size.width > 0, size.height > 0, let output, let item, item.status == .readyToPlay else { continue }
-            let aspect = Float(size.width / size.height)
-            mutate { $0.restart(frameAspect: aspect) }
-            guard let watch = state.watch, watch.applies else { continue }
-            guard isPlaying() else { continue }
-            let rows = PictureBandRules.sampleHeight(frameAspect: aspect)
-            let time = item.currentTime()
-            let frame = await Task.detached(priority: .utility) {
-                Self.copy(output, at: time, width: PictureBandRules.sampleWidth, height: rows)
-            }.value
-            if Task.isCancelled || state.chosen != nil { return }
-            guard let frame else {
-                failures += 1
-                if failures >= Self.copyFailures {
-                    log.info("copies failing; no zoom for this viewing")
-                    return
+    private func reconcile() {
+        guard wantsFrames, let item else {
+            task?.cancel(); task = nil
+            removeOutput()
+            return
+        }
+        if output == nil || outputItem !== item {
+            removeOutput()
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            ])
+            item.add(output)
+            self.output = output
+            outputItem = item
+        }
+        if playing {
+            if task == nil {
+                // Holds the model only for one sample at a time, so a model nobody owns lets the loop end.
+                task = Task { [weak self] in
+                    while !Task.isCancelled {
+                        guard let wait = self?.nextWait else { return }
+                        try? await Task.sleep(for: .milliseconds(wait))
+                        guard !Task.isCancelled, let self else { return }
+                        if await !self.sample() { return }
+                    }
                 }
-                continue
             }
-            failures = 0
-            let before = state.watch?.band
-            let found = watch.offer(frame: frame)
-            if found != before {
-                log.info("band=\(found.map { "\($0.top)-\($0.bottom)" } ?? "none", privacy: .public) samples=\(watch.samples, privacy: .public) at=\(time.seconds, privacy: .public)")
-            }
-            if state.chosen == nil { mutate { $0.decide(found) } }
+        } else {
+            task?.cancel(); task = nil
         }
     }
 
-    /// The decoded frame at `time`, averaged down to `width` x `height` grey values (full-range luma).
-    nonisolated static func copy(_ output: AVPlayerItemVideoOutput, at time: CMTime, width: Int, height: Int) -> LumaFrame? {
-        guard let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return nil }
-        return luma(buffer, width: width, height: height)
+    private var nextWait: Int64 {
+        let watch = state.watch
+        let quick = watch == nil || (watch?.band == nil && (watch?.samples ?? 0) < PictureBandWatch.quickSamples)
+        return quick ? PictureBandWatch.sampleEveryMs : PictureBandWatch.sampleSettledMs
     }
 
-    /// Box-averages the first plane (luma for the bi-planar format asked for) to `width` x `height`.
-    nonisolated static func luma(_ buffer: CVPixelBuffer, width: Int, height: Int) -> LumaFrame? {
-        guard CVPixelBufferGetPlaneCount(buffer) >= 1 else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    /// One copy for the watch. False ends the loop.
+    private func sample() async -> Bool {
+        guard wantsFrames, playing, let output, let item, item.status == .readyToPlay, let watch = state.watch else { return true }
+        let time = output.itemTime(forHostTime: CACurrentMediaTime())
+        // No new frame (an empty edit, a stall): nothing to learn now, and not a sign the stream can't be copied.
+        guard output.hasNewPixelBuffer(forItemTime: time) else { return true }
+        let rows = PictureBandRules.sampleHeight(frameAspect: watch.frameAspect)
+        let transform = self.transform
+        let frame = await Task.detached(priority: .utility) {
+            Self.copy(output, at: time, width: PictureBandRules.sampleWidth, height: rows, transform: transform)
+        }.value
+        if Task.isCancelled { return false }
+        // Paused, replaced or reshaped while copying: this frame no longer speaks for what is on screen.
+        guard self.item === item, state.watch === watch, playing, wantsFrames else { return true }
+        guard let frame else {
+            failures += 1
+            if failures >= Self.copyFailures {
+                log.info("copies failing; no zoom for this item")
+                gaveUp = true
+                task = nil
+                reconcile()
+                return false
+            }
+            return true
+        }
+        failures = 0
+        let before = watch.band
+        let found = watch.offer(frame: frame)
+        if found != before {
+            log.info("band=\(found.map { "\($0.top)-\($0.bottom)" } ?? "none", privacy: .public) samples=\(watch.samples, privacy: .public) at=\(time.seconds, privacy: .public)")
+        }
+        // Once chosen, the watch only supplies a band (after a shape change); it never overrides the choice.
+        if state.chosen == nil || state.band == nil {
+            var next = state
+            next.decide(found)
+            if next.band != state.band || next.automatic != state.automatic { state = next }
+        }
+        reconcile()
+        return true
+    }
+
+    /// Reads the item's subtitle group and display rotation; an unknown group is tried again when the item is ready and
+    /// whenever its selection changes.
+    private func describe(_ item: AVPlayerItem) {
+        describeTask?.cancel()
+        describeTask = Task { [weak self] in
+            let asset = item.asset
+            var found = Legible.unknown
+            do {
+                found = try await asset.loadMediaSelectionGroup(for: .legible).map(Legible.group) ?? .absent
+            } catch {
+                found = .unknown
+            }
+            var rotation = CGAffineTransform.identity
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let preferred = try? await track.load(.preferredTransform) {
+                rotation = preferred
+            }
+            guard !Task.isCancelled, let self, self.item === item else { return }
+            self.transform = rotation
+            self.legible = found
+            if case .group(let group) = found, let first = item.currentMediaSelection.selectedMediaOption(in: group),
+               first.mediaType == .closedCaption {
+                self.automaticCaption = first
+            }
+            self.checkLegible()
+        }
+    }
+
+    private func checkLegible() {
+        let showing: Bool?
+        switch legible {
+        case .unknown: showing = nil
+        case .absent: showing = false
+        case .group(let group):
+            if let item {
+                let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+                // An HLS stream that doesn't rule out 608 captions (every Jellyfin conversion) lists a "CC" option, and
+                // with the app not applying selection criteria AVFoundation selects it by itself (OBSERVED on the
+                // iPhone simulator: option=CC type=clcp). Clips carry no 608 data, so nothing is drawn, and nobody chose
+                // it; counting it would keep every converted stream from zooming. Once the selection moves (Apple TV's
+                // player turns it off, the viewer turns captions on in its Subtitles menu), it counts like any other.
+                log.debug("legible selected=\(selected?.displayName ?? "none", privacy: .public) automatic=\(self.automaticCaption?.displayName ?? "none", privacy: .public)")
+                if selected != automaticCaption { automaticCaption = nil }
+                showing = selected != nil && selected != automaticCaption
+            } else {
+                showing = nil
+            }
+        }
+        if showing != legibleShowing {
+            legibleShowing = showing
+            var detail = ""
+            if case .group(let group) = legible, let option = item?.currentMediaSelection.selectedMediaOption(in: group) {
+                detail = " option=\(option.displayName) type=\(option.mediaType.rawValue) forcedOnly=\(option.hasMediaCharacteristic(.containsOnlyForcedSubtitles)) of=\(group.options.count)"
+            }
+            log.info("system subtitles=\(showing.map(String.init) ?? "unknown", privacy: .public)\(detail, privacy: .public)")
+        }
+        reconcile()
+    }
+
+    /// The decoded frame at `time`, as the viewer sees it, averaged down to `width` x `height` grey values.
+    nonisolated static func copy(_ output: AVPlayerItemVideoOutput, at time: CMTime, width: Int, height: Int, transform: CGAffineTransform) -> LumaFrame? {
+        guard let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return nil }
+        return luma(buffer, width: width, height: height, transform: transform)
+    }
+
+    /// Box-averages the luma plane of an 8-bit bi-planar buffer to `width` x `height`, full range, in display
+    /// orientation: `transform` is the track's preferred transform (a phone's portrait recording is stored on its side
+    /// and turned for display), so each source pixel lands in the cell where the viewer sees it. Any other format is
+    /// refused rather than misread.
+    nonisolated static func luma(_ buffer: CVPixelBuffer, width: Int, height: Int, transform: CGAffineTransform = .identity) -> LumaFrame? {
+        let format = CVPixelBufferGetPixelFormatType(buffer)
+        let videoRange = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        guard videoRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+              CVPixelBufferGetPlaneCount(buffer) == 2,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         let sourceWidth = CVPixelBufferGetWidthOfPlane(buffer, 0)
         let sourceHeight = CVPixelBufferGetHeightOfPlane(buffer, 0)
         let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-        guard sourceWidth >= width, sourceHeight >= height,
+        guard sourceWidth > 0, sourceHeight > 0, width > 0, height > 0,
               let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        // At most 8 x 8 source pixels per cell: a 4K frame costs the same as a 576-px one, and the watch only reads
-        // whole rows of cells.
-        let stepX = max(1, sourceWidth / (width * 8))
-        let stepY = max(1, sourceHeight / (height * 8))
+        // Only the rotation counts; a translation just moves the picture back into view.
+        let turn = CGAffineTransform(a: transform.a, b: transform.b, c: transform.c, d: transform.d, tx: 0, ty: 0)
+        let shown = CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight).applying(turn)
+        guard shown.width >= CGFloat(width), shown.height >= CGFloat(height) else { return nil }
+        let upright = turn.isIdentity
+        // At most 8 x 8 source pixels per cell: a 4K frame costs the same as a 576-px one.
+        // A quarter turn lays the stored columns along the copy's rows.
+        let sideways = abs(turn.b) > 0.5
+        let stepX = max(1, sourceWidth / ((sideways ? height : width) * 8))
+        let stepY = max(1, sourceHeight / ((sideways ? width : height) * 8))
         var sums = [Int](repeating: 0, count: width * height)
         var counts = [Int](repeating: 0, count: width * height)
         for y in Swift.stride(from: 0, to: sourceHeight, by: stepY) {
-            let row = (y * height / sourceHeight) * width
             let line = base + y * stride
             for x in Swift.stride(from: 0, to: sourceWidth, by: stepX) {
-                let cell = row + x * width / sourceWidth
+                let column: Int, row: Int
+                if upright {
+                    column = x * width / sourceWidth
+                    row = y * height / sourceHeight
+                } else {
+                    let point = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5).applying(turn)
+                    column = min(width - 1, max(0, Int((point.x - shown.minX) / shown.width * CGFloat(width))))
+                    row = min(height - 1, max(0, Int((point.y - shown.minY) / shown.height * CGFloat(height))))
+                }
+                let cell = row * width + column
                 sums[cell] += Int(line[x])
                 counts[cell] += 1
             }
         }
-        return LumaFrame(width: width, height: height, luma: zip(sums, counts).map { $0 / max(1, $1) })
+        return LumaFrame(width: width, height: height, luma: zip(sums, counts).map { sum, count in
+            let value = sum / max(1, count)
+            return videoRange ? min(255, max(0, (value - 16) * 255 / 219)) : value
+        })
     }
 }
 
@@ -262,6 +427,8 @@ final class PictureZoomView: UIView {
     private var band: PictureBand?
     private var zoomed = false
     private var animator: UIViewPropertyAnimator?
+    /// The box size the running animation is heading for.
+    private var animatedBounds: CGRect = .zero
 
     var playerLayer: AVPlayerLayer { playerView.playerLayer }
 
@@ -292,14 +459,25 @@ final class PictureZoomView: UIView {
         let animator = UIViewPropertyAnimator(duration: pictureZoomSeconds, controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 0.2, y: 1)) {
             self.playerView.frame = self.target()
         }
-        animator.addCompletion { [weak self] _ in self?.animator = nil }
+        animator.addCompletion { [weak self] _ in
+            // The box may have changed size while it ran; land where the picture belongs now.
+            guard let self else { return }
+            self.animator = nil
+            self.playerView.frame = self.target()
+        }
+        animatedBounds = bounds
         self.animator = animator
         animator.startAnimation()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // A rotation or resize moves the picture straight to where it belongs; a running zoom keeps going.
+        // A rotation or resize moves the picture straight to where it belongs, ending a zoom that was heading for the
+        // old size; a zoom in a box that kept its size keeps going.
+        if let animator, bounds != animatedBounds {
+            animator.stopAnimation(true)
+            self.animator = nil
+        }
         if animator == nil { playerView.frame = target() }
     }
 

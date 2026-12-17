@@ -408,11 +408,12 @@ struct SystemPlayer: UIViewControllerRepresentable {
         return menus
     }
 
+    @MainActor
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let controller: PlaybackController
         let zoomView = PictureZoomView()
         init(controller: PlaybackController) { self.controller = controller }
-        func playerViewControllerShouldDismiss(_ playerViewController: AVPlayerViewController) -> Bool {
+        nonisolated func playerViewControllerShouldDismiss(_ playerViewController: AVPlayerViewController) -> Bool {
             // SwiftUI presents the cover. The embedded AVKit controller can request dismissal but cannot dismiss it.
             Task { @MainActor in controller.close() }
             return false
@@ -542,6 +543,8 @@ struct PlayerContent: View {
         // TOUCH-15: the window follows the gate: no error or loading card, no finished title, nothing on AirPlay.
         .onChange(of: PictureInPictureHost.settings(for: controller), initial: true) { _, settings in pip.update(settings) }
         .onChange(of: pip.active) { _, active in
+            // PLAY-63: the window shows the whole frame, so the band watch rests while it's up.
+            zoom.pictureInPicture = active
             if active {
                 // Sheets and menus close on entering the window; the controls come back with the full player.
                 findingSubtitles = false
@@ -598,23 +601,36 @@ struct PlayerContent: View {
             LinearGradient(colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+            // The centre buttons and scrubber, laid out under a hidden copy of the top bar so they sit exactly as they
+            // would without the notice.
             VStack(spacing: 0) {
                 topBar
                     .padding(.top, topClearance)
                     .padding(.leading, WindowControls.leadingClearance(geometry))
+                    .hidden()
+                    .accessibilityHidden(true)
                 Spacer()
                 centerButtons
                 Spacer()
-                if let notice = controller.notice, !controller.noticeDismissed {
-                    ConversionNoticeCard(notice: notice) { controller.noticeDismissed = true }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.bottom, 12)
-                }
                 if controller.isLive {
                     LiveTimeline(controller: controller) { scheduleHide() }
                 } else {
                     scrubber
                 }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .foregroundStyle(.white)
+            // The top bar, with the conversion notice under it rather than above the scrubber: the bottom belongs to
+            // subtitles, which sit just above the controls and would be covered (a landscape phone has no room for both).
+            VStack(alignment: .leading, spacing: 8) {
+                topBar
+                    .padding(.top, topClearance)
+                    .padding(.leading, WindowControls.leadingClearance(geometry))
+                if let notice = controller.notice, !controller.noticeDismissed {
+                    ConversionNoticeCard(notice: notice) { controller.noticeDismissed = true }
+                }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)

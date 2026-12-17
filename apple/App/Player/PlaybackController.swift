@@ -113,8 +113,6 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         player.allowsExternalPlayback = sync == nil
         player.appliesMediaSelectionCriteriaAutomatically = false
         attachObservers()
-        pictureZoom.isPlaying = { [weak self] in self?.isPlaying ?? false }
-        pictureZoom.videoSize = { [weak self] in self?.videoSize ?? .zero }
         app.activeController = self
         nowPlaying.attach(self)
         if sync != nil {
@@ -162,6 +160,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         if let local { await startLocal(local); return }
         do {
             let full = try await client.item(account: account, id: item.id)
+            // Dismissed while the server answered: nothing opens after the viewing ended.
+            guard !finished else { return }
             item = full
             if full.type == "TvChannel" {
                 // LIVE-04: always the live point; no resume, segments or next episode.
@@ -187,6 +187,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// Negotiates and opens the stream. Text subtitles are always fetched separately and drawn by the app, so
     /// choosing one never makes the server convert the video; picture subtitles have to be burned in by the server.
     private func load(startTicks: Int64, audio: Int?, subtitle: Int, forceTranscode: Bool = false) async throws {
+        // A closed viewing never opens a stream again (a late metadata answer, a next episode that was on its way).
+        guard !finished else { throw CancellationError() }
         generation += 1
         let mine = generation
         isBuffering = true
@@ -210,7 +212,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             next = try await client.prepare(account: account, itemID: item.id, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
                                             forceTranscode: forceTranscode, mediaSourceID: next.source.id, preferences: app.preferences.playback, externalTextSubtitle: true)
         }
-        guard mine == generation else { try? await client.stopEncoding(account: account, decision: next); throw CancellationError() }
+        guard mine == generation, !finished else { try? await client.stopEncoding(account: account, decision: next); throw CancellationError() }
         let previous = decision
         decision = next
         // PLAY-63: subtitles the server burns into the frame sit on the bars a zoom pushes off screen, so that path
@@ -468,6 +470,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             started = true
             do {
                 let full = try await client.item(account: account, id: next.id)
+                guard !finished else { return }
                 item = full
                 async let segments = try? client.segments(account: account, itemID: full.id)
                 async let after = try? client.nextEpisode(account: account, item: full)
@@ -534,6 +537,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     }
 
     private func externalRouteChanged(_ active: Bool) {
+        pictureZoom.externalPlayback = active
         guard active else { externalRoute = nil; return }
         // SYN-10: an external route can't follow the group's timeline; leave before it takes the picture.
         if let box = syncRenderer, grouped { app.syncPlay.engine.closeViewing(box, reason: .EXTERNAL_ROUTE); app.syncPlay.changed() }
@@ -559,7 +563,10 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         pictureZoom.attach(playerItem, viewing: item.id)
         observations.append(playerItem.observe(\.presentationSize, options: [.new]) { [weak self] item, _ in
             let size = item.presentationSize
-            Task { @MainActor in self?.videoSize = size }
+            Task { @MainActor [weak item] in
+                self?.videoSize = size
+                if let item { self?.pictureZoom.sizeChanged(size, of: item) }
+            }
         })
         observations.append(playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
@@ -626,6 +633,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         isBuffering = status == .waitingToPlayAtSpecifiedRate
         if playing != isPlaying {
             isPlaying = playing
+            pictureZoom.playing = playing
             if status != .waitingToPlayAtSpecifiedRate { reportProgress(force: true) }
             viewingChanged()
         }

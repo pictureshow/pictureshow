@@ -112,6 +112,9 @@ import PictureshowCore
 
     var client: JellyfinClient? { account.map { client(for: $0) } }
 
+    /// Tests: the client a viewer's requests go through (a stubbed session, say).
+    func useClient(_ client: JellyfinClient, for account: Account) { clients[account.key] = client }
+
     static func makeClient(deviceID: String) -> JellyfinClient {
         JellyfinClient(deviceID: deviceID, supportsHEVC: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC),
                        deviceName: DeviceIdentity.name, version: AppInfo.version,
