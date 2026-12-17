@@ -41,7 +41,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
-import app.pictureshow.core.episodeLabel
+import app.pictureshow.core.cardCaption
+import app.pictureshow.core.episodeTitle
 import app.pictureshow.core.imageUrl
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isWatched
@@ -105,14 +106,14 @@ fun CatalogCard(
                 // Reserve the whole body height, leaving spare space below metadata.
                 // A short title stays next to its subtitle while row heights match.
                 Text(
-                    item.name,
+                    episodeTitle(item),
                     style = MaterialTheme.typography.titleSmall,
                     minLines = 1,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 val line = subtitle ?: if (item.type == "Episode") {
-                    listOfNotNull(item.seriesName, episodeLabel(item)).joinToString(" · ")
+                    cardCaption(item).orEmpty()
                 } else {
                     listOfNotNull(item.productionYear?.toString(), if (item.isWatched) "Watched" else null).joinToString(" · ")
                 }
