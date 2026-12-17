@@ -72,6 +72,11 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private var cueTask: Task<Void, Never>?
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
+    /// The playing item's own observers, retired with it (a replaced or finished episode reports nothing more).
+    private var itemObservations: [NSKeyValueObservation] = []
+    private weak var observedItem: AVPlayerItem?
+    /// The next episode's metadata fetch; a dismissal cancels it.
+    private var transitionTask: Task<Void, Never>?
     private var endObserver: NSObjectProtocol?
     private var lastReport = Date.distantPast
     private var started = false
@@ -158,10 +163,11 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard !started else { return }
         started = true
         if let local { await startLocal(local); return }
+        let mine = generation
         do {
             let full = try await client.item(account: account, id: item.id)
-            // Dismissed while the server answered: nothing opens after the viewing ended.
-            guard !finished else { return }
+            // Dismissed or replaced while the server answered: nothing opens for a viewing that moved on.
+            guard !finished, mine == generation else { return }
             item = full
             if full.type == "TvChannel" {
                 // LIVE-04: always the live point; no resume, segments or next episode.
@@ -180,7 +186,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         } catch ClientError.invalidCredentials {
             app.expire(account); close()
         } catch {
-            self.error = error.localizedDescription
+            if !finished { self.error = error.localizedDescription }
         }
     }
 
@@ -191,6 +197,10 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         guard !finished else { throw CancellationError() }
         generation += 1
         let mine = generation
+        let itemID = item.id
+        // Every wait below may outlive this load: a dismissal, a next episode or a newer load. Each answer is checked
+        // on arrival, and one that lost its viewing releases what it opened (an encoder, a tuner).
+        var current: Bool { mine == generation && !finished && item.id == itemID }
         isBuffering = true
         let stream = source?.mediaStreams.first { $0.type == "Subtitle" && $0.index == subtitle }
         let textSubtitle = stream.map(Captions.isText) ?? false
@@ -202,17 +212,19 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         case "Recording": decision?.source.id
         default: source?.id ?? item.mediaSources.first?.id
         }
-        var next = try await client.prepare(account: account, itemID: item.id, startTicks: startTicks, audioIndex: audio, subtitleIndex: subtitle,
+        var next = try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: subtitle,
                                             forceTranscode: forceTranscode, mediaSourceID: pinned,
                                             preferences: app.preferences.playback, externalTextSubtitle: textSubtitle)
+        guard current else { await discard(next); throw CancellationError() }
         // The server may pick a default subtitle we didn't know about until now.
         if !textSubtitle, let chosen = next.subtitleIndex, chosen >= 0,
            let picked = next.source.mediaStreams.first(where: { $0.type == "Subtitle" && $0.index == chosen }), Captions.isText(picked) {
-            try? await client.stopEncoding(account: account, decision: next)
-            next = try await client.prepare(account: account, itemID: item.id, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
+            await discard(next)
+            guard current else { throw CancellationError() }
+            next = try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
                                             forceTranscode: forceTranscode, mediaSourceID: next.source.id, preferences: app.preferences.playback, externalTextSubtitle: true)
+            guard current else { await discard(next); throw CancellationError() }
         }
-        guard mine == generation, !finished else { try? await client.stopEncoding(account: account, decision: next); throw CancellationError() }
         let previous = decision
         decision = next
         // PLAY-63: subtitles the server burns into the frame sit on the bars a zoom pushes off screen, so that path
@@ -243,9 +255,19 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         if let previous, let owned = previous.ownedLiveStreamId, owned != next.ownedLiveStreamId {
             try? await client.closeLiveStream(account: account, liveStreamID: owned)
         }
+        // From here the decision belongs to the viewing: a close or a newer load stops it. A start report or cues
+        // arriving after that would describe playback that already ended.
+        guard current else { return }
         try? await client.reportStart(account: account, decision: next, positionTicks: startTicks)
+        guard current else { return }
         lastReport = Date()
         loadCues(for: next)
+    }
+
+    /// Releases a negotiation nobody will play: its encoder, and a live source this client opened.
+    private func discard(_ decision: PlayDecision) async {
+        try? await client.stopEncoding(account: account, decision: decision)
+        if let owned = decision.ownedLiveStreamId { try? await client.closeLiveStream(account: account, liveStreamID: owned) }
     }
 
     /// Ends the viewing: reports where the viewer stopped, tells the server to stop converting, refreshes the catalog.
@@ -263,7 +285,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let durationMs = Int64(duration * 1000)
         player.pause()
         player.replaceCurrentItem(with: nil)
-        cueTask?.cancel(); countdownTask?.cancel(); liveTask?.cancel()
+        cueTask?.cancel(); countdownTask?.cancel(); liveTask?.cancel(); transitionTask?.cancel()
         pictureZoom.stop()
         detachObservers()
         nowPlaying.detach()
@@ -419,7 +441,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let ticks = Ticks.from(seconds: currentSeconds)
         do { try await load(startTicks: ticks, audio: audio, subtitle: subtitle) }
         catch is CancellationError {}
-        catch { self.error = error.localizedDescription }
+        catch { if !finished { self.error = error.localizedDescription } }
     }
 
     /// SUB-DL-04: a subtitle downloaded mid-viewing. The server renumbers streams when it adds an external file, so
@@ -460,17 +482,28 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             }
         }
         self.decision = nil
+        // The finishing episode is retired now, not when the next one opens: while the next one's details load, its end,
+        // its frames and its reports must not act on the viewing (an end here would close it).
+        generation += 1
+        let mine = generation
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        retireItemObservers()
+        pictureZoom.release()
+        cueTask?.cancel()
+        videoSize = .zero
         item = next
         nextEpisode = nil; nextCountdown = nil; nextCardDismissed = false; askingStillWatching = false; heldAtEnd = false
         segments = []; autoSkipped = []; skippable = nil; cues = []; cue = nil
         position = 0; duration = 0; triedTranscodeFallback = false
         started = false
         app.catalogChanged()
-        Task {
+        transitionTask?.cancel()
+        transitionTask = Task {
             started = true
             do {
                 let full = try await client.item(account: account, id: next.id)
-                guard !finished else { return }
+                guard !finished, mine == generation else { return }
                 item = full
                 async let segments = try? client.segments(account: account, itemID: full.id)
                 async let after = try? client.nextEpisode(account: account, item: full)
@@ -479,7 +512,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 self.segments = await segments ?? []
                 self.nextEpisode = await after ?? nil
             } catch is CancellationError {
-            } catch { self.error = error.localizedDescription }
+            } catch { if !finished { self.error = error.localizedDescription } }
         }
     }
 
@@ -550,30 +583,44 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         timeObserver = nil
         observations.forEach { $0.invalidate() }
         observations = []
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = nil
+        retireItemObservers()
         if let rateObserver { NotificationCenter.default.removeObserver(rateObserver) }
         rateObserver = nil
+    }
+
+    private func retireItemObservers() {
+        itemObservations.forEach { $0.invalidate() }
+        itemObservations = []
+        observedItem = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
         if let jumpObserver { NotificationCenter.default.removeObserver(jumpObserver) }
         jumpObserver = nil
     }
 
     private func observe(_ playerItem: AVPlayerItem) {
+        retireItemObservers()
+        observedItem = playerItem
         videoSize = .zero
         pictureZoom.attach(playerItem, viewing: item.id)
-        observations.append(playerItem.observe(\.presentationSize, options: [.new]) { [weak self] item, _ in
+        // Only the item on screen sets the size: a retired one's late report would lay out the wrong shape.
+        itemObservations.append(playerItem.observe(\.presentationSize, options: [.initial, .new]) { [weak self] item, _ in
             let size = item.presentationSize
             Task { @MainActor [weak item] in
-                self?.videoSize = size
-                if let item { self?.pictureZoom.sizeChanged(size, of: item) }
+                guard let self, let item, self.observedItem === item else { return }
+                self.videoSize = size
+                self.pictureZoom.sizeChanged(size, of: item)
             }
         })
-        observations.append(playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
+        itemObservations.append(playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
             let message = item.error?.localizedDescription
-            Task { @MainActor in self?.itemStatusChanged(status, message: message) }
+            Task { @MainActor [weak item] in
+                guard let self, let item, self.observedItem === item else { return }
+                self.itemStatusChanged(status, message: message)
+            }
         })
-        observations.append(playerItem.observe(\.duration, options: [.new]) { [weak self] item, _ in
+        itemObservations.append(playerItem.observe(\.duration, options: [.new]) { [weak self] item, _ in
             let seconds = item.duration.seconds
             Task { @MainActor in if seconds.isFinite, seconds > 0 { self?.duration = seconds; self?.viewingChanged() } }
         })
@@ -590,7 +637,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         jumpObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: playerItem, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.timeJumped() }
         }
-        observations.append(playerItem.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self] _, _ in
+        itemObservations.append(playerItem.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.syncNotify() }
         })
     }
@@ -839,6 +886,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
 extension PlaybackController {
     fileprivate func startLocal(_ media: LocalMedia) async {
+        guard !finished else { return }
         let account = self.account
         let ticks = fromStart ? 0 : offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
                                                              lastKnown: app.downloads.lastKnown(account, media.entry.itemId), server: nil)

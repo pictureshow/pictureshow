@@ -47,6 +47,8 @@ struct PlayerOverlays: View {
     var controlsVisible: Bool
     /// False while the picture is in the picture-in-picture window, which always shows the whole frame.
     var zoomShown = true
+    /// Where the caption on screen is, in global coordinates (so the controls can keep the notice off it).
+    var captionFrame: ((CGRect) -> Void)? = nil
 
     var body: some View {
         ZStack {
@@ -57,6 +59,7 @@ struct PlayerOverlays: View {
                     VStack {
                         Spacer()
                         SubtitleText(text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { captionFrame?($0) }
                             // PLAY-63: zoomed, the same distance from the bottom of the screen when the band reaches it,
                             // otherwise just inside the band's lower edge.
                             .padding(.bottom, max(bottom - (geometry.size.height - rect.maxY), 12))
@@ -436,6 +439,14 @@ struct PlayerContent: View {
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
     @State private var controlsVisible = true
+    /// The top bar's measured height, kept free in the layout of the centre buttons and scrubber.
+    @State private var topBarHeight: CGFloat = 0
+    /// Measured rectangles (global) the conversion notice must stay clear of.
+    @State private var noticeFrame: CGRect = .zero
+    @State private var centerFrame: CGRect = .zero
+    /// The lowest a caption sat with the controls up, and the tallest caption of this viewing; nil until one shows.
+    @State private var captionBottom: CGFloat?
+    @State private var captionTallest: CGFloat = 0
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubbing: Double?
     @State private var showingGroup = false
@@ -490,7 +501,10 @@ struct PlayerContent: View {
                 .accessibilityElement(children: .combine)
             }
             if !pip.active {
-                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible)
+                PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: controlsVisible) { frame in
+                    captionTallest = max(captionTallest, frame.height)
+                    if controlsVisible { captionBottom = frame.maxY }
+                }
             }
             if controlsVisible && !pip.active { controls.transition(.opacity) }
             if !pip.active {
@@ -601,16 +615,15 @@ struct PlayerContent: View {
             LinearGradient(colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-            // The centre buttons and scrubber, laid out under a hidden copy of the top bar so they sit exactly as they
-            // would without the notice.
+            // The centre buttons and scrubber, laid out with the top bar's measured height kept free so they sit exactly
+            // as they would without the notice.
             VStack(spacing: 0) {
-                topBar
+                Color.clear.frame(height: topBarHeight)
                     .padding(.top, topClearance)
-                    .padding(.leading, WindowControls.leadingClearance(geometry))
-                    .hidden()
                     .accessibilityHidden(true)
                 Spacer()
                 centerButtons
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centerFrame = $0 }
                 Spacer()
                 if controller.isLive {
                     LiveTimeline(controller: controller) { scheduleHide() }
@@ -622,13 +635,21 @@ struct PlayerContent: View {
             .padding(.vertical, 12)
             .foregroundStyle(.white)
             // The top bar, with the conversion notice under it rather than above the scrubber: the bottom belongs to
-            // subtitles, which sit just above the controls and would be covered (a landscape phone has no room for both).
+            // subtitles, which sit just above the controls. The notice shows only where it clears the centre buttons and
+            // the caption area (a short landscape phone with large captions has no room for it; it waits for room).
             VStack(alignment: .leading, spacing: 8) {
                 topBar
-                    .padding(.top, topClearance)
                     .padding(.leading, WindowControls.leadingClearance(geometry))
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
+                    .padding(.top, topClearance)
                 if let notice = controller.notice, !controller.noticeDismissed {
+                    let fits = noticeFits(in: geometry)
                     ConversionNoticeCard(notice: notice) { controller.noticeDismissed = true }
+                        .frame(maxWidth: noticeWidth(in: geometry), alignment: .leading)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { noticeFrame = $0 }
+                        .opacity(fits ? 1 : 0)
+                        .allowsHitTesting(fits)
+                        .accessibilityHidden(!fits)
                 }
                 Spacer(minLength: 0)
             }
@@ -637,6 +658,26 @@ struct PlayerContent: View {
             .foregroundStyle(.white)
         }
         }
+    }
+
+    /// Whether the conversion notice clears the centre buttons and the room captions take above the controls: from the
+    /// lowest a caption sat with the controls up (else the usual 130 pt clearance), the tallest caption so far. A taller
+    /// caption later hides the notice again rather than sit under it.
+    private func noticeFits(in geometry: GeometryProxy) -> Bool {
+        guard noticeFrame.height > 0 else { return false }
+        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - 130
+        // Measured once a caption has shown; until then two lines at the viewer's size, if subtitles are on.
+        let reserve = captionTallest > 0 ? captionTallest : controller.selectedSubtitle >= 0 ? 2 * 20 * controller.subtitleScale * 1.25 : 0
+        let captionTop = bottom - reserve
+        return noticeFrame.maxY + 8 <= captionTop && !noticeFrame.insetBy(dx: -8, dy: -8).intersects(centerFrame)
+    }
+
+    /// On a wide screen the notice keeps to the left of the centre buttons (a landscape phone has no height for it
+    /// above them); upright it takes the width.
+    private func noticeWidth(in geometry: GeometryProxy) -> CGFloat {
+        let left = centerFrame.minX - geometry.frame(in: .global).minX - 20 - 12
+        guard geometry.size.width > geometry.size.height, centerFrame.width > 0, left >= 240 else { return .infinity }
+        return left
     }
 
     private var topBar: some View {
