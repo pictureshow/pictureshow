@@ -257,7 +257,7 @@ private fun TouchHeroIcon(
     val quiet = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 60.dp).padding(horizontal = 2.dp, vertical = 8.dp),
+            .heightIn(min = 60.dp).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
     ) {
@@ -267,7 +267,7 @@ private fun TouchHeroIcon(
             CompositionLocalProvider(
                 LocalTextStyle provides MaterialTheme.typography.labelSmall,
                 LocalContentColor provides quiet.copy(alpha = dim)
-            ) { TouchNavLabel(caption) }
+            ) { TouchNavLabel(caption, smallest = 0.8f) }
         }
     }
 }

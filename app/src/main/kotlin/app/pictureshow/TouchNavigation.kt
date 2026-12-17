@@ -134,9 +134,9 @@ private fun touchPageOwner(entry: NavBackStackEntry?): String? = entry?.let {
  * its 1x size. Screen readers still hear the whole label from the text.
  */
 @Composable
-internal fun TouchNavLabel(label: String) {
+internal fun TouchNavLabel(label: String, smallest: Float = 1f) {
     val style = LocalTextStyle.current
-    val floor = with(LocalDensity.current) { style.fontSize.value.dp.toSp() }
+    val floor = with(LocalDensity.current) { (style.fontSize.value * smallest).dp.toSp() }
     BasicText(
         label,
         style = style.copy(color = LocalContentColor.current),
