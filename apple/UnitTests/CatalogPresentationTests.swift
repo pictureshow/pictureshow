@@ -192,4 +192,33 @@ extension CatalogPresentationTests {
         XCTAssertFalse(fresh.episodes[2].isWatched)
         XCTAssertEqual(stops.shown(DetailContent(item: series, nextUp: episodes[2], readRevision: 8)).nextUp?.id, "e3")
     }
+
+    /// A stop the server never took (its report failed, or a download's stop waits in the local outbox) stays shown over
+    /// every read until the server says something newer about the item, or the viewer changes it here.
+    func testUnconfirmedStopStaysUntilTheServerOrTheViewerSaysSomethingNewer() {
+        let film = MediaItem(id: "f1lm-0001", name: "Invented film", type: "Movie", userData: ItemUserData(playbackPositionTicks: 2 * minute), runTimeTicks: 20 * minute)
+        var stops = ReturnStops()
+        let stop = DetailReturn.reportedStop(positionTicks: 10 * minute, runtimeTicks: film.runTimeTicks, naturalEnd: false)
+        let token = stops.reported(itemID: film.id, stop: stop)
+        stops.landed(itemID: film.id, token: token, revision: 4, acknowledged: false)
+        XCTAssertEqual(stops.shown(DetailContent(item: film, readRevision: 9)).item.userData.playbackPositionTicks, 10 * minute,
+                       "A read after an unconfirmed stop still shows the stop, not the server's stale 2:00")
+        stops.superseded(["00000000000000000000000000000000"])
+        XCTAssertEqual(stops.shown(DetailContent(item: film, readRevision: 9)).item.userData.playbackPositionTicks, 10 * minute)
+        stops.superseded(["F1LM0001"])
+        XCTAssertEqual(stops.shown(DetailContent(item: film, readRevision: 9)).item.userData, film.userData,
+                       "The server's newer word on the item (ids compared without dashes or case) ends it")
+
+        let again = stops.reported(itemID: film.id, stop: stop)
+        stops.landed(itemID: film.id, token: again, revision: 10, acknowledged: false)
+        stops.viewerChanged(film.id)
+        XCTAssertEqual(stops.shown(DetailContent(item: film, readRevision: 11)).item.userData, film.userData, "The viewer's own change ends it")
+
+        // A confirmed stop is not ended by a socket change; its own landed revision governs it.
+        let confirmed = stops.reported(itemID: film.id, stop: stop)
+        stops.superseded([film.id])
+        XCTAssertTrue(stops.pending(film.id, readRevision: 11))
+        stops.landed(itemID: film.id, token: confirmed, revision: 12)
+        XCTAssertFalse(stops.pending(film.id, readRevision: 12))
+    }
 }

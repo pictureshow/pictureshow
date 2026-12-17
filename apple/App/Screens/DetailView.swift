@@ -317,13 +317,13 @@ struct DetailPage: View {
     private func toggleWatched() async {
         guard let account = app.account, let client = app.client else { return }
         _ = try? await client.played(account: account, itemID: item.id, value: !item.isWatched)
-        app.catalogChanged()
+        app.viewerChanged(itemID: item.id)
     }
 
     private func toggleFavorite() async {
         guard let account = app.account, let client = app.client else { return }
         _ = try? await client.favorite(account: account, itemID: item.id, value: !item.userData.isFavorite)
-        app.catalogChanged()
+        app.viewerChanged(itemID: item.id)
     }
 }
 

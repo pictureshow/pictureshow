@@ -74,6 +74,8 @@ struct ReturnStops: Equatable {
         var next: MediaItem? = nil
         /// The first catalog revision whose reads follow the landed report; nil while the report is on its way.
         var landedRevision: Int?
+        /// The report finished without the server taking it; see `landed`.
+        var unconfirmed = false
     }
     private(set) var entries: [String: Entry] = [:]
     private var tokens = 0
@@ -85,13 +87,30 @@ struct ReturnStops: Equatable {
         return tokens
     }
 
-    /// The report finished (accepted or not): reads from `revision` on are the server's answer.
-    mutating func landed(itemID: String, token: Int, revision: Int) {
+    /// The report finished: reads from `revision` on are the server's answer. Not `acknowledged` (the report failed, or
+    /// a download's stop only reached its local outbox): the stop stays this device's best knowledge, over every read,
+    /// until the server says something newer (`superseded`) or the viewer changes the item here (`viewerChanged`).
+    mutating func landed(itemID: String, token: Int, revision: Int, acknowledged: Bool = true) {
         guard entries[itemID]?.token == token else { return }
+        guard acknowledged else { entries[itemID]?.unconfirmed = true; return }
         entries[itemID]?.landedRevision = revision
         // Settled entries older than this one's read can no longer apply to a fresh read; keep the map small.
         entries = entries.filter { $0.value.landedRevision.map { $0 >= revision } ?? true }
     }
+
+    /// The server said something newer about these items (a socket user-data change: a download's outbox synced, another
+    /// device played it): their unconfirmed stops end. Ids compare without dashes or case.
+    mutating func superseded(_ ids: [String]) {
+        let changed = Set(ids.map(Self.normalized))
+        entries = entries.filter { !($0.value.unconfirmed && changed.contains(Self.normalized($0.key))) }
+    }
+
+    /// The viewer changed the item here (watched, favorite): the server's answer replaces an unconfirmed stop.
+    mutating func viewerChanged(_ id: String) {
+        if entries[id]?.unconfirmed == true { entries[id] = nil }
+    }
+
+    private static func normalized(_ id: String) -> String { id.replacingOccurrences(of: "-", with: "").lowercased() }
 
     /// Whether a read of `id` made at `readRevision` predates its stop report's landing.
     func pending(_ id: String, readRevision: Int) -> Bool {
