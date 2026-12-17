@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +60,9 @@ internal val DETAIL_ICON_CIRCLE_SIZE = 48.dp
 /** An icon action's width at 1x type; it grows with larger system type ([forDetailFontScale]) so no caption word is cut. */
 internal val DETAIL_ICON_SLOT_WIDTH = 76.dp
 internal val DETAIL_ICON_TOP_OFFSET = 2.dp
+
+/** How wide an icon action may grow to keep its caption on one line. */
+private val DETAIL_ICON_CAPTION_MAX_WIDTH = 90.dp
 
 /** The primary pill's fixed width on a playback return at 1x type, scaled with larger type ([forDetailFontScale]). */
 internal val DETAIL_PRIMARY_STABLE_WIDTH = 216.dp
@@ -228,7 +232,12 @@ internal fun DetailIconActionButton(
         scale = ClickableSurfaceDefaults.scale(focusedScale = if (accessible) 1f else 1.06f)
     ) {
         Column(
-            modifier = Modifier.width(DETAIL_ICON_SLOT_WIDTH.forDetailFontScale()).padding(top = DETAIL_ICON_TOP_OFFSET),
+            // A slot widens a little for a caption that would otherwise wrap ("Mark unwatched" went to two lines, out of
+            // line with its neighbours); a longer one still wraps at the widest slot.
+            modifier = Modifier.widthIn(
+                min = DETAIL_ICON_SLOT_WIDTH.forDetailFontScale(),
+                max = DETAIL_ICON_CAPTION_MAX_WIDTH.forDetailFontScale()
+            ).width(IntrinsicSize.Max).padding(top = DETAIL_ICON_TOP_OFFSET),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -268,6 +277,15 @@ internal fun DetailIconActionButton(
                 modifier = Modifier.fillMaxWidth().height(captionHeight),
                 contentAlignment = Alignment.TopCenter
             ) {
+                // The focused caption's weight, unseen, sets the slot's width, so focus doesn't nudge the actions beside it.
+                Text(
+                    label,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.Transparent,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
+                )
                 Text(
                     label,
                     modifier = labelModifier,

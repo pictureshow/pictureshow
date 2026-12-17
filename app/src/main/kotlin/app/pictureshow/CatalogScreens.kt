@@ -76,6 +76,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -88,8 +89,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -642,8 +645,9 @@ fun CatalogHome(
                     tvIcon(libraryIconKind(library.collectionType, library.name)),
                     "home:library:${library.id}",
                     onClick = {
-                        val cardIndex = rows.getOrNull(libraryRowIndex)?.items?.indexOfFirst { it.id == library.id } ?: -1
-                        if (cardIndex >= 0) select(libraryRowIndex, cardIndex)
+                        // Back from a library opened on the rail lands on the card the viewer left Home's shelves from,
+                        // as leaving the rail does, not on its tile in the Libraries row at the bottom of Home.
+                        rows.getOrNull(selectedRowIndex.coerceIn(0, rows.lastIndex.coerceAtLeast(0)))?.let { selectedRow = it.key }
                         onOpen(library)
                     },
                     groupStart = index == 0
@@ -1724,7 +1728,7 @@ fun CatalogGrid(
                 letterRequests,
                 onJump = { letter -> onJump?.invoke(letter) },
                 onLeave = { focusCard(focusedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)), FocusDirection.Left) },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(top = ContextStripHeight, end = 12.dp)
+                modifier = Modifier.align(Alignment.CenterEnd).padding(top = ContextStripHeight, end = 12.dp, bottom = 16.dp)
             )
         }
     }
@@ -1857,8 +1861,11 @@ private fun LetterRail(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier.width(LetterRailWidth).testTag("grid:rail").semantics { traversalIndex = 2f },
-        horizontalAlignment = Alignment.CenterHorizontally
+        // The whole of # to Z always fits: under a library's tabs and strip there is less than 27 full entries' height,
+        // and fixed entries ran the bar off the bottom (X cut, Y and Z gone), so each takes its share, up to its full height.
+        modifier.width(LetterRailWidth).fillMaxHeight().testTag("grid:rail").semantics { traversalIndex = 2f },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         // One tab stop (finding 10): only one letter is focusable at a time, the one last moved to, else the current
         // card's, else the first. Tab and a header's Right land on it; Up and Down move it.
@@ -1874,7 +1881,7 @@ private fun LetterRail(
             var focused by remember { mutableStateOf(false) }
             val position = letters.indexOf(letter)
             Box(
-                Modifier.size(LetterRailWidth, LetterRailEntryHeight)
+                Modifier.width(LetterRailWidth).weight(1f, fill = false).heightIn(max = LetterRailEntryHeight)
                     .then(
                         if (enabled) {
                             Modifier.focusRequester(requests.getValue(letter))
@@ -3030,6 +3037,17 @@ fun CatalogDetail(
                     Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f).fillMaxHeight(.8f).testTag("detail:backdrop")
                 )
             }
+            if (headerItem != null) {
+                // The backdrop stays put while the page scrolls, so once the header leaves, the cast names, chapter
+                // titles and shelves would sit straight on bright art. Shade it in as the header scrolls away; the
+                // alpha is read at draw time, so scrolling repaints this one rectangle and recomposes nothing.
+                Box(
+                    Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f).fillMaxHeight(.8f).drawBehind {
+                        val shade = detailBackdropShade(list, size.height)
+                        if (shade > 0f) drawRect(CatalogBackground.copy(alpha = shade))
+                    }
+                )
+            }
             LazyColumn(
                 state = list,
                 modifier = reveal.fillMaxSize()
@@ -3195,17 +3213,20 @@ fun CatalogDetail(
                                                 )
                                             }
                                             if (!childOfSeries) {
+                                                // The hero's height holds two lines; a third was cut through mid-line.
                                                 CatalogHeading(
                                                     app.pictureshow.core.episodeTitle(headerItem),
                                                     modifier = arrivalMetadataSemantics.fillMaxWidth(.6f).alpha(if (logoShown) 0f else 1f)
-                                                        .testTag("detail:title")
+                                                        .testTag("detail:title"),
+                                                    maxLines = 2
                                                 )
                                             }
                                         }
                                         if (childOfSeries) {
                                             CatalogHeading(
                                                 app.pictureshow.core.episodeTitle(headerItem),
-                                                modifier = arrivalMetadataSemantics.fillMaxWidth(.6f).testTag("detail:title")
+                                                modifier = arrivalMetadataSemantics.fillMaxWidth(.6f).testTag("detail:title"),
+                                                maxLines = 2
                                             )
                                         }
                                     }
@@ -3446,7 +3467,7 @@ fun CatalogDetail(
                                             item.runTimeTicks?.let(::runtimeLabel)?.takeIf(String::isNotBlank)?.let { add(it) }
                                         }
                                         if (item.overview != headerItem.overview) {
-                                            item.overview?.takeIf(String::isNotBlank)?.let { add(it) }
+                                            app.pictureshow.core.nextCardOverview(item.overview)?.let { add(it) }
                                         }
                                         if (item.genres != headerItem.genres && item.genres.isNotEmpty()) {
                                             add(item.genres.joinToString(" · "))
@@ -5070,10 +5091,32 @@ private fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.S
         overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
         style = MaterialTheme.typography.titleSmall,
         modifier = if (focused) {
-            Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1_600)
+            // The scrolling title fades out at the card's edges instead of being cut mid-letter there. It sits a fade's
+            // width in from each edge, about what the card's focus growth moves it out, so it starts whole and in place.
+            Modifier.marqueeEdges(MarqueeFade)
+                .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1_600)
+                .padding(horizontal = MarqueeFade)
         } else {
             Modifier
         }
+    )
+}
+
+/** The band at each end of a scrolling card title over which it fades out. */
+private val MarqueeFade = 6.dp
+
+/** Fades a marquee's text out across [fade] at each end. One small offscreen layer, for the one focused title. */
+private fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val edge = fade.toPx() / size.width
+    drawRect(
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            edge to Color.Black,
+            1f - edge to Color.Black,
+            1f to Color.Transparent
+        ),
+        blendMode = BlendMode.DstIn
     )
 }
 
@@ -5090,6 +5133,14 @@ private val CardProgressHeight = 4.dp
 internal val CardTitle = Color(0xFFD9DEEA)
 private val AccentMark = Color(0xFFB8C4FF)
 private val BadgeScrim = Color(0xD9101420)
+
+/** How much of [CatalogBackground] covers a Detail backdrop: none with the header in place, most once it has scrolled off. */
+internal fun detailBackdropShade(list: LazyListState, backdropHeight: Float): Float {
+    val scrolled = if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset / (backdropHeight * .5f)
+    return DETAIL_SCROLLED_SHADE * scrolled.coerceIn(0f, 1f)
+}
+
+private const val DETAIL_SCROLLED_SHADE = .8f
 private val FavoriteMark = Color(0xFFFF8A9B)
 
 @Composable
@@ -5192,10 +5243,12 @@ private fun placeholderIcon(item: MediaItem): androidx.compose.ui.graphics.vecto
 }
 
 @Composable
-private fun CatalogHeading(title: String, modifier: Modifier = Modifier, large: Boolean = true) {
+private fun CatalogHeading(title: String, modifier: Modifier = Modifier, large: Boolean = true, maxLines: Int = Int.MAX_VALUE) {
     Text(
         title,
         style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.semantics { heading() }
     )
 }

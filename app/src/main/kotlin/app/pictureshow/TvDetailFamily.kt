@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,8 +40,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.get
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -66,7 +70,13 @@ import app.pictureshow.core.chooseTrickplay
 import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.trickplayTile
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Credits over the backdrop: near-white with a soft shadow, so they hold over bright art (rc44 judgement, view 09). */
 internal val DetailCreditText = Color(0xFFE4E8F2)
@@ -277,7 +287,13 @@ internal val SeasonStripCardWidth = 192.dp
 @Composable
 internal fun BoxScope.ChapterFrame(title: MediaItem, chapter: ChapterCard, frame: suspend (MediaItem, Long) -> ImageBitmap?) {
     val image by produceState<ImageBitmap?>(null, title.id, chapter.startTicks) {
-        value = frame(title, chapter.startTicks / 10_000 + CHAPTER_FRAME_LEAD_MS)
+        // A chapter that opens on black (a fade in) gets a frame further in, while it is still this chapter's; with none
+        // but black frames it keeps its quiet tile.
+        val startMs = chapter.startTicks / 10_000
+        val endMs = title.chapters.getOrNull(chapter.index + 1)?.startMs ?: Long.MAX_VALUE
+        value = CHAPTER_FRAME_LEADS_MS.map { startMs + it }.filter { it < endMs }.firstNotNullOfOrNull { position ->
+            frame(title, position)?.takeUnless { withContext(Dispatchers.Default) { isNearlyBlack(it.asAndroidBitmap()) } }
+        }
     }
     val alpha by animateFloatAsState(
         targetValue = if (image != null) 1f else 0f,
@@ -365,19 +381,31 @@ internal fun BoxScope.ChapterCardArt(
     val chapterUrl = remember(account.server.url, title.id, chapter.index, title.chapters) {
         chapterArtworkUrl(account, title, chapter)
     }
-    if (chapterUrl.isNotEmpty()) {
+    // A still the server took on a black frame (a chapter at 0:00 opens on the fade from black) says nothing: it gives
+    // way to the trickplay frame a moment in, else the quiet backdrop tile, as if the server had no still.
+    var black by remember(chapterUrl) { mutableStateOf(false) }
+    if (chapterUrl.isNotEmpty() && !black) {
         var loaded by remember(chapterUrl) { mutableStateOf(false) }
         val alpha by animateFloatAsState(
             targetValue = if (loaded) 1f else 0f,
             animationSpec = tween(durationMillis = 200),
             label = "chapter-still"
         )
+        val context = LocalContext.current
+        // Software pixels, so the still can be read; chapter stills are small (480 wide) and few.
+        val request = remember(chapterUrl) { ImageRequest.Builder(context).data(chapterUrl).allowHardware(false).build() }
+        val scope = rememberCoroutineScope()
         AsyncImage(
-            model = chapterUrl,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alpha = alpha,
-            onSuccess = { loaded = true },
+            onSuccess = { success ->
+                val bitmap = success.result.image.toBitmap()
+                scope.launch {
+                    if (withContext(Dispatchers.Default) { isNearlyBlack(bitmap) }) black = true else loaded = true
+                }
+            },
             onError = { loaded = false },
             modifier = Modifier.matchParentSize().testTag("chapter:still")
         )
@@ -386,7 +414,28 @@ internal fun BoxScope.ChapterCardArt(
     }
 }
 
-private const val CHAPTER_FRAME_LEAD_MS = 3_000L
+/**
+ * Whether a picture is black to the eye: fewer than 3% of a 16 x 9 grid of samples is brighter than a dim grey. A dark
+ * scene still has its lights and faces above that; a frame from a fade to black has none.
+ */
+internal fun isNearlyBlack(bitmap: android.graphics.Bitmap): Boolean {
+    if (bitmap.width <= 0 || bitmap.height <= 0) return false
+    var bright = 0
+    var samples = 0
+    for (row in 0 until 9) {
+        for (column in 0 until 16) {
+            val x = ((column + .5f) * bitmap.width / 16).toInt().coerceIn(0, bitmap.width - 1)
+            val y = ((row + .5f) * bitmap.height / 9).toInt().coerceIn(0, bitmap.height - 1)
+            val pixel = bitmap[x, y]
+            val luma = (299 * (pixel shr 16 and 0xFF) + 587 * (pixel shr 8 and 0xFF) + 114 * (pixel and 0xFF)) / 1000
+            if (luma > 32) bright++
+            samples++
+        }
+    }
+    return bright * 100 < samples * 3
+}
+
+private val CHAPTER_FRAME_LEADS_MS = listOf(3_000L, 10_000L, 20_000L)
 
 /**
  * The trickplay frames chapter cards show, one sheet cache per title, alive while its Detail page is. Sheets need the

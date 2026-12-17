@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -631,7 +632,9 @@ internal fun HeroTitleBlock(
             item,
             account,
             logoHeight,
-            Modifier.testTag("home:hero:title"),
+            // The block keeps its summary to the left half, clear of the picture, but a one-line title may run on past it:
+            // cut to the block's width, "James Acaster: Make a Ne…" stopped with half the screen empty beside it.
+            Modifier.testTag("home:hero:title").overhang(HERO_TITLE_OVERHANG),
             compact = compact,
             maxLines = titleMaxLines,
             logoReady = logoReady,
@@ -669,6 +672,16 @@ internal fun HeroTitleBlock(
             )
         }
     }
+}
+
+/** How far past its block a hero title may run: the block is 56% of the screen beside the rail, so 84% of it. */
+private const val HERO_TITLE_OVERHANG = 1.5f
+
+/** Measures with [factor] times the width offered and reports no more than was offered, so the content overhangs. */
+private fun Modifier.overhang(factor: Float) = layout { measurable, constraints ->
+    val wide = if (constraints.hasBoundedWidth) (constraints.maxWidth * factor).toInt() else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(maxWidth = wide))
+    layout(placeable.width.coerceAtMost(constraints.maxWidth), placeable.height) { placeable.place(0, 0) }
 }
 
 /**
