@@ -33,7 +33,10 @@ import {
 } from "../core/src/track-carry";
 import { audioTrackIndex } from "../core/src/audio-track-selection";
 import { nextCardOverview, nextTrigger } from "../core/src/parity";
-import { pictureOrientation } from "../core/src/picture-band";
+import {
+    frameDisplayAspect,
+    pictureOrientation,
+} from "../core/src/picture-band";
 import { nextCardDue, PlaybackEnd } from "./player-end";
 import { PlayerOrientationLock } from "./player-orientation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -3168,9 +3171,20 @@ export function Player({
     // landscape. Only where the browser lets fullscreen lock orientation; the
     // viewer's own turn (the toggle) wins for the rest of the viewing, and the
     // lock is given back when the player closes.
+    // The decoded size once known (browsers report it already turned, as Media3
+    // does), else the server's video stream turned by its Rotation tag.
     const [frameW, frameH] = videoSize.split("×").map(Number);
+    const serverVideo = activeSource?.MediaStreams?.find(
+        (s) => s.Type === "Video",
+    );
     const pictureTurn = pictureOrientation(
-        frameW > 0 && frameH > 0 ? frameW / frameH : null,
+        frameDisplayAspect(frameW, frameH) ??
+            frameDisplayAspect(
+                serverVideo?.Width,
+                serverVideo?.Height,
+                1,
+                serverVideo?.Rotation,
+            ),
         pictureZoom.band,
         pictureZoom.zoomed,
     );

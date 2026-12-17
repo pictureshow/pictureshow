@@ -278,3 +278,14 @@ public enum PlayerOrientation: String, Equatable, Sendable {
         return shown < 1 ? .portrait : .landscape
     }
 }
+
+/// The shape a frame shows at, width over height: `width` x `height` stored pixels of `pixelRatio` (width / height of
+/// one pixel), turned by `rotationDegrees` for display. A quarter turn either way (90, 270, -90) swaps the sides, so a
+/// phone's upright clip stored as 1920x1080 with a 90 tag is tall. Nil when the size isn't known.
+public func frameDisplayAspect(width: Int?, height: Int?, pixelRatio: Float = 1, rotationDegrees: Int? = 0) -> Float? {
+    guard let width, let height, width > 0, height > 0 else { return nil }
+    let ratio: Float = pixelRatio.isFinite && pixelRatio > 0 ? pixelRatio : 1
+    let stored = Float(width) * ratio / Float(height)
+    let turned = ((rotationDegrees ?? 0) % 360 + 360) % 360
+    return turned == 90 || turned == 270 ? 1 / stored : stored
+}

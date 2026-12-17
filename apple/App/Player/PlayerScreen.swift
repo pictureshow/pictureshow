@@ -468,10 +468,18 @@ struct PlayerContent: View {
     private struct TurnInput: Equatable { let picture: PlayerOrientation?; let local: Bool }
 
     /// The way the picture asks to be held (TOUCH-10), nil until its shape is known.
+    /// The shape is the presented size once known (AVFoundation reports it turned for display), else the server's video
+    /// stream turned by its Rotation tag, so a phone's upright clip doesn't start sideways.
     private var pictureTurn: PlayerOrientation? {
         let size = controller.videoSize
-        guard size.width > 0, size.height > 0 else { return nil }
-        return PlayerOrientation.forPicture(frameAspect: Float(size.width / size.height), band: zoom.band, zoomed: zoom.zoomed)
+        let aspect: Float?
+        if size.width > 0, size.height > 0 {
+            aspect = Float(size.width / size.height)
+        } else {
+            let video = controller.source?.mediaStreams.first { $0.type == "Video" }
+            aspect = frameDisplayAspect(width: video?.width, height: video?.height, rotationDegrees: video?.rotation)
+        }
+        return PlayerOrientation.forPicture(frameAspect: aspect, band: zoom.band, zoomed: zoom.zoomed)
     }
 
     /// The player draws edge to edge, so in portrait the top bar would sit under the Dynamic Island or notch, where

@@ -23,6 +23,7 @@ import {
     PictureBandWatch,
     pictureZoomFrame,
     pictureOrientation,
+    frameDisplayAspect,
     addressCandidates,
     authorization,
     sameOrigin,
@@ -689,6 +690,12 @@ for (const file of files) {
                             expect(actual).toHaveLength(c.expected.length);
                             actual.forEach((v, index) =>
                                 expect(Math.abs(v - c.expected[index])).toBeLessThanOrEqual(0.1));
+                            return;
+                        }
+                        case "display-aspect": {
+                            const actual = frameDisplayAspect(i.width, i.height, i.pixelRatio, i.rotation);
+                            if (c.expected === null) expect(actual).toBeNull();
+                            else expect(Math.abs((actual ?? NaN) - c.expected)).toBeLessThanOrEqual(0.001);
                             return;
                         }
                         case "orientation": {

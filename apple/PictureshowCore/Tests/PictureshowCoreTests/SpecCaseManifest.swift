@@ -3720,6 +3720,12 @@ enum SpecCaseManifest {
         picture-band.orientation-zoomed-to-wide-band|picture-band/orientation
         picture-band.orientation-whole-frame-chosen|picture-band/orientation
         picture-band.orientation-unknown-shape|picture-band/orientation
+        picture-band.display-aspect-wide|picture-band/display-aspect
+        picture-band.display-aspect-phone-upright-tagged-90|picture-band/display-aspect
+        picture-band.display-aspect-tagged-minus-90|picture-band/display-aspect
+        picture-band.display-aspect-tagged-180|picture-band/display-aspect
+        picture-band.display-aspect-anamorphic|picture-band/display-aspect
+        picture-band.display-aspect-unknown|picture-band/display-aspect
         """
         return Dictionary(uniqueKeysWithValues: rows.split(separator: "\n").map {
             let pair = $0.split(separator: "|", maxSplits: 1)

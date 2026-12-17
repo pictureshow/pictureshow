@@ -11,6 +11,8 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var title: String?
     public var width: Int?
     public var height: Int?
+    /// Degrees the picture is turned for display (a phone video's tag); width and height are the stored frame's.
+    public var rotation: Int?
     public var channels: Int?
     public var isExternal: Bool
     public var isDefault: Bool
@@ -24,7 +26,7 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var isTextSubtitleStream: Bool
     public var id: Int { index }
     public var label: String { displayTitle ?? title ?? [language, codec].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Track \(index)" }
-    enum CodingKeys: String, CodingKey { case index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", channels = "Channels", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
+    enum CodingKeys: String, CodingKey { case index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", rotation = "Rotation", channels = "Channels", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -35,6 +37,7 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        rotation = try c.decodeIfPresent(Int.self, forKey: .rotation)
         channels = try c.decodeIfPresent(Int.self, forKey: .channels)
         isExternal = try c.decodeIfPresent(Bool.self, forKey: .isExternal) ?? false
         isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
