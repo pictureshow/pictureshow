@@ -388,7 +388,7 @@ internal fun rememberTouchDetailPresentation(
         playsAgain -> "Play again"
         // A show's Play names the episode it starts, as on the TV; the page below shows that episode's title.
         item?.type in setOf("Series", "Season") && playItem != null ->
-            app.pictureshow.core.detailPlayLabel(requireNotNull(item), playItem).substringBefore(" · ")
+            keepEpisodeCodeTogether(app.pictureshow.core.detailPlayLabel(requireNotNull(item), playItem).substringBefore(" · "))
         position > 0 -> resumeLabel(position)
         else -> detailHeldActionLabel("primary")
     }
@@ -811,3 +811,8 @@ private fun syncGroupForPlay(): String? {
     val name = sync.groupName?.takeIf { sync.groupId != null }?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return if (name.length > 20) name.take(19).trimEnd() + "…" else name
 }
+
+private val episodeCodeSpace = Regex("""\bS(\d+) E(\d+)""")
+
+/** Large text wraps the Play pill as "Resume" / "S6 E1", never "Resume S6" / "E1". */
+internal fun keepEpisodeCodeTogether(label: String): String = label.replace(episodeCodeSpace, "S$1\u00A0E$2")
