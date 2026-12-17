@@ -287,7 +287,7 @@ private fun PictureBandSampler(
         val reader = frameSource?.takeIf { route == PictureFrameRoute.File && Build.VERSION.SDK_INT >= 27 }?.let(::PictureFrameReader)
         try {
             // Read while the video before it played: the shape is known, so nothing waits for this file to open.
-            val looks = frameSource?.itemId?.let(PictureBandAhead::get)
+            val looks = frameSource?.sourceId?.let(PictureBandAhead::get)
             val file = if (looks == null && reader != null && Build.VERSION.SDK_INT >= 27) reader.picture() else null
             var aspect = shown ?: file?.aspect ?: looks?.aspect ?: snapshotFlow { shown }.filterNotNull().first()
             zoom.restart(aspect)

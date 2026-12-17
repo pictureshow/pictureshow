@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  * The file playing, for the band watch to read frames from without copying the screen (PLAY-63): its address and the
  * player's own data source, which carries the server's headers only to the server's origin.
  */
-internal class PictureFrameSource(val uri: Uri, val data: DataSource.Factory, val itemId: String? = null)
+internal class PictureFrameSource(val uri: Uri, val data: DataSource.Factory, val itemId: String? = null, val sourceId: String? = itemId)
 
 /** Where the band watch gets its frames. */
 internal enum class PictureFrameRoute {

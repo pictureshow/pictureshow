@@ -245,7 +245,16 @@ class DeviceProfileBuilderTest {
     fun mislabeledHevcLevelOnlyRelaxesInside1080p30OnAProven4k60Engine() {
         val source = combo(profile = "Main 10", bitDepth = 10, width = 1920, height = 1080, frameRate = 24.0).copy(level = 186)
         assertEquals(emptySet(), ProfileEvaluator.directPlayFailures(projector, source))
+        // A phone's clip: the same picture, upright (saved TikToks state level 6.2 at 1080x1920).
+        val upright = source.copy(width = 1080, height = 1920)
+        assertEquals(emptySet(), ProfileEvaluator.directPlayFailures(projector, upright))
+        assertEquals(emptySet(), ProfileEvaluator.directPlayFailures(projector, source.copy(width = 720, height = 1280)))
         for (outside in listOf(
+            upright.copy(frameRate = 60.0),
+            upright.copy(height = 2400),
+            upright.copy(width = 1440),
+            upright.copy(width = null),
+            upright.copy(height = null),
             source.copy(width = 3840, height = 2160),
             source.copy(frameRate = 60.0),
             source.copy(height = 1440),

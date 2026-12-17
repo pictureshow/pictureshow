@@ -2905,6 +2905,38 @@
               {
                 "Condition": "LessThanEqual",
                 "Property": "VideoLevel",
+                "Value": "186",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "VideoFramerate",
+                "Value": "30",
+                "IsRequired": false
+              }
+            ],
+            "Codec": "hevc"
+          },
+          {
+            "Type": "Video",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "VideoLevel",
                 "Value": "153",
                 "IsRequired": false
               }
@@ -2930,6 +2962,32 @@
               }
             ],
             "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Height",
+                "Value": "1921",
+                "IsRequired": false
+              }
+            ],
+            "Codec": "hevc"
+          },
+          {
+            "Type": "Video",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "VideoLevel",
+                "Value": "153",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              },
               {
                 "Condition": "GreaterThanEqual",
                 "Property": "Height",

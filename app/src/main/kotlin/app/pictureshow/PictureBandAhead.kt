@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * PLAY-63 across a run of clips: the frames the band watch looked at in the next video, read from its file while this
- * one plays. [start] is the key frame the next video opens on ([startMs]); [ahead] are frames after it, each different.
+ * one plays. [start] is the frame the next video opens on ([startMs]); [ahead] are frames after it, each different.
  */
 internal class PictureLooksAhead(
     val aspect: Float,
@@ -32,7 +32,10 @@ internal class PictureLooksAhead(
     val durationMs: Long? = null
 )
 
-/** The looks read ahead, by item: only the next few, a few kilobytes each. */
+/**
+ * The looks read ahead, by the file's source id (an item's own file has the item's id, another version has its own):
+ * only the next few, a few kilobytes each.
+ */
 internal object PictureBandAhead {
     private const val KEPT = 3
     private val kept = object : LinkedHashMap<String, PictureLooksAhead>(KEPT, 0.75f, true) {
@@ -125,7 +128,8 @@ private suspend fun lookAhead(reader: PictureFrameReader, next: MediaItem, memor
             return pixels?.let { withContext(Dispatchers.Default) { lumaFrame(width, height, it) } }
         }
         val startMs = pictureNextStartMs(next)
-        val start = look(startMs, atOrBefore = true) ?: return
+        // Resumed part-way, the screen opens on that exact frame, which can be seconds after its key frame.
+        val start = look(startMs, atOrBefore = true, exact = startMs > 0) ?: return
         val ahead = mutableListOf<LumaFrame>()
         fun add(frame: LumaFrame): Boolean {
             // The nearest key frame is often one already seen: a repeat is not a second look.

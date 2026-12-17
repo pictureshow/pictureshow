@@ -462,9 +462,20 @@ object DeviceProfileBuilder {
                             lessThanEqual(ProfileConditionValue.Height, "1080"),
                             lessThanEqual(ProfileConditionValue.VideoFramerate, "30")
                         ) to 186,
+                        // The same picture held upright, as a phone's clip is.
+                        listOf(
+                            lessThanEqual(ProfileConditionValue.Width, "1080"),
+                            lessThanEqual(ProfileConditionValue.Height, "1920"),
+                            lessThanEqual(ProfileConditionValue.VideoFramerate, "30")
+                        ) to 186,
                         listOf(ProfileCondition(ProfileConditionType.GreaterThanEqual, ProfileConditionValue.Width, "1921")) to
                             reportedLevel,
-                        listOf(ProfileCondition(ProfileConditionType.GreaterThanEqual, ProfileConditionValue.Height, "1081")) to
+                        listOf(ProfileCondition(ProfileConditionType.GreaterThanEqual, ProfileConditionValue.Height, "1921")) to
+                            reportedLevel,
+                        listOf(
+                            ProfileCondition(ProfileConditionType.GreaterThanEqual, ProfileConditionValue.Width, "1081"),
+                            ProfileCondition(ProfileConditionType.GreaterThanEqual, ProfileConditionValue.Height, "1081")
+                        ) to
                             reportedLevel,
                         listOf(
                             ProfileCondition(
@@ -519,7 +530,7 @@ object DeviceProfileBuilder {
             }
         }
 
-    /** A 4K60 HEVC engine has ample throughput for mislabeled 1080p30 streams. Other limits remain enforced. */
+    /** A 4K60 HEVC engine has ample throughput for mislabeled 1080p30 streams, wide or upright. Other limits remain enforced. */
     private fun relaxHevcLevel(decoder: VideoDecoder): Boolean = decoder.codec == VideoCodec.HEVC &&
         decoder.hardware &&
         decoder.maxLevel != null &&
