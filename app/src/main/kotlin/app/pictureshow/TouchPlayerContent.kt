@@ -5,7 +5,6 @@
 
 package app.pictureshow
 
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -113,9 +112,12 @@ import app.pictureshow.core.creditsStartMs
 import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.nextEpisodeCardSeconds
 import app.pictureshow.core.playback.ConversionNotice
+import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PictureInPictureState
+import app.pictureshow.core.playback.PictureOrientation
 import app.pictureshow.core.playback.PlaybackEngineChoice
 import app.pictureshow.core.playback.pictureInPictureAllowed
+import app.pictureshow.core.playback.pictureOrientation
 import app.pictureshow.core.playback.touchPlayerBack
 import app.pictureshow.core.trickplayTile
 import kotlin.math.roundToInt
@@ -284,7 +286,6 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             ui.interact()
         }
     }
-    val activity = LocalContext.current.playerActivity()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val locksOrientation = touchPlayerLocksOrientation(LocalConfiguration.current.smallestScreenWidthDp)
     val resources = LocalResources.current
@@ -329,6 +330,16 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         player?.addListener(listener)
         onDispose { player?.removeListener(listener) }
     }
+    // TOUCH-10: an upright video plays upright, a wide one (or one PLAY-63 zooms to its wide band) in landscape.
+    val decoded = videoSize.takeIf { it.width > 0 && it.height > 0 }
+    val frameAspect = decoded?.let { it.width * it.pixelWidthHeightRatio / it.height }
+        ?: host.state.decision?.mediaSource?.mediaStreams
+            ?.firstOrNull { it.type == MediaStreamType.Video && (it.width ?: 0) > 0 && (it.height ?: 0) > 0 }
+            ?.let { it.width!!.toFloat() / it.height!! }
+    val pictureShape = pictureOrientation(frameAspect, pictureZoom.band, pictureZoom.zoomed && videoContent == null)
+    // The toggle holds until the picture changes shape (a new video, a zoom in or out), which decides again.
+    var orientationChoice by remember(pictureShape) { mutableStateOf<PictureOrientation?>(null) }
+    TouchPlayerOrientation(pictureShape, orientationChoice)
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     val pipCanSeek = !host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)
     val pipRequest = TouchPictureInPictureRequest(
@@ -909,11 +920,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             stringResource(if (landscape) R.string.player_rotate_portrait else R.string.player_rotate_landscape),
                             Modifier.testTag("touch:orientation")
                         ) {
-                            activity?.requestedOrientation = if (landscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
-                            }
+                            orientationChoice = if (landscape) PictureOrientation.Portrait else PictureOrientation.Landscape
                             ui.interact()
                         }
                     }

@@ -95,7 +95,7 @@ class OfflineRouteWindowTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
         compose.runOnIdle { nav.navigate(route) }
         compose.waitForIdle()
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, compose.activity.requestedOrientation)
+        assertEquals(TOUCH_PLAYER_OPENING_ORIENTATION, compose.activity.requestedOrientation)
         compose.runOnIdle { nav.popBackStack() }
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
