@@ -15,13 +15,9 @@ enum CatalogPresentation {
 
     /// PLAY-17: on the page a finished viewing returned to, a film or episode's Play reads "Play again" and starts at
     /// the beginning; a series or season keeps naming the episode it plays.
+    /// A film or episode says where it resumes ("Resume from 12:24"), as on Android (core `detailPlayLabel`).
     static func playLabel(container: MediaItem, target: MediaItem, finished: Bool = false) -> String {
-        if finished && !["Series", "Season"].contains(container.type) { return "Play again" }
-        let verb = target.isResumable ? "Resume" : "Play"
-        if ["Series", "Season"].contains(container.type) {
-            return "\(verb) \(target.episodeLabel) · \(target.name)"
-        }
-        return verb
+        CatalogRules.detailPlayLabel(item: container, playItem: target, finished: finished)
     }
 
     static func missingLabel(_ item: MediaItem, now: Date = Date()) -> String? {

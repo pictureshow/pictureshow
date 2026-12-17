@@ -229,34 +229,53 @@ struct DetailPage: View {
 
     private var actions: some View {
         #if os(tvOS)
-        HStack(spacing: 14) { playButtons; secondaryButtons }
-            .focusSection()
-        #else
-        // One row when it fits; on a phone the play button takes its own full-width row, and the
-        // secondary buttons drop their words before they would push the page wider than the screen.
+        // Labels are never cut short: when the labelled row is wider than the screen, the secondary actions become
+        // round icon buttons with their name under them, as on Android TV.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { playButtons; secondaryButtons }
+            HStack(spacing: 14) { playButtons; secondaryButtons() }
                 .fixedSize(horizontal: true, vertical: false)
-            stackedActions.labelStyle(.titleAndIcon)
-            stackedActions.labelStyle(.iconOnly)
+            HStack(alignment: .top, spacing: 14) {
+                playButtons
+                HStack(alignment: .top, spacing: 18) { secondaryButtons(captioned: true) }
+                    .padding(.leading, 10)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .focusSection()
+        #else
+        // One row when it fits; on a phone the play button takes its own full-width row (From the beginning beside it as
+        // an icon), and the secondary buttons drop their words, then wrap, rather than push the page wider than the
+        // screen (a fixed-width row there shifted the whole page left and cut its edge off).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { playButtons; secondaryButtons() }
+                .fixedSize(horizontal: true, vertical: false)
+            stackedActions(iconsOnly: false)
+            stackedActions(iconsOnly: true)
         }
         #endif
     }
 
     #if !os(tvOS)
-    private var stackedActions: some View {
+    private func stackedActions(iconsOnly: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let target = playTarget {
-                Button { play(target) } label: {
-                    Label(playLabel(target), systemImage: "play.fill").labelStyle(.titleAndIcon).frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    Button { play(target) } label: {
+                        Label(playLabel(target), systemImage: "play.fill").labelStyle(.titleAndIcon).frame(maxWidth: .infinity)
+                    }
+                    .primaryAction()
+                    if offersRestart { restartButton.labelStyle(.iconOnly) }
                 }
-                .primaryAction()
             }
-            HStack(spacing: 12) {
-                if playTarget != nil, offersRestart { restartButton }
-                secondaryButtons
+            if iconsOnly {
+                // The last choice always fits: the icons wrap to a second line where one is too narrow.
+                WrappingRow(spacing: 8, lineSpacing: 10) { secondaryButtons() }
+                    .labelStyle(.iconOnly)
+            } else {
+                HStack(spacing: 12) { secondaryButtons() }
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .fixedSize(horizontal: true, vertical: false)
         }
     }
     #endif
@@ -287,26 +306,33 @@ struct DetailPage: View {
             .secondaryAction()
     }
 
-    @ViewBuilder private var secondaryButtons: some View {
+    /// `captioned` (Apple TV, when the labelled row doesn't fit): round icon buttons with their name under them.
+    @ViewBuilder private func secondaryButtons(captioned: Bool = false) -> some View {
         #if os(iOS)
         if playable { DownloadControl(item: item) }
         if let target = playTarget { PlayOnButton(remote: app.remote, item: target) }
         #endif
         // SYN-11: live and infinite sources have no shared timeline to watch together.
-        if let target = playTarget, !["TvChannel", "Program"].contains(target.type) { WatchTogetherButton(item: target) }
+        if let target = playTarget, !["TvChannel", "Program"].contains(target.type) {
+            WatchTogetherButton(item: target, captioned: captioned)
+        }
         Button { Task { await toggleWatched() } } label: {
             Label(item.isWatched ? "Watched" : "Mark watched", systemImage: item.isWatched ? "checkmark.circle.fill" : "checkmark.circle")
         }
-        .secondaryAction()
+        .secondaryAction(captioned: captioned)
         .accessibilityLabel(item.isWatched ? "Mark as unwatched" : "Mark as watched")
         Button { Task { await toggleFavorite() } } label: {
-            Image(systemName: item.userData.isFavorite ? "heart.fill" : "heart")
+            if captioned {
+                Label(item.userData.isFavorite ? "Favorite" : "Add favorite", systemImage: item.userData.isFavorite ? "heart.fill" : "heart")
+            } else {
+                Image(systemName: item.userData.isFavorite ? "heart.fill" : "heart")
+            }
         }
-        .secondaryAction()
+        .secondaryAction(captioned: captioned)
         .accessibilityLabel(item.userData.isFavorite ? "Remove from favorites" : "Add to favorites")
         if SubtitleDownloadOffer.offered(item) {
             Button { findingSubtitles = true } label: { Label("Find subtitles", systemImage: "captions.bubble") }
-                .secondaryAction()
+                .secondaryAction(captioned: captioned)
         }
     }
 

@@ -61,8 +61,8 @@ final class CatalogPresentationTests: XCTestCase {
     }
 
     func testFinishedPagePlaysAgainButASeriesKeepsNamingItsEpisode() {
-        let film = MediaItem(id: "film", type: "Movie", userData: ItemUserData(playbackPositionTicks: 99))
-        XCTAssertEqual(CatalogPresentation.playLabel(container: film, target: film), "Resume")
+        let film = MediaItem(id: "film", type: "Movie", userData: ItemUserData(playbackPositionTicks: 744 * 10_000_000))
+        XCTAssertEqual(CatalogPresentation.playLabel(container: film, target: film), "Resume from 12:24")
         XCTAssertEqual(CatalogPresentation.playLabel(container: film, target: film, finished: true), "Play again")
         let series = MediaItem(id: "series", type: "Series")
         var first = MediaItem(id: "e1", name: "Pilot", type: "Episode")
@@ -147,7 +147,7 @@ extension CatalogPresentationTests {
 
         let first = stops.shown(before).item
         XCTAssertEqual(first.userData.playbackPositionTicks, 10 * minute, "The first frame shows the reported stop, not the pre-playback read")
-        XCTAssertEqual(CatalogPresentation.playLabel(container: first, target: first), "Resume")
+        XCTAssertEqual(CatalogPresentation.playLabel(container: first, target: first), "Resume from 10:00")
         XCTAssertTrue(CatalogPresentation.offersRestart(first))
         XCTAssertTrue(first.userData.isFavorite, "Only the stop is presented; the rest is the server's")
         // A read made while the report is on its way predates it.
