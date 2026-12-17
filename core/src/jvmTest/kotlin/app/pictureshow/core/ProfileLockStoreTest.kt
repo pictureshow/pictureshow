@@ -22,12 +22,18 @@ class ProfileLockStoreTest {
 
     private val hasher = JvmProfilePinHasher(rounds = 1_000)
 
+    /**
+     * Whether [pin] is saved as itself: a whole token of the saved text. The salt and hash are long hex runs that can
+     * contain any four digits by chance (about one save in 700 held "2468"), so a substring check fails at random.
+     */
+    private fun pinStoredIn(pin: String, saved: String) = Regex("[A-Za-z0-9]+").findAll(saved).any { it.value == pin }
+
     @Test
     fun hashIsSaltedAndNeverThePin() {
         val first = hasher.create("2468")
         val second = hasher.create("2468")
         assertTrue(first != second, "fresh salt each time")
-        assertFalse("2468" in first)
+        assertFalse(pinStoredIn("2468", first))
         assertTrue(hasher.matches("2468", first))
         assertFalse(hasher.matches("2469", first))
         assertFalse(hasher.matches("2468", "pbkdf2-sha256:oops"))
@@ -85,7 +91,7 @@ class ProfileLockStoreTest {
         assertTrue(restarted.needed("parent", ProfileUnlockReason.START))
         assertEquals(ProfilePinResult.WAIT, restarted.verify("parent", "2468", 10_000))
         assertEquals(ProfilePinResult.UNLOCKED, restarted.verify("parent", "2468", 30_000))
-        assertFalse("2468" in memory.text.orEmpty())
+        assertFalse(pinStoredIn("2468", memory.text.orEmpty()))
     }
 
     @Test
