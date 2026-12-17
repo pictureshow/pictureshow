@@ -117,11 +117,7 @@ internal class BandwidthQualityGuard {
 
 /** The card can appear near physical end while KeepScenes still forbids its early countdown. */
 internal fun playbackNextTriggerMs(durationMs: Long, segments: List<app.pictureshow.core.MediaSegment>, earlyNext: Boolean): Long? =
-    if (earlyNext) {
-        app.pictureshow.core.nextEpisodeTriggerMs(durationMs, segments)
-    } else {
-        durationMs.takeIf { it > 0 }?.let { (it - 30_000).coerceAtLeast(0) }
-    }
+    app.pictureshow.core.nextEpisodeTriggerMs(durationMs, segments, earlyNext)
 
 internal fun qualityBitrateLabel(cap: Int): String = if (cap < 1_000) {
     "<1 kbps"

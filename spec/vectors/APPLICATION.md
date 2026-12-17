@@ -170,11 +170,20 @@ Intro/Recap/Preview are limited to ten minutes; Outro/Commercial to thirty. Amon
 
 ## `next-trigger`
 
-Input: integer `durationMs` and `segments`. Expected is integer milliseconds or null. Unknown/nonpositive duration
-yields null. A plausible Outro that starts before the duration triggers at its start, even when its end exceeds the
-runtime. Otherwise trigger at `max(durationMs - 10000, 0)`. Malformed/implausible credits never cut hours of story.
+Input: integer `durationMs`, `segments` and optional boolean `earlyNext` (default true; false is KeepScenes, post-credits
+"keep watching"). Expected is integer milliseconds or null. Unknown/nonpositive duration yields null. With `earlyNext`, a
+plausible Outro that starts before the duration triggers at its start, even when its end exceeds the runtime. Otherwise
+trigger at `durationMs - min(lead, durationMs * 10 / 100)` in integer milliseconds, where `lead` is 10000 with
+`earlyNext` and 30000 without it (KeepScenes ignores credits): the card never covers more than the last tenth of a short
+clip (an 81 s clip gets 8.1 s, not 30 s). Malformed/implausible credits never cut hours of story.
 This operation establishes eligibility timing; UI pause, cancellation, auto-play configuration, countdown, and
 physical playback-end guards are specified in the feature manifest.
+
+## `next-overview`
+
+Input: `overview`, a string or null. Expected is the trimmed string, or null when it is blank or reads as an id rather
+than a summary: one unbroken token (no whitespace) of at least 8 characters containing a digit, such as an importer's
+`vid:…` id, a hash or a URL. The next-episode card shows no summary line for null.
 
 ## `next-countdown`
 

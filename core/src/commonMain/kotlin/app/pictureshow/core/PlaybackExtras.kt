@@ -68,10 +68,20 @@ fun creditsStartMs(durationMs: Long, segments: List<MediaSegment>): Long? = segm
     it.type == SegmentType.Outro && it.isPlausible() && it.startMs < durationMs
 }.minOfOrNull { it.startMs }
 
-/** From the credits, or for the last 10 seconds when there is no credits segment, so no story is cut. */
-fun nextEpisodeTriggerMs(durationMs: Long, segments: List<MediaSegment>): Long? {
+/** The most of an item a next card without credits may sit over: a tenth, so an 81 s clip gets 8 s, not 30. */
+const val NEXT_CARD_MAX_SHARE_PERCENT = 10
+
+/**
+ * When the next card appears. With [earlyNext] (post-credits "Next episode") it comes at the credits, or for the last
+ * 10 seconds when there is no credits segment, so no story is cut; without it (KeepScenes) for the last 30 seconds,
+ * credits or not. Either lead without credits is capped at [NEXT_CARD_MAX_SHARE_PERCENT] of the item: other Jellyfin
+ * TV clients wait for the very end, and on a short clip a fixed lead would take over a third of it.
+ */
+fun nextEpisodeTriggerMs(durationMs: Long, segments: List<MediaSegment>, earlyNext: Boolean = true): Long? {
     if (durationMs <= 0) return null
-    return creditsStartMs(durationMs, segments) ?: (durationMs - 10_000).coerceAtLeast(0)
+    if (earlyNext) creditsStartMs(durationMs, segments)?.let { return it }
+    val lead = minOf(if (earlyNext) 10_000L else 30_000L, durationMs * NEXT_CARD_MAX_SHARE_PERCENT / 100)
+    return durationMs - lead
 }
 
 /**
@@ -92,6 +102,16 @@ fun nextEpisodeCardSeconds(
     if (mediaLeftMs <= 0 || speed <= 0.0) return wallSeconds
     val toEnd = ceil(mediaLeftMs / speed / 1_000.0).toLong()
     return if (creditsCountdown) minOf(wallSeconds, toEnd) else toEnd
+}
+
+/**
+ * The next card's summary line, or null when there is none worth reading. A single unbroken token with a digit in it
+ * ("vid:v0f044gc0000cuf107fog65gu7mvlelg", a hash, a URL) is an importer's id, not a summary, so the card leaves it out.
+ */
+fun nextCardOverview(overview: String?): String? {
+    val text = overview?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val idLike = text.none(Char::isWhitespace) && text.length >= 8 && text.any(Char::isDigit)
+    return text.takeUnless { idLike }
 }
 
 data class TrickplayTile(val info: TrickplayInfo, val sheet: Int, val column: Int, val row: Int)

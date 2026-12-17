@@ -1062,7 +1062,102 @@
         "durationMs": 8000,
         "segments": []
       },
-      "expected": 0,
+      "expected": 7200,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next.short-clip-tenth",
+      "operation": "next-trigger",
+      "input": {
+        "durationMs": 81000,
+        "segments": []
+      },
+      "expected": 72900,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt; an 81 s clip, where a fixed lead covered a third of it"
+    },
+    {
+      "id": "next.keep-scenes-thirty",
+      "operation": "next-trigger",
+      "input": {
+        "durationMs": 1320000,
+        "segments": [],
+        "earlyNext": false
+      },
+      "expected": 1290000,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next.keep-scenes-ignores-credits",
+      "operation": "next-trigger",
+      "input": {
+        "durationMs": 150000,
+        "segments": [
+          {
+            "Id": "outro",
+            "Type": "Outro",
+            "StartTicks": 800000000,
+            "EndTicks": 1500000000
+          }
+        ],
+        "earlyNext": false
+      },
+      "expected": 135000,
+      "source": "app/src/test/kotlin/app/pictureshow/PlaybackTuningRuntimeTest.kt"
+    },
+    {
+      "id": "next.keep-scenes-short-clip",
+      "operation": "next-trigger",
+      "input": {
+        "durationMs": 81000,
+        "segments": [],
+        "earlyNext": false
+      },
+      "expected": 72900,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.importer-id",
+      "operation": "next-overview",
+      "input": {
+        "overview": "vid:v0f044gc0000cuf107fog65gu7mvlelg"
+      },
+      "expected": null,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt; a TikTok import's id shown as the next card's summary"
+    },
+    {
+      "id": "next-overview.hash",
+      "operation": "next-overview",
+      "input": {
+        "overview": "  7f3a9c2e1b8d4f60a1e2  "
+      },
+      "expected": null,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.summary",
+      "operation": "next-overview",
+      "input": {
+        "overview": " Finn and Jake visit Lumpy Space. "
+      },
+      "expected": "Finn and Jake visit Lumpy Space.",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.short-word",
+      "operation": "next-overview",
+      "input": {
+        "overview": "Ninja2"
+      },
+      "expected": "Ninja2",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.blank",
+      "operation": "next-overview",
+      "input": {
+        "overview": "   "
+      },
+      "expected": null,
       "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
     },
     {

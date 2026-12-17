@@ -61,7 +61,9 @@ class DetailPendingPresentationTest {
         listOf("play", "from-start").forEach { tag ->
             val pill = compose.onNodeWithTag("detail:$tag-pending").getBoundsInRoot()
             val label = compose.onNodeWithTag("detail:$tag-pending-label", useUnmergedTree = true).getBoundsInRoot()
-            assertEquals(((pill.left + pill.right) / 2).value, ((label.left + label.right) / 2).value, 1f, "$tag across")
+            // Icon (20 dp) and label (after a 10 dp gap) are centred together, as on first open, so the label gets all
+            // the width after the icon; its own centre sits half the icon and gap (15 dp) right of the pill's.
+            assertEquals(((pill.left + pill.right) / 2).value + 15f, ((label.left + label.right) / 2).value, 1f, "$tag across")
             assertEquals(((pill.top + pill.bottom) / 2).value, ((label.top + label.bottom) / 2).value, 1f, "$tag down")
         }
         listOf("favorite", "played").forEach { tag ->

@@ -685,7 +685,11 @@ class ApplicationParityVectorsTest {
                     )?.id?.let(::JsonPrimitive) ?: JsonNull
                     "next-trigger" -> nextEpisodeTriggerMs(
                         input.getValue("durationMs").jsonPrimitive.long,
-                        Json.decodeFromJsonElement(input.getValue("segments"))
+                        Json.decodeFromJsonElement(input.getValue("segments")),
+                        input["earlyNext"]?.jsonPrimitive?.booleanOrNull ?: true
+                    )?.let(::JsonPrimitive) ?: JsonNull
+                    "next-overview" -> nextCardOverview(
+                        input["overview"]?.jsonPrimitive?.contentOrNull
                     )?.let(::JsonPrimitive) ?: JsonNull
                     "grid-vertical-move" -> gridVerticalTarget(
                         input.getValue("index").jsonPrimitive.int,

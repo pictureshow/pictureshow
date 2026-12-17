@@ -136,8 +136,12 @@ class PlaybackTuningRuntimeTest {
     @Test fun keepScenesDoesNotOfferEarlyContinuationAtCreditsBeforeATailScene() {
         val outro = MediaSegment("credits", SegmentType.Outro, 80_000L * 10_000, 100_000L * 10_000)
         assertEquals(80_000L, playbackNextTriggerMs(150_000, listOf(outro), true))
-        assertEquals(120_000L, playbackNextTriggerMs(150_000, listOf(outro), false))
+        // KeepScenes ignores the credits; on a 150 s item its 30 s lead is capped at the last tenth.
+        assertEquals(135_000L, playbackNextTriggerMs(150_000, listOf(outro), false))
+        assertEquals(1_290_000L, playbackNextTriggerMs(1_320_000, listOf(outro), false))
         assertNull(playbackNextTriggerMs(0, listOf(outro), false))
+        // An 81 s clip under KeepScenes: the last tenth, not the last 30 s.
+        assertEquals(72_900L, playbackNextTriggerMs(81_000, emptyList(), false))
     }
 
     @Test fun realRendererSinkDisablesOnlyChosenEncodedFormatWhileKeepingDecodedOutput() {

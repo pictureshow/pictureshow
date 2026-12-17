@@ -289,7 +289,8 @@ class TouchPlayerControlsTest {
         launch()
         compose.mainClock.autoAdvance = false
         compose.runOnIdle {
-            host.position = 50_000
+            // Default KeepScenes: inside the last tenth of the 60 s item, where its card appears.
+            host.position = 55_000
             host.segments = listOf(MediaSegment("outro", SegmentType.Outro, 450_000_000, 600_000_000))
             host.nextLookup = EpisodeLookup(0, ClientResult.Success(MediaItem("next", "Another episode")))
         }
@@ -766,7 +767,8 @@ class TouchPlayerControlsTest {
 
     @Test fun keepScenesCardOffersManualPlayWithoutEarlyCountdown() {
         launch()
-        creditsCard(earlyNext = false)
+        // KeepScenes ignores the credits; on this 60 s item its card comes for the last tenth.
+        creditsCard(position = 55_000, earlyNext = false)
         compose.onNodeWithText("s left", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("next:play").assertIsDisplayed()
     }
@@ -803,11 +805,12 @@ class TouchPlayerControlsTest {
         settled()
         compose.runOnIdle {
             host.enableCreditsCountdown()
-            host.position = 52_000
+            // Inside the last tenth of the 60 s item, where a short item's card appears: 4 s of media at 2x is 2 s.
+            host.position = 56_000
             host.nextLookup = EpisodeLookup(0, ClientResult.Success(MediaItem("next", "Another episode")))
         }
         settled()
-        compose.onNodeWithText("Next episode · 4 s left").assertIsDisplayed()
+        compose.onNodeWithText("Next episode · 2 s left").assertIsDisplayed()
     }
 
     // Tablet B1: a tap aimed at Cancel lands on Cancel, whatever else is happening.
@@ -883,6 +886,24 @@ class TouchPlayerControlsTest {
         compose.runOnIdle { liveFontScale = 1f }
         settled()
         assertEquals(held, bounds("touch:skip"))
+    }
+
+    // The More menu drops down over the card's corner and hid its Cancel (play-through ph13): the card steps aside while
+    // the menu is open and comes back, uncancelled, when it closes.
+    @Test fun moreMenuAndNextCardNeverCoverEachOther() {
+        launch()
+        creditsCard(position = 55_000, earlyNext = false)
+        compose.onNodeWithTag("next:cancel").assertIsDisplayed()
+        compose.onNodeWithTag("touch:more").performClick()
+        settled()
+        compose.onNodeWithTag("touch:stop").assertIsDisplayed()
+        compose.onNodeWithTag("next:card").assertDoesNotExist()
+        compose.onNodeWithTag("next:cancel").assertDoesNotExist()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settled()
+        compose.onNodeWithTag("touch:stop").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, exits, "Back closed the menu, not the player") }
+        compose.onNodeWithTag("next:cancel").assertIsDisplayed()
     }
 
     @Test fun stopsTargetAnswersRightToItsEdge() {

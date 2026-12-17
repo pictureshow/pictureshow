@@ -351,7 +351,7 @@ internal fun NextEpisodeControl(
                 }
             }
             val metaLine = listOfNotNull(runtimeText, endsAtText).joinToString(" · ")
-            val synopsis = next.overview?.trim()?.takeIf(String::isNotEmpty)
+            val synopsis = app.pictureshow.core.nextCardOverview(next.overview)
             val nextCode = app.pictureshow.core.episodeCode(next)
             val episodeHeading = if (next.indexNumber != null && nextCode != null) {
                 "$nextCode · ${next.name}"
