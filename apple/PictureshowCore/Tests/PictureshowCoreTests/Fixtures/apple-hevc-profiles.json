@@ -53,18 +53,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -98,6 +86,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -194,18 +228,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -239,6 +261,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -392,18 +460,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -467,6 +523,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -608,18 +710,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -653,6 +743,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -793,18 +929,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -838,6 +962,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -978,18 +1148,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -1023,6 +1181,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -1163,18 +1367,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -1208,6 +1400,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
@@ -1348,18 +1586,6 @@
                 "IsRequired": false
               },
               {
-                "Condition": "LessThanEqual",
-                "Property": "Width",
-                "Value": "1920",
-                "IsRequired": false
-              },
-              {
-                "Condition": "LessThanEqual",
-                "Property": "Height",
-                "Value": "1080",
-                "IsRequired": false
-              },
-              {
                 "Condition": "EqualsAny",
                 "Property": "VideoRangeType",
                 "Value": "SDR",
@@ -1393,6 +1619,52 @@
                 "Condition": "LessThanEqual",
                 "Property": "AudioChannels",
                 "Value": "6",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1920",
+                "IsRequired": false
+              },
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1080",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "GreaterThanEqual",
+                "Property": "Width",
+                "Value": "1081",
+                "IsRequired": false
+              }
+            ]
+          },
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Conditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Height",
+                "Value": "1920",
+                "IsRequired": false
+              }
+            ],
+            "ApplyConditions": [
+              {
+                "Condition": "LessThanEqual",
+                "Property": "Width",
+                "Value": "1080",
                 "IsRequired": false
               }
             ]
