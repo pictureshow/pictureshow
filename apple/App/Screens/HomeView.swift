@@ -102,12 +102,12 @@ struct HomeView: View {
                 }) { snapshot in
                     guard generation == request, app.account == account, !Task.isCancelled else { return }
                     let layout = app.homeLayouts[account.key] ?? .init()
-                    let rows = Catalog.homeRowsSoFar(rows: snapshot.rows, pending: snapshot.pending, preferences: layout)
+                    let rows = snapshot.visibleRows(preferences: layout)
                     if app.homeLayouts[account.key] != nil, snapshot.confirmedLibraries {
                         layoutReady(layout, snapshot.rows.first(where: { $0.library })?.items ?? [])
                     }
                     if !firstLoadSettled && !rows.isEmpty {
-                        let old = prior.map { Catalog.homeRowsSoFar(rows: $0.rows, pending: $0.pending, preferences: layout) } ?? []
+                        let old = prior.map { $0.visibleRows(preferences: layout) } ?? []
                         if rows.starts(with: old, by: { $0.id == $1.id }) || snapshot.pending.isEmpty { home.publish(snapshot) }
                     }
                 }
@@ -127,7 +127,7 @@ struct HomeView: View {
             firstLoadSettled = true
             let layout = app.homeLayouts[account.key] ?? .init()
             if layout.mergeWatching && !layout.hidden.contains("watching") {
-                content.evidence = try await client.watchingEvidence(rows: content.rows, account: account)
+                content.evidence = try await client.watchingEvidence(rows: content.rows, account: account, showWatched: content.evidence.showWatched)
             }
             guard generation == request, app.account == account else { throw CancellationError() }
             home.publish(content)
@@ -151,7 +151,7 @@ struct HomeView: View {
 
     private func rows(_ content: HomeContent) -> some View {
         let named = content.rows.reduce(into: [String: String]()) { $0.merge($1.libraryNames) { first, _ in first } }
-        let rows = Catalog.homeRowsSoFar(rows: content.rows, pending: content.pending, preferences: app.homeLayout, evidence: content.evidence).map { row in
+        let rows = content.visibleRows(preferences: app.homeLayout).map { row in
             HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
                     captions: row.captions, libraryNames: named)
         }

@@ -259,12 +259,18 @@ public struct HomeContent: Equatable, Sendable {
         self.confirmedLibraries = confirmedLibraries
     }
 
+    public func visibleRows(preferences: HomePreferences) -> [HomeRow] {
+        Catalog.homeRowsSoFar(rows: rows, pending: pending, preferences: preferences, evidence: evidence)
+    }
+
     public func restoringUnavailable(from previous: HomeContent?) -> HomeContent {
         guard let previous, !unavailable.isEmpty else { return self }
         let prior = Dictionary(uniqueKeysWithValues: previous.rows.map { ($0.id, $0) })
         let restored = rows.compactMap { row in
             unavailable.contains(row.id) ? prior[row.id] : row
         }
+        var evidence = evidence
+        if unavailable.contains("nextup") { evidence.showWatched = previous.evidence.showWatched }
         return HomeContent(rows: restored, warnings: warnings, evidence: evidence, confirmedLibraries: confirmedLibraries)
     }
 }

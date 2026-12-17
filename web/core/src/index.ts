@@ -616,6 +616,7 @@ export class Jellyfin {
         method = body === undefined ? "GET" : "POST",
         keepalive = false,
         observe?: (outcome: PlaybackHttpOutcome) => void,
+        timeoutMs = 30000,
     ): Promise<T> {
         const began = performance.now();
         let status: number | null = null;
@@ -645,7 +646,7 @@ export class Jellyfin {
                     credentials: "omit",
                     referrerPolicy: "no-referrer",
                     redirect: "error",
-                    signal: AbortSignal.timeout(30000),
+                    signal: AbortSignal.timeout(timeoutMs),
                     keepalive,
                 });
             } catch (e) {
@@ -787,12 +788,17 @@ export class Jellyfin {
             deviceId: this.deviceId,
         });
     }
-    catalog<T>(path: string) {
+    catalog<T>(path: string, timeoutMs?: number) {
         return this.request<T>(
             path +
                 (path.includes("?") ? "&" : "?") +
                 "userId=" +
                 encode(this.account!.user.Id),
+            undefined,
+            "GET",
+            false,
+            undefined,
+            timeoutMs,
         ).then(decodeCatalog);
     }
     async detail(id: string) {

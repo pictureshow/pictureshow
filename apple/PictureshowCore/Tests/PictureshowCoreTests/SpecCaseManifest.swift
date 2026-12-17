@@ -2344,6 +2344,12 @@ enum SpecCaseManifest {
         home-merge-trusted-cross-library-series|home-browse/home-rows-captioned
         home-merge-same-name-conflicting-identities|home-browse/home-rows-captioned
         home-merge-resumable-replacement-keeps-activity-order|home-browse/home-rows-captioned
+        home-merge-next-episode-dated-by-its-show|home-browse/home-rows-captioned
+        home-merge-next-episode-between-by-show-date|home-browse/home-rows-captioned
+        home-merge-next-episodes-ordered-by-show-date|home-browse/home-rows-captioned
+        home-merge-undated-next-episode-goes-last|home-browse/home-rows-captioned
+        home-merge-next-episode-own-later-date-counts|home-browse/home-rows-captioned
+        home-merge-next-episode-never-demotes-undated-resume|home-browse/home-rows-captioned
         home-hero-art-movie-own-backdrop-and-logo|home-hero/hero-art
         home-hero-art-episode-uses-series-backdrop-and-logo|home-hero/hero-art
         home-hero-art-thumb-when-no-backdrop|home-hero/hero-art

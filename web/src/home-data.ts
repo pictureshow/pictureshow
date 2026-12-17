@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { ClientError, Jellyfin, encode } from "@pictureshow/core";
+import { ClientError, Jellyfin, encode, type Account } from "@pictureshow/core";
 import {
     aliasesFor,
     duplicateIds,
@@ -29,6 +29,7 @@ export type HomeData = {
 type Cache = { revision: number; raw: HomeRow[]; data: HomeData };
 const cache = new WeakMap<Jellyfin, Cache>();
 export const cachedHome = (client: Jellyfin) => cache.get(client)?.data;
+const showDates = new WeakMap<Account, Record<string, string>>();
 const views = new WeakMap<Jellyfin, Promise<HomeItem[]>>();
 export function viewerLibraries(client: Jellyfin, refresh = false) {
     if (refresh) views.delete(client);
@@ -93,6 +94,61 @@ async function supplemental<T>(read: Promise<T>, fallback: T) {
     } finally {
         clearTimeout(timer);
     }
+}
+async function dateNextEpisodes(
+    client: Jellyfin,
+    next: HomeItem[],
+    dates: Record<string, string>,
+) {
+    const missing = new Map<string, string>();
+    const account = JSON.stringify([
+        client.server.url,
+        client.account!.user.Id,
+    ]);
+    const storageKey = (id: string) =>
+        "pictureshow.home.showWatched:" + account + ":" + id;
+    for (const item of next) {
+        if (
+            (item.Type && item.Type !== "Episode") ||
+            !item.SeriesId?.trim() ||
+            (item.UserData?.PlaybackPositionTicks ?? 0) > 0 ||
+            dates[item.Id] ||
+            missing.has(item.Id)
+        )
+            continue;
+        try {
+            const cached = sessionStorage.getItem(storageKey(item.Id));
+            if (cached) {
+                dates[item.Id] = cached;
+                continue;
+            }
+        } catch {
+            /* The in-memory cache still covers Home refreshes. */
+        }
+        if (missing.size < 24) missing.set(item.Id, item.SeriesId);
+    }
+    await Promise.all(
+        [...missing].map(async ([id, series]) => {
+            const page = await client
+                .catalog<Page>(
+                    "Items?parentId=" +
+                        encode(series) +
+                        "&includeItemTypes=Episode&recursive=true&sortBy=DatePlayed&sortOrder=Descending&limit=1" +
+                        "&fields=&enableUserData=true&enableImages=false&enableTotalRecordCount=false",
+                    1200,
+                )
+                .catch(() => undefined);
+            const date = page?.Items?.[0]?.UserData?.LastPlayedDate?.trim();
+            if (date) {
+                dates[id] = date;
+                try {
+                    sessionStorage.setItem(storageKey(id), date);
+                } catch {
+                    /* Storage is optional. */
+                }
+            }
+        }),
+    );
 }
 async function evidenceFor(
     client: Jellyfin,
@@ -191,8 +247,13 @@ export async function streamHome(
     const raw = new Map<string, HomeRow>();
     const pending = new Set(["resume", "nextup", "libraries"]);
     const errors: string[] = [];
+    const account = client.account!;
+    const showWatched =
+        showDates.get(account) ??
+        (Object.create(null) as Record<string, string>);
+    showDates.set(account, showWatched);
     let earlier = false,
-        evidence: Evidence = {},
+        evidence: Evidence = { showWatched },
         finished = false;
     const watchedLabels = new Map<string, string>();
     let libraryRows: HomeRow[] = [
@@ -288,21 +349,23 @@ export async function streamHome(
             )
             .then((p) => p.Items),
     );
-    const next = read("nextup", "Next up", () =>
-        client
-            .catalog<Page>(
-                "Shows/NextUp?limit=24&fields=" + encode(fields + ",Trickplay"),
-            )
-            .then((p) => p.Items),
-    );
+    const next = read("nextup", "Next up", async () => {
+        const { Items } = await client.catalog<Page>(
+            "Shows/NextUp?limit=24&fields=" + encode(fields + ",Trickplay"),
+        );
+        if (live() && Array.isArray(Items))
+            await dateNextEpisodes(client, Items, showWatched);
+        return Items;
+    });
     const evidenceRead = Promise.all([resumed, next]).then(async () => {
         if (!live() || prefs.mergeWatching === false) return;
-        evidence = await evidenceFor(
+        const refined = await evidenceFor(
             client,
             raw.get("resume")?.items ?? [],
             raw.get("nextup")?.items ?? [],
             live,
         );
+        evidence = { ...refined, showWatched };
         emit();
     });
     let latestReads: Promise<void>[] = [];

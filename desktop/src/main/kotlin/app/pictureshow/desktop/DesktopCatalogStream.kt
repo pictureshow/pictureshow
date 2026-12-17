@@ -124,11 +124,26 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     }
     val start = mutable.value
     val progressive = start.homeRows.isEmpty() || start.catalog.homeSettling
+    suspend fun watchingItems(query: BrowseQuery): List<MediaItem> {
+        val answer = client.items(a, query)
+        checkHomeSession(g, a, answer)
+        return (answer as? ClientResult.Success)?.value?.items.orEmpty()
+    }
     val prefsRead = async { catalogSession.preferences.read(a) }
     val configuration = async { client.configuration(a) }
     val viewsRead = async { client.views(a) }
     val resume = async { client.resume(a) }
-    val next = async { client.nextUp(a) }
+    val next = async {
+        client.nextUp(a).also { page ->
+            val known = start.catalog.watchingEvidence.showWatched
+            val undated = (page as? ClientResult.Success)?.value?.items.orEmpty().filterNot { it.id in known }
+            val dates = readShowsLastWatched(undated, read = ::watchingItems)
+            if (dates.isNotEmpty()) publish(g) { s ->
+                val evidence = s.catalog.watchingEvidence
+                s.copy(catalog = s.catalog.copy(watchingEvidence = evidence.copy(showWatched = evidence.showWatched + dates)))
+            }
+        }
+    }
     val latestRead = async {
         (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty()
             .filter { it.collectionType in listOf("movies", "tvshows") }
@@ -168,7 +183,7 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
         var waiting = reads.filterNot { it.isCompleted }
         while (true) {
             val (raw, pending) = answered()
-            val ready = homeRowsSoFar(raw, pending, prefs)
+            val ready = homeRowsSoFar(raw, pending, prefs, mutable.value.catalog.watchingEvidence)
             if (ready.isNotEmpty()) publish(g) { s ->
                 val added = ready.filter { row -> s.homeRows.none { it.key == row.key } }
                 if (added.isEmpty() || s.account?.key != a.key) s else s.copy(homeRows = s.homeRows + added,
@@ -188,7 +203,8 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val raw = answered().first
     val unreachable = failures.any { it.error.kind == ErrorKind.NETWORK }
     val keep = unreachable && raw.none { it.items.isNotEmpty() } && start.homeRows.isNotEmpty()
-    val complete = homeWithLibraryNames(g, a, customizedHome(raw, prefs, start.catalog.watchingEvidence), libraries)
+    val evidence = mutable.value.catalog.watchingEvidence
+    val complete = homeWithLibraryNames(g, a, customizedHome(raw, prefs, evidence), libraries)
     currentCoroutineContext().ensureActive()
     if (!keep) failures.firstOrNull()?.let { failure -> attempt<Unit>(g, a) { failure } }
     val notice = homeNotice(unreachable, null, keep, hasDownloads = false, serverName = a.server.name)
@@ -210,15 +226,7 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
         }
     }
     if (!unreachable && generation.get() == g) {
-        val fresh = readHomeWatchingEvidence(raw, prefs) { query ->
-            when (val answer = client.items(a, query)) {
-                is ClientResult.Success -> answer.value.items
-                is ClientResult.Failure -> {
-                    checkHomeSession(g, a, answer)
-                    emptyList()
-                }
-            }
-        }
+        val fresh = readHomeWatchingEvidence(raw, prefs, read = ::watchingItems).copy(showWatched = evidence.showWatched)
         if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty()) publish(g) { s ->
             if (s.account?.key != a.key || s.catalog.preferences != prefs || s.catalog.availableRows != raw) return@publish s
             val cached = s.copy(catalog = s.catalog.copy(watchingEvidence = fresh))
@@ -306,7 +314,7 @@ fun DesktopController.changeHome(transform: (HomePreferences) -> HomePreferences
         updateState { s ->
             if (s.account?.key != a.key) s
             else if (read == null) s.copy(catalog = s.catalog.copy(saving = false, preferenceStatus = "Could not save the layout. Try again.", retrySave = true))
-            else s.copy(homeRows = if (s.route == DesktopRoute.Home) s.homeRows else customizedHome(s.catalog.availableRows, read.preferences),
+            else s.copy(homeRows = if (s.route == DesktopRoute.Home) s.homeRows else customizedHome(s.catalog.availableRows, read.preferences, s.catalog.watchingEvidence),
                 catalog = s.catalog.copy(saving = false, preferences = read.preferences, preferenceStatus = read.status, retrySave = read.retrySave))
         }
         if (read != null && mutable.value.account?.key == a.key) {

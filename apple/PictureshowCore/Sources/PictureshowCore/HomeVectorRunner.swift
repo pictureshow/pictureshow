@@ -64,11 +64,9 @@ public enum HomeVectorRunner {
                         "communityRating": facts.communityRating as Any? ?? NSNull(), "endsAtEpochMillis": facts.endsAtEpochMillis as Any? ?? NSNull()]
             }
         case "home-rows", "home-rows-captioned", "home-rows-so-far":
-            let evidence = i["watchingEvidence"] as? [String: Any] ?? [:]
-            let series = try decode([MediaItem].self, evidence["series"] ?? [])
-            let history = try decode([MediaItem].self, evidence["history"] ?? [])
+            let evidence = try decode(HomeWatchingEvidence.self, i["watchingEvidence"] ?? [:])
             return try Catalog.homeRowsSoFar(rows: rows(i, wire: op == "home-rows-captioned"), pending: Set(strings("pending")),
-                                             preferences: prefs(), evidence: .init(series: series, history: history)).map { row -> [String: Any] in
+                                             preferences: prefs(), evidence: evidence).map { row -> [String: Any] in
                 var result: [String: Any] = ["key": row.id, "ids": row.items.map(\.id)]
                 if op == "home-rows-captioned" { result["title"] = row.title; result["captions"] = row.captions }
                 return result

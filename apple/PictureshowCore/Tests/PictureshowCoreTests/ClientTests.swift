@@ -233,6 +233,48 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(content.rows.map(\.id), ["resume"])
     }
 
+    @MainActor
+    func testFirstWatchingRowUsesShowDateAndReloadReusesItForThatViewer() async throws {
+        var reads: [String] = []
+        StubProtocol.handler = { request in
+            switch request.url!.lastPathComponent {
+            case "Resume":
+                return (200, self.json(#"{"Items":[{"Id":"film","Type":"Movie","UserData":{"PlaybackPositionTicks":10,"LastPlayedDate":"2026-12-05T12:00:00Z"}}]}"#))
+            case "NextUp":
+                return (200, self.json(#"{"Items":[{"Id":"next","Type":"Episode","SeriesId":"show"}]}"#))
+            case "Items":
+                let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+                let fields = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value!) })
+                let viewer = try XCTUnwrap(fields["userId"])
+                XCTAssertEqual(fields, ["parentId": "show", "recursive": "true", "includeItemTypes": "Episode",
+                                        "sortBy": "DatePlayed", "sortOrder": "Descending", "limit": "1",
+                                        "userId": viewer, "enableUserData": "true", "fields": "",
+                                        "enableImages": "false", "enableTotalRecordCount": "false"])
+                XCTAssertEqual(request.timeoutInterval, 1.2, accuracy: 0.001)
+                reads.append(viewer)
+                let date = viewer == self.account.userId ? "2026-12-10T12:00:00Z" : "2026-12-01T12:00:00Z"
+                return (200, self.json(#"{"Items":[{"Id":"played","UserData":{"LastPlayedDate":"\#(date)"}}]}"#))
+            case "UserViews": return (200, self.json(#"{"Items":[]}"#))
+            default: return (200, self.json(#"{"Configuration":{}}"#))
+            }
+        }
+        var other = account
+        other.userId = "other"
+        for viewer in [account, account, other] {
+            let expected = viewer == account ? ["next", "film"] : ["film", "next"]
+            var first: [String]?
+            var content = try await client.homeContent(account: viewer, progress: { snapshot in
+                let watching = snapshot.visibleRows(preferences: .init()).first { $0.id == "watching" }
+                if first == nil { first = watching?.items.map(\.id) }
+            })
+            XCTAssertEqual(first, expected)
+            XCTAssertEqual(content.visibleRows(preferences: .init()).first?.items.map(\.id), expected)
+            content.evidence = try await client.watchingEvidence(rows: content.rows, account: viewer, showWatched: content.evidence.showWatched)
+            XCTAssertEqual(content.visibleRows(preferences: .init()).first?.items.map(\.id), expected)
+        }
+        XCTAssertEqual(reads, [account.userId, other.userId])
+    }
+
     func testEveryHomeRowRefusedDoesNotBecomeEmptyHome() async throws {
         StubProtocol.handler = { _ in (403, Data()) }
         do { _ = try await client.homeContent(account: account); XCTFail("A refusal must reach Home") }

@@ -2,13 +2,22 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 
-/// Optional series identity and viewing history refine collisions after the first Home paint.
 public struct HomeWatchingEvidence: Decodable, Sendable, Equatable {
     public var series: [MediaItem] = []
     public var history: [MediaItem] = []
-    public init(series: [MediaItem] = [], history: [MediaItem] = []) {
+    /// Next episode ID to the last time its show was watched, read before the row is shown.
+    public var showWatched: [String: String] = [:]
+    public init(series: [MediaItem] = [], history: [MediaItem] = [], showWatched: [String: String] = [:]) {
         self.series = series
         self.history = history
+        self.showWatched = showWatched
+    }
+    enum CodingKeys: String, CodingKey { case series, history, showWatched }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        series = try c.decodeIfPresent([MediaItem].self, forKey: .series) ?? []
+        history = try c.decodeIfPresent([MediaItem].self, forKey: .history) ?? []
+        showWatched = try c.decodeIfPresent([String: String].self, forKey: .showWatched) ?? [:]
     }
 
     func aliases() -> [String: String] {
@@ -60,16 +69,32 @@ extension MediaItem {
         return seriesId
     }
 
-    // Compare the sub-millisecond part as well. Jellyfin writes seven fractional digits.
-    fileprivate var watchingDate: (Int64, Int)? {
-        guard let text = userData.lastPlayedDate?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let millis = LiveRules.instant(text) else { return nil }
-        let fraction = text.firstIndex(where: { $0 == "." || $0 == "," }).map {
-            String(text[text.index(after: $0)...].prefix(while: { $0.isNumber }))
-        } ?? ""
-        let tail = String((fraction + "000000000").dropFirst(3).prefix(6))
-        return (millis, Int(tail) ?? 0)
+    fileprivate var watchingDate: WatchingDate? { parseWatchingDate(userData.lastPlayedDate) }
+}
+
+// Compare the sub-millisecond part as well. Jellyfin writes seven fractional digits.
+private typealias WatchingDate = (Int64, Int)
+private func parseWatchingDate(_ value: String?) -> WatchingDate? {
+    guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+          let millis = LiveRules.instant(text) else { return nil }
+    let fraction = text.firstIndex(where: { $0 == "." || $0 == "," }).map {
+        String(text[text.index(after: $0)...].prefix(while: { $0.isNumber }))
+    } ?? ""
+    let tail = String((fraction + "000000000").dropFirst(3).prefix(6))
+    return (millis, Int(tail) ?? 0)
+}
+
+private func mergeByActivity(_ row: [MediaItem], _ joining: [MediaItem],
+                             joiningDate: (MediaItem) -> WatchingDate? = \.watchingDate) -> [MediaItem] {
+    var dates: [String: WatchingDate] = [:]
+    for item in row { dates[item.id] = item.watchingDate }
+    for item in joining { dates[item.id] = joiningDate(item) }
+    var merged = row
+    for item in joining {
+        let older = dates[item.id].flatMap { at in merged.firstIndex { dates[$0.id].map { $0 < at } == true } }
+        merged.insert(item, at: older ?? merged.count)
     }
+    return merged
 }
 
 extension Catalog {
@@ -94,23 +119,26 @@ extension Catalog {
         }
         let nextItems = latest(next, preferResume: true)
         let nextBySeries = Dictionary(uniqueKeysWithValues: nextItems.compactMap { item in key(item).map { ($0, item) } })
-        var active = latest(resume, preferResume: false).filter { item in
+        let active = latest(resume, preferResume: false).filter { item in
             guard let series = key(item), let suggestion = nextBySeries[series] else { return true }
             return !evidence.supersedes(item, next: suggestion)
         }
         let series = Set(active.compactMap(key))
         let ids = Set(active.map(\.id))
         let candidates = nextItems.filter { !ids.contains($0.id) && key($0).map(series.contains) != true }
-        for item in candidates where item.isResumable {
-            let index = item.watchingDate.flatMap { date in active.firstIndex { $0.watchingDate.map { $0 < date } == true } }
-            active.insert(item, at: index ?? active.count)
-        }
+        let resumed = mergeByActivity(active, candidates.filter(\.isResumable))
+        let upcoming = candidates.filter { !$0.isResumable }
         var captions: [String: String] = [:]
-        for item in candidates where !item.isResumable {
-            active.append(item)
+        for item in upcoming {
             captions[item.id] = ["Next", item.type == "Episode" ? item.episodeMarker : nil].compactMap { $0 }.joined(separator: " · ")
         }
+        let combined = mergeByActivity(resumed, upcoming) { item in
+            let own = item.watchingDate
+            guard let show = parseWatchingDate(evidence.showWatched[item.id]) else { return own }
+            if let own, own > show { return own }
+            return show
+        }
         var seen = Set<String>()
-        return HomeRow(id: "watching", title: "Continue watching", items: active.filter { seen.insert($0.id).inserted }, wide: true, captions: captions)
+        return HomeRow(id: "watching", title: "Continue watching", items: combined.filter { seen.insert($0.id).inserted }, wide: true, captions: captions)
     }
 }

@@ -1,6 +1,92 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { test, expect } from "@playwright/test";
-import { fixture, isHomeLatest, movie, signIn } from "./fixtures";
+import { episode, fixture, isHomeLatest, movie, signIn } from "./fixtures";
+
+test("Continue watching first shows the dated next episode and reuses its date on reload", async ({
+    page,
+}) => {
+    await fixture(page);
+    let dateReads = 0;
+    await page.route(
+        (url) =>
+            ["/UserItems/Resume", "/Shows/NextUp", "/Items"].includes(
+                url.pathname,
+            ),
+        async (route) => {
+            const url = new URL(route.request().url());
+            let items;
+            if (url.pathname === "/UserItems/Resume") {
+                items = [
+                    {
+                        ...movie,
+                        UserData: {
+                            ...movie.UserData,
+                            LastPlayedDate: "2026-12-16T21:00:00.1234567Z",
+                        },
+                    },
+                ];
+            } else if (url.pathname === "/Shows/NextUp") {
+                items = [{ ...episode, UserData: {}, IndexNumber: 2 }];
+            } else if (url.searchParams.get("sortBy") === "DatePlayed") {
+                expect(Object.fromEntries(url.searchParams)).toMatchObject({
+                    parentId: episode.SeriesId,
+                    includeItemTypes: "Episode",
+                    recursive: "true",
+                    sortOrder: "Descending",
+                    limit: "1",
+                    enableUserData: "true",
+                    fields: "",
+                    enableImages: "false",
+                    enableTotalRecordCount: "false",
+                    userId: "viewer",
+                });
+                dateReads++;
+                items = [
+                    {
+                        Id: "previous",
+                        UserData: {
+                            LastPlayedDate: "2026-12-16T21:00:00.1234568Z",
+                        },
+                    },
+                ];
+            } else {
+                return route.fallback();
+            }
+            return route.fulfill({
+                json: { Items: items },
+                headers: { "access-control-allow-origin": "*" },
+            });
+        },
+    );
+    await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+            const cards = document.querySelectorAll<HTMLElement>(
+                '[data-shelf="watching"] [data-focus]',
+            );
+            if (cards.length) {
+                document.documentElement.dataset.firstWatching = [...cards]
+                    .map((card) => card.dataset.focus)
+                    .join(",");
+                observer.disconnect();
+            }
+        });
+        observer.observe(document, { childList: true, subtree: true });
+    });
+    const verify = async () => {
+        await expect(page.locator("html")).toHaveAttribute(
+            "data-first-watching",
+            "next:episode,resume:movie",
+        );
+        await expect(
+            page.locator('[data-shelf="watching"] [data-focus]').first(),
+        ).toHaveAttribute("data-focus", "next:episode");
+        expect(dateReads).toBe(1);
+    };
+    await signIn(page);
+    await verify();
+    await page.reload();
+    await verify();
+});
 
 test("Continue watching receives focus while Latest is held; rail Back restores the exact card", async ({
     page,

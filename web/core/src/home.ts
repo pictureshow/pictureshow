@@ -20,13 +20,33 @@ export type HomePrefs = {
     hiddenSeries?: string[];
     optionalRows?: string[];
 };
-export type Evidence = { series?: HomeItem[]; history?: HomeItem[] };
+export type Evidence = {
+    series?: HomeItem[];
+    history?: HomeItem[];
+    showWatched?: Record<string, string>;
+};
 const seriesId = (i: HomeItem) =>
     (!i.Type || i.Type === "Episode") && i.SeriesId?.trim()
         ? i.SeriesId
         : undefined;
 const started = (i: HomeItem) => (i.UserData?.PlaybackPositionTicks ?? 0) > 0;
-const date = (i: HomeItem) => Date.parse(i.UserData?.LastPlayedDate ?? "");
+function instant(value?: string) {
+    if (typeof value !== "string") return undefined;
+    const parts =
+        /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/i.exec(
+            value.trim(),
+        );
+    if (!parts) return undefined;
+    const millis = Date.parse(parts[1] + parts[3]);
+    if (!Number.isFinite(millis)) return undefined;
+    // Jellyfin records seven fractional digits. Date.parse alone drops the last four.
+    return (
+        BigInt(millis) * 1_000_000n + BigInt((parts[2] ?? "").padEnd(9, "0"))
+    );
+}
+const date = (i: HomeItem) => instant(i.UserData?.LastPlayedDate);
+const newer = (a: bigint | undefined, b: bigint | undefined) =>
+    a !== undefined && b !== undefined && a > b;
 const norm = (s?: string) => s?.trim().replace(/\s+/g, " ").toLowerCase();
 export function aliasesFor(records: HomeItem[]) {
     const providers = ["tvdb", "imdb", "tmdb"];
@@ -78,7 +98,7 @@ export function aliasesFor(records: HomeItem[]) {
 }
 function supersedes(resume: HomeItem, next: HomeItem, history: HomeItem[]) {
     if (resume.Id === next.Id) return false;
-    if (started(next)) return date(next) > date(resume);
+    if (started(next)) return newer(date(next), date(resume));
     if (!(next.ParentIndexNumber! > 0 && next.IndexNumber! > 1)) return false;
     const matches = history.filter(
         (i) =>
@@ -96,7 +116,7 @@ function supersedes(resume: HomeItem, next: HomeItem, history: HomeItem[]) {
             previous.ParentIndexNumber === resume.ParentIndexNumber &&
             previous.IndexNumber === resume.IndexNumber
         ) &&
-        date(previous) > date(resume)
+        newer(date(previous), date(resume))
     );
 }
 function latest(
@@ -113,11 +133,25 @@ function latest(
             prev === undefined ||
             (preferStarted && started(item) !== started(items[prev])
                 ? started(item)
-                : date(item) > date(items[prev]))
+                : newer(date(item), date(items[prev])))
         )
             winners.set(id, index);
     });
     return items.filter((i, ix) => !key(i) || winners.get(key(i)!) === ix);
+}
+function mergeByActivity(
+    row: HomeItem[],
+    joining: HomeItem[],
+    activity = date,
+) {
+    const combined = [...row];
+    const dates = new Map([...row, ...joining].map((i) => [i.Id, activity(i)]));
+    for (const item of joining) {
+        const at = dates.get(item.Id);
+        const before = combined.findIndex((i) => newer(at, dates.get(i.Id)));
+        combined.splice(before < 0 ? combined.length : before, 0, item);
+    }
+    return combined;
 }
 export function rowVisible(key: string, prefs: HomePrefs) {
     const optional = [
@@ -188,11 +222,15 @@ export function homeRows(
                     (i) => i.Id === n.Id || (!!key(n) && key(i) === key(n)),
                 ),
         );
-        for (const item of candidates.filter(started)) {
-            const before = resume.findIndex((i) => date(i) < date(item));
-            resume.splice(before < 0 ? resume.length : before, 0, item);
-        }
+        const inProgress = mergeByActivity(resume, candidates.filter(started));
         const unstarted = candidates.filter((i) => !started(i));
+        const unstartedIds = new Set(unstarted.map((i) => i.Id));
+        const combined = mergeByActivity(inProgress, unstarted, (i) => {
+            const own = date(i);
+            if (!unstartedIds.has(i.Id)) return own;
+            const show = instant(evidence.showWatched?.[i.Id]);
+            return own === undefined || newer(show, own) ? show : own;
+        });
         const captions = Object.fromEntries(
             unstarted.map((i) => [
                 i.Id,
@@ -202,9 +240,7 @@ export function homeRows(
             ]),
         );
         const seen = new Set<string>();
-        const items = [...resume, ...unstarted].filter(
-            (i) => !seen.has(i.Id) && seen.add(i.Id),
-        );
+        const items = combined.filter((i) => !seen.has(i.Id) && seen.add(i.Id));
         result = [
             { key: "watching", title: "Continue watching", items, captions },
             ...visible.filter((r) => r.key !== "resume" && r.key !== "nextup"),

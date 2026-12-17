@@ -315,6 +315,48 @@ class DesktopCatalogStreamTest {
         }
     }
 
+    @Test fun firstWatchingRowUsesTheShowDateAndReloadReusesIt(): Unit = runBlocking {
+        Server().use { s ->
+            s.item("film", "Film", "Movie", "UserData" to buildJsonObject {
+                put("PlaybackPositionTicks", 1000); put("LastPlayedDate", "2026-12-03T10:00:00Z")
+            })
+            s.item("next", "Next episode", "Episode", "SeriesId" to JsonPrimitive("show"))
+            s.item("previous", "Previous episode", "Episode", "UserData" to buildJsonObject {
+                put("LastPlayedDate", "2026-12-16T21:00:00Z")
+            })
+            s.children["show"] = listOf("previous")
+            s.resume = listOf("film")
+            s.nextUp = listOf("next")
+            val releaseConfig = CountDownLatch(1)
+            s.beforeResponse = { request ->
+                if (request.path == "/Users/viewer") releaseConfig.await(15, TimeUnit.SECONDS)
+            }
+            fun watchingIds(state: DesktopState) = state.homeRows.single { it.key == "watching" }.items.map { it.id }
+            val expected = listOf("next", "film")
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                val signIn = async { c.login(s) }
+                try {
+                    val first = c.await { it.homeRows.any { row -> row.key == "watching" } }
+                    assertTrue(first.catalog.homeSettling)
+                    assertEquals(expected, watchingIds(first))
+                } finally {
+                    releaseConfig.countDown()
+                }
+                signIn.await()
+                assertEquals(expected, watchingIds(c.state.value))
+                val query = s.itemsQueries("show").single().query
+                assertEquals("Episode", query["includeItemTypes"]); assertEquals("true", query["recursive"])
+                assertEquals("DatePlayed", query["sortBy"]); assertEquals("Descending", query["sortOrder"])
+                assertEquals("1", query["limit"]); assertEquals("true", query["enableUserData"])
+
+                c.home()
+                assertEquals(expected, watchingIds(c.await { !it.busy }))
+                assertEquals(2, s.requests.count { it.path == "/Shows/NextUp" })
+                assertEquals(1, s.itemsQueries("show").size)
+            }
+        }
+    }
+
     @Test fun anEmptyWatchingRefreshKeepsTheVisibleRowUntilTheViewerLeavesIt(): Unit = runBlocking {
         Server().use { s ->
             moviesLibrary(s)

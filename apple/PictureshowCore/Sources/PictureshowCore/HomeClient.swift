@@ -2,6 +2,46 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 
+actor HomeShowDateCache {
+    private struct Viewer: Hashable {
+        let server: URL
+        let user: String
+    }
+    private var dates: [Viewer: [String: String]] = [:]
+
+    func dates(for items: [MediaItem], account: Account,
+               read: @escaping @Sendable (String) async throws -> String?) async throws -> [String: String] {
+        let viewer = Viewer(server: account.server.url, user: account.userId)
+        let saved = dates[viewer] ?? [:]
+        var seen = Set<String>()
+        let missing = items.compactMap { item -> (String, String)? in
+            guard !item.isResumable, let series = item.watchingSeries, saved[item.id] == nil,
+                  seen.insert(item.id).inserted else { return nil }
+            return (item.id, series)
+        }.prefix(24)
+        guard !missing.isEmpty else { return saved }
+
+        // URLRequest's timeout measures inactivity. Bound the whole batch even if a response keeps trickling in.
+        try await withThrowingTaskGroup(of: (String, String?)?.self) { group in
+            for (id, series) in missing {
+                group.addTask { (id, try await read(series)) }
+            }
+            group.addTask {
+                try await Task.sleep(for: .milliseconds(1200))
+                return nil
+            }
+            defer { group.cancelAll() }
+            for _ in missing {
+                guard let answer = try await group.next(), let (id, date) = answer else { break }
+                if let date, !date.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    dates[viewer, default: [:]][id] = date
+                }
+            }
+        }
+        return dates[viewer] ?? [:]
+    }
+}
+
 extension JellyfinClient {
     private enum HomeRead: Sendable {
         case resume, next, libraries, latest(MediaItem, UserConfiguration), pin(HomePin)
@@ -18,7 +58,7 @@ extension JellyfinClient {
 
     private enum HomeAnswer: Sendable {
         case layout(HomePreferences)
-        case row(HomeRead, HomeRow, UserConfiguration, ClientError?)
+        case row(HomeRead, HomeRow, UserConfiguration, ClientError?, showWatched: [String: String] = [:])
     }
 
     /// Deliver raw, ordered shelves plus the outstanding keys. The UI can apply its saved placement at every update.
@@ -34,6 +74,7 @@ extension JellyfinClient {
         var seenPins = Set<String>()
         var ordered: [HomeRead] = [.resume, .next, .libraries]
         var answers: [String: HomeRow] = [:]
+        var showWatched: [String: String] = [:]
         func snapshot() -> HomeContent {
             var rows = ordered.map { answers[$0.row.id] ?? $0.row }
             if answers["libraries"] == nil {
@@ -44,7 +85,7 @@ extension JellyfinClient {
             }
             let pending = Set(rows.map(\.id)).subtracting(answers.keys)
             return HomeContent(rows: rows.filter { !$0.items.isEmpty || pending.contains($0.id) || unavailable.contains($0.id) }, warnings: warnings, pending: pending,
-                               unavailable: unavailable, confirmedLibraries: confirmed.contains("libraries"))
+                               evidence: .init(showWatched: showWatched), unavailable: unavailable, confirmedLibraries: confirmed.contains("libraries"))
         }
         return try await withThrowingTaskGroup(of: HomeAnswer.self) { group in
             group.addTask {
@@ -62,7 +103,15 @@ extension JellyfinClient {
                             async let configuration = self.configuration(account: account)
                             return try await .row(read, views, configuration, nil)
                         }
-                        return .row(read, try await self.readHomeRow(read, account: account), .init(), nil)
+                        let row = try await self.readHomeRow(read, account: account)
+                        if case .next = read {
+                            let dates = try await self.homeShowDates.dates(for: row.items, account: account) { series in
+                                try await self.homeEvidenceItems(account: account, query: self.playedEpisodes(series, limit: 1), timeout: 1.2)
+                                    .first?.userData.lastPlayedDate
+                            }
+                            return .row(read, row, .init(), nil, showWatched: dates)
+                        }
+                        return .row(read, row, .init(), nil)
                     }
                     catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
                     catch {
@@ -81,7 +130,8 @@ extension JellyfinClient {
                     let pins = value.pins.filter { seenPins.insert($0.key).inserted }.map(HomeRead.pin)
                     ordered.append(contentsOf: pins)
                     queue.append(contentsOf: pins)
-                case .row(let read, let row, let configuration, let failure):
+                case .row(let read, let row, let configuration, let failure, let dates):
+                    if case .next = read { showWatched = dates }
                     outstanding -= 1
                     answers[row.id] = row
                     if let failure {
@@ -139,8 +189,26 @@ extension JellyfinClient {
         return HomeRow(id: base.id, title: title, items: items, library: base.library, wide: base.wide)
     }
 
+    private func homeEvidenceItems(account: Account, query: [URLQueryItem], timeout: TimeInterval) async throws -> [MediaItem] {
+        do {
+            let data = try await request(server: account.server, path: "Items", query: query + [
+                URLQueryItem(name: "userId", value: account.userId), URLQueryItem(name: "enableUserData", value: "true")
+            ], token: account.accessToken, identity: account.deviceID, timeout: timeout)
+            return try JSONDecoder().decode(ItemPage.self, from: data).items
+        } catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
+        catch { try Task.checkCancellation(); return [] }
+    }
+
+    private func playedEpisodes(_ series: String, limit: Int) -> [URLQueryItem] {
+        [URLQueryItem(name: "parentId", value: series), URLQueryItem(name: "recursive", value: "true"),
+         URLQueryItem(name: "includeItemTypes", value: "Episode"), URLQueryItem(name: "sortBy", value: "DatePlayed"),
+         URLQueryItem(name: "sortOrder", value: "Descending"), URLQueryItem(name: "limit", value: String(limit)),
+         URLQueryItem(name: "fields", value: ""), URLQueryItem(name: "enableImages", value: "false"),
+         URLQueryItem(name: "enableTotalRecordCount", value: "false")]
+    }
+
     /// Read optional facts only for actual collisions, after publishing the settled shelves.
-    public func watchingEvidence(rows: [HomeRow], account: Account) async throws -> HomeWatchingEvidence {
+    public func watchingEvidence(rows: [HomeRow], account: Account, showWatched: [String: String] = [:]) async throws -> HomeWatchingEvidence {
         let resume = rows.first { $0.id == "resume" }?.items ?? []
         let next = rows.first { $0.id == "nextup" }?.items ?? []
         let names = Dictionary(grouping: (resume + next).filter { $0.watchingSeries != nil }) {
@@ -151,28 +219,18 @@ extension JellyfinClient {
             let ids = Set(items.compactMap(\.watchingSeries))
             if ids.count > 1 { copies.formUnion(ids) }
         }
-        func evidence(_ query: [URLQueryItem]) async throws -> [MediaItem] {
-            do {
-                let data = try await request(server: account.server, path: "Items", query: query + [
-                    URLQueryItem(name: "userId", value: account.userId), URLQueryItem(name: "enableUserData", value: "true")
-                ], token: account.accessToken, identity: account.deviceID, timeout: 0.85)
-                return try JSONDecoder().decode(ItemPage.self, from: data).items
-            } catch ClientError.invalidCredentials { throw ClientError.invalidCredentials }
-            catch { try Task.checkCancellation(); return [] }
-        }
         let ids = copies.sorted().prefix(24)
-        let series = ids.isEmpty ? [] : try await evidence([URLQueryItem(name: "ids", value: ids.joined(separator: ",")),
-                                                             URLQueryItem(name: "fields", value: "ProviderIds")])
-        var result = HomeWatchingEvidence(series: series)
+        let series = ids.isEmpty ? [] : try await homeEvidenceItems(account: account, query: [
+            URLQueryItem(name: "ids", value: ids.joined(separator: ",")), URLQueryItem(name: "fields", value: "ProviderIds")
+        ], timeout: 0.85)
+        var result = HomeWatchingEvidence(series: series, showWatched: showWatched)
         let aliases = result.aliases()
         let active = Set(resume.filter { $0.userData.lastPlayedDate != nil }.compactMap(\.watchingSeries).map { aliases[$0] ?? $0 })
         var historyIDs = Set<String>()
         for item in next where !item.isResumable && (item.parentIndexNumber ?? 0) > 0 && (item.indexNumber ?? 0) > 1 {
             guard let id = item.watchingSeries, active.contains(aliases[id] ?? id),
                   !resume.contains(where: { $0.id == item.id }), historyIDs.insert(id).inserted else { continue }
-            result.history += try await evidence([URLQueryItem(name: "parentId", value: id), URLQueryItem(name: "recursive", value: "true"),
-                                                  URLQueryItem(name: "includeItemTypes", value: "Episode"), URLQueryItem(name: "sortBy", value: "DatePlayed"),
-                                                  URLQueryItem(name: "sortOrder", value: "Descending"), URLQueryItem(name: "limit", value: "12")])
+            result.history += try await homeEvidenceItems(account: account, query: playedEpisodes(id, limit: 12), timeout: 0.85)
             if historyIDs.count == 4 { break }
         }
         return result
