@@ -156,7 +156,13 @@ internal const val PICTURE_ZOOM_MILLIS = 450
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun PictureSurface(player: Player?, zoom: PictureZoomState?, modifier: Modifier = Modifier, zoomable: Boolean = true) {
+internal fun PictureSurface(
+    player: Player?,
+    zoom: PictureZoomState?,
+    modifier: Modifier = Modifier,
+    zoomable: Boolean = true,
+    frameSource: PictureFrameSource? = null
+) {
     val presentation = rememberPresentationState(player)
     val videoSize = presentation.videoSizeDp
     var surface by remember { mutableStateOf<SurfaceView?>(null) }
@@ -195,7 +201,7 @@ internal fun PictureSurface(player: Player?, zoom: PictureZoomState?, modifier: 
     }
     val aspect = videoSize?.let { it.width / it.height }
     if (active != null && view != null && player != null && aspect != null && aspect.isFinite() && Build.VERSION.SDK_INT >= 24) {
-        PictureBandSampler(player, view, active, aspect, presentation.coverSurface)
+        PictureBandSampler(player, view, active, aspect, presentation.coverSurface, frameSource)
     }
 }
 
@@ -244,10 +250,20 @@ private class VideoSurfaceView(context: Context) : SurfaceView(context) {
     }
 }
 
-/** Copies the playing picture a few times a second while the video plays, and feeds the copies to the band watch. */
+/**
+ * Takes the playing picture a few times a second while the video plays, from the screen or the file
+ * ([pictureFrameRoute]), and feeds it to the band watch.
+ */
 @RequiresApi(24)
 @Composable
-private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZoomState, aspect: Float, covered: Boolean) {
+private fun PictureBandSampler(
+    player: Player,
+    view: SurfaceView,
+    zoom: PictureZoomState,
+    aspect: Float,
+    covered: Boolean,
+    frameSource: PictureFrameSource?
+) {
     val currentCovered by rememberUpdatedState(covered)
     val context = LocalContext.current
     val memory = remember(context) { SampleMemory(context) }
@@ -255,38 +271,65 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
         context.registerComponentCallbacks(memory)
         onDispose { context.unregisterComponentCallbacks(memory) }
     }
-    LaunchedEffect(player, view, zoom, aspect) {
+    LaunchedEffect(player, view, zoom, aspect, frameSource) {
         zoom.restart(aspect)
         val watch = zoom.watch ?: return@LaunchedEffect
         if (!watch.applies) return@LaunchedEffect
+        val route = pictureFrameRoute(memory.lowEnd, Build.VERSION.SDK_INT, frameSource != null)
+        if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "frames from $route")
+        if (route == PictureFrameRoute.None) return@LaunchedEffect
+        val reader = frameSource?.takeIf { route == PictureFrameRoute.File }?.let(::PictureFrameReader)
+        val width = PictureBandRules.SAMPLE_WIDTH
+        val height = PictureBandRules.sampleHeight(aspect)
         // Never recycled: a copy cancelled with this effect may still be writing into it. It is a few kilobytes.
-        val bitmap = createBitmap(PictureBandRules.SAMPLE_WIDTH, PictureBandRules.sampleHeight(aspect))
-        val pixels = IntArray(bitmap.width * bitmap.height)
+        val screen = if (reader == null) createBitmap(width, height) else null
+        var previous: IntArray? = null
         var failures = 0
         var last: PictureBand? = null
-        // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
-        while (isActive && zoom.watching) {
-            val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
-            delay(pictureSamplePause(quick, memory.lowEnd))
-            if (!zoom.watching) break
-            if (!player.isPlaying || currentCovered || !view.holder.surface.isValid) continue
-            if (!memory.mayCopy()) continue
-            if (!copyPicture(view, bitmap)) {
-                // A surface this device can't copy (a protected stream, say) never zooms.
-                if (++failures >= 5) {
-                    if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "copies failing; no zoom for this viewing")
-                    break
+        try {
+            // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
+            while (isActive && zoom.watching) {
+                val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
+                delay(pictureSamplePause(quick, memory.lowEnd))
+                if (!zoom.watching) break
+                if (!player.isPlaying || currentCovered) continue
+                if (screen != null && !view.holder.surface.isValid) continue
+                if (!memory.mayCopy()) continue
+                val frame = when {
+                    reader != null && Build.VERSION.SDK_INT >= 27 ->
+                        reader.frame(player.currentPosition, width, height)
+                            ?.takeIf { frameMatchesPicture(it.width, it.height, aspect) }
+                    screen != null && copyPicture(view, screen) -> screen
+                    else -> null
                 }
-                continue
+                if (frame == null) {
+                    // A surface this device can't copy (a protected stream, say), or a file it can't decode, never zooms.
+                    if (++failures >= 5) {
+                        if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "frames failing ($route); no zoom for this viewing")
+                        break
+                    }
+                    continue
+                }
+                failures = 0
+                val frameWidth = frame.width
+                val frameHeight = frame.height
+                val pixels = IntArray(frameWidth * frameHeight)
+                frame.getPixels(pixels, 0, frameWidth, 0, 0, frameWidth, frameHeight)
+                if (frame !== screen) frame.recycle()
+                val luma = withContext(Dispatchers.Default) { lumaFrame(frameWidth, frameHeight, pixels) }
+                // The file gives the nearest key frame, often the same one again: a repeat is not a second look, and two
+                // looks at one dark frame must not agree on a band in a video that has none.
+                if (previous?.contentEquals(luma.luma) == true) continue
+                previous = luma.luma
+                val decision = withContext(Dispatchers.Default) { watch.offer(luma) }
+                if (decision != last && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
+                    Log.d(ZOOM_TAG, "band=$decision samples=${watch.samples} positionMs=${player.currentPosition} from=$route")
+                }
+                last = decision
+                zoom.decide(decision)
             }
-            failures = 0
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            val decision = withContext(Dispatchers.Default) { watch.offer(lumaFrame(bitmap.width, bitmap.height, pixels)) }
-            if (decision != last && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
-                Log.d(ZOOM_TAG, "band=$decision samples=${watch.samples} positionMs=${player.currentPosition}")
-            }
-            last = decision
-            zoom.decide(decision)
+        } finally {
+            reader?.close()
         }
     }
 }

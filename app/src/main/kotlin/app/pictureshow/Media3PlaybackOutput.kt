@@ -97,6 +97,11 @@ internal class Media3PlaybackOutput(
     }
     private val mutablePlayer = MutableStateFlow<Player?>(null)
     val player = mutablePlayer.asStateFlow()
+
+    private val mutableFrameSource = MutableStateFlow<PictureFrameSource?>(null)
+
+    /** The file playing, for the zoom watch to read frames from on a device that must not copy the screen (PLAY-63). */
+    val frameSource = mutableFrameSource.asStateFlow()
     var subtitleDiagnostics: SubtitleCueDiagnostics? = null
         private set
     var onReady: (PlayDecision, PlaybackPosition, Long) -> Unit = { _, _, _ -> }
@@ -666,6 +671,12 @@ internal class Media3PlaybackOutput(
                 }
             }
         }.also(exposed::addListener)
+        // Only a whole file the server sends as it is can be read at any offset; a conversion or a live stream can't.
+        mutableFrameSource.value = if (progressive && !serverSeek && decision.method == PlayMethod.DirectPlay && !decision.isLive) {
+            PictureFrameSource(requireNotNull(media.localConfiguration).uri, sourceData)
+        } else {
+            null
+        }
         mutablePlayer.value = exposed
         if (decision.method == PlayMethod.Transcode &&
             !serverSeek &&
@@ -837,6 +848,7 @@ internal class Media3PlaybackOutput(
                 onFailure(false, decision)
             }
         }.also(exposed::addListener)
+        mutableFrameSource.value = null
         mutablePlayer.value = exposed
         exposed.playWhenReady =
             app.pictureshow.core.playback.PlaybackVisibility.playWhenReady(
@@ -967,6 +979,7 @@ internal class Media3PlaybackOutput(
         physicalEnd = null
         deferredMkvCues?.cancel()
         deferredMkvCues = null
+        mutableFrameSource.value = null
         mpv?.let { engine ->
             val exposed = mutablePlayer.value
             saved = position()

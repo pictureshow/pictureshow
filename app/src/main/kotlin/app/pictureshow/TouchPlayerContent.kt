@@ -441,12 +441,14 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         }
     ) {
         val presentationPlayer = remember(host.player) { host.player?.let(::ListenerCleanupPlayer) }
+        val frameSource by host.output.frameSource.collectAsState()
         if (videoContent == null) {
             PictureSurface(
                 presentationPlayer,
                 pictureZoom,
                 Modifier.fillMaxSize(),
-                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
+                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex),
+                frameSource = frameSource
             )
         } else {
             videoContent()

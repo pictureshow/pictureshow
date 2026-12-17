@@ -789,11 +789,13 @@ internal fun PlayerItemScreen(
         ) {
             // The presentation coroutine may be cancelled off-thread by a host/test lifecycle.
             val presentationPlayer = remember(player) { player?.let(::ListenerCleanupPlayer) }
+            val frameSource by host.output.frameSource.collectAsState()
             PictureSurface(
                 presentationPlayer,
                 pictureZoom,
                 Modifier.fillMaxSize().clearAndSetSemantics {},
-                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex)
+                zoomable = !host.output.usesMpv && !subtitlesBurnedIn(host.state.decision, host.state.subtitleIndex),
+                frameSource = frameSource
             )
             val controlsVisible =
                 controls && !sheetOpen && error == null && !switching
