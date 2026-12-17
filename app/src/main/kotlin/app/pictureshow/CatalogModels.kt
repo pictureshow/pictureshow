@@ -43,7 +43,13 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         val userRevisions: Map<String, Long> = emptyMap(),
         val completionIntents: Set<String> = emptySet(),
         /** Display only: where this device's player stopped an item whose report is still on its way. */
-        val reported: Map<String, app.pictureshow.core.ReportedStop> = emptyMap()
+        val reported: Map<String, app.pictureshow.core.ReportedStop> = emptyMap(),
+        /**
+         * Items whose last stop the server never confirmed: its report failed, or the viewing was a download's and its
+         * progress waits in the local outbox. Their [reported] stop is this device's best knowledge until the server
+         * says something newer (a socket change, a watch-state choice here, or another viewing).
+         */
+        val unconfirmed: Set<String> = emptySet()
     )
     private val mutableChanges = MutableStateFlow(Changes())
     val changes = mutableChanges.asStateFlow()
@@ -88,7 +94,8 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         mutableChanges.update {
             it.copy(
                 pendingPlayback = pendingReports.values.flatten().toSet(),
-                reported = if (stop != null) it.reported + (itemId to stop) else it.reported
+                reported = if (stop != null) it.reported + (itemId to stop) else it.reported - itemId,
+                unconfirmed = it.unconfirmed - itemId
             )
         }
     }
@@ -96,7 +103,11 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
     /** What a page shows for [item] while its report is on its way; the server's own answer once it has landed. */
     internal fun displayed(item: MediaItem, changes: Changes = this.changes.value): MediaItem {
         val stop = changes.reported[item.id] ?: return item
-        val shown = app.pictureshow.core.detailDisplayedUserData(item.userData, stop, item.id in changes.pendingPlayback)
+        val shown = app.pictureshow.core.detailDisplayedUserData(
+            item.userData,
+            stop,
+            item.id in changes.pendingPlayback || item.id in changes.unconfirmed
+        )
         return if (shown == item.userData) item else item.copy(userData = shown)
     }
 
@@ -144,16 +155,40 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         settleCompletionIntent(itemId, freshRead = true)
     }
 
+    /**
+     * A page's read after a viewing failed (offline, a server error). Its report has finished either way, so nothing
+     * more will settle the gate: the page shows what it knows (the reported stop where the report never landed) and
+     * its held actions go ahead; the next read that succeeds brings the server's answer.
+     */
+    internal fun playbackReadFailed(itemId: String) {
+        if (itemId !in changes.value.pendingPlayback) {
+            unresolvedPlayback = unresolvedPlayback - itemId
+        }
+    }
+
     internal fun playbackCompleted(item: MediaItem) {
         completedUsers = completedUsers + (item.id to item.userData)
     }
 
-    fun refresh(finishedPlaybackId: String? = null, report: Any? = finishedPlaybackId) {
+    /**
+     * [acknowledged] false: the stop report failed, or only reached the local outbox of a downloaded item. The reported
+     * stop stays this device's best knowledge for that item ([Changes.unconfirmed]), and the pages that waited on the
+     * report stop waiting, since no acknowledgement is coming.
+     */
+    fun refresh(finishedPlaybackId: String? = null, report: Any? = finishedPlaybackId, acknowledged: Boolean = true) {
+        var affected = emptySet<String>()
         if (finishedPlaybackId != null && report != null) {
+            affected = pendingReports[finishedPlaybackId to report].orEmpty()
             pendingReports = pendingReports - (finishedPlaybackId to report)
             reportChoiceRevisions.remove(finishedPlaybackId to report)
         }
         val pending = pendingReports.values.flatten().toSet()
+        val unconfirmedNow = if (!acknowledged && finishedPlaybackId != null && finishedPlaybackId in changes.value.reported) {
+            unresolvedPlayback = unresolvedPlayback - (affected - pending)
+            setOf(finishedPlaybackId)
+        } else {
+            emptySet()
+        }
         onRefresh()
         // Publish the acknowledged completion with the refresh atomically, so retained or newly
         // opened details cannot show pre-completion state while their fresh server read is pending.
@@ -170,7 +205,8 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
                 userRevisions = confirmed.keys.associateWith { _ -> it.revision + 1 },
                 pendingPlayback = pending,
                 completionIntents = it.completionIntents - settled,
-                reported = it.reported.filterKeys { id -> id in pending }
+                unconfirmed = it.unconfirmed - confirmed.keys + unconfirmedNow,
+                reported = it.reported.filterKeys { id -> id in pending || id in (it.unconfirmed - confirmed.keys + unconfirmedNow) }
             )
         }
     }
@@ -181,7 +217,9 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
             it.copy(
                 revision = it.revision + 1,
                 users = it.users + (item.id to item.userData),
-                userRevisions = it.userRevisions + (item.id to it.revision + 1)
+                userRevisions = it.userRevisions + (item.id to it.revision + 1),
+                unconfirmed = it.unconfirmed - item.id,
+                reported = if (item.id in it.unconfirmed) it.reported - item.id else it.reported
             )
         }
     }
@@ -202,10 +240,15 @@ class CatalogSession(val service: CatalogService, private val accounts: AccountS
         if (accepted.isEmpty()) return
         onRefresh()
         mutableChanges.update {
+            // The server saying something newer about an unconfirmed stop (its outbox synced, or another device) ends it.
+            val acceptedIds = accepted.keys.mapTo(mutableSetOf()) { id -> app.pictureshow.core.normalizedItemId(id) }
+            val superseded = it.unconfirmed.filter { id -> app.pictureshow.core.normalizedItemId(id) in acceptedIds }.toSet()
             it.copy(
                 revision = it.revision + 1,
                 users = it.users + accepted,
-                userRevisions = it.userRevisions + accepted.keys.associateWith { _ -> it.revision + 1 }
+                userRevisions = it.userRevisions + accepted.keys.associateWith { _ -> it.revision + 1 },
+                unconfirmed = it.unconfirmed - superseded,
+                reported = it.reported - superseded
             )
         }
     }
@@ -1252,6 +1295,7 @@ class CatalogDetailViewModel(
             when (result) {
                 is ClientResult.Failure -> {
                     parentReadPending = false
+                    playbackReadFailed()
                     readFailure(result.error.message, result.error.kind == app.pictureshow.core.ErrorKind.NETWORK)
                 }
                 is ClientResult.Success -> {
@@ -1357,6 +1401,17 @@ class CatalogDetailViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /** A read that fails after a viewing still ends the wait; see [CatalogSession.playbackReadFailed]. */
+    private fun playbackReadFailed() {
+        session.playbackReadFailed(original.id)
+        mutableState.update {
+            it.copy(
+                item = it.item?.let(session::displayed),
+                playbackPending = original.id in session.changes.value.pendingPlayback
+            )
         }
     }
 

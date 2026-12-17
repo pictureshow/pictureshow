@@ -97,6 +97,18 @@ class PlaybackExtrasTest {
     }
 
     @Test
+    fun nextCardStripsIdsInsideASummaryAndKeepsRealWords() {
+        assertEquals("Real summary", nextCardOverview("vid:abc12345 Real summary"))
+        assertEquals("Finn meets Jake.", nextCardOverview("Finn meets Jake. 7f3a9c2e1b8d4f60a1e2"))
+        assertEquals("A summary", nextCardOverview("vid:v0f044gc0000cuf107fog65gu7mvlelg | A summary"))
+        assertEquals("Watch it", nextCardOverview("Watch it (3f2a9c1e-7b8d-4f60-a1e2-9c0d5e6f7a8b)"))
+        assertNull(nextCardOverview("vid:abc12345 · 7f3a9c2e1b8d4f60a1e2"))
+        val real = "COVID-19 in 4K: S01E02 of 2046 with R2-D2, then Blade Runner 2049 and state-of-the-art-2024 effects."
+        assertEquals(real, nextCardOverview(real))
+        assertEquals("2046 Note: the end", nextCardOverview("2046 Note: the end"))
+    }
+
+    @Test
     fun creditsStartComesOnlyFromAnOutroInsideTheItem() {
         assertEquals(90_000, creditsStartMs(100_000, listOf(intro, outro)))
         assertEquals(90_000, creditsStartMs(100_000, listOf(outro.copy(endTicks = 1_050_000_000))))

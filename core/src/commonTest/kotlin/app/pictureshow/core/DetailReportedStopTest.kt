@@ -56,6 +56,9 @@ class DetailReportedStopTest {
         // A 60 s episode stopped at 0:14 counts as watched: it is shorter than five minutes.
         assertEquals(ReportedStop(0, true), reportedStop(140_000_000L, 600_000_000L, naturalEnd = false))
         assertEquals(ReportedStop(0, true), reportedStop(5 * minute, film, naturalEnd = true))
-        assertEquals(ReportedStop(7 * minute, false), reportedStop(7 * minute, null, naturalEnd = false))
+        // No runtime: the server assumes a video was played through, even for a stop at 0.
+        assertEquals(ReportedStop(0, true), reportedStop(7 * minute, null, naturalEnd = false))
+        assertEquals(ReportedStop(0, true), reportedStop(0, null, naturalEnd = false))
+        assertEquals(ReportedStop(7 * minute, false), reportedStop(7 * minute, null, naturalEnd = false, video = false))
     }
 }

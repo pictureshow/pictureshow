@@ -181,9 +181,14 @@ physical playback-end guards are specified in the feature manifest.
 
 ## `next-overview`
 
-Input: `overview`, a string or null. Expected is the trimmed string, or null when it is blank or reads as an id rather
-than a summary: one unbroken token (no whitespace) of at least 8 characters containing a digit, such as an importer's
-`vid:…` id, a hash or a URL. The next-episode card shows no summary line for null.
+Input: `overview`, a string or null. Split it on whitespace and drop every id-like word, judged after trimming the
+characters `()[]{}"'<>,.;!?` from its ends: a colon-prefixed key with a digit after the colon (regex
+`^[A-Za-z][A-Za-z0-9+.-]*:\S*\d\S*$`: an importer's `vid:…` id, a URL with digits), or a token of 16 or more
+characters from `[A-Za-z0-9_-]` that has both letters and digits, with digits at least a quarter of its letters and
+digits together (a hash, a UUID). Join what is left with single spaces and trim whitespace and the marks `-–—|·•:;,`
+from both ends. Expected is that string, or null when it has no letter left (blank, or only ids). Real words with
+digits stay: "COVID-19", "4K", "S01E02", "2046", "R2-D2", "Blade Runner 2049". The next-episode card shows no summary
+line for null.
 
 ## `season-watched-shown`
 
@@ -195,10 +200,13 @@ answer wins once the report lands. A `Series` page lists one season, so it is ne
 
 ## `stop-rule`
 
-Input: integer `positionTicks` (where the player stopped), optional integer `runtimeTicks` and boolean `naturalEnd`.
+Input: integer `positionTicks` (where the player stopped), optional integer `runtimeTicks`, boolean `naturalEnd` and
+optional boolean `video` (default true; false for a type the server records by another rule, such as audio).
 Expected: `positionTicks` and `ended`, the stop as a Jellyfin server with default settings records it for video
 (`UserDataManager.UpdatePlayState`: MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300). A natural end is
-ended at 0; with no runtime or a zero position, the position as reported; under 5 % of the runtime, position 0; past
+ended at 0; with `video` false, the position as reported, not ended; with no runtime (absent or 0), ended at 0 whatever
+the position (Jellyfin 12.0 assumes a video with no runtime was played through); a zero position, position 0; under
+5 % of the runtime, position 0; past
 90 %, or within one second of the end, ended at 0; an item shorter than 300 s stopped anywhere else, ended at 0;
 otherwise the position as reported. Display only: it predicts the server's answer so a returning page doesn't flip;
 the server's actual answer wins (`reported-stop`).

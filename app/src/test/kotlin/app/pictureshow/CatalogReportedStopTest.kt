@@ -6,7 +6,9 @@ package app.pictureshow
 import androidx.lifecycle.ViewModelStore
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
+import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.ReportedStop
@@ -17,6 +19,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -97,5 +100,42 @@ class CatalogReportedStopTest {
         runCurrent()
         assertEquals(answered.userData, vm.state.value.item!!.userData)
         assertTrue(film.id !in session.changes.value.reported, "The hint ends with its report")
+    }
+
+    @Test fun aReportThatNeverLandsKeepsTheStopAndEndsTheWait() = runTest(dispatcher) {
+        service.detail = ClientResult.Success(film)
+        val vm = CatalogDetailViewModel(account, film, session).also { store.put("detail", it) }
+        runCurrent()
+        session.playbackPending(film.id, "report", stop = ReportedStop(15 * minute, ended = false))
+        runCurrent()
+        // The stop report failed (or only reached a download's local outbox): the server still has 12:00.
+        session.refresh(film.id, "report", acknowledged = false)
+        runCurrent()
+        assertFalse(vm.state.value.playbackPending, "No acknowledgement is coming; held actions must not wait for one")
+        assertFalse(session.playbackUnresolved(film.id))
+        assertEquals(15 * minute, vm.state.value.item!!.userData.playbackPositionTicks, "The server's older read must not win")
+        // The server saying something newer about the item ends the local hint.
+        session.userDataChanged(mapOf(film.id to ItemUserData(playbackPositionTicks = 3 * minute)))
+        runCurrent()
+        assertEquals(3 * minute, vm.state.value.item!!.userData.playbackPositionTicks)
+    }
+
+    @Test fun aFailedReadAfterTheReportEndsTheWaitAndRecoversOnTheNextRead() = runTest(dispatcher) {
+        service.detail = ClientResult.Success(film)
+        val vm = CatalogDetailViewModel(account, film, session).also { store.put("detail", it) }
+        runCurrent()
+        session.playbackPending(film.id, "report", stop = ReportedStop(15 * minute, ended = false))
+        runCurrent()
+        service.detail = ClientResult.Failure(ClientError(ErrorKind.NETWORK, "Connection failed"))
+        session.refresh(film.id, "report")
+        runCurrent()
+        assertFalse(vm.state.value.playbackPending, "A failed read must still end the wait")
+        assertFalse(session.playbackUnresolved(film.id))
+        val answered = film.copy(userData = ItemUserData(playbackPositionTicks = 15 * minute, isFavorite = true))
+        service.detail = ClientResult.Success(answered)
+        vm.reload()
+        runCurrent()
+        assertEquals(answered.userData, vm.state.value.item!!.userData)
+        assertFalse(vm.state.value.readFailed)
     }
 }
