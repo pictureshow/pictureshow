@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import app.pictureshow.core.playback.PictureBandWatch
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -64,20 +65,28 @@ class PictureFramesTest {
     }
 
     @Test
-    fun aShortJumpAheadReadsThroughTheOpenRequestAndALongOneAsksAgain() {
+    fun theSampleTablesAndTheFrameAreEachFetchedOnceHoweverOftenTheReadsJumpBetweenThem() {
         var opens = 0
         val reader = SourceReader(counted { opens++ }, uri)
-        val buffer = ByteArray(16)
-        reader.read(0, buffer, 0, 16)
-        reader.read(16, buffer, 0, 16)
-        reader.read(100_000, buffer, 0, 16)
-        assertEquals(1, opens)
-        assertContentEquals(file.copyOfRange(100_000, 100_016), buffer)
-        reader.read(100_016 + SourceReader.SKIP_THROUGH + 1, buffer, 0, 16)
-        assertEquals(2, opens)
-        reader.read(10, buffer, 0, 16)
-        assertEquals(3, opens)
-        assertContentEquals(file.copyOfRange(10, 26), buffer)
+        assertEquals(file.size.toLong(), reader.size())
+        val buffer = ByteArray(2_048)
+        // The media service's pattern: a peek into the sample tables near the start, then the frame further on, again and again.
+        repeat(20) { step ->
+            reader.read(40_000L + step * 64, buffer, 0, 16)
+            reader.read(600_000L + step * 2_048, buffer, 0, buffer.size)
+            assertContentEquals(file.copyOfRange(600_000 + step * 2_048, 600_000 + step * 2_048 + 2_048), buffer)
+        }
+        val blocks = setOf(0L, 600_000L / SourceReader.BLOCK, (600_000L + 20 * 2_048) / SourceReader.BLOCK)
+        assertEquals(blocks.size, opens)
+        reader.close()
+    }
+
+    @Test
+    fun aReadAcrossBlocksIsWhole() {
+        val reader = SourceReader(counted(), uri)
+        val buffer = ByteArray(200_000)
+        assertEquals(buffer.size, reader.read(SourceReader.BLOCK - 10L, buffer, 0, buffer.size))
+        assertContentEquals(file.copyOfRange(SourceReader.BLOCK - 10, SourceReader.BLOCK - 10 + 200_000), buffer)
         reader.close()
     }
 
@@ -108,12 +117,37 @@ class PictureFramesTest {
         reader.close()
     }
 
+    @Test
+    fun beforeDecidingTheWatchLooksAFewSecondsAheadAndKeepsComingBackToThePictureOnScreen() {
+        val looks = (0 until 9).map { pictureFileSampleMs(10_000, 81_015, quick = true, attempt = it) }
+        assertEquals(listOf(10_000L, 12_000L, 14_000L, 16_000L, 10_000L, 12_000L, 14_000L, 16_000L, 10_000L), looks)
+        assertEquals(30_000, pictureFileSampleMs(30_000, 81_015, quick = false, attempt = 7), "once decided: the picture as it plays")
+        assertEquals(80_015, pictureFileSampleMs(79_500, 81_015, quick = true, attempt = 3), "never past the last second")
+        assertEquals(6_000, pictureFileSampleMs(0, -9_223_372_036_854_775_807L, quick = true, attempt = 3), "length unknown")
+    }
+
+    @Test
+    fun aRepeatedKeyFrameTriesTheNextPlaceStraightAwayButNotForever() {
+        assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = 0))
+        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = 1))
+        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS - 1))
+        assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS))
+        assertEquals(LOW_END_SETTLED_MS, pictureFilePause(quick = false, lowEnd = true, repeats = 2), "once decided, never in a hurry")
+    }
+
     private fun counted(known: Boolean = true, onOpen: () -> Unit = {}) = DataSource.Factory {
         val bytes = ByteArrayDataSource(file)
         object : DataSource by bytes {
             override fun open(dataSpec: DataSpec): Long {
                 onOpen()
-                val remaining = bytes.open(dataSpec)
+                // Like an HTTP server, a range running past the end is cut at the end.
+                val available = file.size - dataSpec.position
+                val clamped = if (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length > available) {
+                    dataSpec.subrange(0, available)
+                } else {
+                    dataSpec
+                }
+                val remaining = bytes.open(clamped)
                 return if (known) remaining else C.LENGTH_UNSET.toLong()
             }
         }

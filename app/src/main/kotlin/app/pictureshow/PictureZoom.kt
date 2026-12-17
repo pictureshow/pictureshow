@@ -284,22 +284,30 @@ private fun PictureBandSampler(
         // Never recycled: a copy cancelled with this effect may still be writing into it. It is a few kilobytes.
         val screen = if (reader == null) createBitmap(width, height) else null
         var previous: IntArray? = null
+        var lookAhead = 0
+        var repeats = 0
         var failures = 0
         var last: PictureBand? = null
         try {
             // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
             while (isActive && zoom.watching) {
-                val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
-                delay(pictureSamplePause(quick, memory.lowEnd))
+                val quick = watch.band == null &&
+                    watch.samples < PictureBandWatch.QUICK_SAMPLES &&
+                    (reader == null || lookAhead < FILE_QUICK_TRIES)
+                val pause = pictureFilePause(quick, memory.lowEnd, repeats)
+                if (repeats >= FILE_LOOK_STEPS) repeats = 0
+                delay(pause)
                 if (!zoom.watching) break
                 if (!player.isPlaying || currentCovered) continue
                 if (screen != null && !view.holder.surface.isValid) continue
                 if (!memory.mayCopy()) continue
                 val frame = when {
-                    reader != null && Build.VERSION.SDK_INT >= 27 ->
-                        reader.frame(player.currentPosition, width, height)?.let { decoded ->
+                    reader != null && Build.VERSION.SDK_INT >= 27 -> {
+                        val at = pictureFileSampleMs(player.currentPosition, player.duration, quick, lookAhead++)
+                        reader.frame(at, width, height)?.let { decoded ->
                             if (frameMatchesPicture(decoded.width, decoded.height, aspect)) decoded else null.also { decoded.recycle() }
                         }
+                    }
                     screen != null && copyPicture(view, screen) -> screen
                     else -> null
                 }
@@ -320,7 +328,11 @@ private fun PictureBandSampler(
                 val luma = withContext(Dispatchers.Default) { lumaFrame(frameWidth, frameHeight, pixels) }
                 // The file gives the nearest key frame, often the same one again: a repeat is not a second look, and two
                 // looks at one dark frame must not agree on a band in a video that has none.
-                if (previous?.contentEquals(luma.luma) == true) continue
+                if (previous?.contentEquals(luma.luma) == true) {
+                    repeats++
+                    continue
+                }
+                repeats = 0
                 previous = luma.luma
                 val decision = withContext(Dispatchers.Default) { watch.offer(luma) }
                 if (decision != last && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {

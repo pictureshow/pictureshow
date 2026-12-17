@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
@@ -59,24 +61,62 @@ internal fun frameMatchesPicture(width: Int, height: Int, pictureAspect: Float):
     width > 0 && height > 0 && pictureAspect > 0f && abs(width.toFloat() / height - pictureAspect) <= pictureAspect * 0.04f
 
 /**
+ * Where to take the next file frame. Until the watch decides, it looks ahead of the picture, cycling through the
+ * position on screen and [FILE_LOOK_AHEAD_MS] steps after it ([attempt] counts from 0), so it needn't wait for playback
+ * to reach each next key frame. The frame on screen comes back every [FILE_LOOK_STEPS] tries and the band must hold in
+ * it too, so a part without bars keeps the whole frame; at worst a zoom comes a few seconds before the bars do. Once
+ * decided, it watches the picture as it plays. Never past the last second.
+ */
+internal fun pictureFileSampleMs(positionMs: Long, durationMs: Long, quick: Boolean, attempt: Int): Long {
+    val wanted = if (quick) positionMs + (attempt % FILE_LOOK_STEPS) * FILE_LOOK_AHEAD_MS else positionMs
+    return if (durationMs > 1_000) wanted.coerceAtMost(durationMs - 1_000).coerceAtLeast(0) else wanted.coerceAtLeast(0)
+}
+
+internal const val FILE_LOOK_STEPS = 4
+
+/** Looks ahead for this many tries at most; a long upright video then settles rather than keep the decoder busy. */
+internal const val FILE_QUICK_TRIES = 48
+
+/**
+ * The wait before the next file frame. A look that found a key frame already seen tries the next position straight
+ * away (each costs a decode of a cached frame, well under 200 ms), but no more than [FILE_LOOK_STEPS] - 1 times in a
+ * row; otherwise the usual pause ([pictureSamplePause]).
+ */
+internal fun pictureFilePause(quick: Boolean, lowEnd: Boolean, repeats: Int): Long =
+    if (quick && repeats in 1 until FILE_LOOK_STEPS) 0 else pictureSamplePause(quick, lowEnd)
+internal const val FILE_LOOK_AHEAD_MS = 2_000L
+
+/**
  * Key frames of the playing file, decoded by MediaMetadataRetriever (in the media service, not this app). One retriever
  * per viewing; its calls block, so they run one at a time off the main thread, and [close] waits for the last.
  */
 internal class PictureFrameReader(private val source: PictureFrameSource) {
     private val lock = Mutex()
     private var retriever: MediaMetadataRetriever? = null
+    private var reader: SourceReader? = null
     private var unreadable = false
 
     /** The key frame nearest [positionMs], scaled to fit [width] x [height], or null when this file gives none. */
     @RequiresApi(27)
     suspend fun frame(positionMs: Long, width: Int, height: Int): Bitmap? = withContext(Dispatchers.IO) {
         lock.withLock {
+            val started = SystemClock.elapsedRealtime()
             val current = retriever ?: open() ?: return@withLock null
-            try {
+            val opened = SystemClock.elapsedRealtime()
+            val frame = try {
                 current.getScaledFrameAtTime(positionMs * 1_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height)
             } catch (_: RuntimeException) {
                 null
             }
+            if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
+                val done = SystemClock.elapsedRealtime()
+                Log.d(
+                    ZOOM_TAG,
+                    "file frame at ${positionMs}ms: ${frame?.width}x${frame?.height} open=${opened - started}ms " +
+                        "decode=${done - opened}ms requests=${reader?.requests} bytes=${reader?.bytes}"
+                )
+            }
+            frame
         }
     }
 
@@ -91,7 +131,8 @@ internal class PictureFrameReader(private val source: PictureFrameSource) {
         if (unreadable) return null
         val opened = MediaMetadataRetriever()
         return try {
-            opened.setDataSource(ReaderDataSource(SourceReader(source.data, source.uri)))
+            val bytes = SourceReader(source.data, source.uri).also { reader = it }
+            opened.setDataSource(ReaderDataSource(bytes))
             opened.also { retriever = it }
         } catch (_: RuntimeException) {
             // Not a file the media service can open (a stream it has no extractor for, a server that refused).
@@ -114,18 +155,29 @@ private class ReaderDataSource(private val reader: SourceReader) : MediaDataSour
 }
 
 /**
- * Reads the file at any offset through [data]: one open request read onward while reads follow each other (a short
- * jump ahead is read through), a new request for any other position.
+ * Reads the file at any offset through [data], in [BLOCK]-sized byte ranges kept for reuse (the newest [KEPT] of
+ * them). The media service jumps between the file's sample tables and the frame it decodes many times per frame; with
+ * one request per jump a frame took about 40 requests and 3 s on a TV emulator.
  */
 internal class SourceReader(private val data: DataSource.Factory, private val uri: Uri) : Closeable {
-    private var open: DataSource? = null
-    private var at = 0L
     private var length = UNKNOWN
-    private val skipped by lazy { ByteArray(SKIP_CHUNK) }
+    private var sized = false
+    private val blocks = object : LinkedHashMap<Long, ByteArray>(KEPT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = size > KEPT
+    }
+
+    /** Requests made and bytes fetched so far, for the debug log. */
+    var requests = 0
+        private set
+    var bytes = 0L
+        private set
 
     /** The file's length in bytes, or -1 when the server doesn't say. */
     fun size(): Long {
-        if (length == UNKNOWN && open == null) seek(0)
+        if (!sized) {
+            sized = true
+            fetch(0, learnLength = true)
+        }
         return length
     }
 
@@ -133,50 +185,60 @@ internal class SourceReader(private val data: DataSource.Factory, private val ur
     fun read(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
         if (position < 0 || (length != UNKNOWN && position >= length)) return -1
-        if (open == null || position < at || position - at > SKIP_THROUGH) seek(position)
-        while (at < position) {
-            val count = requireNotNull(open).read(skipped, 0, minOf(SKIP_CHUNK.toLong(), position - at).toInt())
-            if (count == C.RESULT_END_OF_INPUT) return -1
-            at += progress(count)
-        }
-        val source = requireNotNull(open)
         var read = 0
         while (read < size) {
-            val count = source.read(buffer, offset + read, size - read)
-            if (count == C.RESULT_END_OF_INPUT) break
-            read += progress(count)
+            val at = position + read
+            val index = at / BLOCK
+            val block = blocks[index] ?: fetch(index, learnLength = false)
+            val within = (at - index * BLOCK).toInt()
+            if (within >= block.size) break
+            val count = minOf(size - read, block.size - within)
+            System.arraycopy(block, within, buffer, offset + read, count)
+            read += count
+            if (block.size < BLOCK) break
         }
-        at += read
         return if (read == 0) -1 else read
     }
 
-    override fun close() {
-        open?.let { runCatching { it.close() } }
-        open = null
+    override fun close() = blocks.clear()
+
+    /** One block from the server; shorter than [BLOCK] only at the end of the file. */
+    private fun fetch(index: Long, learnLength: Boolean): ByteArray {
+        val start = index * BLOCK
+        val wanted = if (length != UNKNOWN) minOf(BLOCK.toLong(), length - start) else BLOCK.toLong()
+        if (wanted <= 0) return EMPTY
+        val source = data.createDataSource()
+        requests++
+        try {
+            val spec = DataSpec.Builder().setUri(uri).setPosition(start)
+            if (!learnLength) spec.setLength(wanted)
+            val remaining = source.open(spec.build())
+            if (learnLength && remaining != C.LENGTH_UNSET.toLong()) length = start + remaining
+            val block = ByteArray(wanted.toInt())
+            var filled = 0
+            while (filled < block.size) {
+                val count = source.read(block, filled, block.size - filled)
+                if (count == C.RESULT_END_OF_INPUT) break
+                filled += progress(count)
+            }
+            bytes += filled
+            return (if (filled == block.size) block else block.copyOf(filled)).also { blocks[index] = it }
+        } finally {
+            runCatching { source.close() }
+        }
     }
 
     /** A read that returns nothing without ending would loop forever while the media service waits. */
     private fun progress(count: Int): Int = if (count > 0) count else throw IOException("no bytes read")
 
-    private fun seek(position: Long) {
-        close()
-        val source = data.createDataSource()
-        val remaining = try {
-            source.open(DataSpec.Builder().setUri(uri).setPosition(position).build())
-        } catch (error: IOException) {
-            runCatching { source.close() }
-            throw error
-        }
-        if (length == UNKNOWN && remaining != C.LENGTH_UNSET.toLong()) length = position + remaining
-        open = source
-        at = position
-    }
-
     companion object {
         const val UNKNOWN = -1L
 
-        /** A jump ahead this short is read through rather than asking the server again. */
-        const val SKIP_THROUGH = 256L * 1024
-        private const val SKIP_CHUNK = 16 * 1024
+        /** 64 KB: a key frame of a phone video is one to three of these; the sample tables of a short clip one or two. */
+        const val BLOCK = 64 * 1024
+
+        /** 2 MB of blocks kept. */
+        const val KEPT = 32
+        private val EMPTY = ByteArray(0)
     }
 }
