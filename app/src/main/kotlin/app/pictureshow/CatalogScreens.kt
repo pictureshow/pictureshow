@@ -190,6 +190,9 @@ internal val SelectedSeasonOutline = Color(0xFFB8C4FF)
 private val HEADER_ROWS = setOf("account", "search", "settings", "live-tv", "requests", "customize", "profile")
 
 /** The TV home header (account, Search, Settings, Requests, Downloads); it scrolls sideways when the actions outgrow the screen. */
+/** How long Home may load with nothing on it before its account buttons are drawn. */
+private const val HOME_ACTIONS_DELAY_MS = 3_000L
+
 internal const val HOME_ACTIONS_TAG = "home:actions"
 
 /** HOME-20: how long focus rests on a card before the hero changes to it. */
@@ -940,9 +943,18 @@ fun CatalogHome(
                     }
                     item(key = "profile") {
                         if (state.settling) return@item
-                        Row(Modifier.padding(start = HOME_INSET), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        // While the first rows are on their way these hold the remote's focus, but two account buttons
+                        // flashing up on an empty page say nothing: they show once the wait is long enough to want them,
+                        // and answer OK only once they can be seen.
+                        val arriving = rows.isEmpty() && state.loading
+                        val drawn = !arriving || rememberAfterDelay(arriving, HOME_ACTIONS_DELAY_MS)
+                        Row(
+                            Modifier.padding(start = HOME_INSET).alpha(if (drawn) 1f else 0f),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
                             Button(
-                                onClick = {
+                                onClick = click@{
+                                    if (!drawn) return@click
                                     selectedRow = "profile"
                                     onSwitchUser()
                                 },
@@ -976,7 +988,7 @@ fun CatalogHome(
                                     }
                             ) { Text("Switch user") }
                             Button(
-                                onClick = { confirmSignOut = "profile" },
+                                onClick = { if (drawn) confirmSignOut = "profile" },
                                 enabled = !state.busy,
                                 modifier = target(Modifier, false).focusRequester(signOutFocus).testTag("home:sign-out")
                                     .staysInRow(first = false, last = true)
