@@ -588,7 +588,7 @@ internal fun TouchCatalogDetail(
                         BoxWithConstraints {
                             val information: @Composable () -> Unit = {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    TouchCatalogHeading(item.name)
+                                    TouchCatalogHeading(app.pictureshow.core.episodeTitle(item))
                                     if (item.type ==
                                         "Episode"
                                     ) {
@@ -661,7 +661,8 @@ internal fun TouchCatalogDetail(
                                             }
                                         TouchDetailMoreActions(downloadButton, subtitlesButton)
                                     }
-                                    item.overview?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.widthIn(max = 640.dp)) }
+                                    // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
+                                    app.pictureshow.core.nextCardOverview(item.overview)?.let { Text(it, Modifier.widthIn(max = 640.dp)) }
                                     if (item.genres.isNotEmpty()) {
                                         Text(
                                             item.genres.joinToString(" · "),
@@ -1213,7 +1214,12 @@ internal fun TouchCatalogListRow(item: MediaItem, account: Account, open: () -> 
         Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             TouchCatalogArtwork(item, account, false, Modifier.width(56.dp).height(84.dp))
             Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    app.pictureshow.core.episodeTitle(item),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     listOfNotNull(
                         item.productionYear?.toString(),

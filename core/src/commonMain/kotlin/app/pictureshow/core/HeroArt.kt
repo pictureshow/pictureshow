@@ -115,7 +115,8 @@ private val WHITESPACE = Regex("\\s+")
  * HOME-22 / CAT-05: an overview as a summary a viewer reads. Video descriptions (a YouTube library's) are often walls of
  * links ("Merch - https://…", "visit https://…"); a link can't be followed on a TV and a sentence built around one says
  * nothing without it, so each sentence (or line) holding a bare http(s):// or www. link is dropped whole, and the rest
- * is joined with whitespace collapsed. Null when nothing is left.
+ * is joined with whitespace collapsed. An importer's ids ("vid:v12044gd0000…", a hash) are left out as on the next-up
+ * card ([nextCardOverview]). Null when nothing readable is left.
  */
 fun summaryWithoutLinks(overview: String): String? = overview.lineSequence()
     .flatMap { line -> line.split(SENTENCE_END).asSequence() }
@@ -123,4 +124,4 @@ fun summaryWithoutLinks(overview: String): String? = overview.lineSequence()
     .joinToString(" ")
     .replace(WHITESPACE, " ")
     .trim()
-    .takeIf(String::isNotEmpty)
+    .let(::nextCardOverview)

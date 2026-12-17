@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 export { episodeCode } from "./index";
 import { episodeCode, progress, type Item } from "./index";
-import { artworkWithheld } from "./parity";
+import { artworkWithheld, nextCardOverview } from "./parity";
 
 export type TileInfo = {
     Width: number;
@@ -177,12 +177,13 @@ export function heroFacts(item: PresentationItem, now: number) {
     };
 }
 export function heroSummary(item: PresentationItem) {
-    return (
+    // An importer's ids ("vid:v12044gd0000…", a hash) are left out as on the next-up card (core summaryWithoutLinks).
+    return nextCardOverview(
         item.Overview?.split(/\r?\n|(?<=[.!?])\s+/)
             .filter((s) => !/\b(?:https?:\/\/|www\.)\S+/i.test(s))
             .join(" ")
             .replace(/\s+/g, " ")
-            .trim() || null
+            .trim(),
     );
 }
 export function homeSummary(item: PresentationItem) {

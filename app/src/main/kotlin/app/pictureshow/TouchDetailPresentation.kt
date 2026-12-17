@@ -736,7 +736,7 @@ internal fun rememberTouchDetailPresentation(
             if (item.runTimeTicks != before.runTimeTicks) {
                 item.runTimeTicks?.let(::runtimeLabel)?.takeIf(String::isNotBlank)?.let { add(it) }
             }
-            if (item.overview != before.overview) item.overview?.takeIf(String::isNotBlank)?.let { add(it) }
+            if (item.overview != before.overview) app.pictureshow.core.nextCardOverview(item.overview)?.let { add(it) }
             if (item.genres != before.genres && item.genres.isNotEmpty()) add(item.genres.joinToString(" · "))
         }
     } else {

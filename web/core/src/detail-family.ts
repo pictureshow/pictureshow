@@ -71,8 +71,24 @@ export const episodeCode = (i: Item) =>
         : episodeLabel(i);
 export const episodeMarker = (i: FamilyItem) => episodeCode(i) ?? airDate(i);
 export function episodeTitle(i: FamilyItem) {
+    if (i.Type !== "Episode") return i.Name;
+    // A leading file-name code ("s2025.e013075 - ", "S01E02 - ") goes when it is the episode's own season and number.
+    const coded =
+        /^\s*[sS](\d{1,4})[ ._-]?[eE](\d{1,7})(?!\d)\s*(?:[-–—:_|]\s*)?(?=\S)/.exec(
+            i.Name,
+        );
+    if (
+        coded &&
+        i.ParentIndexNumber != null &&
+        i.IndexNumber != null &&
+        Number(coded[1]) === i.ParentIndexNumber &&
+        Number(coded[2]) === i.IndexNumber
+    ) {
+        const rest = i.Name.slice(coded[0].length).trim();
+        if (rest) return rest;
+    }
     const date = iso(i.PremiereDate);
-    if (i.Type !== "Episode" || !date) return i.Name;
+    if (!date) return i.Name;
     const match = /^\s*(\d{4}[-.]\d{2}[-.]\d{2})\s*(?:[-–—:_|]\s*)?(?=\S)/.exec(
         i.Name,
     );

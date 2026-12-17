@@ -711,6 +711,74 @@
       "expected": "2001-09-11: A Day"
     },
     {
+      "id": "episode-title-drops-own-clip-code",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "s2025.e013075 - This is FUN. Living in London",
+          "ParentIndexNumber": 2025,
+          "IndexNumber": 13075
+        }
+      },
+      "expected": "This is FUN. Living in London"
+    },
+    {
+      "id": "episode-title-drops-own-file-code",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "S01E02 - Pilot",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 2
+        }
+      },
+      "expected": "Pilot"
+    },
+    {
+      "id": "episode-title-other-code-kept",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "S01E03 - Pilot",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 2
+        }
+      },
+      "expected": "S01E03 - Pilot"
+    },
+    {
+      "id": "episode-title-code-without-numbers-kept",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "s2025.e013075 - This is FUN"
+        }
+      },
+      "expected": "s2025.e013075 - This is FUN"
+    },
+    {
+      "id": "episode-title-code-alone-kept",
+      "operation": "episode-title",
+      "input": {
+        "item": {
+          "Id": "e",
+          "Type": "Episode",
+          "Name": "S01E02",
+          "ParentIndexNumber": 1,
+          "IndexNumber": 2
+        }
+      },
+      "expected": "S01E02"
+    },
+    {
       "id": "card-caption-dated-episode-air-date",
       "operation": "card-caption",
       "input": {
