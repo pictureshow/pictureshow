@@ -698,7 +698,8 @@ class ApplicationParityVectorsTest {
                     "stop-rule" -> reportedStop(
                         input.getValue("positionTicks").jsonPrimitive.long,
                         input["runtimeTicks"]?.jsonPrimitive?.long,
-                        input.getValue("naturalEnd").jsonPrimitive.boolean
+                        input.getValue("naturalEnd").jsonPrimitive.boolean,
+                        input["video"]?.jsonPrimitive?.boolean ?: true
                     ).let { stop ->
                         buildJsonObject {
                             put("positionTicks", stop.positionTicks)

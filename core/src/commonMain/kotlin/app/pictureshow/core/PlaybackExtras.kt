@@ -105,13 +105,35 @@ fun nextEpisodeCardSeconds(
 }
 
 /**
- * The next card's summary line, or null when there is none worth reading. A single unbroken token with a digit in it
- * ("vid:v0f044gc0000cuf107fog65gu7mvlelg", a hash, a URL) is an importer's id, not a summary, so the card leaves it out.
+ * The next card's summary line, or null when there is none worth reading. Importers leave ids in overviews
+ * ("vid:v0f044gc0000cuf107fog65gu7mvlelg", alone or before the real summary); the card leaves out every id-like word
+ * ([isOverviewId]) and the whole line when nothing readable (no letter) is left. Real words with digits stay:
+ * "COVID-19", "4K", "S01E02", "2046", "R2-D2", "Blade Runner 2049".
  */
 fun nextCardOverview(overview: String?): String? {
-    val text = overview?.trim()?.takeIf(String::isNotEmpty) ?: return null
-    val idLike = text.none(Char::isWhitespace) && text.length >= 8 && text.any(Char::isDigit)
-    return text.takeUnless { idLike }
+    val words = overview?.trim()?.split(Regex("\\s+"))?.filter(String::isNotEmpty) ?: return null
+    val kept = words.filterNot(::isOverviewId)
+    val text = kept.joinToString(" ").trim { it.isWhitespace() || it in OVERVIEW_EDGE_MARKS }
+    return text.takeIf { it.any(Char::isLetter) }
+}
+
+private const val OVERVIEW_EDGE_MARKS = "-–—|·•:;,"
+private val OVERVIEW_KEYED_ID = Regex("^[A-Za-z][A-Za-z0-9+.-]*:\\S*\\d\\S*$")
+private val OVERVIEW_LONG_TOKEN = Regex("^[A-Za-z0-9_-]{16,}$")
+
+/**
+ * An id, not a word: a colon-prefixed key with a digit after it ("vid:abc12345", a URL with digits in it), or a token
+ * of 16 or more letters, digits, `-` and `_` that mixes letters and digits with digits a quarter or more of it (a hash,
+ * a UUID, "v0f044gc0000cuf107fog65gu7mvlelg"). Brackets and trailing punctuation around it don't count.
+ */
+internal fun isOverviewId(word: String): Boolean {
+    val core = word.trim { it in "()[]{}\"'<>,.;!?" }
+    if (core.isEmpty()) return false
+    if (OVERVIEW_KEYED_ID.matches(core)) return true
+    if (!OVERVIEW_LONG_TOKEN.matches(core)) return false
+    val digits = core.count(Char::isDigit)
+    val letters = core.count(Char::isLetter)
+    return letters > 0 && digits > 0 && digits * 4 >= digits + letters
 }
 
 data class TrickplayTile(val info: TrickplayInfo, val sheet: Int, val column: Int, val row: Int)

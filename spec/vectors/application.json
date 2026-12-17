@@ -1161,6 +1161,78 @@
       "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
     },
     {
+      "id": "next-overview.keyed-id-before-summary",
+      "operation": "next-overview",
+      "input": {
+        "overview": "vid:abc12345 Real summary"
+      },
+      "expected": "Real summary",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.hash-after-summary",
+      "operation": "next-overview",
+      "input": {
+        "overview": "Finn meets Jake. 7f3a9c2e1b8d4f60a1e2"
+      },
+      "expected": "Finn meets Jake.",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.id-and-separator",
+      "operation": "next-overview",
+      "input": {
+        "overview": "vid:v0f044gc0000cuf107fog65gu7mvlelg | A summary"
+      },
+      "expected": "A summary",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.bracketed-uuid",
+      "operation": "next-overview",
+      "input": {
+        "overview": "Watch it (3f2a9c1e-7b8d-4f60-a1e2-9c0d5e6f7a8b)"
+      },
+      "expected": "Watch it",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.only-ids",
+      "operation": "next-overview",
+      "input": {
+        "overview": "vid:abc12345 \u00b7 7f3a9c2e1b8d4f60a1e2"
+      },
+      "expected": null,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.real-words-with-digits",
+      "operation": "next-overview",
+      "input": {
+        "overview": "COVID-19 in 4K: S01E02 of 2046 with R2-D2, then Blade Runner 2049 and state-of-the-art-2024 effects."
+      },
+      "expected": "COVID-19 in 4K: S01E02 of 2046 with R2-D2, then Blade Runner 2049 and state-of-the-art-2024 effects.",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.lone-real-word",
+      "operation": "next-overview",
+      "input": {
+        "overview": "COVID-19"
+      },
+      "expected": "COVID-19",
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
+      "id": "next-overview.url",
+      "operation": "next-overview",
+      "input": {
+        "overview": "https://example.com/v/123456"
+      },
+      "expected": null,
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/PlaybackExtrasTest.kt"
+    },
+    {
       "id": "reported-stop.partway-before-answer",
       "operation": "reported-stop",
       "input": {
@@ -1321,10 +1393,52 @@
         "naturalEnd": false
       },
       "expected": {
+        "positionTicks": 0,
+        "ended": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300; no runtime: assumed played (Jellyfin 12.0)"
+    },
+    {
+      "id": "stop-rule.unknown-runtime-at-start",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 0,
+        "naturalEnd": false
+      },
+      "expected": {
+        "positionTicks": 0,
+        "ended": true
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300; no runtime: assumed played (Jellyfin 12.0)"
+    },
+    {
+      "id": "stop-rule.not-video",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 4200000000,
+        "naturalEnd": false,
+        "video": false
+      },
+      "expected": {
         "positionTicks": 4200000000,
         "ended": false
       },
-      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300"
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300; no runtime: assumed played (Jellyfin 12.0); video false: as reported"
+    },
+    {
+      "id": "stop-rule.not-video-with-runtime",
+      "operation": "stop-rule",
+      "input": {
+        "positionTicks": 4200000000,
+        "runtimeTicks": 12000000000,
+        "naturalEnd": false,
+        "video": false
+      },
+      "expected": {
+        "positionTicks": 4200000000,
+        "ended": false
+      },
+      "source": "core/src/commonTest/kotlin/app/pictureshow/core/DetailReportedStopTest.kt; Jellyfin UserDataManager.UpdatePlayState with default MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300; no runtime: assumed played (Jellyfin 12.0); video false: as reported"
     },
     {
       "id": "season-watched-shown.last-episode-finished",

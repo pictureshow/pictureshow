@@ -305,15 +305,19 @@ data class ReportedStop(val positionTicks: Long, val ended: Boolean)
  * a moment later: Jellyfin's stop rule for video with its default settings (MinResumePct 5, MaxResumePct 90,
  * MinResumeDurationSeconds 300; `UserDataManager.UpdatePlayState`). A stop in the first 5 % keeps no position; past
  * 90 %, within a second of the end, or anywhere in an item shorter than five minutes, counts as watched. A server set
- * otherwise answers differently, and its answer replaces this one ([detailDisplayedUserData]). Unknown runtime: as
- * reported.
+ * otherwise answers differently, and its answer replaces this one ([detailDisplayedUserData]). With no runtime the
+ * server assumes the video was played through, whatever the position (Jellyfin 12.0 `UpdatePlayState`: "If we don't
+ * know the runtime we'll just have to assume it was fully played"). [video] false (a type the server records by
+ * another rule, such as audio or a book): the stop as reported, with no prediction.
  */
-fun reportedStop(positionTicks: Long, runtimeTicks: Long?, naturalEnd: Boolean): ReportedStop {
+fun reportedStop(positionTicks: Long, runtimeTicks: Long?, naturalEnd: Boolean, video: Boolean = true): ReportedStop {
     val position = positionTicks.coerceAtLeast(0)
     val runtime = runtimeTicks?.takeIf { it > 0 }
     return when {
         naturalEnd -> ReportedStop(0, ended = true)
-        runtime == null || position == 0L -> ReportedStop(position, ended = false)
+        !video -> ReportedStop(position, ended = false)
+        runtime == null -> ReportedStop(0, ended = true)
+        position == 0L -> ReportedStop(0, ended = false)
         position * 100 < runtime * 5 -> ReportedStop(0, ended = false)
         position * 100 > runtime * 90 || position >= runtime - 10_000_000L -> ReportedStop(0, ended = true)
         runtime < 300L * 10_000_000L -> ReportedStop(0, ended = true)
