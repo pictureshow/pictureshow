@@ -117,7 +117,8 @@ enum SystemSubtitles {
     /// The picture is in the picture-in-picture window, which shows the whole frame.
     var pictureInPicture = false { didSet { if pictureInPicture != oldValue { reconcile() } } }
     /// The picture is on an AirPlay receiver, not this screen.
-    var externalPlayback = false { didSet { if externalPlayback != oldValue { reconcile() } } }
+    /// AirPlay shows the picture on another screen; published so the phone player stops holding its window to it.
+    @Published var externalPlayback = false { didSet { if externalPlayback != oldValue { reconcile() } } }
     private var background: Bool
 
     /// Reads one frame; replaceable so tests can hand the watch frames, gaps and failures.

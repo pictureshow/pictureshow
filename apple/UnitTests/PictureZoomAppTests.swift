@@ -700,3 +700,40 @@ final class PlaybackOwnershipTests: XCTestCase {
         XCTAssertNil(controller.error)
     }
 }
+
+#if os(iOS)
+/// TOUCH-10 on iPhone: the hold the player puts on the window, without UIKit.
+final class PlayerTurnStateTests: XCTestCase {
+    func testHoldsTheCurrentWayUntilTheShapeIsKnownThenTurnsToThePicture() {
+        var state = PlayerTurnState()
+        XCTAssertNil(state.follow(nil, window: .portrait, device: .portrait, local: true))
+        XCTAssertEqual(state.held, .portrait)
+        XCTAssertEqual(state.follow(.landscape, window: .portrait, device: .portrait, local: true), .landscape)
+        XCTAssertEqual(state.held, .landscape)
+        // Turning the phone to the picture lets go: the viewer may turn it from here.
+        state.deviceTurned(.landscape)
+        XCTAssertNil(state.held)
+        // Whole frame: a new shape holds again.
+        XCTAssertEqual(state.follow(.portrait, window: .landscape, device: .landscape, local: true), .portrait)
+        XCTAssertEqual(state.held, .portrait)
+    }
+
+    func testPictureInPictureOrAirPlayMidTurnLeavesNoHoldAndFollowsAgainAfter() {
+        var state = PlayerTurnState()
+        _ = state.follow(.landscape, window: .portrait, device: .portrait, local: true)
+        XCTAssertEqual(state.held, .landscape, "mid-turn: the phone hasn't met the picture yet")
+        XCTAssertNil(state.follow(.landscape, window: .landscape, device: .portrait, local: false))
+        XCTAssertNil(state.held)
+        XCTAssertNil(state.target)
+        // Back on this screen: the picture is followed again, from scratch.
+        XCTAssertEqual(state.follow(.landscape, window: .portrait, device: .portrait, local: true), .landscape)
+        XCTAssertEqual(state.held, .landscape)
+    }
+
+    func testAPhoneAlreadyHeldThePicturesWayIsNotHeld() {
+        var state = PlayerTurnState()
+        XCTAssertNil(state.follow(.portrait, window: .portrait, device: .portrait, local: true))
+        XCTAssertNil(state.held)
+    }
+}
+#endif

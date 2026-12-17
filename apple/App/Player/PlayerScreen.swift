@@ -463,10 +463,14 @@ struct PlayerContent: View {
     /// Read so a rotation re-evaluates `topClearance`.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
+    /// The video shows on this screen: not in the Picture in Picture window, not on an AirPlay screen.
+    private var videoShownHere: Bool { !pip.active && !zoom.externalPlayback }
+    private struct TurnInput: Equatable { let picture: PlayerOrientation?; let local: Bool }
+
     /// The way the picture asks to be held (TOUCH-10), nil until its shape is known.
     private var pictureTurn: PlayerOrientation? {
         let size = controller.videoSize
-        guard !pip.active, size.width > 0, size.height > 0 else { return nil }
+        guard size.width > 0, size.height > 0 else { return nil }
         return PlayerOrientation.forPicture(frameAspect: Float(size.width / size.height), band: zoom.band, zoomed: zoom.zoomed)
     }
 
@@ -562,7 +566,9 @@ struct PlayerContent: View {
         }
         // TOUCH-10: a phone turns to the picture's shape once it is known, and again when the zoom or Whole frame
         // changes it; the window in Picture in Picture keeps whatever is on screen.
-        .onChange(of: pictureTurn, initial: true) { _, wanted in turn.follow(wanted) }
+        .onChange(of: TurnInput(picture: pictureTurn, local: videoShownHere), initial: true) { _, input in
+            turn.follow(input.picture, local: input.local)
+        }
         .onDisappear { turn.release() }
         .onAppear {
             pip.controller = controller
@@ -889,19 +895,58 @@ struct RoutePicker: UIViewRepresentable {
 #endif
 
 #if os(iOS)
-/// TOUCH-10 on iPhone: the player holds the window the picture's way, like Android's touchPlayerOrientationRequest.
-/// Until the shape is known it holds the way the window is turned now, so nothing swings away and back. Once the
-/// phone is physically held the picture's way, the hold is let go and turning the phone turns the player. A new shape
-/// (the zoom, Whole frame) holds again. Closing the player leaves no hold and requests no turn. iPad doesn't hold.
+/// TOUCH-10 on iPhone, without UIKit: what the player holds the window to and when it asks for a turn, like
+/// Android's touchPlayerOrientationRequest. Until the shape is known it holds the way the window is turned now, so
+/// nothing swings away and back. Once the phone is physically held the picture's way the hold is let go and turning
+/// the phone turns the player. A new shape (the zoom, Whole frame) holds again. While the video isn't on this screen
+/// (Picture in Picture, AirPlay) there is no hold, and the picture is followed again when it comes back.
+struct PlayerTurnState: Equatable {
+    /// The way the window is held to; nil: the app's own orientations.
+    private(set) var held: PlayerOrientation?
+    private(set) var target: PlayerOrientation?
+    private(set) var met = false
+
+    /// `wanted` is the picture's way (nil while unknown), `window` the way the window is turned now, `device` the way
+    /// the phone is held (nil flat or unknown), `local` whether the video shows on this screen. Returns the way to
+    /// request a turn to, if the window must turn.
+    mutating func follow(_ wanted: PlayerOrientation?, window: PlayerOrientation, device: PlayerOrientation?, local: Bool) -> PlayerOrientation? {
+        guard local else { suspend(); return nil }
+        guard let wanted else {
+            if target == nil { held = window }
+            return nil
+        }
+        guard wanted != target else { return nil }
+        target = wanted
+        met = device == wanted
+        held = met ? nil : wanted
+        return wanted == window ? nil : wanted
+    }
+
+    /// The phone turned. Once it meets the picture's way it is the viewer's to turn; only the first meeting matters.
+    mutating func deviceTurned(_ device: PlayerOrientation?) {
+        guard let target, !met, device == target else { return }
+        met = true
+        held = nil
+    }
+
+    /// No hold and no target: the next `follow` starts over.
+    mutating func suspend() {
+        held = nil
+        target = nil
+        met = false
+    }
+}
+
+/// Applies `PlayerTurnState` to the window: the app delegate reports `held`, and a turn is requested when needed.
+/// Closing the player leaves no hold and requests no turn. iPad doesn't hold.
 @MainActor final class PlayerTurn: ObservableObject {
     /// What the app delegate reports as supported while a phone player holds the window; nil: the app's own set.
     static var held: UIInterfaceOrientationMask?
-    private var target: PlayerOrientation?
-    private var met = false
+    private var state = PlayerTurnState()
     private var observer: NSObjectProtocol?
     private var active = false
 
-    func follow(_ wanted: PlayerOrientation?) {
+    func follow(_ wanted: PlayerOrientation?, local: Bool) {
         guard UIDevice.current.userInterfaceIdiom == .phone, let scene = Self.scene else { return }
         if !active {
             active = true
@@ -910,16 +955,13 @@ struct RoutePicker: UIViewRepresentable {
                 MainActor.assumeIsolated { self?.deviceTurned() }
             }
         }
-        guard let wanted else {
-            // The shape isn't known yet: hold the way the window is turned now.
-            if target == nil { hold(scene.interfaceOrientation.isLandscape ? .landscape : .portrait, in: scene, request: false) }
-            return
+        let window: PlayerOrientation = scene.interfaceOrientation.isLandscape ? .landscape : .portrait
+        let turn = state.follow(wanted, window: window, device: Self.way(UIDevice.current.orientation), local: local)
+        apply(in: scene)
+        guard let turn else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: Self.mask(turn))) { error in
+            NSLog("player turn refused: %@", error.localizedDescription)
         }
-        guard wanted != target else { return }
-        target = wanted
-        met = Self.way(UIDevice.current.orientation) == wanted
-        if met { Self.held = nil; scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
-        hold(wanted, in: scene, request: true)
     }
 
     /// The player is going: give the window back as the app set it, with no turn requested.
@@ -929,27 +971,24 @@ struct RoutePicker: UIViewRepresentable {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
-        Self.held = nil
-        target = nil
-        Self.scene?.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        state.suspend()
+        if let scene = Self.scene { apply(in: scene) }
     }
 
-    private func hold(_ orientation: PlayerOrientation, in scene: UIWindowScene, request: Bool) {
-        let mask: UIInterfaceOrientationMask = orientation == .portrait ? .portrait : .landscape
-        if !met { Self.held = mask }
-        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        guard request, (orientation == .portrait) != scene.interfaceOrientation.isPortrait else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
-            NSLog("player turn refused: %@", error.localizedDescription)
-        }
-    }
-
-    /// Once the phone meets the picture's way it is the viewer's to turn; only the first meeting matters.
     private func deviceTurned() {
-        guard let target, !met, Self.way(UIDevice.current.orientation) == target else { return }
-        met = true
-        Self.held = nil
-        Self.scene?.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        state.deviceTurned(Self.way(UIDevice.current.orientation))
+        if let scene = Self.scene { apply(in: scene) }
+    }
+
+    private func apply(in scene: UIWindowScene) {
+        let mask = state.held.map(Self.mask)
+        guard mask != Self.held else { return }
+        Self.held = mask
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+
+    private static func mask(_ orientation: PlayerOrientation) -> UIInterfaceOrientationMask {
+        orientation == .portrait ? .portrait : .landscape
     }
 
     private static func way(_ device: UIDeviceOrientation) -> PlayerOrientation? {
