@@ -55,11 +55,12 @@ public struct ItemUserData: Codable, Equatable, Sendable {
     public var isFavorite: Bool
     public var playedPercentage: Double?
     public var unplayedItemCount: Int?
-    public init(playbackPositionTicks: Int64 = 0, played: Bool = false, isFavorite: Bool = false, playedPercentage: Double? = nil, unplayedItemCount: Int? = nil) {
+    public var playCount: Int?
+    public init(playbackPositionTicks: Int64 = 0, played: Bool = false, isFavorite: Bool = false, playedPercentage: Double? = nil, unplayedItemCount: Int? = nil, playCount: Int? = nil) {
         self.playbackPositionTicks = playbackPositionTicks; self.played = played; self.isFavorite = isFavorite
-        self.playedPercentage = playedPercentage; self.unplayedItemCount = unplayedItemCount
+        self.playedPercentage = playedPercentage; self.unplayedItemCount = unplayedItemCount; self.playCount = playCount
     }
-    enum CodingKeys: String, CodingKey { case lastPlayedDate = "LastPlayedDate", playbackPositionTicks = "PlaybackPositionTicks", played = "Played", isFavorite = "IsFavorite", playedPercentage = "PlayedPercentage", unplayedItemCount = "UnplayedItemCount" }
+    enum CodingKeys: String, CodingKey { case lastPlayedDate = "LastPlayedDate", playbackPositionTicks = "PlaybackPositionTicks", played = "Played", isFavorite = "IsFavorite", playedPercentage = "PlayedPercentage", unplayedItemCount = "UnplayedItemCount", playCount = "PlayCount" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         lastPlayedDate = try c.decodeIfPresent(String.self, forKey: .lastPlayedDate)
@@ -68,6 +69,7 @@ public struct ItemUserData: Codable, Equatable, Sendable {
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         playedPercentage = try c.decodeIfPresent(Double.self, forKey: .playedPercentage)
         unplayedItemCount = try c.decodeIfPresent(Int.self, forKey: .unplayedItemCount)
+        playCount = try c.decodeIfPresent(Int.self, forKey: .playCount)
     }
 }
 

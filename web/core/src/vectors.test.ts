@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { homeVectorOperations } from "./home-vector-adapter";
+import {
+    detailDisplayedUserData,
+    detailSeasonShownWatched,
+    reportedStop,
+} from "./detail-return";
 import { runDvrVector } from "./live-dvr-vectors";
 import { livePresentationVectors } from "./live-presentation-vectors";
 import { livePosition } from "./live-player";
@@ -1331,6 +1336,37 @@ for (const file of files) {
                             i.segments,
                             i.earlyNext ?? true,
                         );
+                        break;
+                    case "stop-rule":
+                        value = reportedStop(
+                            i.positionTicks,
+                            i.runtimeTicks,
+                            i.naturalEnd,
+                        );
+                        break;
+                    case "reported-stop": {
+                        const shown = detailDisplayedUserData(
+                            i.server,
+                            i.reported,
+                            i.reportPending,
+                        );
+                        value = {
+                            PlaybackPositionTicks:
+                                shown.PlaybackPositionTicks ?? 0,
+                            Played: shown.Played ?? false,
+                            IsFavorite: shown.IsFavorite ?? false,
+                            PlayCount: shown.PlayCount ?? 0,
+                        };
+                        break;
+                    }
+                    case "season-watched-shown":
+                        value = {
+                            Played: !!detailSeasonShownWatched(
+                                i.season,
+                                i.episodes,
+                                i.reportPending,
+                            ).UserData?.Played,
+                        };
                         break;
                     case "next-overview":
                         value = nextCardOverview(i.overview ?? null);

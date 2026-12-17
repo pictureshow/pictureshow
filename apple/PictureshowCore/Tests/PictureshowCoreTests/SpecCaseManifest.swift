@@ -138,6 +138,21 @@ enum SpecCaseManifest {
         next-overview.summary|application/next-overview
         next-overview.short-word|application/next-overview
         next-overview.blank|application/next-overview
+        reported-stop.partway-before-answer|application/reported-stop
+        reported-stop.natural-end-before-answer|application/reported-stop
+        reported-stop.server-answer-wins|application/reported-stop
+        stop-rule.partway|application/stop-rule
+        stop-rule.first-five-percent|application/stop-rule
+        stop-rule.past-ninety-percent|application/stop-rule
+        stop-rule.last-second|application/stop-rule
+        stop-rule.short-item|application/stop-rule
+        stop-rule.natural-end|application/stop-rule
+        stop-rule.unknown-runtime|application/stop-rule
+        season-watched-shown.last-episode-finished|application/season-watched-shown
+        season-watched-shown.server-answer-wins|application/season-watched-shown
+        season-watched-shown.one-left|application/season-watched-shown
+        season-watched-shown.missing-episode-ignored|application/season-watched-shown
+        season-watched-shown.series-page|application/season-watched-shown
         next.adjacent-inserted-special|application/next-adjacency
         next.cross-season|application/next-adjacency
         next.last-episode|application/next-adjacency
