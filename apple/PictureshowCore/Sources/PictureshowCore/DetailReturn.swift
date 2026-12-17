@@ -18,11 +18,15 @@ public enum DetailReturn {
     /// The stop as the server will most likely record it (Jellyfin's default video rule: MinResumePct 5, MaxResumePct
     /// 90, MinResumeDurationSeconds 300), so a page doesn't show "Resume from 0:57" only to flip to watched. Unknown
     /// runtime: as reported.
-    public static func reportedStop(positionTicks: Int64, runtimeTicks: Int64?, naturalEnd: Bool) -> ReportedStop {
+    public static func reportedStop(positionTicks: Int64, runtimeTicks: Int64?, naturalEnd: Bool, video: Bool = true) -> ReportedStop {
         let position = max(0, positionTicks)
         let runtime = runtimeTicks.flatMap { $0 > 0 ? $0 : nil }
         if naturalEnd { return ReportedStop(positionTicks: 0, ended: true) }
-        guard let runtime, position != 0 else { return ReportedStop(positionTicks: position, ended: false) }
+        // Not video (audio, a book): the server records it by another rule.
+        guard video else { return ReportedStop(positionTicks: position, ended: false) }
+        // No runtime: Jellyfin assumes the video was played through.
+        guard let runtime else { return ReportedStop(positionTicks: 0, ended: true) }
+        guard position != 0 else { return ReportedStop(positionTicks: 0, ended: false) }
         if position * 100 < runtime * 5 { return ReportedStop(positionTicks: 0, ended: false) }
         if position * 100 > runtime * 90 || position >= runtime - ticksPerSecond { return ReportedStop(positionTicks: 0, ended: true) }
         if runtime < 300 * ticksPerSecond { return ReportedStop(positionTicks: 0, ended: true) }

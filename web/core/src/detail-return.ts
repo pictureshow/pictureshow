@@ -17,12 +17,16 @@ export function reportedStop(
     positionTicks: number,
     runtimeTicks: number | null | undefined,
     naturalEnd: boolean,
+    video = true,
 ): ReportedStop {
     const position = Math.max(0, positionTicks);
     const runtime = runtimeTicks && runtimeTicks > 0 ? runtimeTicks : null;
     if (naturalEnd) return { positionTicks: 0, ended: true };
-    if (runtime === null || position === 0)
-        return { positionTicks: position, ended: false };
+    // Not video (audio, a book): the server records it by another rule.
+    if (!video) return { positionTicks: position, ended: false };
+    // No runtime: Jellyfin assumes the video was played through.
+    if (runtime === null) return { positionTicks: 0, ended: true };
+    if (position === 0) return { positionTicks: 0, ended: false };
     if (position * 100 < runtime * 5) return { positionTicks: 0, ended: false };
     if (position * 100 > runtime * 90 || position >= runtime - TICKS_PER_SECOND)
         return { positionTicks: 0, ended: true };

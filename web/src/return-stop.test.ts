@@ -27,12 +27,7 @@ const shownStop = (data: ReturnType<typeof page>, hint?: ReturnHint) =>
 
 describe("Detail return shows the reported stop", () => {
     it("shows the reported position over the pre-playback page, also over a read that predates the report", () => {
-        const stopped = returnStop(
-                "film",
-                15 * minute + 550_000_000,
-                film.RunTimeTicks,
-                false,
-            ),
+        const stopped = returnStop(film, 15 * minute + 550_000_000, false)!,
             hint = new ReturnHint(stopped.id, stopped.stop),
             cached = page(film);
         // First frame: the cached pre-playback page (12:00) with the stop over it.
@@ -55,12 +50,7 @@ describe("Detail return shows the reported stop", () => {
     });
 
     it("gives way to the server's answer once a read after the report lands, even where it differs", () => {
-        const stopped = returnStop(
-                "film",
-                15 * minute,
-                film.RunTimeTicks,
-                false,
-            ),
+        const stopped = returnStop(film, 15 * minute, false)!,
             hint = new ReturnHint(stopped.id, stopped.stop);
         hint.reportLanded();
         const after = hint.readStarted();
@@ -100,7 +90,7 @@ describe("Detail return shows the reported stop", () => {
             Type: "Season",
             UserData: { Played: false, UnplayedItemCount: 1 },
         } as Shown;
-        const stopped = returnStop("e3", 50 * 10_000_000, minute, true),
+        const stopped = returnStop(ep(3), 50 * 10_000_000, true)!,
             hint = new ReturnHint(stopped.id, stopped.stop);
         const seasonPage = presentReturn(
             page(season, [ep(1, true), ep(2, true), ep(3)]),
@@ -122,7 +112,7 @@ describe("Detail return shows the reported stop", () => {
                 episodes: [ep(1, true), ep(2), ep(3)],
                 next: ep(2),
             },
-            new ReturnHint("e2", returnStop("e2", minute, minute, true).stop),
+            new ReturnHint("e2", returnStop(ep(2), minute, true)!.stop),
         );
         expect(seriesPage.next).toBeUndefined();
         expect(playItem(seriesPage.item, [], seriesPage.episodes)?.Id).toBe(
@@ -131,9 +121,7 @@ describe("Detail return shows the reported stop", () => {
     });
 
     it("predicts the server's record: an early stop keeps no position", () => {
-        expect(
-            returnStop("film", 30 * 10_000_000, film.RunTimeTicks, false).stop,
-        ).toEqual({
+        expect(returnStop(film, 30 * 10_000_000, false)!.stop).toEqual({
             positionTicks: 0,
             ended: false,
         });
@@ -143,5 +131,39 @@ describe("Detail return shows the reported stop", () => {
                 new ReturnHint("film", { positionTicks: 0, ended: false }),
             ),
         ).toBe(0);
+    });
+
+    it("passes the item's kind: video by the video rule, others as reported, live channels not at all", () => {
+        const at = (Type: string, RunTimeTicks?: number) =>
+            returnStop(
+                { Id: "x", Type, RunTimeTicks } as Shown,
+                3 * minute,
+                false,
+            )?.stop;
+        // No runtime: the server assumes a video was played through.
+        expect(at("Movie")).toEqual({ positionTicks: 0, ended: true });
+        expect(at("Recording", 60 * minute)).toEqual({
+            positionTicks: 3 * minute,
+            ended: false,
+        });
+        // Audio is recorded by another rule: shown as reported.
+        expect(at("Audio")).toEqual({
+            positionTicks: 3 * minute,
+            ended: false,
+        });
+        expect(at("TvChannel")).toBeUndefined();
+    });
+
+    it("keeps the stop when its report failed, until a retry lands it or the viewer changes the item", () => {
+        const stopped = returnStop(film, 15 * minute, false)!,
+            hint = new ReturnHint(stopped.id, stopped.stop);
+        // The report failed: reads show the server's stale 12:00, the page keeps 15:00.
+        hint.readLanded(hint.readStarted());
+        expect(hint.active).toBe(true);
+        expect(shownStop(page(film), hint)).toBe(15 * minute);
+        // A retry lands it; the next read is the server's answer.
+        hint.reportLanded();
+        hint.readLanded(hint.readStarted());
+        expect(hint.active).toBe(false);
     });
 });

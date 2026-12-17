@@ -124,12 +124,27 @@ public enum PlaybackExtras {
         if earlyNext, let credits = creditsStart(durationMs: durationMs, segments: segments) { return credits }
         return durationMs - min(earlyNext ? 10_000 : 30_000, durationMs * nextCardMaxSharePercent / 100)
     }
-    /// The next card's summary line, or nil. One unbroken token of 8+ characters with a digit in it (an importer's
-    /// `vid:` id, a hash, a URL) is an id, not a summary.
+    /// The next card's summary line, or nil. Importers leave ids in overviews ("vid:v0f044gc0000cuf107fog65gu7mvlelg",
+    /// alone or before the real summary): every id-like word is left out, and the whole line when no letter is left.
+    /// Real words with digits stay ("COVID-19", "S01E02", "Blade Runner 2049").
     public static func nextCardOverview(_ overview: String?) -> String? {
-        guard let text = overview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        let idLike = !text.contains(where: \.isWhitespace) && text.count >= 8 && text.unicodeScalars.contains(where: CharacterSet.decimalDigits.contains)
-        return idLike ? nil : text
+        guard let overview else { return nil }
+        let words = overview.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let text = words.filter { !isOverviewId($0) }.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-–—|·•:;,").union(.whitespacesAndNewlines))
+        return text.unicodeScalars.contains(where: CharacterSet.letters.contains) ? text : nil
+    }
+
+    /// An id, not a word: a colon-prefixed key with a digit after it, or a token of 16+ letters, digits, `-` and `_`
+    /// mixing letters and digits with digits a quarter or more of it. Brackets and trailing punctuation don't count.
+    public static func isOverviewId(_ word: String) -> Bool {
+        let core = word.trimmingCharacters(in: CharacterSet(charactersIn: "()[]{}\"'<>,.;!?"))
+        guard !core.isEmpty else { return false }
+        if core.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:\S*\d\S*$"#, options: .regularExpression) != nil { return true }
+        guard core.range(of: #"^[A-Za-z0-9_-]{16,}$"#, options: .regularExpression) != nil else { return false }
+        let digits = core.unicodeScalars.filter(CharacterSet.decimalDigits.contains).count
+        let letters = core.unicodeScalars.filter(CharacterSet.letters.contains).count
+        return letters > 0 && digits > 0 && digits * 4 >= digits + letters
     }
     public static func adjacentEpisode(current: MediaItem, items: [MediaItem]) -> MediaItem? { guard current.type == "Episode", let series = current.seriesId, !series.isEmpty, let index = items.firstIndex(where: { $0.id == current.id }), index + 1 < items.count else { return nil }; let next = items[index+1]; return next.id != current.id && next.type == "Episode" ? next : nil }
 }

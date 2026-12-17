@@ -1081,6 +1081,7 @@ export function Detail({
         setSavingReport(true);
         try {
             await retry();
+            hintRef.current?.reportLanded();
             if (alive.current && barrierIdentity.current === owner)
                 publishReportOutcome();
         } catch (error) {
@@ -1103,7 +1104,8 @@ export function Detail({
                 if (live) publishReportOutcome();
             })
             .catch((error) => {
-                hintRef.current?.reportLanded();
+                // A failed report never landed: the hint keeps the stop over
+                // what the server still says until a retry lands it.
                 // A report failure is separate from a watched/favorite write. Read
                 // current server data now, but guard commands until explicit report
                 // retry succeeds when the player supplied a snapshot retry callback.
@@ -1432,6 +1434,11 @@ export function Detail({
                     );
                     if (!alive.current) return;
                     mutations.set(cacheKey, (mutations.get(cacheKey) ?? 0) + 1);
+                    // The viewer's own choice replaces a stop shown from the player.
+                    if (hintRef.current?.id === id) {
+                        hintRef.current.end();
+                        setHint(undefined);
+                    }
                     const next = {
                         ...current,
                         item: {

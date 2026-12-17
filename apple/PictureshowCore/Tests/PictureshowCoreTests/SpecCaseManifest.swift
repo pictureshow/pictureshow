@@ -138,6 +138,14 @@ enum SpecCaseManifest {
         next-overview.summary|application/next-overview
         next-overview.short-word|application/next-overview
         next-overview.blank|application/next-overview
+        next-overview.keyed-id-before-summary|application/next-overview
+        next-overview.hash-after-summary|application/next-overview
+        next-overview.id-and-separator|application/next-overview
+        next-overview.bracketed-uuid|application/next-overview
+        next-overview.only-ids|application/next-overview
+        next-overview.real-words-with-digits|application/next-overview
+        next-overview.lone-real-word|application/next-overview
+        next-overview.url|application/next-overview
         reported-stop.partway-before-answer|application/reported-stop
         reported-stop.natural-end-before-answer|application/reported-stop
         reported-stop.server-answer-wins|application/reported-stop
@@ -148,6 +156,9 @@ enum SpecCaseManifest {
         stop-rule.short-item|application/stop-rule
         stop-rule.natural-end|application/stop-rule
         stop-rule.unknown-runtime|application/stop-rule
+        stop-rule.unknown-runtime-at-start|application/stop-rule
+        stop-rule.not-video|application/stop-rule
+        stop-rule.not-video-with-runtime|application/stop-rule
         season-watched-shown.last-episode-finished|application/season-watched-shown
         season-watched-shown.server-answer-wins|application/season-watched-shown
         season-watched-shown.one-left|application/season-watched-shown

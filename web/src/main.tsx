@@ -995,9 +995,8 @@ function App() {
                             void barrier.catch(() => {});
                             const hint = stopped
                                 ? returnStop(
-                                      route.item.Id,
+                                      route.item,
                                       stopped.positionTicks,
-                                      route.item.RunTimeTicks,
                                       stopped.naturalEnd,
                                   )
                                 : undefined;

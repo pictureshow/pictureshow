@@ -399,7 +399,7 @@ final class SpecVectorTests:XCTestCase {
         case "active-segment":let modes=Dictionary(uniqueKeysWithValues:(i["modes"] as! [String:String]).compactMap{k,v in SegmentType(rawValue:k).flatMap{t in SegmentMode(rawValue:v).map{(t,$0)}}});return PlaybackExtras.activeSegment(try decode([MediaSegment].self,i["segments"]!),positionMs:integer(i,"positionMs"),modes:modes)?.id as Any? ?? NSNull()
         case "next-trigger":return PlaybackExtras.nextTrigger(durationMs:integer(i,"durationMs"),segments:try decode([MediaSegment].self,i["segments"]!),earlyNext:(i["earlyNext"] as? Bool) ?? true) as Any? ?? NSNull()
         case "stop-rule":
-            let stop = DetailReturn.reportedStop(positionTicks: integer(i, "positionTicks"), runtimeTicks: (i["runtimeTicks"] as? NSNumber)?.int64Value, naturalEnd: try required(Bool.self, i, "naturalEnd"))
+            let stop = DetailReturn.reportedStop(positionTicks: integer(i, "positionTicks"), runtimeTicks: (i["runtimeTicks"] as? NSNumber)?.int64Value, naturalEnd: try required(Bool.self, i, "naturalEnd"), video: (i["video"] as? Bool) ?? true)
             return ["positionTicks": stop.positionTicks, "ended": stop.ended]
         case "reported-stop":
             let server = try decode(ItemUserData.self, i["server"]!)

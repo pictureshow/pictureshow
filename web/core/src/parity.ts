@@ -427,17 +427,51 @@ export function nextTrigger(
     return durationMs - lead;
 }
 /**
- * The next card's summary line, or null. One unbroken token of 8+ characters
- * with a digit in it (an importer's `vid:` id, a hash, a URL) is not a summary.
+ * The next card's summary line, or null. Importers leave ids in overviews
+ * ("vid:v0f044gc0000cuf107fog65gu7mvlelg", alone or before the real summary):
+ * every id-like word is left out, and the whole line when no letter is left.
+ * Real words with digits stay ("COVID-19", "S01E02", "Blade Runner 2049").
  */
 export function nextCardOverview(
     overview: string | null | undefined,
 ): string | null {
-    const text = overview?.trim();
-    if (!text) return null;
-    const idLike =
-        !/\s/.test(text) && text.length >= 8 && /\p{Nd}/u.test(text);
-    return idLike ? null : text;
+    const words = overview?.trim().split(/\s+/).filter((w) => w !== "");
+    if (!words) return null;
+    const text = trimChars(
+        words.filter((w) => !isOverviewId(w)).join(" "),
+        OVERVIEW_EDGE_MARKS,
+        true,
+    );
+    return /\p{L}/u.test(text) ? text : null;
+}
+
+const OVERVIEW_EDGE_MARKS = "-–—|·•:;,";
+const OVERVIEW_KEYED_ID = /^[A-Za-z][A-Za-z0-9+.-]*:\S*\d\S*$/;
+const OVERVIEW_LONG_TOKEN = /^[A-Za-z0-9_-]{16,}$/;
+
+function trimChars(text: string, chars: string, whitespace = false): string {
+    const strip = (c: string) => chars.includes(c) || (whitespace && /\s/.test(c));
+    const cs = Array.from(text);
+    let a = 0,
+        b = cs.length;
+    while (a < b && strip(cs[a])) a++;
+    while (b > a && strip(cs[b - 1])) b--;
+    return cs.slice(a, b).join("");
+}
+
+/**
+ * An id, not a word: a colon-prefixed key with a digit after it, or a token of
+ * 16+ letters, digits, `-` and `_` mixing letters and digits with digits a
+ * quarter or more of it. Brackets and trailing punctuation don't count.
+ */
+export function isOverviewId(word: string): boolean {
+    const core = trimChars(word, "()[]{}\"'<>,.;!?");
+    if (core === "") return false;
+    if (OVERVIEW_KEYED_ID.test(core)) return true;
+    if (!OVERVIEW_LONG_TOKEN.test(core)) return false;
+    const digits = (core.match(/\p{Nd}/gu) ?? []).length;
+    const letters = (core.match(/\p{L}/gu) ?? []).length;
+    return letters > 0 && digits > 0 && digits * 4 >= digits + letters;
 }
 export function nextAdjacency(item: any, items: any[]): any | null {
     if (item.Type !== "Episode" || !item.SeriesId?.trim()) return null;

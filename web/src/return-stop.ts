@@ -19,15 +19,31 @@ export type ReturnStop = {
     settled: boolean;
 };
 
+/** Jellyfin's Video types, whose stop the server records by its video rule. */
+const VIDEO_TYPES = new Set([
+    "Movie",
+    "Episode",
+    "Video",
+    "MusicVideo",
+    "Trailer",
+    "Recording",
+]);
+
+/** The stop to show on return; none for a live channel, which keeps no resume point. */
 export function returnStop(
-    id: string,
+    item: Pick<Item, "Id" | "Type" | "RunTimeTicks">,
     positionTicks: number,
-    runtimeTicks: number | null | undefined,
     naturalEnd: boolean,
-): ReturnStop {
+): ReturnStop | undefined {
+    if (item.Type === "TvChannel") return undefined;
     return {
-        id,
-        stop: reportedStop(positionTicks, runtimeTicks, naturalEnd),
+        id: item.Id,
+        stop: reportedStop(
+            positionTicks,
+            item.RunTimeTicks,
+            naturalEnd,
+            VIDEO_TYPES.has(item.Type ?? ""),
+        ),
         settled: false,
     };
 }
@@ -35,7 +51,9 @@ export function returnStop(
 /**
  * One Detail visit's hint. A read that started before the report landed
  * predates it, so the hint stays over it; the first read that started after
- * the report landed is the server's answer, and the hint ends there.
+ * the report landed is the server's answer, and the hint ends there. A
+ * report that failed never lands: the stop stays this device's best knowledge
+ * until a retry lands it or the viewer changes the item's watch state here.
  */
 export class ReturnHint {
     private landed = false;

@@ -1342,6 +1342,7 @@ for (const file of files) {
                             i.positionTicks,
                             i.runtimeTicks,
                             i.naturalEnd,
+                            i.video ?? true,
                         );
                         break;
                     case "reported-stop": {
