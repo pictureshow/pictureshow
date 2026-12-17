@@ -61,3 +61,72 @@ struct FinishedViewings: Equatable {
         return DetailFeedback.playbackFinishedLine(title: last.title)
     }
 }
+
+/// Display only (core `DetailReturn`): where this device's player stopped items whose stop report is on its way, so the
+/// page the viewer returns to shows that stop from its first frame ("Resume", the watched mark, the episode's progress)
+/// instead of its pre-playback read, and never rewrites itself to the old state and back. A read that started before
+/// the report landed keeps the prediction; a read started after it shows the server's answer as it is.
+struct ReturnStops: Equatable {
+    struct Entry: Equatable {
+        let token: Int
+        let stop: ReportedStop
+        /// The episode that follows it, as the player knew it: a series page names it once this one shows watched.
+        var next: MediaItem? = nil
+        /// The first catalog revision whose reads follow the landed report; nil while the report is on its way.
+        var landedRevision: Int?
+    }
+    private(set) var entries: [String: Entry] = [:]
+    private var tokens = 0
+
+    /// The player armed its stop report for `itemID`; the token settles this report and no later one.
+    mutating func reported(itemID: String, stop: ReportedStop, next: MediaItem? = nil) -> Int {
+        tokens += 1
+        entries[itemID] = Entry(token: tokens, stop: stop, next: next, landedRevision: nil)
+        return tokens
+    }
+
+    /// The report finished (accepted or not): reads from `revision` on are the server's answer.
+    mutating func landed(itemID: String, token: Int, revision: Int) {
+        guard entries[itemID]?.token == token else { return }
+        entries[itemID]?.landedRevision = revision
+        // Settled entries older than this one's read can no longer apply to a fresh read; keep the map small.
+        entries = entries.filter { $0.value.landedRevision.map { $0 >= revision } ?? true }
+    }
+
+    /// Whether a read of `id` made at `readRevision` predates its stop report's landing.
+    func pending(_ id: String, readRevision: Int) -> Bool {
+        guard let entry = entries[id] else { return false }
+        return entry.landedRevision.map { readRevision < $0 } ?? true
+    }
+
+    func shown(_ item: MediaItem, readRevision: Int) -> MediaItem {
+        guard let entry = entries[item.id] else { return item }
+        var shown = item
+        shown.userData = DetailReturn.displayedUserData(server: item.userData, reported: entry.stop,
+                                                        reportPending: pending(item.id, readRevision: readRevision))
+        return shown
+    }
+
+    func shown(_ items: [MediaItem], readRevision: Int) -> [MediaItem] {
+        entries.isEmpty ? items : items.map { shown($0, readRevision: readRevision) }
+    }
+
+    /// A Detail page's content as read at `content.readRevision`: its item, Next up and episodes with any pending stop,
+    /// and a season whose every episode now shows watched shown watched.
+    func shown(_ content: DetailContent) -> DetailContent {
+        guard !entries.isEmpty else { return content }
+        let revision = content.readRevision
+        var shown = content
+        shown.item = self.shown(content.item, readRevision: revision)
+        shown.nextUp = content.nextUp.map { self.shown($0, readRevision: revision) }
+        // A series whose Next up the viewer just finished names the episode after it, as the server's answer will.
+        if content.item.type == "Series", let finished = shown.nextUp, finished.userData.played,
+           pending(finished.id, readRevision: revision), let next = entries[finished.id]?.next, next.seriesId == content.item.id {
+            shown.nextUp = self.shown(next, readRevision: revision)
+        }
+        shown.episodes = self.shown(content.episodes, readRevision: revision)
+        shown.item = DetailReturn.seasonShownWatched(season: shown.item, episodes: shown.episodes,
+                                                     reportPending: content.episodes.contains { pending($0.id, readRevision: revision) })
+        return shown
+    }
+}

@@ -17,6 +17,8 @@ struct DetailContent {
     /// CAT-30 and CAT-31: trailers (local first, then online) and extras worth watching.
     var trailers: [TrailerChoice] = []
     var extras: [MediaItem] = []
+    /// The catalog revision this was read at: a read from before a stop report landed still shows that stop.
+    var readRevision = 0
 }
 
 struct DetailView: View {
@@ -29,7 +31,8 @@ struct DetailView: View {
     var body: some View {
         Group {
             if let value = content.value {
-                DetailPage(content: value, finishedLine: arrival.flatMap { app.finishedViewings.line(detailID: seed.id, arrival: $0) })
+                // A return from the player shows the stop it just reported until a read after the report replaces it.
+                DetailPage(content: app.returnStops.shown(value), finishedLine: arrival.flatMap { app.finishedViewings.line(detailID: seed.id, arrival: $0) })
             } else if case .failed(let message) = content.phase {
                 MessageView(symbol: "exclamationmark.triangle", title: "Couldn't open \(seed.name)", message: message, actionTitle: "Try again") { Task { await reload() } }
             } else {
@@ -47,10 +50,10 @@ struct DetailView: View {
     }
 
     private func reload() async {
-        let seed = seed
+        let seed = seed, revision = app.catalogRevision
         await content.load(app: app) { account, client in
             let item = try await client.item(account: account, id: seed.id)
-            var result = DetailContent(item: item)
+            var result = DetailContent(item: item, readRevision: revision)
             switch item.type {
             case "Series":
                 async let seasons = client.seasons(account: account, seriesID: item.id)
@@ -331,7 +334,10 @@ struct SeasonBrowser: View {
     let seasons: [MediaItem]
     let initialSeasonID: String?
     @State private var selected: String?
-    @State private var episodes: [MediaItem] = []
+    @State private var read: [MediaItem] = []
+    /// The season and catalog revision `read` came from: a stop report that lands after it doesn't apply its answer.
+    @State private var readSeason: String?
+    @State private var readRevision = 0
     @State private var loading = false
     @State private var loadError: String?
     @FocusState private var focusedSeason: String?
@@ -398,9 +404,15 @@ struct SeasonBrowser: View {
                     episodeList
                 }
             }
-            .task(id: current) { await load() }
+            // A return from the player reads the season again; its rows stay on screen until the fresh list replaces them.
+            .task(id: LoadKey(season: current, revision: app.catalogRevision)) { await load() }
         }
     }
+
+    private struct LoadKey: Equatable { let season: String?; let revision: Int }
+
+    /// The rows as read, with the stop the player just reported while its report is on its way.
+    private var episodes: [MediaItem] { app.returnStops.shown(read, readRevision: readRevision) }
 
     private var current: String? { selected ?? initialSeasonID.flatMap { id in seasons.first { $0.id == id }?.id } ?? seasons.first?.id }
 
@@ -444,13 +456,16 @@ struct SeasonBrowser: View {
     private func load() async {
         guard let season = current, let account = app.account, let client = app.client else { return }
         let seriesID = series.type == "Series" ? series.id : (series.seriesId ?? series.id)
+        let revision = app.catalogRevision
         loading = true
         loadError = nil
-        episodes = []
+        if readSeason != season { read = []; readSeason = nil }
         do {
             let list = try await client.episodes(account: account, seriesID: seriesID, seasonID: season)
             guard !Task.isCancelled, current == season else { return }
-            episodes = list
+            read = list
+            readSeason = season
+            readRevision = revision
             loading = false
         } catch is CancellationError {
         } catch ClientError.invalidCredentials {

@@ -223,6 +223,22 @@ import PictureshowCore
 
     func catalogChanged() { catalogRevision += 1 }
 
+    /// Display only: the stops this device's player reported, shown by the page the viewer returns to (`ReturnStops`).
+    @Published private(set) var returnStops = ReturnStops()
+
+    /// The player armed a stop report: from now until it lands, pages show the stop as the server will most likely
+    /// record it. Call before the player closes, so the returning page's first frame already shows it.
+    func stopReported(itemID: String, positionTicks: Int64, runtimeTicks: Int64?, naturalEnd: Bool, next: MediaItem? = nil) -> Int {
+        returnStops.reported(itemID: itemID, stop: DetailReturn.reportedStop(positionTicks: positionTicks, runtimeTicks: runtimeTicks, naturalEnd: naturalEnd),
+                             next: next)
+    }
+
+    /// The stop report finished (accepted or not): pages read again and show the server's answer as it is.
+    func stopReportLanded(itemID: String, token: Int) {
+        returnStops.landed(itemID: itemID, token: token, revision: catalogRevision + 1)
+        catalogChanged()
+    }
+
     /// A title's own Play uses its ready download, online or not, unless the viewer chose to stream (OFF-04a).
     func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false) {
         guard let account, !item.isMissing else { return }

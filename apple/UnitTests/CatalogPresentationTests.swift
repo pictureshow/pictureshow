@@ -131,4 +131,65 @@ extension CatalogPresentationTests {
         XCTAssertNil(second)
         XCTAssertNil(fromDisk)
     }
+
+    // MARK: Return from the player (core DetailReturn, Android CatalogReportedStopTest)
+
+    private var minute: Int64 { 600_000_000 }
+
+    /// The page under the player was read before playback (no position). Closing at 10:00 of a 20-minute film shows
+    /// "Resume" from the first frame, a read that lands while the report is on its way keeps it, the old read keeps it
+    /// after the report lands (no flash back), and the read after it shows the server's answer even where it differs.
+    func testReturnShowsTheReportedStopUntilAReadAfterTheReportReplacesIt() {
+        let film = MediaItem(id: "film", name: "Invented film", type: "Movie", userData: ItemUserData(isFavorite: true), runTimeTicks: 20 * minute)
+        let before = DetailContent(item: film, readRevision: 3)
+        var stops = ReturnStops()
+        let token = stops.reported(itemID: film.id, stop: DetailReturn.reportedStop(positionTicks: 10 * minute, runtimeTicks: film.runTimeTicks, naturalEnd: false))
+
+        let first = stops.shown(before).item
+        XCTAssertEqual(first.userData.playbackPositionTicks, 10 * minute, "The first frame shows the reported stop, not the pre-playback read")
+        XCTAssertEqual(CatalogPresentation.playLabel(container: first, target: first), "Resume")
+        XCTAssertTrue(CatalogPresentation.offersRestart(first))
+        XCTAssertTrue(first.userData.isFavorite, "Only the stop is presented; the rest is the server's")
+        // A read made while the report is on its way predates it.
+        XCTAssertEqual(stops.shown(DetailContent(item: film, readRevision: 3)).item.userData.playbackPositionTicks, 10 * minute)
+
+        stops.landed(itemID: film.id, token: token, revision: 4)
+        XCTAssertEqual(stops.shown(before).item.userData.playbackPositionTicks, 10 * minute, "Until the fresh read lands the page doesn't flip back")
+        let answered = MediaItem(id: "film", name: "Invented film", type: "Movie", userData: ItemUserData(played: true, isFavorite: true, playCount: 1), runTimeTicks: 20 * minute)
+        XCTAssertEqual(stops.shown(DetailContent(item: answered, readRevision: 4)).item.userData, answered.userData, "Once the report landed the server's answer is shown as it is")
+        XCTAssertEqual(stops.shown(DetailContent(item: film, readRevision: 4)).item.userData, film.userData)
+    }
+
+    /// The last episode of a season played to its end: ticked watched, the season shown watched, the series page names
+    /// the episode after it; a later report's token is not settled by an earlier one.
+    func testFinishedEpisodeShowsWatchedSeasonAndNextWhileItsReportIsPending() {
+        func episode(_ id: String, _ index: Int, played: Bool = false) -> MediaItem {
+            var item = MediaItem(id: id, name: "Episode \(index)", type: "Episode", userData: ItemUserData(played: played), runTimeTicks: 600_000_000)
+            item.seriesId = "series"; item.seasonId = "s1"; item.indexNumber = index; item.parentIndexNumber = 1
+            return item
+        }
+        let season = MediaItem(id: "s1", name: "Season 1", type: "Season", userData: ItemUserData(unplayedItemCount: 1))
+        let episodes = [episode("e1", 1, played: true), episode("e2", 2, played: true), episode("e3", 3)]
+        var stops = ReturnStops()
+        var next = episode("e4", 1); next.seasonId = "s2"; next.parentIndexNumber = 2
+        let stale = stops.reported(itemID: "e3", stop: DetailReturn.reportedStop(positionTicks: 300_000_000, runtimeTicks: 600_000_000, naturalEnd: false))
+        let token = stops.reported(itemID: "e3", stop: DetailReturn.reportedStop(positionTicks: 600_000_000, runtimeTicks: 600_000_000, naturalEnd: true), next: next)
+        stops.landed(itemID: "e3", token: stale, revision: 8)
+        XCTAssertTrue(stops.pending("e3", readRevision: 9), "An earlier report landing doesn't settle a later one")
+
+        let seasonPage = stops.shown(DetailContent(item: season, episodes: episodes, readRevision: 7))
+        XCTAssertTrue(seasonPage.episodes[2].isWatched)
+        XCTAssertTrue(seasonPage.item.userData.played, "A finished season shows watched while the report is on its way")
+        XCTAssertEqual(Catalog.detailPlayItem(item: seasonPage.item, nextUp: [], episodes: seasonPage.episodes)?.id, "e1")
+        var series = MediaItem(id: "series", name: "Invented series", type: "Series")
+        series.isFolder = true
+        let seriesPage = stops.shown(DetailContent(item: series, nextUp: episodes[2], readRevision: 7))
+        XCTAssertEqual(seriesPage.nextUp?.id, "e4", "The series names the episode after the finished one")
+
+        stops.landed(itemID: "e3", token: token, revision: 8)
+        let fresh = stops.shown(DetailContent(item: season, episodes: episodes, readRevision: 8))
+        XCTAssertFalse(fresh.item.userData.played, "After the report lands the server's season is shown as it is")
+        XCTAssertFalse(fresh.episodes[2].isWatched)
+        XCTAssertEqual(stops.shown(DetailContent(item: series, nextUp: episodes[2], readRevision: 8)).nextUp?.id, "e3")
+    }
 }
