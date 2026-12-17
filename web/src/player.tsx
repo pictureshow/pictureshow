@@ -369,6 +369,9 @@ export function Player({
         barrier: Promise<void>,
         retryReport?: () => Promise<void>,
         outcome?: "finished",
+        /** Where the stop report says this viewing stopped (display hint for
+         * the returning page); absent when no report goes out. */
+        stop?: { positionTicks: number; naturalEnd: boolean },
     ) => void;
     preferences?: PlayerPreferences;
 }) {
@@ -969,7 +972,18 @@ export function Player({
             if (stopError.current) throw new Error(stopError.current);
         });
         if (onLeaving) {
-            onLeaving(barrier, retryFinalReport);
+            const reported = stopSnapshot.current;
+            onLeaving(
+                barrier,
+                retryFinalReport,
+                undefined,
+                viewing.current.started && reported
+                    ? {
+                          positionTicks: ticks(reported.position),
+                          naturalEnd: ended.current,
+                      }
+                    : undefined,
+            );
             return;
         }
         await barrier.catch(() => {});
@@ -1748,7 +1762,10 @@ export function Player({
             // The returning detail now owns this barrier and its retry. Ordinary
             // page teardown must not cancel that intentional ownership transfer.
             completionHandedOff.current = true;
-            onLeaving(barrier, () => saveCompleted(true), "finished");
+            onLeaving(barrier, () => saveCompleted(true), "finished", {
+                positionTicks: ticks(viewing.current.position),
+                naturalEnd: true,
+            });
             return;
         }
         try {
