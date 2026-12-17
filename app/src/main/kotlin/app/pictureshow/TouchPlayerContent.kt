@@ -168,6 +168,8 @@ private val TOUCH_PLAYER_EDGE = 16.dp
 private val TOUCH_NOTICE_MIN_BESIDE = 280.dp
 
 /** A bar action's text sits this far inside its target; hanging the target out by it puts the text on the panel's line. */
+/** Below this the player's title line has no room for words beside the title: a phone held upright. */
+private val TOUCH_PLAYER_NARROW = 480.dp
 private val TOUCH_BAR_TEXT_INSET = 8.dp
 
 /** The label takes the room of its widest wording, at any font scale, so its neighbours never move when it changes. */
@@ -472,6 +474,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         )
         // In the picture-in-picture window nothing but the picture and its captions: the window's own actions control it.
         if (pip.active) return@BoxWithConstraints
+        val narrow = maxWidth < TOUCH_PLAYER_NARROW
         // The gesture layer is below the buttons and slider. TalkBack gets an explicit show/hide action.
         Box(
             Modifier.fillMaxSize().testTag("touch:gestures").pointerInput(host) {
@@ -798,6 +801,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                         if (host.isLive) host.liveProgram?.name ?: host.item.name else app.pictureshow.core.episodeTitle(host.item),
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).testTag("touch:title")
                     )
                     // P-5: a turned-off Watch together still answers a tap, saying why, and looks dimmed.
@@ -837,11 +842,16 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             bottom = 8.dp
                         )
                     ) {
-                        Text(
-                            if (offlineQuality) downloadLabel else "Quality · ${host.qualityLabel}",
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
+                        // Upright on a phone the words would squeeze the title into a thin column, so it's an icon there.
+                        if (narrow) {
+                            Icon(touchActionIcon("tune"), null, tint = if (offlineQuality) Color.White.copy(alpha = .45f) else Color.White)
+                        } else {
+                            Text(
+                                if (offlineQuality) downloadLabel else "Quality · ${host.qualityLabel}",
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 val qualityNotice = if (offlineQuality) {
