@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
@@ -53,10 +54,11 @@ import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.pictureZoomFrame
 import kotlin.coroutines.resume
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -110,7 +112,7 @@ internal class PictureZoomState {
      */
     fun restart(frameAspect: Float) {
         val current = watch?.frameAspect
-        if (current != null && abs(current - frameAspect) <= current * SAME_SHAPE) return
+        if (current != null && pictureSameShape(current, frameAspect)) return
         watch = PictureBandWatch(frameAspect)
         band = null
         automatic = false
@@ -124,10 +126,6 @@ internal class PictureZoomState {
         watch = null
         band = null
         automatic = false
-    }
-
-    private companion object {
-        const val SAME_SHAPE = 0.02f
     }
 }
 
@@ -199,8 +197,8 @@ internal fun PictureSurface(
             onDispose { player?.clearVideoSurfaceView(view) }
         }
     }
-    val aspect = videoSize?.let { it.width / it.height }
-    if (active != null && view != null && player != null && aspect != null && aspect.isFinite() && Build.VERSION.SDK_INT >= 24) {
+    val aspect = videoSize?.let { it.width / it.height }?.takeIf { it.isFinite() && it > 0f }
+    if (active != null && view != null && player != null && Build.VERSION.SDK_INT >= 24) {
         PictureBandSampler(player, view, active, aspect, presentation.coverSurface, frameSource)
     }
 }
@@ -251,8 +249,10 @@ private class VideoSurfaceView(context: Context) : SurfaceView(context) {
 }
 
 /**
- * Takes the playing picture a few times a second while the video plays, from the screen or the file
- * ([pictureFrameRoute]), and feeds it to the band watch.
+ * Feeds the band watch frames of the video: from the file when it can be read, from the screen otherwise
+ * ([pictureFrameRoute]). A file can be read before the player shows its first frame, so the watch decides from it
+ * straight away, from the shape the file states until the picture's own size is known: a band found by then is zoomed
+ * to from the first frame, with no shrunken picture first and no turn of the phone in the middle of the video.
  */
 @RequiresApi(24)
 @Composable
@@ -260,55 +260,73 @@ private fun PictureBandSampler(
     player: Player,
     view: SurfaceView,
     zoom: PictureZoomState,
-    aspect: Float,
+    shownAspect: Float?,
     covered: Boolean,
     frameSource: PictureFrameSource?
 ) {
     val currentCovered by rememberUpdatedState(covered)
+    val shown by rememberUpdatedState(shownAspect)
     val context = LocalContext.current
     val memory = remember(context) { SampleMemory(context) }
     DisposableEffect(memory) {
         context.registerComponentCallbacks(memory)
         onDispose { context.unregisterComponentCallbacks(memory) }
     }
-    LaunchedEffect(player, view, zoom, aspect, frameSource) {
-        zoom.restart(aspect)
-        val watch = zoom.watch ?: return@LaunchedEffect
-        if (!watch.applies) return@LaunchedEffect
+    LaunchedEffect(player, view, zoom, frameSource) {
         val route = pictureFrameRoute(memory.lowEnd, Build.VERSION.SDK_INT, frameSource != null)
         if (Log.isLoggable(ZOOM_TAG, Log.DEBUG)) Log.d(ZOOM_TAG, "frames from $route")
         if (route == PictureFrameRoute.None) return@LaunchedEffect
-        val reader = frameSource?.takeIf { route == PictureFrameRoute.File }?.let(::PictureFrameReader)
-        val width = PictureBandRules.SAMPLE_WIDTH
-        val height = PictureBandRules.sampleHeight(aspect)
-        // Never recycled: a copy cancelled with this effect may still be writing into it. It is a few kilobytes.
-        val screen = if (reader == null) createBitmap(width, height) else null
-        var previous: IntArray? = null
-        var lookAhead = 0
-        var repeats = 0
-        var failures = 0
-        var last: PictureBand? = null
-        var offered: PictureBand? = null
-        // A band found from frames ahead, waiting for a frame of what the screen shows before the zoom starts.
-        var unconfirmed = false
-        // Set only right after a frame was looked at: a skipped turn (paused, covered, memory low) always waits.
-        var hurry = false
+        val reader = frameSource?.takeIf { route == PictureFrameRoute.File && Build.VERSION.SDK_INT >= 27 }?.let(::PictureFrameReader)
         try {
+            val file = if (reader != null && Build.VERSION.SDK_INT >= 27) reader.picture() else null
+            var aspect = shown ?: file?.aspect ?: snapshotFlow { shown }.filterNotNull().first()
+            zoom.restart(aspect)
+            var watch = zoom.watch ?: return@LaunchedEffect
+            val width = PictureBandRules.SAMPLE_WIDTH
+            // Never recycled: a copy cancelled with this effect may still be writing into it. It is a few kilobytes.
+            var screen = if (reader == null) createBitmap(width, PictureBandRules.sampleHeight(aspect)) else null
+            var previous: IntArray? = null
+            var lookAhead = 0
+            var repeats = 0
+            var failures = 0
+            var last: PictureBand? = null
+            var offered: PictureBand? = null
+            // A band found from frames ahead, waiting for a frame of what the screen shows before the zoom starts.
+            var unconfirmed = false
+            // Set only right after a frame was looked at: a skipped turn (paused, covered, memory low) always waits.
+            var hurry = false
             // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
             while (isActive && zoom.watching) {
+                // The picture's own size, once known, is the shape: a new one (not the file's, or a new video) starts over.
+                val now = shown
+                if (now != null && !pictureSameShape(aspect, now)) {
+                    aspect = now
+                    zoom.restart(aspect)
+                    watch = zoom.watch ?: break
+                    if (screen != null) screen = createBitmap(width, PictureBandRules.sampleHeight(aspect))
+                    previous = null
+                    lookAhead = 0
+                    repeats = 0
+                    last = null
+                    offered = null
+                    unconfirmed = false
+                }
+                if (!watch.applies) break
                 val quick = watch.band == null &&
                     watch.samples < PictureBandWatch.QUICK_SAMPLES &&
                     (reader == null || lookAhead < FILE_QUICK_TRIES)
                 delay(if (hurry) 0 else pictureSamplePause(quick, memory.lowEnd))
                 hurry = false
                 if (!zoom.watching) break
-                if (!player.isPlaying || currentCovered) continue
+                if (!pictureSampleTurn(reader != null, quick, lookAhead, player.isPlaying, currentCovered)) continue
                 if (screen != null && !view.holder.surface.isValid) continue
                 if (!memory.mayCopy()) continue
                 val atScreen = reader == null || unconfirmed || pictureFileLooksAtScreen(quick, lookAhead)
+                val height = PictureBandRules.sampleHeight(aspect)
                 val frame = when {
                     reader != null && Build.VERSION.SDK_INT >= 27 -> {
-                        val at = pictureFileSampleMs(player.currentPosition, player.duration, quick && !atScreen, lookAhead++)
+                        val duration = player.duration.takeIf { it > 0 } ?: file?.durationMs ?: 0L
+                        val at = pictureFileSampleMs(player.currentPosition, duration, quick && !atScreen, lookAhead++)
                         reader.frame(at, width, height, atOrBefore = atScreen)?.let { decoded ->
                             if (frameMatchesPicture(decoded.width, decoded.height, aspect)) decoded else null.also { decoded.recycle() }
                         }
@@ -335,7 +353,7 @@ private fun PictureBandSampler(
                 // looks at one dark frame must not agree on a band in a video that has none.
                 if (previous?.contentEquals(luma.luma) == true) {
                     repeats++
-                    hurry = pictureFilePause(quick, memory.lowEnd, repeats) == 0L
+                    hurry = reader != null && pictureFilePause(quick, memory.lowEnd, repeats, lookAhead) == 0L
                     if (repeats >= FILE_LOOK_STEPS) repeats = 0
                     // What the screen shows is the newest look the watch has: its answer stands for the screen too.
                     if (atScreen && offered != null) zoom.decide(offered)
@@ -347,13 +365,17 @@ private fun PictureBandSampler(
                 val decision = withContext(Dispatchers.Default) { watch.offer(luma) }
                 offered = decision
                 if (decision != last && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
-                    Log.d(ZOOM_TAG, "band=$decision samples=${watch.samples} positionMs=${player.currentPosition} from=$route")
+                    Log.d(
+                        ZOOM_TAG,
+                        "band=$decision samples=${watch.samples} positionMs=${player.currentPosition} from=$route " +
+                            "firstFrameShown=${!currentCovered}"
+                    )
                 }
                 last = decision
                 val takes = pictureZoomTakes(decision, reader != null, atScreen)
                 if (takes) zoom.decide(decision)
                 unconfirmed = !takes
-                hurry = unconfirmed
+                hurry = unconfirmed || (reader != null && pictureFilePause(quick, memory.lowEnd, 0, lookAhead) == 0L)
             }
         } finally {
             reader?.close()

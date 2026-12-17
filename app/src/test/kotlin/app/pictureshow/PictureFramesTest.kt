@@ -16,6 +16,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,8 +38,40 @@ class PictureFramesTest {
         assertEquals(PictureFrameRoute.File, pictureFrameRoute(lowEnd = true, sdk = 30, hasSource = true))
         assertEquals(PictureFrameRoute.None, pictureFrameRoute(lowEnd = true, sdk = 30, hasSource = false))
         assertEquals(PictureFrameRoute.None, pictureFrameRoute(lowEnd = true, sdk = 26, hasSource = true))
-        assertEquals(PictureFrameRoute.Screen, pictureFrameRoute(lowEnd = false, sdk = 34, hasSource = true))
+    }
+
+    @Test
+    fun everyDeviceReadsTheFileWhenItCanAndCopiesTheScreenOnlyWithout() {
+        assertEquals(PictureFrameRoute.File, pictureFrameRoute(lowEnd = false, sdk = 34, hasSource = true))
         assertEquals(PictureFrameRoute.Screen, pictureFrameRoute(lowEnd = false, sdk = 34, hasSource = false))
+        assertEquals(PictureFrameRoute.Screen, pictureFrameRoute(lowEnd = false, sdk = 26, hasSource = true))
+    }
+
+    @Test
+    fun theFileIsReadBeforeTheFirstFrameButTheScreenOnlyWhilePlaying() {
+        assertTrue(pictureSampleTurn(fromFile = true, quick = true, tries = 0, playing = false, covered = true), "before the first frame")
+        assertTrue(pictureSampleTurn(fromFile = true, quick = true, tries = FILE_EAGER_TRIES - 1, playing = false, covered = false))
+        assertFalse(
+            pictureSampleTurn(fromFile = true, quick = true, tries = FILE_EAGER_TRIES, playing = false, covered = false),
+            "paused later"
+        )
+        assertFalse(pictureSampleTurn(fromFile = true, quick = false, tries = 0, playing = false, covered = false), "decided and paused")
+        assertTrue(pictureSampleTurn(fromFile = true, quick = false, tries = 99, playing = true, covered = true))
+        assertFalse(pictureSampleTurn(fromFile = false, quick = true, tries = 0, playing = false, covered = false))
+        assertFalse(pictureSampleTurn(fromFile = false, quick = true, tries = 0, playing = true, covered = true), "no copy of the shutter")
+        assertTrue(pictureSampleTurn(fromFile = false, quick = true, tries = 0, playing = true, covered = false))
+    }
+
+    @Test
+    fun theFileStatesItsShapeAfterItsRotation() {
+        assertEquals(1080f / 1920f, filePicture(1080, 1920, 0, 81_015)?.aspect)
+        assertEquals(1080f / 1920f, filePicture(1920, 1080, 90, null)?.aspect, "a phone clip stored on its side")
+        assertEquals(81_015L, filePicture(1080, 1920, 0, 81_015)?.durationMs)
+        assertNull(filePicture(1080, 1920, 0, 0)?.durationMs)
+        assertNull(filePicture(null, 1920, 0, 81_015))
+        assertNull(filePicture(0, 1920, 0, 81_015))
+        assertTrue(pictureSameShape(0.5625f, 0.5664f), "a quality change rounds the size")
+        assertFalse(pictureSameShape(0.5625f, 0.75f))
     }
 
     @Test
@@ -129,11 +162,29 @@ class PictureFramesTest {
 
     @Test
     fun aRepeatedKeyFrameTriesTheNextPlaceStraightAwayButNotForever() {
-        assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = 0))
-        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = 1))
-        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS - 1))
-        assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS))
-        assertEquals(LOW_END_SETTLED_MS, pictureFilePause(quick = false, lowEnd = true, repeats = 2), "once decided, never in a hurry")
+        val later = FILE_EAGER_TRIES
+        assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = 0, tries = later))
+        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = 1, tries = later))
+        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS - 1, tries = later))
+        assertEquals(
+            PictureBandWatch.SAMPLE_EVERY_MS,
+            pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS, tries = later)
+        )
+        assertEquals(
+            LOW_END_SETTLED_MS,
+            pictureFilePause(quick = false, lowEnd = true, repeats = 2, tries = 0),
+            "once decided, never in a hurry"
+        )
+    }
+
+    @Test
+    fun theFirstLooksFollowEachOtherSoTheBandIsFoundAroundTheFirstFrame() {
+        assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = 0, tries = 0))
+        assertEquals(0, pictureFilePause(quick = true, lowEnd = false, repeats = 0, tries = FILE_EAGER_TRIES - 1))
+        assertEquals(
+            PictureBandWatch.SAMPLE_EVERY_MS,
+            pictureFilePause(quick = true, lowEnd = false, repeats = 0, tries = FILE_EAGER_TRIES)
+        )
     }
 
     @Test

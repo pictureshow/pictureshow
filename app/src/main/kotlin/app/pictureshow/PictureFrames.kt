@@ -44,17 +44,29 @@ internal enum class PictureFrameRoute {
 }
 
 /**
- * On a device with 2 GB or less, a screen copy makes the app's render thread import the video buffer, and when that
- * import runs out of memory the render thread aborts the whole app (the projector, 2026-12-17, twice: "GL error: Out of
- * memory!" a few copies into a vertical video). So such a device never copies the screen: it reads key frames from the
- * file through the system's media service (Android 8.1 and later, a file it can open), where a failure only means no
- * frame. Other devices copy the screen, which also covers server conversions the retriever can't read.
+ * The file first, on every device that can read it (Android 8.1 and later, a file played as it is): its key frames are
+ * decoded by the system's media service, where a failure only means no frame, and they can be read before the player
+ * shows anything, so the watch decides before the first frame. A screen copy makes the app's render thread import the
+ * video buffer, and on a device with 2 GB or less that import can run out of memory and abort the whole app (the
+ * projector, 2026-12-17, twice: "GL error: Out of memory!" a few copies into a vertical video), so such a device never
+ * copies the screen. Other devices copy it when there is no file to read (a server conversion, a stream).
  */
 internal fun pictureFrameRoute(lowEnd: Boolean, sdk: Int, hasSource: Boolean): PictureFrameRoute = when {
-    !lowEnd -> PictureFrameRoute.Screen
     hasSource && sdk >= 27 -> PictureFrameRoute.File
+    !lowEnd -> PictureFrameRoute.Screen
     else -> PictureFrameRoute.None
 }
+
+/**
+ * Whether this turn may take a frame. A screen copy needs the picture playing and on screen. The file can be read
+ * before the first frame and while paused, so for its first [FILE_EAGER_TRIES] looks the watch reads it whatever the
+ * player is doing, and decides before the picture shows; after that it looks only while the video plays.
+ */
+internal fun pictureSampleTurn(fromFile: Boolean, quick: Boolean, tries: Int, playing: Boolean, covered: Boolean): Boolean =
+    if (fromFile) playing || (quick && tries < FILE_EAGER_TRIES) else playing && !covered
+
+/** Two frame shapes within 2% are one picture: a quality change rounds the frame to new even sizes. */
+internal fun pictureSameShape(a: Float, b: Float): Boolean = abs(a - b) <= a * 0.02f
 
 /**
  * A frame from the file only counts if it has the shape the screen shows (within 4%): a rotation the retriever left
@@ -89,13 +101,27 @@ internal const val FILE_LOOK_STEPS = 4
 internal const val FILE_QUICK_TRIES = 48
 
 /**
- * The wait before the next file frame. A look that found a key frame already seen tries the next position straight
- * away (each costs a decode of a cached frame, well under 200 ms), but no more than [FILE_LOOK_STEPS] - 1 times in a
- * row; otherwise the usual pause ([pictureSamplePause]).
+ * The wait before the next file frame. While deciding, the first [FILE_EAGER_TRIES] looks follow each other with no
+ * wait (each decode takes its own time, 50 ms to a second, in the media service), so a band is found around the first
+ * frame; a look that found a key frame already seen also tries the next position straight away, but no more than
+ * [FILE_LOOK_STEPS] - 1 times in a row. Otherwise the usual pause ([pictureSamplePause]), so a long upright video
+ * doesn't keep the decoder busy.
  */
-internal fun pictureFilePause(quick: Boolean, lowEnd: Boolean, repeats: Int): Long =
-    if (quick && repeats in 1 until FILE_LOOK_STEPS) 0 else pictureSamplePause(quick, lowEnd)
+internal fun pictureFilePause(quick: Boolean, lowEnd: Boolean, repeats: Int, tries: Int): Long =
+    if (quick && (tries < FILE_EAGER_TRIES || repeats in 1 until FILE_LOOK_STEPS)) 0 else pictureSamplePause(quick, lowEnd)
+
+/** Looks taken one after another at the start (see [pictureFilePause]): enough for a band in two passes of the steps. */
+internal const val FILE_EAGER_TRIES = FILE_LOOK_STEPS * 2
 internal const val FILE_LOOK_AHEAD_MS = 2_000L
+
+/** What the file says of its picture: the shape it shows (after its rotation) and its length when it states one. */
+internal class FilePicture(val aspect: Float, val durationMs: Long?)
+
+internal fun filePicture(width: Int?, height: Int?, rotation: Int, durationMs: Long?): FilePicture? {
+    if (width == null || height == null || width <= 0 || height <= 0) return null
+    val aspect = if (rotation % 180 != 0) height.toFloat() / width else width.toFloat() / height
+    return FilePicture(aspect, durationMs?.takeIf { it > 0 })
+}
 
 /**
  * Key frames of the playing file, decoded by MediaMetadataRetriever (in the media service, not this app). One retriever
@@ -106,6 +132,24 @@ internal class PictureFrameReader(private val source: PictureFrameSource) {
     private var retriever: MediaMetadataRetriever? = null
     private var reader: SourceReader? = null
     private var unreadable = false
+
+    /** The picture's shape and length as the file states them, before the player has a frame; null when unreadable. */
+    @RequiresApi(27)
+    suspend fun picture(): FilePicture? = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val current = retriever ?: open() ?: return@withLock null
+            try {
+                filePicture(
+                    current.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull(),
+                    current.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull(),
+                    current.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0,
+                    current.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                )
+            } catch (_: RuntimeException) {
+                null
+            }
+        }
+    }
 
     /**
      * A key frame scaled to fit [width] x [height], or null when this file gives none: the last one at or before
