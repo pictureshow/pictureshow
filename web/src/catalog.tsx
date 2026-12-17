@@ -1589,16 +1589,17 @@ export function Detail({
                 : normal)
         );
     }
+    // A press queued behind the read keeps the button's label; a small
+    // spinner shows it is on its way, and "already requested" is only in the
+    // accessible name (pendingName), as on Android.
     function actionLabel(kind: PendingAction["kind"], normal: string) {
-        const requested = queuedActionName(kind);
-        if (requested)
-            return (
-                <span className="catalog-requested-label">
-                    {requested.slice(0, -" already requested".length)}{" "}
-                    <small>already requested</small>
-                </span>
-            );
-        return normal;
+        if (!queuedActionName(kind)) return normal;
+        return (
+            <span className="catalog-requested-label">
+                <span className="catalog-requested-spinner" aria-hidden="true" />
+                {normal}
+            </span>
+        );
     }
     const readRecovery = readError ? (
         <div className="catalog-error" aria-live="off">
