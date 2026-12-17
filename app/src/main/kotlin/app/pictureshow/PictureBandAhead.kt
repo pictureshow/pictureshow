@@ -86,13 +86,13 @@ internal fun nextFileAddress(current: String, currentId: String, nextId: String)
 internal fun pictureNextStartMs(next: MediaItem): Long = app.pictureshow.core.resumeStartPositionMs(next.userData.playbackPositionTicks)
 
 /**
- * While a video plays from its file, reads the next one's ([next]) for the band watch, so a run of clips (a saved
+ * While an upright video plays from its file, reads the next one's ([next]) for the band watch, so a run of clips (a saved
  * TikTok folder) zooms each from its first frame: no zoom a few seconds in, no turn of the phone mid-clip. It waits
  * until the playing video's own watch has had its quick looks, reads one key frame at a time with a pause between
  * (the media service decodes them in software on a TV), and stops once the watch has enough to decide.
  */
 @Composable
-internal fun PictureBandLookAhead(frameSource: PictureFrameSource?, next: MediaItem?, zoomable: Boolean) {
+internal fun PictureBandLookAhead(frameSource: PictureFrameSource?, next: MediaItem?, zoom: PictureZoomState, zoomable: Boolean) {
     if (Build.VERSION.SDK_INT < 27 || !zoomable) return
     val context = LocalContext.current
     val memory = remember(context) { SampleMemory(context) }
@@ -107,6 +107,10 @@ internal fun PictureBandLookAhead(frameSource: PictureFrameSource?, next: MediaI
         if (PictureBandAhead.get(item.id) != null) return@LaunchedEffect
         val address = source.itemId?.let { nextFileAddress(source.uri.toString(), it, item.id) } ?: return@LaunchedEffect
         delay(AHEAD_AFTER_MS)
+        // Upright videos come in runs; after a wide one the next file isn't worth opening. The shape can take a moment.
+        var waited = 0
+        while (zoom.watch == null && waited++ < AHEAD_TRIES) delay(AHEAD_PAUSE_MS)
+        if (zoom.watch?.applies != true) return@LaunchedEffect
         lookAhead(PictureFrameReader(PictureFrameSource(address.toUri(), source.data, item.id)), item, memory)
     }
 }
