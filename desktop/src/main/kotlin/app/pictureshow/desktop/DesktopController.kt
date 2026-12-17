@@ -832,9 +832,11 @@ class DesktopController(
         val si = negotiatedSubtitle ?: StreamDefaults.choose(streams, MediaStreamType.Subtitle, decision.mediaSource.defaultSubtitleStreamIndex, java.util.Locale.getDefault().language)
         window?.let(player::attach)
         engine = player
+        // The watch carried from the viewing this one replaces: its sampling stops (and any copy in flight ends) first.
+        carry?.pictureWatch?.job?.cancelAndJoin()
         val v = Viewing(a, item, decision, player, audioChosen = audioChosen, subtitleChosen = subtitleChosen, local = local, startMs = (start * 1000).toLong(),
             pictureWatch = carry?.pictureWatch ?: DesktopPictureWatch())
-        val zoom = (carry?.zoom ?: DesktopPictureZoom()).copy(zoomable = desktopPictureZoomable(streams, si))
+        val zoom = (carry?.zoom ?: DesktopPictureZoom()).copy(zoomable = desktopPictureZoomable(decision, si))
         viewing = v
         val notice = if (mutable.value.settings.conversionNotice) ConversionNotice.of(decision, si, "this computer") else null
         publish(g) { it.copy(playback = DesktopPlaybackState(item, decision, notice, streams.filter { t -> t.type == MediaStreamType.Audio }, streams.filter { t -> t.type == MediaStreamType.Subtitle }, ai, si, positionSeconds = start, durationSeconds = (item.runTimeTicks ?: 0).toDouble() / 10_000_000, liveChannel = liveChannel,
@@ -912,7 +914,7 @@ class DesktopController(
                 }
             }
         }
-        scope.launch { watchPicture(v, player) }
+        startPictureWatch(v)
         if (liveChannel == null && !decision.isLive && local == null) scope.launch {
             val loaded = extrasLoader.load(a, item, decision.mediaSourceId)
             if (viewing === v) updateExtras { it.copy(chapters = loaded.chapters, trickplay = loaded.trickplay, segments = loaded.segments) }
@@ -958,21 +960,32 @@ class DesktopController(
     }
     /** The page's 450 ms motion, frame by frame. */
     fun pictureZoom(band: PictureBand?, progress: Float) { engine?.pictureZoom(band, progress) }
+    /** Starts this viewing's band watch unless it runs already, the viewer chose, or the picture may not zoom. */
+    private fun startPictureWatch(v: Viewing) {
+        val zoom = mutable.value.playback?.zoom ?: return
+        if (zoom.chosen != null || !zoom.zoomable || v.pictureWatch.job?.isActive == true) return
+        v.pictureWatch.job = scope.launch { watchPicture(v, v.engine) }
+    }
     /**
      * PLAY-63: while the picture plays, a 72-px-wide grey copy every 0.5 s (2 s once settled) feeds the band watch,
-     * which decides the zoom until the viewer chooses. Five unreadable copies in a row end it for the viewing.
+     * which decides the zoom until the viewer chooses. Five unreadable copies in a row end it for the viewing. The
+     * engine is asked right before each copy whether the picture is playing, and a position that hasn't moved since
+     * the last copy (a stalled stream) is skipped, so one frame is never counted twice.
      */
     private suspend fun watchPicture(v: Viewing, player: DesktopPlaybackEngine) {
         val run = v.pictureWatch
         var logged: PictureBand? = null
         var timed = 0
-        while (currentCoroutineContext().isActive && viewing === v && !v.closing && !v.stopped) {
+        fun owned(): Boolean = viewing === v && !v.closing && !v.stopped && !v.playbackFailed &&
+            mutable.value.playback?.zoom?.let { it.chosen == null && it.zoomable } == true
+        while (currentCoroutineContext().isActive && owned()) {
             delay(run.nextDelayMs())
-            if (viewing !== v || v.closing || v.stopped) break
+            if (!owned()) break
             val p = mutable.value.playback ?: continue
-            if (p.zoom.chosen != null || !p.zoom.zoomable) break
-            if (!p.ready || p.paused || p.end != null) continue
+            if (!p.ready || p.end != null) continue
             if (System.nanoTime() - pictureMovedAt < pictureSettleNanos) continue
+            val position = player.picturePlaying() ?: continue
+            if (run.lastPosition?.let { kotlin.math.abs(it - position) < 0.001 } == true) continue
             val aspect = player.pictureAspect() ?: continue
             updateZoom(v) { run.restart(aspect, it) }
             val watch = run.watch ?: continue
@@ -980,6 +993,10 @@ class DesktopController(
             val started = System.nanoTime()
             val frame = player.pictureSample(PictureBandRules.SAMPLE_WIDTH, PictureBandRules.sampleHeight(aspect))
             val tookMs = (System.nanoTime() - started) / 1_000_000
+            // The copy can take a while: the viewing may have ended, been replaced or been decided by the viewer since.
+            currentCoroutineContext().ensureActive()
+            if (!owned()) break
+            run.lastPosition = position
             if (frame == null) {
                 if (++run.failures >= 5) { events.log("playback picture-band copies-failing"); break }
                 continue
@@ -1082,6 +1099,11 @@ class DesktopController(
         if (applied) {
             if (audio != null) current.audioChosen = true else current.subtitleChosen = true
             updateState { it.copy(playback = it.playback?.copy(audioIndex = audio ?: p.audioIndex, subtitleIndex = subtitle ?: p.subtitleIndex)) }
+            // PLAY-63: a subtitle switched in place can change whether the picture may zoom.
+            if (subtitle != null) {
+                updateZoom(current) { it.copy(zoomable = desktopPictureZoomable(current.decision, subtitle)) }
+                startPictureWatch(current)
+            }
             scope.launch { if (viewing === current) sendProgress(current) }
             return
         }
