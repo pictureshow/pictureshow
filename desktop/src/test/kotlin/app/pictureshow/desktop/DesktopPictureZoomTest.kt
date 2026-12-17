@@ -132,4 +132,36 @@ class DesktopPictureZoomTest {
             assertEquals(expected, shrinkToLuma(rows, width, 2, 1, 0, 72, 1).luma[0], "a $cell-pixel cell")
         }
     }
+
+    @Test fun aRefusedPlacementStaysPendingAndItsRetryClearsAnUnknownCrop() {
+        val writes = mutableListOf<Pair<String, String>>()
+        var refuse = true
+        val writer = DesktopPictureZoomWriter(set = { name, value -> if (refuse) error("mpv refused $name"); writes += name to value })
+        val cropped = DesktopPictureView(0.0, 0.0, "720x395+0+442")
+        // A subtitle switch places the crop, and mpv refuses mid-reconfiguration: nothing is known to be on screen.
+        assertFalse(writer.place(cropped))
+        assertTrue(writer.pending); assertEquals(null, writer.written)
+        // The viewer picks Whole frame; the retry can't know whether the crop landed, so it clears it too.
+        refuse = false
+        assertTrue(writer.place(DesktopPictureView.Whole))
+        assertEquals(listOf("video-crop" to "", "video-zoom" to "0.0", "video-pan-y" to "0.0"), writes)
+    }
+
+    @Test fun subtitlesSwitchedOnWhileZoomedKeepTheZoomUntilTheCropIsDrawn() {
+        val steps = mutableListOf<String>()
+        var marker = "1280"
+        val writer = DesktopPictureZoomWriter(
+            set = { name, value -> steps += "$name=$value"; if (name == "video-crop") marker = if (value.isEmpty()) "1280" else "395" },
+            cropMarker = { marker },
+            awaitCrop = { before -> steps += "await($before)" })
+        val zoomed = DesktopPictureView(1.695774, 0.003906)
+        writer.place(zoomed); steps.clear()
+        // On: the crop first, the old zoom and pan kept until mpv draws it, then neutral.
+        writer.place(DesktopPictureView(0.0, 0.0, "720x395+0+442"))
+        assertEquals(listOf("video-crop=720x395+0+442", "await(1280)", "video-zoom=0.0", "video-pan-y=0.0"), steps)
+        steps.clear()
+        // Off: the crop cleared first, the zoom and pan back once mpv draws the whole frame.
+        writer.place(zoomed)
+        assertEquals(listOf("video-crop=", "await(395)", "video-zoom=1.695774", "video-pan-y=0.003906"), steps)
+    }
 }

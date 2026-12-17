@@ -344,7 +344,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         val ready = p.get("vo-configured") == "yes" && p.get("time-pos") != null
         // PLAY-63: a placement not yet on screen, or one made for another shape, stored size or subtitle state (an
         // adaptive stream, a subtitle switched on or off), is placed again.
-        if (ready && (zoomPending || (zoomWritten != null && runCatching { zoomInputs(p) }.getOrNull() != zoomPlacedFor))) reapplyPictureZoom()
+        if (ready && !zoomWrites.pending && zoomPlacedFor != null && runCatching { zoomInputs(p) }.getOrNull() != zoomPlacedFor) zoomWrites.pending = true
+        if (ready && zoomWrites.pending) reapplyPictureZoom()
         if (ready) pendingExternalSubtitle?.let { url ->
             pendingExternalSubtitle = null
             p.command("sub-add", url, "cached")
@@ -495,15 +496,22 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     private val zoomQueued = AtomicBoolean(false)
     private val zoomWriter = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-picture-zoom").apply { isDaemon = true } }
     private val linuxLayout = AtomicReference(Triple(0, 0, 0))
-    @Volatile private var zoomWritten: DesktopPictureView? = null
+    private val zoomWrites = DesktopPictureZoomWriter(
+        set = { name, value -> mpv?.set(name, value) ?: error("no player") },
+        cropMarker = { mpv?.get("video-out-params/crop-h") },
+        // Up to a second for the crop to reach mpv's output (paused, it first redraws the frame).
+        awaitCrop = { before ->
+            val end = System.nanoTime() + 1_000_000_000L
+            while (System.nanoTime() < end && !stopped.get() && mpv?.get("video-out-params/crop-h").let { it == null || it == before }) Thread.sleep(2)
+        })
     /** What the last complete write was placed for: the picture's shape and stored size, and whether subtitles show. */
     @Volatile private var zoomPlacedFor: List<Any?>? = null
-    /** A wanted placement that isn't on screen yet (a write failed or mpv had no picture); the report loop retries it. */
-    @Volatile private var zoomPending = false
     @Volatile private var zoomFailureLogged = 0L
     override fun pictureZoom(band: PictureBand?, progress: Float, zoomed: Boolean) {
         zoomTarget.set(Triple(band, progress, zoomed))
-        zoomPending = true
+        // A wanted placement stays pending until it is on screen (a write refused, or mpv had no picture yet); the
+        // report loop retries it.
+        zoomWrites.pending = true
         reapplyPictureZoom()
     }
     /** The inputs a placement depends on besides the target: shape, rotation, stored size, a subtitle track on. */
@@ -539,22 +547,15 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
                 // smooth zoom and pan only move a picture without subtitles.
                 val view = if (subtitles == true) desktopPictureCrop(cw, ch, w as Int, h as Int, rotate, shown, band, zoomed)
                     else desktopPictureView(cw, ch, shown, band, progress)
-                val written = zoomWritten
-                if (view != written) {
-                    if (view.crop != (written?.crop ?: "")) player.set("video-crop", view.crop)
-                    if (view.zoom != written?.zoom) player.set("video-zoom", view.zoom.toString())
-                    if (view.panY != written?.panY) player.set("video-pan-y", view.panY.toString())
-                    zoomWritten = view
-                }
+                if (!zoomWrites.place(view)) return@runCatching false
                 zoomPlacedFor = inputs
                 true
-            }.onFailure {
-                // A property mpv refuses mid-reconfiguration: forget what was written so the retry writes it all.
-                zoomWritten = null
+            }.onFailure { zoomWrites.pending = true }.getOrDefault(false)
+            if (!placed) {
                 val now = System.nanoTime()
-                if (now - zoomFailureLogged > 10_000_000_000L) { zoomFailureLogged = now; System.err.println("picture zoom write failed: ${it.javaClass.simpleName}") }
-            }.getOrDefault(false)
-            if (placed && zoomTarget.get() == Triple(band, progress, zoomed)) zoomPending = false
+                if (now - zoomFailureLogged > 10_000_000_000L) { zoomFailureLogged = now; System.err.println("picture zoom placement pending") }
+            }
+            if (placed && zoomTarget.get() == Triple(band, progress, zoomed)) zoomWrites.pending = false
         } }
     }
     override fun fullscreen(enabled: Boolean) { if (stopped.get()) return; linux?.fullscreen(enabled); surface?.let { layer?.ps_fullscreen(it, if (enabled) 1 else 0) } }
