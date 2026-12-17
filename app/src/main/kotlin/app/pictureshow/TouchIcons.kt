@@ -192,23 +192,6 @@ internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
                     close()
                 }
             }
-            // Three sliders: picture quality on a narrow player.
-            "tune" -> {
-                for ((y, knob) in listOf(4f to 14f, 11f to 6f, 18f to 11f)) {
-                    for ((left, right) in listOf(3f to knob - 1f, knob + 4f to 21f)) {
-                        moveTo(left, y)
-                        lineTo(right, y)
-                        lineTo(right, y + 2f)
-                        lineTo(left, y + 2f)
-                        close()
-                    }
-                    moveTo(knob, y - 2f)
-                    lineTo(knob + 3f, y - 2f)
-                    lineTo(knob + 3f, y + 4f)
-                    lineTo(knob, y + 4f)
-                    close()
-                }
-            }
             // A funnel: the library's Filters.
             "filter" -> {
                 moveTo(3f, 4f)

@@ -1128,6 +1128,8 @@ internal fun TouchCatalogShelf(
     subtitle: (MediaItem) -> String? = { null },
     /** Reads the subtitle with the card, where it says what the card is (a trailer's source, an extra's kind). */
     announceSubtitle: Boolean = false,
+    /** A card's own picture from outside the server (a YouTube trailer's thumbnail); null draws the item's art. */
+    artworkUrl: (MediaItem) -> String? = { null },
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
@@ -1168,7 +1170,8 @@ internal fun TouchCatalogShelf(
                         Modifier.width(width),
                         reserveLines = reserveLines,
                         subtitle = subtitle(item),
-                        announceSubtitle = announceSubtitle
+                        announceSubtitle = announceSubtitle,
+                        artworkUrl = artworkUrl(item)
                     )
                 }
             }
@@ -1247,7 +1250,8 @@ internal fun TouchCatalogCard(
     artworkProgress: Float? = null,
     showProgress: Boolean = true,
     subtitle: String? = null,
-    announceSubtitle: Boolean = false
+    announceSubtitle: Boolean = false,
+    artworkUrl: String? = null
 ) = app.pictureshow.ui.CatalogCard(
     item,
     account,
@@ -1260,7 +1264,8 @@ internal fun TouchCatalogCard(
     caption = caption,
     artworkProgress = artworkProgress,
     showProgress = showProgress,
-    subtitle = subtitle ?: missingItemLabel(item, localToday())
+    subtitle = subtitle ?: missingItemLabel(item, localToday()),
+    artworkUrl = artworkUrl
 )
 
 @Composable
@@ -1451,7 +1456,8 @@ private fun TouchDiscoveryShelf(row: DiscoveryRow, account: Account, onDiscovery
         account,
         row.wide,
         subtitle = { byId[it.id]?.subtitle },
-        announceSubtitle = row.key != "similar"
+        announceSubtitle = row.key != "similar",
+        artworkUrl = { byId[it.id]?.artworkUrl }
     ) { card ->
         byId[card.id]?.let(onDiscovery)
         Unit

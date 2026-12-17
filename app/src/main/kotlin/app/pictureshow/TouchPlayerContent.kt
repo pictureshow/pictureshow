@@ -844,7 +844,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     ) {
                         // Upright on a phone the words would squeeze the title into a thin column, so it's an icon there.
                         if (narrow) {
-                            Icon(touchActionIcon("tune"), null, tint = if (offlineQuality) Color.White.copy(alpha = .45f) else Color.White)
+                            val tint = if (offlineQuality) Color.White.copy(alpha = .45f) else Color.White
+                            Icon(playerActionIcon("quality"), null, tint = tint)
                         } else {
                             Text(
                                 if (offlineQuality) downloadLabel else "Quality · ${host.qualityLabel}",
