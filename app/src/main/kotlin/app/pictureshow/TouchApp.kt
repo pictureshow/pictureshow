@@ -645,6 +645,7 @@ internal fun TouchPictureshow(
                         val vm: CatalogGridViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                         val screen by vm.state.collectAsStateWithLifecycle()
                         var filtering by remember { mutableStateOf(false) }
+                        val shuffleContext = LocalContext.current
                         if (filtering) LibraryFilterEditor(screen, catalogService, vm::filter) { filtering = false }
                         TouchCatalogGrid(
                             screen,
@@ -655,7 +656,18 @@ internal fun TouchPictureshow(
                             onFilters = { filtering = true },
                             onDisplayList = vm::displayList,
                             onClearFilters = { vm.filter(app.pictureshow.core.LibraryFilters()) },
-                            onRemoveFilter = { vm.filter(screen.filters.withoutConstraint(it)) }
+                            onRemoveFilter = { vm.filter(screen.filters.withoutConstraint(it)) },
+                            onJump = vm::jump,
+                            onJumpDone = vm::jumpDone,
+                            onShuffle = if (app.pictureshow.core.collectionPlayScope(item.type, item.collectionType) != null) {
+                                {
+                                    vm.shufflePlay({ nav.navigate(playerRoute(it, false)) }) {
+                                        Toast.makeText(shuffleContext, "Couldn't find anything here to play.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else {
+                                null
+                            }
                         ) { nav.popBackStack() }
                     } else {
                         val vm: CatalogDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })

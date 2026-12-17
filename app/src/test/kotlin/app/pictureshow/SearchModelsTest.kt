@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
+import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
@@ -65,6 +66,13 @@ class SearchModelsTest {
             queries += query to kind
             return searchBlock(query, kind)
         }
+        var titles: ClientResult<ItemPage> = ClientResult.Success(ItemPage())
+        var titleReads = 0
+        override suspend fun sortNames(account: Account, query: BrowseQuery): ClientResult<ItemPage> {
+            assertEquals("Movie,Series,BoxSet", query.includeItemTypes)
+            titleReads++
+            return titles
+        }
         override suspend fun item(account: Account, id: String) = ClientResult.Success(MediaItem(id, "Aster Quill", "Person"))
         override suspend fun personItems(account: Account, personId: String, startIndex: Int, limit: Int): ClientResult<ItemPage> {
             assertEquals("person", personId)
@@ -75,7 +83,7 @@ class SearchModelsTest {
     }
 
     private fun <T : ViewModel> keep(vm: T): T = vm.also { stores += ViewModelStore().apply { put("vm", it) } }
-    private fun model() = keep(SearchViewModel(account, session, accounts))
+    private fun model() = keep(SearchViewModel(account, session, accounts, dispatcher))
 
     @BeforeTest
     fun setup() {
@@ -222,6 +230,53 @@ class SearchModelsTest {
         runCurrent()
         assertEquals(listOf(movie), vm.state.value.rows.single().items)
         assertFalse(vm.state.value.allFailed)
+    }
+
+    // CAT-37
+    @Test
+    fun aSearchThatFindsNothingIsTriedInTheClosestTitlesWordsAndSaysSo() = runTest(dispatcher) {
+        accounts.remember(account)
+        val vm = model()
+        fake.titles = ClientResult.Success(ItemPage(listOf(movie)))
+        fake.searchBlock = { query, kind ->
+            ClientResult.Success(ItemPage(if (query == "Copper Observatory" && kind == SearchKind.MOVIES) listOf(movie) else emptyList()))
+        }
+        vm.query("coper observatry")
+        advanceUntilIdle()
+        assertEquals("coper observatry", vm.state.value.query, "The field keeps what was typed")
+        assertEquals("Copper Observatory", vm.state.value.showingFor)
+        assertEquals(listOf(movie), vm.state.value.rows.single().items)
+        vm.submit()
+        advanceUntilIdle()
+        assertEquals(listOf("Copper Observatory"), vm.state.value.recent)
+
+        vm.query("zeppelin")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.completed && vm.state.value.rows.isEmpty())
+        assertEquals(null, vm.state.value.showingFor)
+        assertEquals(1, fake.titleReads, "The titles are read once")
+
+        vm.query("Copper Observatory")
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.showingFor, "A search that finds something is left alone")
+    }
+
+    // CAT-37
+    @Test
+    fun noCorrectionWhileTheServerIsFailing() = runTest(dispatcher) {
+        val vm = model()
+        fake.titles = ClientResult.Success(ItemPage(listOf(movie)))
+        fake.searchBlock = { _, kind -> if (kind == SearchKind.MOVIES) failure else ClientResult.Success(ItemPage()) }
+        vm.query("coper observatry")
+        advanceUntilIdle()
+        assertEquals(0, fake.titleReads)
+        assertTrue(vm.state.value.someFailed)
+        fake.titles = failure
+        fake.searchBlock = { _, _ -> ClientResult.Success(ItemPage()) }
+        vm.query("coper observatri")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.completed && vm.state.value.rows.isEmpty())
+        assertFalse(vm.state.value.someFailed)
     }
 
     @Test

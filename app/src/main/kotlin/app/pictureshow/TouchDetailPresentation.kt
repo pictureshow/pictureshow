@@ -96,6 +96,8 @@ internal data class TouchDetailPresentation(
     val failure: String?,
     val writeFailure: String?,
     val status: String?,
+    /** The status only says what the page is doing by itself: readable to a screen reader, drawn as nothing. */
+    val statusPassive: Boolean,
     val cue: String,
     val additions: List<String>,
     val actions: List<TouchDetailAction>,
@@ -765,6 +767,7 @@ internal fun rememberTouchDetailPresentation(
         failure = failure,
         writeFailure = writeFailure,
         status = status,
+        statusPassive = commandNotice == null && header != null,
         cue = cue,
         additions = additions,
         // CAT-21: an episode the library doesn't have says so where Play would be, and offers no play, TV or queue action.

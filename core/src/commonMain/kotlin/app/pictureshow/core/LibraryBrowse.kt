@@ -20,7 +20,7 @@ fun libraryBrowseScope(collectionType: String?): LibraryBrowseScope = when (coll
 /** BROWSE-05: the letter rail's 27 entries, "#" for anything not A–Z. */
 val JUMP_LETTERS: List<String> = listOf("#") + ('A'..'Z').map(Char::toString)
 
-private val LETTER_FOLD: Map<Char, Char> = mapOf(
+internal val LETTER_FOLD: Map<Char, Char> = mapOf(
     'A' to "ÀÁÂÃÄÅĀĂĄ",
     'C' to "ÇĆĈĊČ",
     'D' to "ĎĐ",

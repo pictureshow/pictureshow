@@ -19,6 +19,8 @@ import app.pictureshow.core.SearchService
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.normalizeSearch
 import app.pictureshow.core.searchSuggestionItems
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Order is independent of completion order (CAT-14b); failed and empty types never occupy a row. */
 fun assembleSearch(results: Map<SearchKind, ClientResult<ItemPage>>, query: String = ""): List<HomeRow> =
@@ -38,6 +41,8 @@ fun assembleSearch(results: Map<SearchKind, ClientResult<ItemPage>>, query: Stri
 data class SearchState(
     val query: String = "",
     val rows: List<HomeRow> = emptyList(),
+    /** CAT-37: the query found nothing, and [rows] answer these words from the library's own titles instead. */
+    val showingFor: String? = null,
     /** Viewer-scoped suggestions shown on empty Search before the viewer types (Part Q). */
     val suggestions: List<HomeRow> = emptyList(),
     val loading: Boolean = false,
@@ -49,7 +54,13 @@ data class SearchState(
     val refreshError: String? = null
 )
 
-class SearchViewModel(private val account: Account, private val session: CatalogSession, private val accounts: AccountStore) : ViewModel() {
+class SearchViewModel(
+    private val account: Account,
+    private val session: CatalogSession,
+    private val accounts: AccountStore,
+    /** Where a typo is held against every title: off the main thread, a large library is a lot of comparing. */
+    private val comparing: CoroutineDispatcher = Dispatchers.Default
+) : ViewModel() {
     private val mutableState = MutableStateFlow(SearchState())
     val state = mutableState.asStateFlow()
     private var job: Job? = null
@@ -57,6 +68,9 @@ class SearchViewModel(private val account: Account, private val session: Catalog
     private var generation = 0
     private var savedQuery: SavedStateHandle? = null
     private var querySomeFailed = false
+
+    /** Film, show and collection titles for [correctedSearch], read once, the first time a search finds nothing. */
+    private var titles: List<String>? = null
     private val refresher = CatalogCardRefresher(
         viewModelScope,
         account,
@@ -168,6 +182,22 @@ class SearchViewModel(private val account: Account, private val session: Catalog
         }
     }
 
+    private suspend fun searchAll(term: String): Map<SearchKind, ClientResult<ItemPage>> = coroutineScope {
+        SearchKind.entries.map { kind ->
+            async { kind to session.call(account) { (this as SearchService).search(account, term, kind) } }
+        }.awaitAll().toMap()
+    }
+
+    /** CAT-37: the words a search that found nothing most likely meant. A failed read corrects nothing. */
+    private suspend fun corrected(term: String): String? {
+        val known = titles ?: (
+            session.call(account) {
+                sortNames(account, BrowseQuery(parentId = "", includeItemTypes = "Movie,Series,BoxSet", recursive = true))
+            } as? ClientResult.Success
+            )?.value?.items?.map(MediaItem::name)?.distinct()?.also { titles = it } ?: return null
+        return withContext(comparing) { app.pictureshow.core.correctedSearch(term, known) }
+    }
+
     fun query(value: String, immediate: Boolean = false) {
         val bounded = value.take(app.pictureshow.core.SEARCH_QUERY_LIMIT)
         savedQuery?.set("searchQuery", bounded)
@@ -181,6 +211,7 @@ class SearchViewModel(private val account: Account, private val session: Catalog
             it.copy(
                 query = bounded,
                 rows = emptyList(),
+                showingFor = null,
                 loading = term.length >= 2,
                 completed = false,
                 allFailed = false,
@@ -192,21 +223,26 @@ class SearchViewModel(private val account: Account, private val session: Catalog
         job = viewModelScope.launch {
             if (!immediate) delay(300)
             val revision = session.changes.value.revision
-            val results = coroutineScope {
-                SearchKind.entries.map { kind ->
-                    async {
-                        kind to session.call(account) { (this as SearchService).search(account, term, kind) }
+            var results = searchAll(term)
+            var showingFor: String? = null
+            if (results.values.none { it is ClientResult.Failure } && assembleSearch(results, term).isEmpty()) {
+                corrected(term)?.let { meant ->
+                    val found = searchAll(meant)
+                    if (assembleSearch(found, meant).isNotEmpty()) {
+                        results = found
+                        showingFor = meant
                     }
-                }.awaitAll().toMap()
+                }
             }
             // Also guards a transport that completes non-cancellably after a newer query or a clear.
             if (epoch == generation) {
                 querySomeFailed = results.values.any { it is ClientResult.Failure }
                 mutableState.update {
                     it.copy(
-                        rows = assembleSearch(results, term).map { row ->
+                        rows = assembleSearch(results, showingFor ?: term).map { row ->
                             row.copy(items = row.items.withUserData(session.changes.value.usersAfter(revision)))
                         },
+                        showingFor = showingFor,
                         loading = false,
                         completed = true,
                         someFailed = results.values.any { result -> result is ClientResult.Failure },
@@ -231,7 +267,8 @@ class SearchViewModel(private val account: Account, private val session: Catalog
     fun opened() = rememberQuery()
 
     private fun rememberQuery() {
-        val term = normalizeSearch(state.value.query)
+        // A corrected search is remembered as what it found, so the recent one works.
+        val term = state.value.showingFor ?: normalizeSearch(state.value.query)
         if (term.length < 2) return
         viewModelScope.launch {
             try {
@@ -254,6 +291,9 @@ class SearchViewModel(private val account: Account, private val session: Catalog
         }
     }
 }
+
+/** CAT-37: says plainly that these aren't results for what was typed. */
+internal fun searchCorrectionLine(typed: String, meant: String) = "No results for “$typed”. Showing “$meant”."
 
 data class PersonState(val grid: CatalogGridState, val person: MediaItem)
 

@@ -8,6 +8,7 @@ package app.pictureshow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,10 +68,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -112,11 +116,13 @@ import app.pictureshow.core.detailRetryDescription
 import app.pictureshow.core.homeNotice
 import app.pictureshow.core.homeRowDestination
 import app.pictureshow.core.isMissing
+import app.pictureshow.core.jumpLetter
 import app.pictureshow.core.missingItemLabel
 import app.pictureshow.core.runtimeLabel
 import app.pictureshow.core.showDetailEmptyState
 import app.pictureshow.core.sortDirectionLabel
 import kotlin.math.ceil
+import kotlinx.coroutines.launch
 
 /** TOUCH-06 and CAT-04: the same three sorts as TV, with touch's word for the first. */
 internal val TOUCH_LIBRARY_SORTS = listOf("SortName" to "Title", "DateCreated" to "Date added", "PremiereDate" to "Release date")
@@ -293,11 +299,15 @@ internal fun TouchCatalogGrid(
     onDisplayList: (Boolean) -> Unit,
     onClearFilters: (() -> Unit)? = null,
     onRemoveFilter: ((String) -> Unit)? = null,
+    onJump: ((String) -> Unit)? = null,
+    onJumpDone: () -> Unit = {},
+    onShuffle: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     TouchMediaGrid(
         state, onOpen, onNearEnd, onRetry, onBack, onSort = onSort, onFilters = onFilters, onDisplayList = onDisplayList,
-        onClearFilters = onClearFilters, onRemoveFilter = onRemoveFilter
+        onClearFilters = onClearFilters, onRemoveFilter = onRemoveFilter, onJump = onJump, onJumpDone = onJumpDone,
+        onShuffle = onShuffle
     )
 }
 
@@ -324,120 +334,198 @@ private fun TouchMediaGrid(
     onFilters: (() -> Unit)? = null,
     onDisplayList: ((Boolean) -> Unit)? = null,
     onClearFilters: (() -> Unit)? = null,
-    onRemoveFilter: ((String) -> Unit)? = null
+    onRemoveFilter: ((String) -> Unit)? = null,
+    onJump: ((String) -> Unit)? = null,
+    onJumpDone: () -> Unit = {},
+    onShuffle: (() -> Unit)? = null
 ) {
     val shortWindow = isShortTouchWindow()
     val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    // The rail's room is there from the first page, so its letters arriving move nothing.
+    val railRoom = onJump != null && state.sortBy == "SortName" && state.total >= app.pictureshow.core.LETTER_RAIL_MIN_TITLES
+    val railLetters = remember(state.railIds, state.railNames, state.sortBy) { state.railLetters }
+    var awaitedLetter by remember { mutableStateOf<String?>(null) }
     val currentNearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
     val cellMinimum = if (shortWindow) 160.dp else 132.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // One artwork height per grid: columns round to different pixels, and an aspect ratio would inherit that wobble.
-        val artHeight = touchGridArtHeight(maxWidth, cellMinimum, if (shortWindow) 9f / 16f else 3f / 2f)
+        val railWidth = if (railRoom) TOUCH_LETTER_RAIL_WIDTH - 12.dp else 0.dp
+        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (shortWindow) 9f / 16f else 3f / 2f)
         Column(Modifier.fillMaxSize()) {
             TopAppBar(modifier = Modifier.testTag("touch:library-appbar"), title = {
-                TouchCatalogHeading(state.parent.name, section = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline(), section = true)
+                    if (person == null && state.total > 0) {
+                        val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
+                        Text(
+                            count,
+                            Modifier.alignByBaseline().testTag("touch:count")
+                                .semantics { contentDescription = if (state.total == 1) "1 title" else "$count titles" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }, navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
+            }, actions = {
+                if (onShuffle != null && state.items.isNotEmpty()) {
+                    IconButton(onClick = onShuffle, modifier = Modifier.testTag("touch:shuffle")) {
+                        Icon(tvIcon("shuffle"), "Shuffle: play something from here", Modifier.size(24.dp))
+                    }
+                }
             })
-            LazyVerticalGrid(
-                columns = if (state.list) GridCells.Fixed(1) else GridCells.Adaptive(cellMinimum),
-                state = grid,
-                modifier = Modifier.weight(1f).testTag("touch:grid"),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
-                        if (person != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TouchCatalogArtwork(
-                                    person,
-                                    state.account,
-                                    false,
-                                    Modifier.width(if (shortWindow) 48.dp else 112.dp).aspectRatio(if (shortWindow) 1f else 2f / 3f)
-                                )
-                                Text(
-                                    person.overview?.takeIf(String::isNotBlank) ?: "Titles featuring ${person.name}",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (onSort != null) TouchCatalogSort(state, onSort)
-                            if (onFilters != null) {
-                                FilterChip(
-                                    selected = state.filters.active,
-                                    onClick = onFilters,
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("touch:filters"),
-                                    label = { Text(filterChipLabel(state.filters)) }
-                                )
-                            }
-                            if (onDisplayList != null) {
-                                IconToggleButton(
-                                    checked = state.list,
-                                    onCheckedChange = onDisplayList,
-                                    modifier = Modifier.testTag("touch:display")
-                                ) {
-                                    Icon(
-                                        touchActionIcon(if (state.list) "list" else "grid"),
-                                        contentDescription = if (state.list) "List view. Switch to grid" else "Grid view. Switch to list"
+            Box(Modifier.weight(1f)) {
+                LazyVerticalGrid(
+                    columns = if (state.list) GridCells.Fixed(1) else GridCells.Adaptive(cellMinimum),
+                    state = grid,
+                    modifier = Modifier.fillMaxSize().testTag("touch:grid"),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp + railWidth,
+                        top = if (shortWindow) 12.dp else 20.dp,
+                        bottom = if (shortWindow) 12.dp else 20.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
+                            if (person != null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TouchCatalogArtwork(
+                                        person,
+                                        state.account,
+                                        false,
+                                        Modifier.width(if (shortWindow) 48.dp else 112.dp).aspectRatio(if (shortWindow) 1f else 2f / 3f)
+                                    )
+                                    Text(
+                                        person.overview?.takeIf(String::isNotBlank) ?: "Titles featuring ${person.name}",
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
-                        }
-                        if (onRemoveFilter != null && state.filters.active) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically
                             ) {
-                                state.filters.constraintKeys().forEach { key ->
-                                    InputChip(
-                                        selected = true,
-                                        onClick = { onRemoveFilter(key) },
-                                        label = { Text(filterConstraintLabel(state.filters, key)) },
-                                        trailingIcon = {
-                                            Icon(
-                                                touchActionIcon("close"),
-                                                "Remove ${filterConstraintLabel(state.filters, key)}",
-                                                Modifier.size(16.dp)
-                                            )
-                                        }
+                                if (onSort != null) TouchCatalogSort(state, onSort)
+                                if (onFilters != null) {
+                                    FilterChip(
+                                        selected = state.filters.active,
+                                        onClick = onFilters,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("touch:filters"),
+                                        label = { Text(filterChipLabel(state.filters)) }
                                     )
+                                }
+                                if (onDisplayList != null) {
+                                    IconToggleButton(
+                                        checked = state.list,
+                                        onCheckedChange = onDisplayList,
+                                        modifier = Modifier.testTag("touch:display")
+                                    ) {
+                                        Icon(
+                                            touchActionIcon(if (state.list) "list" else "grid"),
+                                            if (state.list) "List view. Switch to grid" else "Grid view. Switch to list"
+                                        )
+                                    }
+                                }
+                            }
+                            if (onRemoveFilter != null && state.filters.active) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    state.filters.constraintKeys().forEach { key ->
+                                        InputChip(
+                                            selected = true,
+                                            onClick = { onRemoveFilter(key) },
+                                            label = { Text(filterConstraintLabel(state.filters, key)) },
+                                            trailingIcon = {
+                                                Icon(
+                                                    touchActionIcon("close"),
+                                                    "Remove ${filterConstraintLabel(state.filters, key)}",
+                                                    Modifier.size(16.dp)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            state.preferenceStatus?.let { Text(it) }
+                            TouchCatalogError(state.error ?: state.refreshError, onRetry)
+                            if (state.loading && state.items.isEmpty()) TouchCatalogLoading("Loading titles…")
+                            if (!state.loading && state.items.isEmpty() && state.error == null) {
+                                Text(emptyGridLabel(state.parent, state.filters))
+                                if (state.filters.active && onClearFilters != null) {
+                                    Button(
+                                        onClick = onClearFilters,
+                                        modifier = Modifier.testTag("touch:clear-filters")
+                                    ) { Text("Clear filters") }
                                 }
                             }
                         }
-                        state.preferenceStatus?.let { Text(it) }
-                        TouchCatalogError(state.error ?: state.refreshError, onRetry)
-                        if (state.loading && state.items.isEmpty()) TouchCatalogLoading("Loading titles…")
-                        if (!state.loading && state.items.isEmpty() && state.error == null) {
-                            Text(emptyGridLabel(state.parent, state.filters))
-                            if (state.filters.active && onClearFilters != null) {
-                                Button(
-                                    onClick = onClearFilters,
-                                    modifier = Modifier.testTag("touch:clear-filters")
-                                ) { Text("Clear filters") }
-                            }
+                    }
+                    itemsIndexed(state.items, key = { _, item -> item.id }) { _, item ->
+                        if (state.list) {
+                            TouchCatalogListRow(item, state.account, { onOpen(item) })
+                        } else {
+                            TouchCatalogCard(item, state.account, shortWindow, {
+                                onOpen(item)
+                            }, Modifier.fillMaxWidth(), artHeight = artHeight)
                         }
                     }
-                }
-                itemsIndexed(state.items, key = { _, item -> item.id }) { _, item ->
-                    if (state.list) {
-                        TouchCatalogListRow(item, state.account, { onOpen(item) })
-                    } else {
-                        TouchCatalogCard(item, state.account, shortWindow, {
-                            onOpen(item)
-                        }, Modifier.fillMaxWidth(), artHeight = artHeight)
+                    if (state.loading && state.items.isNotEmpty()) {
+                        item(key = "progress", span = { GridItemSpan(maxLineSpan) }) { TouchCatalogLoading("Loading more titles…") }
                     }
                 }
-                if (state.loading && state.items.isNotEmpty()) {
-                    item(key = "progress", span = { GridItemSpan(maxLineSpan) }) { TouchCatalogLoading("Loading more titles…") }
+                if (railRoom && railLetters.isNotEmpty() && onJump != null) {
+                    val filed = remember(state.railIds, state.railNames) {
+                        state.railIds.zip(state.railNames.map(::jumpLetter)).toMap()
+                    }
+                    val items by rememberUpdatedState(state.items)
+                    val current by remember(filed) {
+                        derivedStateOf { items.getOrNull((grid.firstVisibleItemIndex - 1).coerceAtLeast(0))?.let { filed[it.id] } }
+                    }
+                    TouchLetterRail(
+                        railLetters,
+                        current,
+                        awaitedLetter,
+                        onLetter = { letter, settled ->
+                            val target = state.railIds.getOrNull(app.pictureshow.core.letterJump(state.railNames, letter).index)
+                            val loaded = state.items.indexOfFirst { it.id == target }
+                            // The header is the grid's first entry.
+                            if (loaded >= 0) scope.launch { grid.scrollToItem(loaded + 1) }
+                            if (settled) {
+                                awaitedLetter = letter.takeIf { loaded < 0 }
+                                onJump(letter)
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp)
+                    )
                 }
             }
+        }
+    }
+    // A letter whose titles had to be loaded first. A viewer who scrolls meanwhile has moved on, and keeps their place.
+    LaunchedEffect(state.jumpTarget) {
+        val target = state.jumpTarget ?: return@LaunchedEffect
+        val index = state.items.indexOfFirst { it.id == target }
+        if (awaitedLetter != null && index >= 0) grid.scrollToItem(index + 1)
+        awaitedLetter = null
+        onJumpDone()
+    }
+    LaunchedEffect(grid) {
+        grid.interactionSource.interactions.collect { if (it is DragInteraction.Start) awaitedLetter = null }
+    }
+    LaunchedEffect(awaitedLetter, state.loading) {
+        if (awaitedLetter != null && !state.loading) {
+            kotlinx.coroutines.delay(1_500)
+            awaitedLetter = null
         }
     }
     LaunchedEffect(grid, state.items.size) {
@@ -857,7 +945,9 @@ internal fun TouchCatalogDetail(
         page.status?.let { status ->
             // Level with Back, whatever the wrap, so it reads as the page's state and not as a stray pill.
             Box(
-                Modifier.align(Alignment.TopEnd).padding(top = pageTop, end = 20.dp).heightIn(min = 48.dp).widthIn(max = maxWidth * 0.6f),
+                // Saving or reading on its own is drawn as nothing, as on TV: it stays readable to a screen reader.
+                Modifier.align(Alignment.TopEnd).alpha(if (page.statusPassive) 0f else 1f).padding(top = pageTop, end = 20.dp)
+                    .heightIn(min = 48.dp).widthIn(max = maxWidth * 0.6f),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

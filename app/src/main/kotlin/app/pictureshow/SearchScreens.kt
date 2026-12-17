@@ -676,6 +676,7 @@ fun SearchScreen(
                 } else if (state.completed && state.rows.isEmpty()) {
                     Text("No results for “${normalizeSearch(state.query)}”", modifier = Modifier.catalogFocusTarget(!handoff))
                 }
+                state.showingFor?.let { Text(searchCorrectionLine(normalizeSearch(state.query), it)) }
             }
         }
         if (!headInList) {
@@ -683,7 +684,7 @@ fun SearchScreen(
                 head()
                 if (headCollapsed) {
                     ContextStrip(
-                        "Results for “${normalizeSearch(state.query)}”",
+                        "Results for “${state.showingFor ?: normalizeSearch(state.query)}”",
                         null,
                         Modifier.pinnedToScreenTop(48.dp, SearchTopPadding, SearchGap).testTag("search:strip")
                     )
