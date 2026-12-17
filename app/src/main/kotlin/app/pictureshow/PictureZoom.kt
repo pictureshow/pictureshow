@@ -3,12 +3,16 @@
  */
 package app.pictureshow
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.PixelCopy
 import android.view.SurfaceControl
@@ -33,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
@@ -244,6 +249,12 @@ private class VideoSurfaceView(context: Context) : SurfaceView(context) {
 @Composable
 private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZoomState, aspect: Float, covered: Boolean) {
     val currentCovered by rememberUpdatedState(covered)
+    val context = LocalContext.current
+    val memory = remember(context) { SampleMemory(context) }
+    DisposableEffect(memory) {
+        context.registerComponentCallbacks(memory)
+        onDispose { context.unregisterComponentCallbacks(memory) }
+    }
     LaunchedEffect(player, view, zoom, aspect) {
         zoom.restart(aspect)
         val watch = zoom.watch ?: return@LaunchedEffect
@@ -256,9 +267,10 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
         // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
         while (isActive && zoom.watching) {
             val quick = watch.band == null && watch.samples < PictureBandWatch.QUICK_SAMPLES
-            delay(if (quick) PictureBandWatch.SAMPLE_EVERY_MS else PictureBandWatch.SAMPLE_SETTLED_MS)
+            delay(pictureSamplePause(quick, memory.lowEnd))
             if (!zoom.watching) break
             if (!player.isPlaying || currentCovered || !view.holder.surface.isValid) continue
+            if (!memory.mayCopy()) continue
             if (!copyPicture(view, bitmap)) {
                 // A surface this device can't copy (a protected stream, say) never zooms.
                 if (++failures >= 5) {
@@ -278,6 +290,64 @@ private fun PictureBandSampler(player: Player, view: SurfaceView, zoom: PictureZ
         }
     }
 }
+
+/**
+ * Each copy of the playing picture makes the render thread import the video buffer, and on a TV short of memory that
+ * import can fail; hwui then aborts the whole app on the GL error (the projector, 2026-12-17: "GL error: Out of
+ * memory!" in RenderThread while the system was killing apps for memory). So on a device with 2 GB or less the watch
+ * copies less often once it has settled, and no device copies while the system says memory is low or after it has
+ * asked the app to trim because memory is critical.
+ */
+internal class SampleMemory(context: Context) : ComponentCallbacks2 {
+    private val activities = context.getSystemService(ActivityManager::class.java)
+    private val info = ActivityManager.MemoryInfo()
+    private var trimmedUntil = 0L
+
+    val lowEnd: Boolean = activities?.let { manager ->
+        manager.isLowRamDevice || ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem <= LOW_END_TOTAL_BYTES
+    } ?: false
+
+    fun mayCopy(): Boolean {
+        val low = activities?.let {
+            it.getMemoryInfo(info)
+            info.lowMemory
+        } ?: false
+        return pictureCopyAllowed(low, trimmedUntil, SystemClock.elapsedRealtime())
+    }
+
+    override fun onTrimMemory(level: Int) {
+        if (pictureCopyTrimPauses(level)) trimmedUntil = SystemClock.elapsedRealtime() + TRIM_PAUSE_MS
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        trimmedUntil = SystemClock.elapsedRealtime() + TRIM_PAUSE_MS
+    }
+
+    companion object {
+        /** 2 GB and a little under (what the system reports as total is less than the RAM fitted). */
+        const val LOW_END_TOTAL_BYTES = 2_300L * 1024 * 1024
+        const val TRIM_PAUSE_MS = 30_000L
+    }
+}
+
+/** Time between picture copies: quick until the watch decides, then settled, and slower still on a low-memory device. */
+internal const val LOW_END_SETTLED_MS = 5_000L
+
+internal fun pictureSamplePause(quick: Boolean, lowEnd: Boolean): Long = when {
+    quick -> PictureBandWatch.SAMPLE_EVERY_MS
+    lowEnd -> maxOf(PictureBandWatch.SAMPLE_SETTLED_MS, LOW_END_SETTLED_MS)
+    else -> PictureBandWatch.SAMPLE_SETTLED_MS
+}
+
+internal fun pictureCopyAllowed(lowMemory: Boolean, trimmedUntilMs: Long, nowMs: Long): Boolean = !lowMemory && nowMs >= trimmedUntilMs
+
+/** A foreground app hears RUNNING_LOW and RUNNING_CRITICAL before the system starts killing what it can see. */
+@Suppress("DEPRECATION")
+internal fun pictureCopyTrimPauses(level: Int): Boolean =
+    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
 
 @RequiresApi(24)
 private suspend fun copyPicture(view: SurfaceView, bitmap: Bitmap): Boolean = suspendCancellableCoroutine { done ->
