@@ -74,54 +74,13 @@ async function recoveryGeometry(
                     (await restart.boundingBox())!.height,
                 ).toBeLessThanOrEqual(49);
         } else if (state === "pending") {
+            // The wait is told to screen readers only, so nothing on screen
+            // can be covered by it or cover it (12-17: the pill read as
+            // unfinished; Android shows a spinner in the pressed button).
             const status = page.locator(".catalog-detail-status");
-            await expect(status).toBeVisible();
-            expect(
-                await status.evaluate((e) => {
-                    const r = e.getBoundingClientRect(),
-                        header = document
-                            .querySelector(".app-header")!
-                            .getBoundingClientRect();
-                    const nav = document.querySelector(".root-navigation")!,
-                        n = nav.getBoundingClientRect();
-                    const overlaps = (a: DOMRect, b: DOMRect) =>
-                        a.left < b.right &&
-                        a.right > b.left &&
-                        a.top < b.bottom &&
-                        a.bottom > b.top;
-                    const footer = document.querySelector("footer");
-                    const footerClear =
-                        !footer ||
-                        getComputedStyle(footer).display === "none" ||
-                        !overlaps(r, footer.getBoundingClientRect());
-                    const originalPointerEvents = (e as HTMLElement).style
-                        .pointerEvents;
-                    (e as HTMLElement).style.pointerEvents = "auto";
-                    const visibleAtPoint =
-                        document
-                            .elementFromPoint(
-                                r.x + r.width / 2,
-                                r.y + r.height / 2,
-                            )
-                            ?.closest(".catalog-detail-status") === e;
-                    (e as HTMLElement).style.pointerEvents =
-                        originalPointerEvents;
-                    return (
-                        !overlaps(r, header) &&
-                        footerClear &&
-                        ![
-                            ...document.querySelectorAll(
-                                ".catalog-detail-actions button",
-                            ),
-                        ].some((button) =>
-                            overlaps(r, button.getBoundingClientRect()),
-                        ) &&
-                        (getComputedStyle(nav).display === "none" ||
-                            !overlaps(r, n)) &&
-                        visibleAtPoint
-                    );
-                }),
-            ).toBe(true);
+            await expect(status).toHaveCount(1);
+            await expect(status).toHaveClass(/sr-only/);
+            await expect(status).not.toHaveText("");
         } else {
             const retry = page.getByRole("button", {
                 name: "Retry saving progress",
@@ -494,7 +453,7 @@ test("rc28 a failed read cues Retry once without moving heading focus; a retry o
         ),
     ).toEqual([]);
 });
-test("rc28 natural completion projects Watched before acknowledgement and withdraws on failed report", async ({
+test("rc28 natural completion projects Watched before acknowledgement and keeps it beside Retry when the report fails", async ({
     page,
 }) => {
     await observe(page);
@@ -546,7 +505,9 @@ test("rc28 natural completion projects Watched before acknowledgement and withdr
             exact: true,
         }),
     ).toBeVisible();
-    await expect(watched).toHaveAttribute("aria-pressed", "false");
+    // The reported stop stays the page's best knowledge while the report waits for Retry (reported-stop rule,
+    // spec/vectors/APPLICATION.md, 12-17); it used to withdraw.
+    await expect(watched).toHaveAttribute("aria-pressed", "true");
     await recoveryGeometry(page, "failed");
     await evidence(page, "completion-failed", true);
     await expect(watched).toHaveAccessibleName(/watched/i);

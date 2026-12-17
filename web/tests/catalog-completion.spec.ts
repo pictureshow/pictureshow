@@ -233,7 +233,8 @@ test("a later accepted unwatch choice wins while the completion read remains hel
     await expect(watched).toHaveAttribute("data-state", "pending");
     await expect(watched).toHaveAttribute("aria-disabled", "false");
     await watched.click();
-    await expect(watched).toContainText("already requested");
+    await expect(watched).toHaveAccessibleName(/already requested/);
+    await expect(watched).not.toContainText("already requested");
     releaseOld();
     await expect.poll(() => reads).toBeGreaterThanOrEqual(3);
     await expect.poll(() => choiceWrites).toBe(1);

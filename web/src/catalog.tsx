@@ -1864,9 +1864,11 @@ export function Detail({
         !writeError &&
         (!ready || pendingMessage) && (
             <div
-                // On a return showing the reported stop, the status floats so
-                // the page doesn't move when it goes.
-                className={`catalog-detail-status${hint ? " catalog-detail-status-floating" : ""}`}
+                // The page is already on screen here, so the wait is told to
+                // screen readers only: a pill saying "Waiting for fresh item
+                // information" read as unfinished (Android shows a spinner in
+                // the pressed button and nothing else).
+                className="catalog-detail-status sr-only"
                 aria-live="off"
                 ref={statusRef}
             >
