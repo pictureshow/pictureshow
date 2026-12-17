@@ -15,9 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.PictureBand
 import app.pictureshow.core.playback.PictureOrientation
+import app.pictureshow.core.playback.frameDisplayAspect
 import app.pictureshow.core.playback.pictureOrientation
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -96,7 +99,21 @@ class TouchPlayerOrientationTest {
         assertEquals(null, heldOrientation(-1))
     }
 
+    // A phone's upright clip is stored 1920x1080 with a 90 degree tag; before the first frame only the server's stream
+    // describes it, and taking its sides as they are turned the phone to landscape and back.
+    @Test fun aRotationTaggedStreamFromTheServerIsReadTurned() {
+        val stream = Json { ignoreUnknownKeys = true }.decodeFromString(
+            MediaStream.serializer(),
+            """{"Type":"Video","Index":0,"Width":1920,"Height":1080,"Rotation":-90}"""
+        )
+        assertEquals(-90, stream.rotation)
+        val aspect = frameDisplayAspect(stream.width, stream.height, rotationDegrees = stream.rotation)
+        assertEquals(PictureOrientation.Portrait, pictureOrientation(aspect, null, zoomed = false))
+        assertEquals(PictureOrientation.Landscape, pictureOrientation(frameDisplayAspect(1920, 1080), null, zoomed = false))
+    }
+
     private class Probe {
+        var active by mutableStateOf(true)
         var showing by mutableStateOf(true)
         var picture by mutableStateOf<PictureOrientation?>(null)
         var choice by mutableStateOf<PictureOrientation?>(null)
@@ -110,7 +127,7 @@ class TouchPlayerOrientationTest {
             CompositionLocalProvider(LocalConfiguration provides phone) {
                 if (probe.showing) {
                     TouchPlayerWindow()
-                    TouchPlayerOrientation(probe.picture, probe.choice)
+                    TouchPlayerOrientation(probe.picture, probe.choice, probe.active)
                 }
             }
         }
@@ -124,6 +141,19 @@ class TouchPlayerOrientationTest {
     }
 
     private fun requested() = compose.activity.requestedOrientation
+
+    // In picture-in-picture the float sits over another app: the player asks for nothing, and asks again on return.
+    @Test fun pictureInPictureAsksForNoOrientationAndTheFullPlayerAsksAgain() {
+        val probe = player()
+        change { probe.picture = PictureOrientation.Portrait }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT, requested())
+        change { probe.active = false }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, requested())
+        change { probe.active = true }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT, requested())
+        change { probe.showing = false }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, requested())
+    }
 
     @Test fun thePlayerFollowsThePictureAndClosingLeavesNoRequestAndTheSystemSettingAlone() {
         val resolver = compose.activity.contentResolver

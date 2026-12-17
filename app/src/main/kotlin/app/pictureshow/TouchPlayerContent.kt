@@ -116,6 +116,7 @@ import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PictureInPictureState
 import app.pictureshow.core.playback.PictureOrientation
 import app.pictureshow.core.playback.PlaybackEngineChoice
+import app.pictureshow.core.playback.frameDisplayAspect
 import app.pictureshow.core.playback.pictureInPictureAllowed
 import app.pictureshow.core.playback.pictureOrientation
 import app.pictureshow.core.playback.touchPlayerBack
@@ -331,15 +332,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         onDispose { player?.removeListener(listener) }
     }
     // TOUCH-10: an upright video plays upright, a wide one (or one PLAY-63 zooms to its wide band) in landscape.
-    val decoded = videoSize.takeIf { it.width > 0 && it.height > 0 }
-    val frameAspect = decoded?.let { it.width * it.pixelWidthHeightRatio / it.height }
+    // Media3 1.11 turns a rotated video in the decoder and reports the turned size (unappliedRotationDegrees is always 0),
+    // so only the server's stream, read before the first frame, still needs its Rotation applied.
+    val frameAspect = frameDisplayAspect(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio)
         ?: host.state.decision?.mediaSource?.mediaStreams
             ?.firstOrNull { it.type == MediaStreamType.Video && (it.width ?: 0) > 0 && (it.height ?: 0) > 0 }
-            ?.let { it.width!!.toFloat() / it.height!! }
+            ?.let { frameDisplayAspect(it.width, it.height, rotationDegrees = it.rotation) }
     val pictureShape = pictureOrientation(frameAspect, pictureZoom.band, pictureZoom.zoomed && videoContent == null)
     // The toggle holds until the picture changes shape (a new video, a zoom in or out), which decides again.
     var orientationChoice by remember(pictureShape) { mutableStateOf<PictureOrientation?>(null) }
-    TouchPlayerOrientation(pictureShape, orientationChoice)
     var playerBounds by remember { mutableStateOf<Rect?>(null) }
     val pipCanSeek = !host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)
     val pipRequest = TouchPictureInPictureRequest(
@@ -371,6 +372,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             }
         }
     }, onClosed = { host.finish(reason = "pip-closed") })
+    // In picture-in-picture the window is a small float over another app, which turns the way its viewer wants.
+    TouchPlayerOrientation(pictureShape, orientationChoice, active = !pip.active)
     val pipAvailable = pictureInPictureAllowed(pipRequest.state)
     // AUTH-18: the small window counts as in use only while it plays; paused or ended, the away time runs.
     val relock = remember { (context.applicationContext as? PictureshowApplication)?.relockObserver }

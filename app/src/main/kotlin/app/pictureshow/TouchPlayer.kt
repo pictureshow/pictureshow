@@ -116,16 +116,21 @@ internal fun heldOrientation(degrees: Int): PictureOrientation? = when {
 }
 
 /**
- * Keeps the phone's player turned to [picture] (TOUCH-10), or to the viewer's toggle ([viewerChoice]). Runs inside a
- * [TouchPlayerWindow], which owns giving the window back when the player goes.
+ * Keeps the phone's player turned to [picture] (TOUCH-10), or to the viewer's toggle ([viewerChoice]), while [active].
+ * Runs inside a [TouchPlayerWindow], which owns giving the window back when the player goes.
  */
 @Composable
-internal fun TouchPlayerOrientation(picture: PictureOrientation?, viewerChoice: PictureOrientation?) {
+internal fun TouchPlayerOrientation(picture: PictureOrientation?, viewerChoice: PictureOrientation?, active: Boolean = true) {
     val context = LocalContext.current
     val activity = context.playerActivity() ?: return
     if (!touchPlayerLocksOrientation(LocalConfiguration.current.smallestScreenWidthDp)) return
     val target = viewerChoice ?: picture
-    DisposableEffect(activity, target, viewerChoice, picture) {
+    DisposableEffect(activity, target, viewerChoice, picture, active) {
+        // Inactive (picture-in-picture): ask for nothing; coming back to the full player asks again.
+        if (!active) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            return@DisposableEffect onDispose {}
+        }
         val resolver = context.contentResolver
 
         // Read, never written: the viewer's own setting decides whether turning the phone may turn the picture.
