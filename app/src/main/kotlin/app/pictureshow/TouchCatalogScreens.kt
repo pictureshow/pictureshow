@@ -749,7 +749,21 @@ internal fun TouchCatalogDetail(
                 item(key = "seasons") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         TouchCatalogHeading("Seasons", Modifier.padding(horizontal = 20.dp), section = true)
-                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val chips = rememberLazyListState()
+                        // A show opens on the viewer's own season, which can be far along the row: its chip comes into view.
+                        LaunchedEffect(state.selectedSeasonId, state.seasons.size) {
+                            val index = state.seasons.indexOfFirst { it.id == state.selectedSeasonId }
+                            val window = chips.layoutInfo
+                            val whole = window.visibleItemsInfo.any {
+                                it.index == index && it.offset >= 0 && it.offset + it.size <= window.viewportEndOffset
+                            }
+                            if (index >= 0 && !whole) chips.scrollToItem(index)
+                        }
+                        LazyRow(
+                            state = chips,
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             items(state.seasons, key = MediaItem::id) { season ->
                                 FilterChip(
                                     selected = season.id == state.selectedSeasonId,
@@ -765,7 +779,9 @@ internal fun TouchCatalogDetail(
             if (item?.type in listOf("Series", "Season")) {
                 // Play the chosen season: its first episode the library has and the viewer hasn't finished, resumed from its
                 // saved point (as Jellyfin plays a season; CAT-06, CAT-21). The page's own Play covers the season it is in.
-                val seasonPlay = touchSeasonPlay(state)?.takeIf { (_, episode) -> episode.id != playing?.id }
+                val seasonPlay = touchSeasonPlay(state)?.takeIf { (season, episode) ->
+                    episode.id != playing?.id && season.id != playing?.seasonId
+                }
                 touchEpisodeList(episodeList, state.account, episodeColumns, seasonPlay, { onPlay(it, resumesOnPress(it)) }, onOpen)
             }
             if (

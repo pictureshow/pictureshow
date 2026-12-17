@@ -139,7 +139,8 @@ internal fun LazyListScope.touchEpisodeList(
                 ) {
                     Icon(playerActionIcon("play"), null, Modifier.size(18.dp))
                     // The list right below names the episode, so its number is enough here.
-                    Text(label.substringBefore(" · "), Modifier.padding(start = 8.dp).clearAndSetSemantics {}, maxLines = 1)
+                    val words = if (" · " in label) label.substringBefore(" · ") else "Play season"
+                    Text(words, Modifier.padding(start = 8.dp).clearAndSetSemantics {}, maxLines = 1)
                 }
             }
         }
