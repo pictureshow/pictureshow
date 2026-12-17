@@ -213,9 +213,17 @@ public enum AppleProfile {
         let h264: [String:Any] = ["Type": "Video", "Codec": "h264", "Conditions": [
             condition("LessThanEqual", "VideoBitDepth", "8"),
             condition("EqualsAny", "VideoProfile", "high|main|baseline|constrained baseline"),
-            condition("LessThanEqual", "Width", "1920"), condition("LessThanEqual", "Height", "1080"),
             condition("EqualsAny", "VideoRangeType", "SDR")
         ]]
+        // H.264 up to 1080p either way round: a phone video saved upright (1080x1920, 720x1280) is the same picture
+        // size as 1080p and plays directly, rather than converting for "resolution too high". The server applies each
+        // size rule only to frames of its orientation (by width), so landscape keeps exactly the 1920x1080 limit.
+        let h264Wide: [String:Any] = ["Type": "Video", "Codec": "h264",
+            "Conditions": [condition("LessThanEqual", "Width", "1920"), condition("LessThanEqual", "Height", "1080")],
+            "ApplyConditions": [condition("GreaterThanEqual", "Width", "1081")]]
+        let h264Upright: [String:Any] = ["Type": "Video", "Codec": "h264",
+            "Conditions": [condition("LessThanEqual", "Height", "1920")],
+            "ApplyConditions": [condition("LessThanEqual", "Width", "1080")]]
         let hevc: [String:Any] = ["Type": "Video", "Codec": "hevc", "Conditions": [
             condition("LessThanEqual", "VideoBitDepth", "10"), condition("EqualsAny", "VideoRangeType", "SDR")
         ]]
@@ -244,6 +252,7 @@ public enum AppleProfile {
                 condition("EqualsAny", "VideoRangeType", "SDR")
             ]]
         }
+        codecs += [h264Wide, h264Upright]
         return ["Name": "Pictureshow Apple", "MaxStreamingBitrate": maxStreamingBitrate, "MaxStaticBitrate": maxStreamingBitrate,
                 "DirectPlayProfiles": [direct], "TranscodingProfiles": profiles, "CodecProfiles": codecs, "SubtitleProfiles": subtitles]
     }
