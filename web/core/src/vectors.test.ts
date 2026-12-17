@@ -22,6 +22,7 @@ import {
     PictureBandRules,
     PictureBandWatch,
     pictureZoomFrame,
+    pictureOrientation,
     addressCandidates,
     authorization,
     sameOrigin,
@@ -45,6 +46,7 @@ import {
     endPosition,
     activeSegment,
     nextTrigger,
+    nextCardOverview,
     gridVerticalMove,
     nextCountdown,
     nextAdjacency,
@@ -689,6 +691,11 @@ for (const file of files) {
                                 expect(Math.abs(v - c.expected[index])).toBeLessThanOrEqual(0.1));
                             return;
                         }
+                        case "orientation": {
+                            const band = i.band === null ? null : new PictureBand(i.band.top, i.band.bottom);
+                            expect(pictureOrientation(i.frameAspect, band, i.zoomed)).toBe(c.expected);
+                            return;
+                        }
                         default:
                             throw new Error("Unknown picture-band operation " + c.operation);
                     }
@@ -1312,7 +1319,14 @@ for (const file of files) {
                                 ?.Id ?? null;
                         break;
                     case "next-trigger":
-                        value = nextTrigger(i.durationMs, i.segments);
+                        value = nextTrigger(
+                            i.durationMs,
+                            i.segments,
+                            i.earlyNext ?? true,
+                        );
+                        break;
+                    case "next-overview":
+                        value = nextCardOverview(i.overview ?? null);
                         break;
                     case "grid-vertical-move":
                         value = gridVerticalMove(

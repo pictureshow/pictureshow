@@ -736,7 +736,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // SYN-09: the group's queue owns continuation; no local next-episode countdown.
         guard let _ = nextEpisode, !nextCardDismissed, duration > 0, !grouped else { return }
         let durationMs = Int64(duration * 1000)
-        guard let trigger = PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments), ms >= trigger else {
+        // Apple has no post-credits (KeepScenes) setting yet, so the card keeps the default: at the credits, else
+        // for the last 10 s, capped at the last tenth of a short clip.
+        guard let trigger = PlaybackExtras.nextTrigger(durationMs: durationMs, segments: segments, earlyNext: true), ms >= trigger else {
             if nextCountdown != nil { nextCountdown = nil; countdownTask?.cancel() }
             return
         }

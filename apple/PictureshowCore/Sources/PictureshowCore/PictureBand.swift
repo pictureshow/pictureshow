@@ -263,3 +263,18 @@ public func pictureZoomFrame(
     let focus = 0.5 + (centre - 0.5) * p
     return [(containerWidth - width) / 2, containerHeight / 2 - focus * height, width, height]
 }
+
+/// Which way a phone holds the player for a picture (TOUCH-10).
+public enum PlayerOrientation: String, Equatable, Sendable {
+    case portrait, landscape
+
+    /// TOUCH-10 with PLAY-63: the shape the viewer sees decides. A frame of `frameAspect` (displayed width / height)
+    /// narrower than square plays upright; one zoomed to its wide `band` plays as the band does. Whole frame on a
+    /// zoomed clip (`zoomed` false) is the tall frame again. Nil while the shape isn't known.
+    public static func forPicture(frameAspect: Float?, band: PictureBand?, zoomed: Bool) -> PlayerOrientation? {
+        guard let frameAspect, frameAspect.isFinite, frameAspect > 0 else { return nil }
+        let shown: Float
+        if zoomed, let band, band.height > 0 { shown = band.aspect(frameAspect: frameAspect) } else { shown = frameAspect }
+        return shown < 1 ? .portrait : .landscape
+    }
+}

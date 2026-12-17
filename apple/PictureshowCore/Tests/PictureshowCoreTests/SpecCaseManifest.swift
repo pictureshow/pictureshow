@@ -129,6 +129,15 @@ enum SpecCaseManifest {
         next.unknown-duration|application/next-trigger
         next.outside-duration|application/next-trigger
         next.implausible-credits|application/next-trigger
+        next.short-clip-tenth|application/next-trigger
+        next.keep-scenes-thirty|application/next-trigger
+        next.keep-scenes-ignores-credits|application/next-trigger
+        next.keep-scenes-short-clip|application/next-trigger
+        next-overview.importer-id|application/next-overview
+        next-overview.hash|application/next-overview
+        next-overview.summary|application/next-overview
+        next-overview.short-word|application/next-overview
+        next-overview.blank|application/next-overview
         next.adjacent-inserted-special|application/next-adjacency
         next.cross-season|application/next-adjacency
         next.last-episode|application/next-adjacency
@@ -3705,6 +3714,12 @@ enum SpecCaseManifest {
         picture-band.zoom-frame-50|picture-band/zoom-frame
         picture-band.zoom-frame-100|picture-band/zoom-frame
         picture-band.zoom-frame-no-band|picture-band/zoom-frame
+        picture-band.orientation-upright-video|picture-band/orientation
+        picture-band.orientation-wide-video|picture-band/orientation
+        picture-band.orientation-square-video|picture-band/orientation
+        picture-band.orientation-zoomed-to-wide-band|picture-band/orientation
+        picture-band.orientation-whole-frame-chosen|picture-band/orientation
+        picture-band.orientation-unknown-shape|picture-band/orientation
         """
         return Dictionary(uniqueKeysWithValues: rows.split(separator: "\n").map {
             let pair = $0.split(separator: "|", maxSplits: 1)

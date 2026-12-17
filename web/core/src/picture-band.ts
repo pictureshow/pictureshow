@@ -274,3 +274,22 @@ export function pictureZoomFrame(
     const focus = f(0.5 + f(f(centre - 0.5) * p));
     return [f((cw - width) / 2), f(ch / 2 - f(focus * height)), width, height];
 }
+
+/** Which way a phone holds the player for a picture (TOUCH-10). */
+export type PictureOrientation = "portrait" | "landscape";
+
+/**
+ * TOUCH-10 with PLAY-63: the shape the viewer sees decides. A frame of
+ * `frameAspect` (displayed width / height) narrower than square plays upright;
+ * one zoomed to its wide `band` plays as the band does. Whole frame on a zoomed
+ * clip (`zoomed` false) is the tall frame again. Null while the shape is unknown.
+ */
+export function pictureOrientation(
+    frameAspect: number | null | undefined,
+    band: PictureBand | null,
+    zoomed: boolean,
+): PictureOrientation | null {
+    if (frameAspect == null || !Number.isFinite(frameAspect) || frameAspect <= 0) return null;
+    const shown = zoomed && band && band.height > 0 ? band.aspect(frameAspect) : f(frameAspect);
+    return shown < 1 ? "portrait" : "landscape";
+}

@@ -80,6 +80,8 @@ export type Segment = {
     StartTicks: number;
     EndTicks: number;
 };
+/** A segment as the timing rules read it; a player's copy may lack its Id. */
+export type SegmentSpan = Omit<Segment, "Id"> & { Id?: string };
 export type Settings = {
     bitrateMbps: number | null;
     passthrough: boolean;
@@ -334,7 +336,7 @@ export function endPosition(positionMs: number, durationMs: number) {
                 : bounded,
     };
 }
-export function validSegment(s: Segment) {
+export function validSegment(s: SegmentSpan) {
     const start = s.StartTicks / 10000,
         end = s.EndTicks / 10000;
     return (
@@ -393,20 +395,49 @@ export function nextCountdown(
     const toEnd = Math.ceil(mediaLeftMs / speed / 1000);
     return creditsCountdown ? Math.min(wallSeconds, toEnd) : toEnd;
 }
+/** The most of an item a next card without credits may sit over: a tenth. */
+export const NEXT_CARD_MAX_SHARE_PERCENT = 10;
+/**
+ * When the next card appears. With `earlyNext` (post-credits "Next episode") at
+ * the credits, or for the last 10 s without them; without it (KeepScenes) for
+ * the last 30 s, credits or not. Either lead without credits is capped at a
+ * tenth of the item, so an 81 s clip gets 8.1 s of card, not 30.
+ */
 export function nextTrigger(
     durationMs: number,
-    segments: Segment[],
+    segments: SegmentSpan[],
+    earlyNext = true,
 ): number | null {
     if (durationMs <= 0) return null;
-    const outro = segments
-        .filter(
-            (s) =>
-                s.Type === "Outro" &&
-                validSegment(s) &&
-                s.StartTicks / 10000 < durationMs,
-        )
-        .sort((a, b) => a.StartTicks - b.StartTicks)[0];
-    return outro ? outro.StartTicks / 10000 : Math.max(durationMs - 10000, 0);
+    if (earlyNext) {
+        const outro = segments
+            .filter(
+                (s) =>
+                    s.Type === "Outro" &&
+                    validSegment(s) &&
+                    s.StartTicks / 10000 < durationMs,
+            )
+            .sort((a, b) => a.StartTicks - b.StartTicks)[0];
+        if (outro) return outro.StartTicks / 10000;
+    }
+    const lead = Math.min(
+        earlyNext ? 10000 : 30000,
+        Math.floor((durationMs * NEXT_CARD_MAX_SHARE_PERCENT) / 100),
+    );
+    return durationMs - lead;
+}
+/**
+ * The next card's summary line, or null. One unbroken token of 8+ characters
+ * with a digit in it (an importer's `vid:` id, a hash, a URL) is not a summary.
+ */
+export function nextCardOverview(
+    overview: string | null | undefined,
+): string | null {
+    const text = overview?.trim();
+    if (!text) return null;
+    const idLike =
+        !/\s/.test(text) && text.length >= 8 && /\p{Nd}/u.test(text);
+    return idLike ? null : text;
 }
 export function nextAdjacency(item: any, items: any[]): any | null {
     if (item.Type !== "Episode" || !item.SeriesId?.trim()) return null;

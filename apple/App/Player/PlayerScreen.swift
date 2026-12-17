@@ -203,6 +203,13 @@ struct NextEpisodeCard: View {
                     Text(countdownText).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent)
                     Text(next.name).font(.headline).foregroundStyle(.white).lineLimit(2)
                     Text(Format.episode(next)).font(.caption).foregroundStyle(.white.opacity(0.75))
+                    // An importer's id in place of a summary (vid:…, a hash) is left out (core nextCardOverview).
+                    if let overview = PlaybackExtras.nextCardOverview(next.overview) {
+                        Text(overview).font(.caption).foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(platformValue(tv: 3, touch: 2))
+                            .frame(maxWidth: platformValue(tv: 560, touch: 320), alignment: .leading)
+                            .accessibilityIdentifier("next-synopsis")
+                    }
                 }
                 if showsButtons { HStack(spacing: 12) {
                     if controller.askingStillWatching {
@@ -452,8 +459,16 @@ struct PlayerContent: View {
     @State private var showingGroup = false
     @State private var findingSubtitles = false
     @StateObject private var pip = PictureInPictureHost()
+    @StateObject private var turn = PlayerTurn()
     /// Read so a rotation re-evaluates `topClearance`.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// The way the picture asks to be held (TOUCH-10), nil until its shape is known.
+    private var pictureTurn: PlayerOrientation? {
+        let size = controller.videoSize
+        guard !pip.active, size.width > 0, size.height > 0 else { return nil }
+        return PlayerOrientation.forPicture(frameAspect: Float(size.width / size.height), band: zoom.band, zoomed: zoom.zoomed)
+    }
 
     /// The player draws edge to edge, so in portrait the top bar would sit under the Dynamic Island or notch, where
     /// taps go to the system (OBSERVED: the group chip under the island didn't respond). Landscape has no top inset.
@@ -545,6 +560,10 @@ struct PlayerContent: View {
         .sheet(isPresented: $showingGroup) {
             WatchTogetherSheet(sync: controller.app.syncPlay, item: nil).environmentObject(controller.app)
         }
+        // TOUCH-10: a phone turns to the picture's shape once it is known, and again when the zoom or Whole frame
+        // changes it; the window in Picture in Picture keeps whatever is on screen.
+        .onChange(of: pictureTurn, initial: true) { _, wanted in turn.follow(wanted) }
+        .onDisappear { turn.release() }
         .onAppear {
             pip.controller = controller
             // AUTH-18: the window keeps Pictureshow in use only while it plays.
@@ -870,6 +889,83 @@ struct RoutePicker: UIViewRepresentable {
 #endif
 
 #if os(iOS)
+/// TOUCH-10 on iPhone: the player holds the window the picture's way, like Android's touchPlayerOrientationRequest.
+/// Until the shape is known it holds the way the window is turned now, so nothing swings away and back. Once the
+/// phone is physically held the picture's way, the hold is let go and turning the phone turns the player. A new shape
+/// (the zoom, Whole frame) holds again. Closing the player leaves no hold and requests no turn. iPad doesn't hold.
+@MainActor final class PlayerTurn: ObservableObject {
+    /// What the app delegate reports as supported while a phone player holds the window; nil: the app's own set.
+    static var held: UIInterfaceOrientationMask?
+    private var target: PlayerOrientation?
+    private var met = false
+    private var observer: NSObjectProtocol?
+    private var active = false
+
+    func follow(_ wanted: PlayerOrientation?) {
+        guard UIDevice.current.userInterfaceIdiom == .phone, let scene = Self.scene else { return }
+        if !active {
+            active = true
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.deviceTurned() }
+            }
+        }
+        guard let wanted else {
+            // The shape isn't known yet: hold the way the window is turned now.
+            if target == nil { hold(scene.interfaceOrientation.isLandscape ? .landscape : .portrait, in: scene, request: false) }
+            return
+        }
+        guard wanted != target else { return }
+        target = wanted
+        met = Self.way(UIDevice.current.orientation) == wanted
+        if met { Self.held = nil; scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+        hold(wanted, in: scene, request: true)
+    }
+
+    /// The player is going: give the window back as the app set it, with no turn requested.
+    func release() {
+        guard active else { return }
+        active = false
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        Self.held = nil
+        target = nil
+        Self.scene?.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+
+    private func hold(_ orientation: PlayerOrientation, in scene: UIWindowScene, request: Bool) {
+        let mask: UIInterfaceOrientationMask = orientation == .portrait ? .portrait : .landscape
+        if !met { Self.held = mask }
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        guard request, (orientation == .portrait) != scene.interfaceOrientation.isPortrait else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+            NSLog("player turn refused: %@", error.localizedDescription)
+        }
+    }
+
+    /// Once the phone meets the picture's way it is the viewer's to turn; only the first meeting matters.
+    private func deviceTurned() {
+        guard let target, !met, Self.way(UIDevice.current.orientation) == target else { return }
+        met = true
+        Self.held = nil
+        Self.scene?.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+
+    private static func way(_ device: UIDeviceOrientation) -> PlayerOrientation? {
+        switch device {
+        case .portrait, .portraitUpsideDown: return .portrait
+        case .landscapeLeft, .landscapeRight: return .landscape
+        default: return nil
+        }
+    }
+
+    private static var scene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+}
+
 /// A line of information in a SwiftUI menu. A bare `Text` there becomes a disabled menu item, which iOS draws in the
 /// faint disabled grey (about 2.5:1 on the dark menu); an enabled item draws in the label colour. Choosing it only
 /// closes the menu.

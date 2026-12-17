@@ -7,6 +7,9 @@ import PictureshowCore
 @main struct PictureshowApp: App {
     @StateObject private var app = AppModel()
     @StateObject private var supporter = SupporterModel(store: StoreKitSupporter())
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(PictureshowAppDelegate.self) private var appDelegate
+    #endif
 
     init() {
         #if os(iOS)
@@ -354,6 +357,15 @@ struct RemoteSheets: ViewModifier {
         } else {
             content
         }
+    }
+}
+#endif
+
+#if os(iOS)
+/// Only here so the phone player can hold the window to the picture's shape (TOUCH-10); everything else is SwiftUI's.
+final class PictureshowAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        MainActor.assumeIsolated { PlayerTurn.held } ?? (UIDevice.current.userInterfaceIdiom == .phone ? .allButUpsideDown : .all)
     }
 }
 #endif

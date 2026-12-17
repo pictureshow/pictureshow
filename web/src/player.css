@@ -238,6 +238,17 @@ html[data-input="keyboard"]
 .player-overlay .next-episode p {
     margin: 0.5rem 0;
 }
+/* The next item's summary: secondary, never more than two lines over the picture. */
+.player-overlay .next-episode .next-overview {
+    margin-top: -0.25rem;
+    font-size: 0.9rem;
+    opacity: 0.8;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+}
 .player-overlay .next-episode button {
     margin: 0.2rem 0.5rem 0.2rem 0;
 }
@@ -934,6 +945,10 @@ html[data-input="keyboard"]
     }
     .player-overlay .next-episode p {
         margin: 0.25rem 0;
+    }
+    .player-overlay .next-episode .next-overview {
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
     }
     .player-overlay .next-episode button {
         font-size: 0.8rem;

@@ -114,7 +114,23 @@ public struct MediaSegment: Codable, Equatable, Sendable, Identifiable {
 public enum PlaybackExtras {
     public static func activeSegment(_ segments: [MediaSegment], positionMs: Int64, modes: [SegmentType:SegmentMode] = [:]) -> MediaSegment? { segments.filter { $0.isPlausible && positionMs >= $0.startMs && positionMs < $0.endMs && modes[$0.type] != .off }.min { $0.startTicks < $1.startTicks } }
     public static func creditsStart(durationMs: Int64, segments: [MediaSegment]) -> Int64? { segments.filter { $0.type == .outro && $0.isPlausible && $0.startMs < durationMs }.map(\.startMs).min() }
-    public static func nextTrigger(durationMs: Int64, segments: [MediaSegment]) -> Int64? { guard durationMs > 0 else { return nil }; return creditsStart(durationMs: durationMs, segments: segments) ?? max(0,durationMs - 10_000) }
+    /// The most of an item a next card without credits may sit over: a tenth, so an 81 s clip gets 8 s, not 30.
+    public static let nextCardMaxSharePercent: Int64 = 10
+    /// When the next card appears. With `earlyNext` (post-credits "Next episode") at the credits, or for the last 10 s
+    /// without them; without it (KeepScenes) for the last 30 s, credits or not. Either lead without credits is capped at
+    /// a tenth of the item.
+    public static func nextTrigger(durationMs: Int64, segments: [MediaSegment], earlyNext: Bool = true) -> Int64? {
+        guard durationMs > 0 else { return nil }
+        if earlyNext, let credits = creditsStart(durationMs: durationMs, segments: segments) { return credits }
+        return durationMs - min(earlyNext ? 10_000 : 30_000, durationMs * nextCardMaxSharePercent / 100)
+    }
+    /// The next card's summary line, or nil. One unbroken token of 8+ characters with a digit in it (an importer's
+    /// `vid:` id, a hash, a URL) is an id, not a summary.
+    public static func nextCardOverview(_ overview: String?) -> String? {
+        guard let text = overview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        let idLike = !text.contains(where: \.isWhitespace) && text.count >= 8 && text.unicodeScalars.contains(where: CharacterSet.decimalDigits.contains)
+        return idLike ? nil : text
+    }
     public static func adjacentEpisode(current: MediaItem, items: [MediaItem]) -> MediaItem? { guard current.type == "Episode", let series = current.seriesId, !series.isEmpty, let index = items.firstIndex(where: { $0.id == current.id }), index + 1 < items.count else { return nil }; let next = items[index+1]; return next.id != current.id && next.type == "Episode" ? next : nil }
 }
 public struct PersonCredit: Codable, Equatable, Sendable, Identifiable { public var id: String; public var name: String; public var type: String?; public var role: String?; public init(id: String, name: String, type: String? = nil, role: String? = nil) { self.id = id; self.name = name; self.type = type; self.role = role }; enum CodingKeys: String, CodingKey { case id = "Id", name = "Name", type = "Type", role = "Role" } }

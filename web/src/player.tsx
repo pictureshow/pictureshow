@@ -32,6 +32,8 @@ import {
     type ViewerConfiguration,
 } from "../core/src/track-carry";
 import { audioTrackIndex } from "../core/src/audio-track-selection";
+import { nextCardOverview, nextTrigger } from "../core/src/parity";
+import { pictureOrientation } from "../core/src/picture-band";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { atNaturalEnd, playsNativeHls, trimSubFrameTail } from "./hls-end";
 import { PLAYER_SHORTCUTS, playerShortcut } from "./player-keys";
@@ -580,6 +582,7 @@ export function Player({
         safeCaptionLine = useRef<number | null>(null),
         completionNext = useRef<Item | null | undefined>(undefined),
         orientationOwned = useRef(false),
+        viewerTurned = useRef(false),
         stopSnapshot = useRef<
             | {
                   decision: Decision;
@@ -2893,14 +2896,23 @@ export function Player({
         )
             video.current?.focus();
     }, [segmentKey]);
-    const credits = segments
-        .filter(
-            (s) =>
-                s.Type === "Outro" &&
-                usableSegment(s) &&
-                s.StartTicks / 1e7 < duration,
-        )
-        .sort((a, b) => a.StartTicks - b.StartTicks)[0];
+    // The card waits for the credits only under post-credits "Next episode"
+    // (Android's creditsCountdown); KeepScenes shows it for the end instead.
+    const earlyNext = preferences.postCredits === "NextEpisode";
+    const credits = earlyNext
+        ? segments
+              .filter(
+                  (s) =>
+                      s.Type === "Outro" &&
+                      usableSegment(s) &&
+                      s.StartTicks / 1e7 < duration,
+              )
+              .sort((a, b) => a.StartTicks - b.StartTicks)[0]
+        : undefined;
+    const nextAtMs =
+        duration > 0
+            ? nextTrigger(Math.round(duration * 1000), segments, earlyNext)
+            : null;
     const allowAtCredits = tuning.allowEarlyNext(
         !!credits && credits.EndTicks / 1e7 < duration - 1,
         preferences.postCredits,
@@ -2908,12 +2920,7 @@ export function Player({
     const nextEligible =
         !!next &&
         !cancelNext &&
-        (ended.current ||
-            (duration > 0 &&
-                position >=
-                    (credits
-                        ? credits.StartTicks / 1e7
-                        : Math.max(0, duration - (countdownSeconds || 10)))));
+        (ended.current || (nextAtMs !== null && position * 1000 >= nextAtMs));
     const willAdvance = automaticNext({
         countdownSeconds,
         syncParticipating: false,
@@ -3133,6 +3140,36 @@ export function Player({
         matchMedia("(pointer: coarse)").matches &&
         typeof (screen.orientation as { lock?: unknown } | undefined)?.lock ===
             "function";
+    // TOUCH-10: in fullscreen on a phone the player turns to the picture: an
+    // upright frame upright, a wide one (or a tall one zoomed to its wide band)
+    // landscape. Only where the browser lets fullscreen lock orientation; the
+    // viewer's own turn (the toggle) wins for the rest of the viewing, and the
+    // lock is given back when the player closes.
+    const [frameW, frameH] = videoSize.split("×").map(Number);
+    const pictureTurn = pictureOrientation(
+        frameW > 0 && frameH > 0 ? frameW / frameH : null,
+        pictureZoom.band,
+        pictureZoom.zoomed,
+    );
+    useEffect(() => {
+        if (
+            !orientationLockable ||
+            !fullscreen ||
+            !pictureTurn ||
+            viewerTurned.current
+        )
+            return;
+        const screenOrientation = screen.orientation as ScreenOrientation & {
+            lock?: (value: string) => Promise<void>;
+        };
+        screenOrientation
+            .lock?.(pictureTurn)
+            .then(() => {
+                orientationOwned.current = true;
+                setOrientation(pictureTurn === "landscape");
+            })
+            .catch(() => {});
+    }, [orientationLockable, fullscreen, pictureTurn]);
     const audio = menus?.audio.streams ?? [],
         subtitles = menus?.subtitles.streams ?? [];
     const labels =
@@ -3805,6 +3842,7 @@ export function Player({
                                 await root.current.requestFullscreen();
                             await screenOrientation.lock(target);
                             orientationOwned.current = true;
+                            viewerTurned.current = true;
                             setOrientation(target === "landscape");
                         } catch {
                             setNotice(
@@ -3997,6 +4035,11 @@ export function Player({
                             />
                         )}
                         <p>{next?.Name}</p>
+                        {nextCardOverview(next?.Overview) && (
+                            <p className="next-overview">
+                                {nextCardOverview(next?.Overview)}
+                            </p>
+                        )}
                         <div className="next-actions action-row">
                             <button
                                 className="primary"
