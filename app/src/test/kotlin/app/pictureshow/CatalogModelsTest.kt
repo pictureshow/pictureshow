@@ -153,6 +153,10 @@ class CatalogModelsTest {
         advanceUntilIdle()
         assertEquals(listOf("e2", "film"), vm.state.value.rows.first().items.map { it.id })
         assertEquals(1, dateReads())
+        // A change to what was watched (here, rewatching an earlier episode) reads the show's date again.
+        session.changed(MediaItem("e1", type = "Episode", seriesId = "badjelly", userData = ItemUserData(played = true)))
+        advanceUntilIdle()
+        assertEquals(2, dateReads())
     }
 
     @Test

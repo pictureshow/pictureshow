@@ -84,7 +84,14 @@ class HomePreferencesTest {
             MediaItem(id, id, "Episode", seriesId = series, userData = ItemUserData(position))
         val queries = mutableListOf<BrowseQuery>()
         val dates = readShowsLastWatched(
-            listOf(next("a2", "a"), next("b5", "b"), next("c3", "c", position = 1_000), film("film"), next("slow2", "slow"))
+            listOf(
+                next("a2", "a"),
+                next("b5", "b"),
+                next("c3", "c", position = 1_000),
+                film("film"),
+                next("slow2", "slow"),
+                next("a2-copy", "a")
+            )
         ) { query ->
             queries += query
             when (query.parentId) {
@@ -96,7 +103,7 @@ class HomePreferencesTest {
                 }
             }
         }
-        assertEquals(mapOf("a2" to "2026-12-16T21:00:00Z"), dates)
+        assertEquals(mapOf("a2" to "2026-12-16T21:00:00Z", "a2-copy" to "2026-12-16T21:00:00Z"), dates)
         assertEquals(listOf("a", "b", "slow"), queries.map { it.parentId })
         assertTrue(
             queries.all {

@@ -426,7 +426,8 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
 
     /**
      * HOME-12: when each next episode's show was last watched, by the episode's id, read before Continue watching is
-     * first shown. A new next episode (the viewer watched on) has a new id and is read again.
+     * first shown. Any change to what was watched (a play, a rewatch, marking watched) or a pull to refresh reads them
+     * all again; coming back to Home with nothing changed doesn't.
      */
     private var showWatched = emptyMap<String, String>()
     private fun dated(evidence: app.pictureshow.core.HomeWatchingEvidence) = evidence.copy(showWatched = showWatched)
@@ -438,7 +439,10 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
         viewModelScope.launch {
             var revision: Long? = null
             session.changes.collect { changes ->
-                if (app.pictureshow.core.catalogRevisionNeedsRefresh(revision, changes.revision)) reload()
+                if (app.pictureshow.core.catalogRevisionNeedsRefresh(revision, changes.revision)) {
+                    showWatched = emptyMap()
+                    reload()
+                }
                 revision = changes.revision
             }
         }
@@ -516,7 +520,10 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     }
 
     /** Pull-to-refresh: the same read, with the page's refresh indicator held until it settles. */
-    fun refresh() = reload(pulled = true)
+    fun refresh() {
+        showWatched = emptyMap()
+        reload(pulled = true)
+    }
 
     /**
      * HOME-14: every Home read starts at once, and each row is its own read (a pin or an added row is a [HomeRowSource]).
