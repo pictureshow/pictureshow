@@ -5585,6 +5585,133 @@
           }
         }
       ]
+    },
+    {
+      "id": "home-merge-undated-next-episode-after-older-dated",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: an undated next episode goes after every dated one, even one older than all the half-watched titles.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-05T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "u1",
+                "Type": "Episode",
+                "Name": "u1",
+                "SeriesId": "unread",
+                "SeriesName": "Unread",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              },
+              {
+                "Id": "d2",
+                "Type": "Episode",
+                "Name": "d2",
+                "SeriesId": "dated",
+                "SeriesName": "Dated",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 3
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "d2": "2026-12-01T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "film",
+            "d2",
+            "u1"
+          ],
+          "captions": {
+            "u1": "Next \u00b7 S1 E2",
+            "d2": "Next \u00b7 S1 E3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-only-next-episodes-dated-first",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: with nothing half-watched, dated next episodes still come before undated ones.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": []
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "u1",
+                "Type": "Episode",
+                "Name": "u1",
+                "SeriesId": "unread",
+                "SeriesName": "Unread",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              },
+              {
+                "Id": "d2",
+                "Type": "Episode",
+                "Name": "d2",
+                "SeriesId": "dated",
+                "SeriesName": "Dated",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 3
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "d2": "2026-12-01T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "d2",
+            "u1"
+          ],
+          "captions": {
+            "u1": "Next \u00b7 S1 E2",
+            "d2": "Next \u00b7 S1 E3"
+          }
+        }
+      ]
     }
   ]
 }

@@ -222,12 +222,14 @@ private fun mergeByActivity(
     date: (MediaItem) -> Instant? = MediaItem::activity
 ): List<MediaItem> {
     val dates = (row + joining).associate { it.id to date(it) }
+    val (dated, undated) = joining.partition { dates[it.id] != null }
     return row.toMutableList().apply {
-        joining.forEach { item ->
-            val at = dates[item.id]
-            val older = if (at == null) -1 else indexOfFirst { current -> dates[current.id]?.let { it < at } == true }
+        dated.forEach { item ->
+            val at = dates[item.id] ?: return@forEach
+            val older = indexOfFirst { current -> dates[current.id]?.let { it < at } == true }
             add(if (older < 0) size else older, item)
         }
+        addAll(undated)
     }
 }
 
