@@ -946,9 +946,10 @@ html[data-input="keyboard"]
     .player-overlay .next-episode p {
         margin: 0.25rem 0;
     }
+    /* Even one summary line pushed the card into the transport at 640x400
+       (200% zoom): a short window drops the secondary summary. */
     .player-overlay .next-episode .next-overview {
-        -webkit-line-clamp: 1;
-        line-clamp: 1;
+        display: none;
     }
     .player-overlay .next-episode button {
         font-size: 0.8rem;
