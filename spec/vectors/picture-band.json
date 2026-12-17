@@ -2586,6 +2586,78 @@
    },
    "expected": null,
    "source": "no size yet: no opinion, the platform keeps its default"
+  },
+  {
+   "id": "picture-band.display-aspect-wide",
+   "operation": "display-aspect",
+   "input": {
+    "width": 1920,
+    "height": 1080,
+    "pixelRatio": 1.0,
+    "rotation": 0
+   },
+   "expected": 1.7778,
+   "source": "a plain 16:9 frame"
+  },
+  {
+   "id": "picture-band.display-aspect-phone-upright-tagged-90",
+   "operation": "display-aspect",
+   "input": {
+    "width": 1920,
+    "height": 1080,
+    "pixelRatio": 1.0,
+    "rotation": 90
+   },
+   "expected": 0.5625,
+   "source": "a phone's upright clip stored landscape with a 90 degree tag (Jellyfin MediaStream Rotation) is tall"
+  },
+  {
+   "id": "picture-band.display-aspect-tagged-minus-90",
+   "operation": "display-aspect",
+   "input": {
+    "width": 1920,
+    "height": 1080,
+    "pixelRatio": 1.0,
+    "rotation": -90
+   },
+   "expected": 0.5625,
+   "source": "ffprobe reports display-matrix turns as negative degrees; -90 is a quarter turn too"
+  },
+  {
+   "id": "picture-band.display-aspect-tagged-180",
+   "operation": "display-aspect",
+   "input": {
+    "width": 1920,
+    "height": 1080,
+    "pixelRatio": 1.0,
+    "rotation": 180
+   },
+   "expected": 1.7778,
+   "source": "a half turn keeps the shape"
+  },
+  {
+   "id": "picture-band.display-aspect-anamorphic",
+   "operation": "display-aspect",
+   "input": {
+    "width": 720,
+    "height": 576,
+    "pixelRatio": 1.4222,
+    "rotation": null
+   },
+   "expected": 1.7778,
+   "source": "non-square pixels widen the frame; no rotation reads as none"
+  },
+  {
+   "id": "picture-band.display-aspect-unknown",
+   "operation": "display-aspect",
+   "input": {
+    "width": 0,
+    "height": 1080,
+    "pixelRatio": 1.0,
+    "rotation": 0
+   },
+   "expected": null,
+   "source": "no size yet"
   }
  ]
 }
