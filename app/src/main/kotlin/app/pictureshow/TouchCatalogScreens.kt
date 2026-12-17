@@ -574,8 +574,22 @@ internal fun TouchCatalogDetail(
     val pageTop = if (shortWindow) 12.dp else 20.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pageHeight = maxHeight
+        val list = rememberLazyListState()
+        val startDownload: () -> Unit = {
+            item?.let {
+                val season = if (it.type == "Season") it else state.seasons.firstOrNull { season -> season.id == state.selectedSeasonId }
+                onDownload?.invoke(it, season?.id, season?.name)
+            }
+        }
+        val downloadOffered = item != null && download?.offline == null && onDownload != null && offlineOffersDownload(item)
+        val findSubtitles: (() -> Unit)? = onSubtitleDownload
+            ?.takeIf { item != null && subtitleDownloadOffered(item.type) && !item.isMissing }
+            ?.let { find -> { item?.let(find) } }
+        val heroPage = item != null && item.type in TOUCH_PLAYABLE_DETAILS && !shortWindow && maxWidth < TOUCH_HERO_MAX_WIDTH
+        val heroHeight = if (heroPage) touchHeroHeight(maxWidth, pageHeight, touchHasHeroArt(requireNotNull(item))) else 0.dp
+        if (heroPage) TouchDetailHeroArt(requireNotNull(item), state.account, list, heroHeight)
         LazyColumn(
-            state = rememberLazyListState(),
+            state = list,
             modifier = Modifier.fillMaxSize().testTag("touch:detail"),
             // The bottom band covers the page without moving it; this keeps the page's end reachable above it.
             contentPadding = PaddingValues(top = pageTop, bottom = 16.dp + with(density) { bandHeight.toDp() }),
@@ -583,6 +597,37 @@ internal fun TouchCatalogDetail(
         ) {
             item(key = "body") {
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (heroPage && item != null) {
+                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave)
+                        TouchDetailHeroActions(
+                            page.actions,
+                            startDownload.takeIf { downloadOffered },
+                            !state.busy && !state.loading,
+                            findSubtitles,
+                            !state.loading
+                        )
+                        // PLAY-17: under the actions, so the line moves none of them.
+                        state.finishedLine?.let { line ->
+                            Text(
+                                line,
+                                modifier = Modifier.testTag("touch:detail:finished").semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
+                        // A download already here shows itself: state, Remove, streaming instead.
+                        if (download?.offline != null) {
+                            TouchDetailDownloadPanel(
+                                item.name,
+                                download,
+                                page.streamInstead,
+                                !state.busy && !state.loading,
+                                startDownload
+                            )
+                        }
+                        // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
+                        app.pictureshow.core.nextCardOverview(item.overview)?.let { TouchDetailSummary(it) }
+                        TouchDetailGenresAndAdditions(item, page.additions)
+                        return@Column
+                    }
                     TouchBack(leave)
                     if (item != null) {
                         BoxWithConstraints {
@@ -594,17 +639,8 @@ internal fun TouchCatalogDetail(
                                     ) {
                                         Text(listOfNotNull(item.seriesName, app.pictureshow.core.episodeCode(item)).joinToString(" · "))
                                     }
-                                    val metadata = listOfNotNull(
-                                        item.productionYear?.toString(),
-                                        item.officialRating,
-                                        item.communityRating?.let(::communityRatingLabel),
-                                        runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)
-                                    )
-                                    if (metadata.isNotEmpty()) {
-                                        Text(
-                                            metadata.joinToString(" · "),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    touchDetailFacts(item).takeIf(String::isNotBlank)?.let {
+                                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (item.type in listOf("Movie", "Episode", "Video", "Series", "Season")) {
                                         TouchDetailActionGrid(page.actions)
@@ -617,14 +653,6 @@ internal fun TouchCatalogDetail(
                                             )
                                         }
                                         // Under the grid, so it moves none of the actions the grid holds still.
-                                        val startDownload: () -> Unit = {
-                                            val season = if (item.type == "Season") {
-                                                item
-                                            } else {
-                                                state.seasons.firstOrNull { it.id == state.selectedSeasonId }
-                                            }
-                                            onDownload?.invoke(item, season?.id, season?.name)
-                                        }
                                         // A download already here shows itself in Download's place: state, Remove, streaming instead.
                                         if (download?.offline != null) {
                                             TouchDetailDownloadPanel(
@@ -636,7 +664,7 @@ internal fun TouchCatalogDetail(
                                             )
                                         }
                                         val downloadButton: (@Composable (Modifier) -> Unit)? =
-                                            if (download?.offline == null && onDownload != null && offlineOffersDownload(item)) {
+                                            if (downloadOffered) {
                                                 { modifier ->
                                                     OutlinedButton(
                                                         onClick = startDownload,
@@ -648,10 +676,10 @@ internal fun TouchCatalogDetail(
                                                 null
                                             }
                                         val subtitlesButton: (@Composable (Modifier) -> Unit)? =
-                                            if (onSubtitleDownload != null && subtitleDownloadOffered(item.type) && !item.isMissing) {
+                                            if (findSubtitles != null) {
                                                 { modifier ->
                                                     OutlinedButton(
-                                                        onClick = { onSubtitleDownload(item) },
+                                                        onClick = findSubtitles,
                                                         enabled = !state.loading,
                                                         modifier = modifier.heightIn(min = 48.dp).testTag("touch:detail:subtitles")
                                                     ) { Text(androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)) }
@@ -663,20 +691,7 @@ internal fun TouchCatalogDetail(
                                     }
                                     // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
                                     app.pictureshow.core.nextCardOverview(item.overview)?.let { Text(it, Modifier.widthIn(max = 640.dp)) }
-                                    if (item.genres.isNotEmpty()) {
-                                        Text(
-                                            item.genres.joinToString(" · "),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (page.additions.isNotEmpty()) {
-                                        Text(
-                                            "More details",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.semantics { heading() }
-                                        )
-                                        page.additions.forEach { Text(it) }
-                                    }
+                                    TouchDetailGenresAndAdditions(item, page.additions)
                                 }
                             }
                             if (maxWidth >= 720.dp || shortWindow && maxWidth >= 520.dp) {
@@ -929,6 +944,34 @@ private fun TouchDetailActionGrid(actions: List<TouchDetailAction>) {
     }
 }
 
+private val TOUCH_PLAYABLE_DETAILS = setOf("Movie", "Episode", "Video", "Series", "Season")
+
+internal fun touchDetailFacts(item: MediaItem): String = listOfNotNull(
+    item.productionYear?.toString(),
+    item.officialRating,
+    item.communityRating?.let(::communityRatingLabel),
+    runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)
+).joinToString(" · ")
+
+@Composable
+private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<String>) {
+    if (item.genres.isNotEmpty()) Text(item.genres.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (additions.isNotEmpty()) {
+        Text("More details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        additions.forEach { Text(it) }
+    }
+}
+
+/** Play takes the larger share of a phone's line, so "Resume from 1:32:10" stays on it. */
+@Composable
+internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDetailAction?) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
+        TouchDetailActionButton(primary, cell.weight(1.5f))
+        fromStart?.let { TouchDetailActionButton(it, cell.weight(1f)) }
+    }
+}
+
 /** Download and Find subtitles share a line where the column has the room; on a phone each keeps its own. */
 @Composable
 private fun TouchDetailMoreActions(download: (@Composable (Modifier) -> Unit)?, subtitles: (@Composable (Modifier) -> Unit)?) {
@@ -957,7 +1000,7 @@ internal val TOUCH_DETAIL_THREE_ACROSS = 560.dp
 /** Room for Download and Find subtitles side by side. */
 internal val TOUCH_DETAIL_TWO_ACROSS = 440.dp
 
-private val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
+internal val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
 
 /** State on its own quiet line, so a whole grid of "when ready" matches. A reader gets the one wording, unchanged. */
 @Composable
@@ -1038,7 +1081,7 @@ private val TOUCH_CHEVRON_END = 16.dp
 private val TOUCH_CHEVRON_ROOM = 22.dp
 
 /** A button that opens a menu says so: a reader hears whether it is open and what a double tap will do. */
-private fun Modifier.touchMenuButton(expanded: Boolean, openLabel: String, statePrefix: String? = null, open: () -> Unit) = semantics {
+internal fun Modifier.touchMenuButton(expanded: Boolean, openLabel: String, statePrefix: String? = null, open: () -> Unit) = semantics {
     stateDescription = listOfNotNull(statePrefix, if (expanded) "Expanded" else "Collapsed").joinToString(", ")
     onClick(label = openLabel) {
         open()
@@ -1087,24 +1130,7 @@ private fun TouchDetailTvActions(actions: List<TouchDetailAction>, modifier: Mod
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.width(buttonWidth)) {
-            actions.forEach { action ->
-                DropdownMenuItem(
-                    text = { Text(action.label) },
-                    enabled = action.enabled,
-                    onClick = {
-                        expanded = false
-                        action.onClick()
-                    },
-                    trailingIcon = if (action.requested) {
-                        { Icon(touchActionIcon("check"), contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
-                        action.state?.let { stateDescription = it }
-                    }
-                )
-            }
+            actions.forEach { action -> TouchTvMenuItem(action) { expanded = false } }
         }
     }
 }

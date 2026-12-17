@@ -79,13 +79,16 @@ class TouchTabletLayoutTest {
         assertTrue(text.bottom <= window, "overview ends at ${text.bottom}, below the window's $window")
     }
 
-    // A phone keeps one full-width action per line below the grid.
+    // An upright phone: every action but Play in one row, with the overview inside the first screen.
     @Config(qualifiers = "w400dp-h900dp-port-xhdpi")
     @Test
-    fun aPhoneDetailStacksDownloadAboveFindSubtitles() {
+    fun aPhoneDetailHoldsItsActionsInOneRowAndTheOverviewInView() {
         showDetail()
-        assertTrue(top("touch:detail:subtitles") > top("touch:detail:download"))
-        assertTrue(top("touch:detail:tv") > top("touch:detail:played"))
+        val row = listOf("played", "favorite", "tv", "download", "subtitles").map { top("touch:detail:$it") }
+        assertEquals(1, row.distinct().size, row.toString())
+        val window = compose.onRoot().getUnclippedBoundsInRoot().bottom
+        val text = compose.onNodeWithText(overview).getUnclippedBoundsInRoot()
+        assertTrue(text.bottom <= window, "overview ends at ${text.bottom}, below the window's $window")
     }
 
     @Test fun aPhoneRowKeepsItsFixedCards() {

@@ -71,8 +71,12 @@ internal fun offlineOffersDownload(item: MediaItem): Boolean = item.type != "Rec
     // CAT-21: there is no file to download for an episode the library doesn't have.
     !item.isMissing &&
     // A container offers episodes; its own file-download flag says nothing about those children.
-    (item.type in listOf("Series", "Season") || item.canDownload != false) &&
-    !app.pictureshow.core.offline.offlineRecordingIncomplete(item.isInProgress, item.recordingStatus)
+    // Its Status isn't a recording's either: a show's is "Continuing" or "Ended", which hid Download on most shows.
+    (
+        item.type in listOf("Series", "Season") ||
+            item.canDownload != false &&
+            !app.pictureshow.core.offline.offlineRecordingIncomplete(item.isInProgress, item.recordingStatus)
+        )
 
 internal fun offlineDownloadRoute(item: MediaItem, seasonId: String?, seasonName: String?): String? {
     if (!offlineOffersDownload(item)) return null

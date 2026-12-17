@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
@@ -24,7 +25,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -179,7 +181,13 @@ internal fun TouchShell(
                 }
             }
             Column(Modifier.weight(1f).fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxSize().clipToBounds()) { content() }
+                // Open at the top only: a title page's picture runs up behind the clock. Every list still clips itself.
+                val clock = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+                Box(
+                    Modifier.weight(1f).fillMaxSize().drawWithContent {
+                        clipRect(top = if (rail) 0f else -clock) { this@drawWithContent.drawContent() }
+                    }
+                ) { content() }
                 above()
                 if (navigationVisible && !rail) {
                     NavigationBar {

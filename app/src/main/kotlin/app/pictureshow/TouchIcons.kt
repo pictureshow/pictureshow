@@ -192,6 +192,44 @@ internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
                     close()
                 }
             }
+            // A check in a disc once watched, in a ring before: a bare check read as done on an unwatched film.
+            "watched", "watched-outline" -> {
+                moveTo(22f, 12f)
+                arcTo(10f, 10f, 0f, true, true, 2f, 12f)
+                arcTo(10f, 10f, 0f, true, true, 22f, 12f)
+                close()
+                if (kind == "watched-outline") {
+                    moveTo(20f, 12f)
+                    arcTo(8f, 8f, 0f, true, true, 4f, 12f)
+                    arcTo(8f, 8f, 0f, true, true, 20f, 12f)
+                    close()
+                }
+                moveTo(10.6f, 16.6f)
+                lineTo(6.4f, 12.4f)
+                lineTo(7.8f, 11f)
+                lineTo(10.6f, 13.8f)
+                lineTo(16.2f, 8.2f)
+                lineTo(17.6f, 9.6f)
+                close()
+            }
+            // An arrow onto a tray.
+            "download" -> {
+                moveTo(11f, 3f)
+                lineTo(13f, 3f)
+                lineTo(13f, 12.2f)
+                lineTo(16.1f, 9.1f)
+                lineTo(17.5f, 10.5f)
+                lineTo(12f, 16f)
+                lineTo(6.5f, 10.5f)
+                lineTo(7.9f, 9.1f)
+                lineTo(11f, 12.2f)
+                close()
+                moveTo(4f, 18f)
+                lineTo(20f, 18f)
+                lineTo(20f, 20f)
+                lineTo(4f, 20f)
+                close()
+            }
             // A funnel: the library's Filters.
             "filter" -> {
                 moveTo(3f, 4f)

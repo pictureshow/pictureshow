@@ -73,6 +73,8 @@ class LiveRecordingOfflineTest {
     }
 
     @Test fun containerFileDenialDoesNotHideSelectedEpisodeDownload() {
+        // The server's Status on a show is its run, not a recording's state.
+        assertTrue(offlineOffersDownload(MediaItem("running", "Running show", "Series", recordingStatus = "Continuing")))
         val series = MediaItem("series", "Series", "Series", canDownload = false)
         assertTrue(offlineOffersDownload(series))
         assertNotNull(offlineDownloadRoute(series, "season", "Season 1"))

@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -37,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.LastBaseline
@@ -124,10 +126,19 @@ internal fun TouchRemoveAction(label: String, enabled: Boolean = true, onClick: 
 
 /** Its text starts on the page edge, the line everything below it hangs from; the target stays 48 dp. */
 @Composable
-internal fun TouchBack(onBack: () -> Unit) {
+internal fun TouchBack(onBack: () -> Unit, overArt: Boolean = false) {
     // The platform's back arrow, as in an app bar, rather than a "‹ Back" text link; pulled out by the button's own
     // inset so the arrow lines up with the page margin.
-    IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp).size(48.dp).testTag("touch:back")) {
+    // Over a picture it sits on its own dark disc.
+    IconButton(
+        onClick = onBack,
+        modifier = Modifier.offset(x = (-12).dp).size(48.dp).testTag("touch:back"),
+        colors = if (overArt) {
+            IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.35f), contentColor = Color.White)
+        } else {
+            IconButtonDefaults.iconButtonColors()
+        }
+    ) {
         Icon(touchActionIcon("back"), contentDescription = "Back")
     }
 }

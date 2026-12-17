@@ -382,15 +382,17 @@ class TouchDetailPendingTest {
     @Test
     fun aLandscapePhoneKeepsFiveCellsOnALine() = assertFiveCellsOnALine()
 
-    // On a line of its own, Play on TV's label shares a centre with Play's, chevron or not.
-    @Test fun playOnTvsLabelSharesPlaysCentre() {
+    // On a line of its own (a small phone turned), Play on TV's label shares a centre with Play's, chevron or not.
+    @Config(qualifiers = "w700dp-h380dp-land-xhdpi")
+    @Test
+    fun playOnTvsLabelSharesPlaysCentre() {
         Page(fresh())
         val play = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
         val label = compose.onAllNodesWithText("Play on TV", useUnmergedTree = true).onFirst().getBoundsInRoot()
         assertEquals(((play.left + play.right) / 2).value, ((label.left + label.right) / 2).value, 1f)
     }
 
-    // Catalog B1: one primary, the state pair, and the TV's actions behind one control, every one reachable.
+    // Catalog B1, as picked 2026-12-17: Play's line, then one row of icons with the TV's actions behind one of them.
     @Test fun phoneArrangementGathersTheTvActionsAndKeepsEachReachable() {
         val page = Page(fresh(resumable))
         val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
@@ -400,9 +402,8 @@ class TouchDetailPendingTest {
         val tv = compose.onNodeWithTag("touch:detail:tv").getBoundsInRoot()
         assertEquals(primary.top, start.top)
         assertEquals(played.top, favorite.top)
-        assertTrue(primary.bottom <= played.top && played.bottom <= tv.top)
-        assertEquals(primary.left, tv.left)
-        assertEquals(favorite.right, tv.right)
+        assertEquals(played.top, tv.top)
+        assertTrue(primary.bottom <= played.top)
         compose.onNodeWithTag("touch:detail:on-tv").assertDoesNotExist()
         compose.onNodeWithTag("touch:detail:tv").performScrollTo().performClick()
         page.settle(400)
@@ -447,7 +448,9 @@ class TouchDetailPendingTest {
     }
 
     // Phone N2: the chevron stays at the button's end whatever the wording, so it doesn't hop when the page is ready.
-    @Test fun theTvChevronStaysAtTheButtonsEnd() {
+    @Config(qualifiers = "w700dp-h380dp-land-xhdpi")
+    @Test
+    fun theTvChevronStaysAtTheButtonsEnd() {
         val page = Page(pending())
         fun gap() = compose.onNodeWithTag("touch:detail:tv").performScrollTo().getBoundsInRoot().right -
             compose.onNodeWithTag("touch:detail:tv:chevron", useUnmergedTree = true).getBoundsInRoot().right
