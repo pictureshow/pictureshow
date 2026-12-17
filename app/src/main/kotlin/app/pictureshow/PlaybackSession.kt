@@ -195,11 +195,13 @@ internal class PlaybackSession(
     private val output: PlaybackOutput,
     scope: CoroutineScope,
     private val preferredLanguage: String,
-    private val onFinished: () -> Unit = {},
+    /** The final report has finished; true when the server (or the local outbox) took it. */
+    private val onFinished: (Boolean) -> Unit = {},
     /** After the last server cleanup; nothing runs in the scope after this, so its owner may cancel it. */
     private val onCleanupDone: () -> Unit = {},
     /** Published synchronously, before leaving the ended player can expose cached details. */
-    private val onCompletionPending: () -> Unit = {},
+    /** The final report is armed: where it stopped (ms) and whether it was the natural end. Display hint only. */
+    private val onCompletionPending: (Long?, Boolean) -> Unit = { _, _ -> },
     private val diagnostic: (String) -> Unit = {},
     /** A growing recording can finish only on decoder EOS; a channel cannot become watched. */
     private val allowLiveCompletion: Boolean = false,
@@ -686,7 +688,7 @@ internal class PlaybackSession(
             return false
         }
         ending = true
-        onCompletionPending()
+        onCompletionPending(output.position().milliseconds, true)
         capture()
         trace("ended", "positionMs=${lastPosition.milliseconds}")
         output.release()
@@ -700,7 +702,7 @@ internal class PlaybackSession(
                     reportPlayed()
                 }
                 endReported = true
-                onFinished()
+                onFinished(stopped)
             }
             ending = false
         }
@@ -728,12 +730,8 @@ internal class PlaybackSession(
         // Every final report can change resume/watch state, even Back, system Stop,
         // setup failure and disposal. Arm synchronously before navigation can expose detail.
         // EOS already armed this report and may have finished it before close.
-        if (!ending && !endReported) onCompletionPending()
-        trace("close", "positionMs=${output.position().milliseconds} ending=$ending")
-        seekTimer?.cancel()
         val finalSeekTarget = pendingSeek
-        pendingSeek = null
-        lastPosition =
+        val finalPosition =
             output.position().let {
                 when {
                     finalSeekTarget != null -> it.copy(milliseconds = finalSeekTarget)
@@ -741,6 +739,11 @@ internal class PlaybackSession(
                     else -> it.copy(milliseconds = maxOf(it.milliseconds, lastPosition.milliseconds))
                 }
             }
+        if (!ending && !endReported) onCompletionPending(finalPosition.milliseconds.takeIf { started }, completing)
+        trace("close", "positionMs=${output.position().milliseconds} ending=$ending")
+        seekTimer?.cancel()
+        pendingSeek = null
+        lastPosition = finalPosition
         output.release()
         commands.trySend {
             if (!closed) {
@@ -755,7 +758,7 @@ internal class PlaybackSession(
                     completion.join()
                     nextCompletion = null
                 }
-                if (!endReported) onFinished()
+                if (!endReported) onFinished(stopped)
                 afterFinished()
                 commands.close()
                 followUps.toList().joinAll()

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,6 +94,15 @@ internal fun factsTrackWidths(first: Int, second: Int, room: Int): Pair<Int, Int
         second <= half -> space - second to second
         else -> half to space - half
     }
+}
+
+/**
+ * The facts row's height with nothing in it, for an episode whose file facts are still being read: the row arriving
+ * would otherwise push the overview and the actions down under the viewer's eyes.
+ */
+@Composable
+internal fun DetailFactsRowSpace() {
+    Box(Modifier.alpha(0f).clearAndSetSemantics {}.testTag("detail:facts-space")) { FactChip("HD", bold = true) }
 }
 
 @Composable

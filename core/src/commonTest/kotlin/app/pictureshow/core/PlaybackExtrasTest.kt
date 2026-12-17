@@ -67,9 +67,45 @@ class PlaybackExtrasTest {
     fun nextEpisodeUsesOutroStartOtherwiseLastTenSecondsAndRequiresKnownDuration() {
         assertEquals(90_000, nextEpisodeTriggerMs(100_000, listOf(outro)))
         assertEquals(90_000, nextEpisodeTriggerMs(100_000, listOf(intro)))
-        assertEquals(0, nextEpisodeTriggerMs(8_000, emptyList()))
+        assertEquals(7_200, nextEpisodeTriggerMs(8_000, emptyList()))
         assertNull(nextEpisodeTriggerMs(0, listOf(outro)))
         assertEquals(90_000, nextEpisodeTriggerMs(100_000, listOf(outro.copy(startTicks = 2_000_000_000))))
+    }
+
+    @Test
+    fun shortClipCardTakesAtMostATenthWithOrWithoutEarlyNext() {
+        // An 81 s TikTok: the card came up with 27 s left (30 s KeepScenes lead), a third of the clip.
+        assertEquals(72_900, nextEpisodeTriggerMs(81_000, emptyList()))
+        assertEquals(72_900, nextEpisodeTriggerMs(81_000, emptyList(), earlyNext = false))
+        // Long items keep their leads: 10 s with early next, 30 s under KeepScenes, which ignores credits.
+        assertEquals(1_310_000, nextEpisodeTriggerMs(1_320_000, emptyList()))
+        assertEquals(1_290_000, nextEpisodeTriggerMs(1_320_000, emptyList(), earlyNext = false))
+        assertEquals(70_000, nextEpisodeTriggerMs(100_000, listOf(outro.copy(startTicks = 700_000_000))))
+        assertEquals(90_000, nextEpisodeTriggerMs(100_000, listOf(outro.copy(startTicks = 700_000_000)), earlyNext = false))
+    }
+
+    @Test
+    fun nextCardLeavesOutAnIdForAnOverview() {
+        assertNull(nextCardOverview("vid:v0f044gc0000cuf107fog65gu7mvlelg"))
+        assertNull(nextCardOverview("  7f3a9c2e1b8d4f60a1e2  "))
+        assertNull(nextCardOverview("https://example.com/v/123456"))
+        assertNull(nextCardOverview("   "))
+        assertNull(nextCardOverview(null))
+        assertEquals("Finn and Jake visit Lumpy Space.", nextCardOverview(" Finn and Jake visit Lumpy Space. "))
+        assertEquals("Ninja2", nextCardOverview("Ninja2"))
+        assertEquals("Untitled", nextCardOverview("Untitled"))
+    }
+
+    @Test
+    fun nextCardStripsIdsInsideASummaryAndKeepsRealWords() {
+        assertEquals("Real summary", nextCardOverview("vid:abc12345 Real summary"))
+        assertEquals("Finn meets Jake.", nextCardOverview("Finn meets Jake. 7f3a9c2e1b8d4f60a1e2"))
+        assertEquals("A summary", nextCardOverview("vid:v0f044gc0000cuf107fog65gu7mvlelg | A summary"))
+        assertEquals("Watch it", nextCardOverview("Watch it (3f2a9c1e-7b8d-4f60-a1e2-9c0d5e6f7a8b)"))
+        assertNull(nextCardOverview("vid:abc12345 · 7f3a9c2e1b8d4f60a1e2"))
+        val real = "COVID-19 in 4K: S01E02 of 2046 with R2-D2, then Blade Runner 2049 and state-of-the-art-2024 effects."
+        assertEquals(real, nextCardOverview(real))
+        assertEquals("2046 Note: the end", nextCardOverview("2046 Note: the end"))
     }
 
     @Test

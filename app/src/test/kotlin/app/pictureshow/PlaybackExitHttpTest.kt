@@ -183,7 +183,7 @@ class PlaybackExitHttpTest {
             backgroundScope,
             "en",
             onFinished = { catalog.refresh("film") },
-            onCompletionPending = { catalog.playbackPending("film") }
+            onCompletionPending = { _, _ -> catalog.playbackPending("film") }
         )
         try {
             if (retainedDetails) {

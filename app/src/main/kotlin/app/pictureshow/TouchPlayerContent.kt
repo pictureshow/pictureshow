@@ -1036,10 +1036,13 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 val next = (host.deferredNext ?: host.nextEpisode)?.takeUnless { host.nextCancelled }
                 val trigger = host.nextTriggerMs()
                 val eligible = host.deferredNext != null || (trigger != null && host.position >= trigger)
+                // The More menu drops down over the card's corner and hid its Cancel (ph13-more3): the card steps aside
+                // while the menu is open, its countdown already held by `suspended` below, and returns as it was.
+                val cardVisible = actionsVisible && !moreOpen
                 // With the card up its Play now is the one primary, and Skip travels inside it, quietly.
-                val cardUp = next != null && actionsVisible && (eligible || host.ended)
+                val cardUp = next != null && cardVisible && (eligible || host.ended)
                 SegmentControl(host.segments, host.position, host.segmentModesForViewing(), host::seekTo, {
-                }, showButton = actionsVisible && !cardUp, button = { label, action ->
+                }, showButton = cardVisible && !cardUp, button = { label, action ->
                     // 48 dp drawn, not 40 in a 48 dp target: its top then meets the notice's beside it.
                     Button(onClick = action, Modifier.heightIn(min = 48.dp).testTag("touch:skip")) { Text(label) }
                 })
@@ -1067,7 +1070,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             onFocusRemoved = {}, onPlay = { host.finish(next) }, onCancel = host::cancelNext,
                             remainingMs = if (creditsCountdown) null else (host.duration - host.position).coerceAtLeast(0),
                             autoPlay = autoPlay,
-                            visible = actionsVisible,
+                            visible = cardVisible,
                             countdownSeconds = host.localPreferences.tuning.nextEpisodeCountdownSeconds,
                             stillWatching = host.localPreferences.tuning.stillWatching,
                             stillWatchingPrompt = { keepWatching, stop -> TouchStillWatchingPrompt(next.name, keepWatching, stop) },

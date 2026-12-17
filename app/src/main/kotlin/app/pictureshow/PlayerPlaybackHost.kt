@@ -822,9 +822,22 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     localOwner.playbackOutput,
                     reportScope,
                     Locale.getDefault().language,
-                    onFinished = { catalog.refresh(item.id, report) },
-                    onCompletionPending = {
-                        catalog.playbackPending(item.id, report, setOfNotNull(item.seriesId, item.seasonId))
+                    // A download's stop lands in the local outbox, not on the server: the page keeps showing it.
+                    onFinished = { landed -> catalog.refresh(item.id, report, acknowledged = landed && offline == null) },
+                    onCompletionPending = { stoppedMs, naturalEnd ->
+                        catalog.playbackPending(
+                            item.id,
+                            report,
+                            setOfNotNull(item.seriesId, item.seasonId),
+                            stoppedMs?.takeIf { item.type != "TvChannel" }?.let { ms ->
+                                app.pictureshow.core.reportedStop(
+                                    ms.coerceAtLeast(0) * 10_000,
+                                    item.runTimeTicks,
+                                    naturalEnd,
+                                    video = item.type in REPORTED_STOP_VIDEO_TYPES
+                                )
+                            }
+                        )
                     },
                     onCleanupDone = {
                         localOwner.cleanupDone()
@@ -1024,3 +1037,6 @@ internal fun syncCloseReason(reason: String): app.pictureshow.core.sync.SyncClos
     "cast" -> app.pictureshow.core.sync.SyncCloseReason.EXTERNAL_ROUTE
     else -> app.pictureshow.core.sync.SyncCloseReason.BACK
 }
+
+/** Jellyfin's Video items, whose stop the server records by its video rule (`UserDataManager.UpdatePlayState`). */
+private val REPORTED_STOP_VIDEO_TYPES = setOf("Movie", "Episode", "Video", "MusicVideo", "Trailer", "Recording")

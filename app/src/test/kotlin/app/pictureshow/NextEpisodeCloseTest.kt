@@ -134,7 +134,7 @@ class NextEpisodeCloseTest {
             backgroundScope,
             "en",
             onFinished = { gateway.events += "refresh" },
-            onCompletionPending = { gateway.events += "pending" }
+            onCompletionPending = { _, _ -> gateway.events += "pending" }
         )
         session.start(0)
         runCurrent()

@@ -68,10 +68,20 @@ fun creditsStartMs(durationMs: Long, segments: List<MediaSegment>): Long? = segm
     it.type == SegmentType.Outro && it.isPlausible() && it.startMs < durationMs
 }.minOfOrNull { it.startMs }
 
-/** From the credits, or for the last 10 seconds when there is no credits segment, so no story is cut. */
-fun nextEpisodeTriggerMs(durationMs: Long, segments: List<MediaSegment>): Long? {
+/** The most of an item a next card without credits may sit over: a tenth, so an 81 s clip gets 8 s, not 30. */
+const val NEXT_CARD_MAX_SHARE_PERCENT = 10
+
+/**
+ * When the next card appears. With [earlyNext] (post-credits "Next episode") it comes at the credits, or for the last
+ * 10 seconds when there is no credits segment, so no story is cut; without it (KeepScenes) for the last 30 seconds,
+ * credits or not. Either lead without credits is capped at [NEXT_CARD_MAX_SHARE_PERCENT] of the item: other Jellyfin
+ * TV clients wait for the very end, and on a short clip a fixed lead would take over a third of it.
+ */
+fun nextEpisodeTriggerMs(durationMs: Long, segments: List<MediaSegment>, earlyNext: Boolean = true): Long? {
     if (durationMs <= 0) return null
-    return creditsStartMs(durationMs, segments) ?: (durationMs - 10_000).coerceAtLeast(0)
+    if (earlyNext) creditsStartMs(durationMs, segments)?.let { return it }
+    val lead = minOf(if (earlyNext) 10_000L else 30_000L, durationMs * NEXT_CARD_MAX_SHARE_PERCENT / 100)
+    return durationMs - lead
 }
 
 /**
@@ -92,6 +102,38 @@ fun nextEpisodeCardSeconds(
     if (mediaLeftMs <= 0 || speed <= 0.0) return wallSeconds
     val toEnd = ceil(mediaLeftMs / speed / 1_000.0).toLong()
     return if (creditsCountdown) minOf(wallSeconds, toEnd) else toEnd
+}
+
+/**
+ * The next card's summary line, or null when there is none worth reading. Importers leave ids in overviews
+ * ("vid:v0f044gc0000cuf107fog65gu7mvlelg", alone or before the real summary); the card leaves out every id-like word
+ * ([isOverviewId]) and the whole line when nothing readable (no letter) is left. Real words with digits stay:
+ * "COVID-19", "4K", "S01E02", "2046", "R2-D2", "Blade Runner 2049".
+ */
+fun nextCardOverview(overview: String?): String? {
+    val words = overview?.trim()?.split(Regex("\\s+"))?.filter(String::isNotEmpty) ?: return null
+    val kept = words.filterNot(::isOverviewId)
+    val text = kept.joinToString(" ").trim { it.isWhitespace() || it in OVERVIEW_EDGE_MARKS }
+    return text.takeIf { it.any(Char::isLetter) }
+}
+
+private const val OVERVIEW_EDGE_MARKS = "-–—|·•:;,"
+private val OVERVIEW_KEYED_ID = Regex("^[A-Za-z][A-Za-z0-9+.-]*:\\S*\\d\\S*$")
+private val OVERVIEW_LONG_TOKEN = Regex("^[A-Za-z0-9_-]{16,}$")
+
+/**
+ * An id, not a word: a colon-prefixed key with a digit after it ("vid:abc12345", a URL with digits in it), or a token
+ * of 16 or more letters, digits, `-` and `_` that mixes letters and digits with digits a quarter or more of it (a hash,
+ * a UUID, "v0f044gc0000cuf107fog65gu7mvlelg"). Brackets and trailing punctuation around it don't count.
+ */
+internal fun isOverviewId(word: String): Boolean {
+    val core = word.trim { it in "()[]{}\"'<>,.;!?" }
+    if (core.isEmpty()) return false
+    if (OVERVIEW_KEYED_ID.matches(core)) return true
+    if (!OVERVIEW_LONG_TOKEN.matches(core)) return false
+    val digits = core.count(Char::isDigit)
+    val letters = core.count(Char::isLetter)
+    return letters > 0 && digits > 0 && digits * 4 >= digits + letters
 }
 
 data class TrickplayTile(val info: TrickplayInfo, val sheet: Int, val column: Int, val row: Int)

@@ -2598,6 +2598,7 @@ fun CatalogDetail(
         PendingDetailActions(
             available = !pendingExpired && !expiryReported,
             requestedTargets = pendingQueuedTargets + if (playQueued != null) setOf("primary", "from-start") else emptySet(),
+            queuedPlay = playQueued,
             playLabel = when {
                 pendingExpired || expiryReported -> app.pictureshow.core.detailUnavailableActionLabel("primary")
                 playQueued == "resume" -> app.pictureshow.core.detailRequestedActionLabel("primary", requestCueTarget == "primary")
@@ -2870,18 +2871,41 @@ fun CatalogDetail(
     // Play would start, with that episode's own facts; its tabs switch to the series' other seasons in place.
     val seasonPage = item?.type == "Season" && !recordingContext
     val seriesPage = item?.type == "Series" && !recordingContext
-    val seasonTabs = if (seasonPage && !playbackWaiting && state.seasons.size > 1) state.seasons else emptyList()
+    // A page back from playback keeps what it showed (rows, tabs, actions) while its fresh read lands, then updates in
+    // place: the rows don't hold the progress being saved, and hiding them made the Seasons row pop back in (play-through
+    // tv31). The page is recomposed on the way back, so "already shown" is the model still holding its item; only a cold
+    // arrival with nothing read yet waits with the reduced set.
+    val pageOnScreen = playbackLayout || state.item != null
+    val rowsShown = !playbackWaiting || pageOnScreen
+    // Display only: while the read lands, the labels say what Play would start as the page now knows it, with the stop
+    // the player just reported ("Resume from 15:55", or a finished episode ticked and the next one named). Presses
+    // still queue behind the read, and the read's answer replaces this whenever they differ.
+    val displayPlayItem = playItem ?: if (playbackWaiting && pageOnScreen) {
+        val next = app.pictureshow.core.detailPlayItem(item, state.nextUp.filterNot { it.userData.played }, state.episodes)
+        state.episodes.firstOrNull { seasonEpisodes && it.id == shownEpisodeId && !it.isMissing } ?: next
+    } else {
+        null
+    }
+    val seasonTabs = if (seasonPage && rowsShown && state.seasons.size > 1) state.seasons else emptyList()
     // The actions keep Up and Down to themselves (they route shelf exits), so the page moves between them and the tabs.
     val tabsFocus = remember { FocusRequester() }
     var tabsFocused by remember { mutableStateOf(false) }
-    // A page back from playback keeps the header it published (its rows may change below it, never the lines above Play).
-    val shownEpisode = if (seasonPage && !playbackWaiting && playbackHeader == null) {
-        (state.episodes.firstOrNull { it.id == shownEpisodeId } ?: playItem ?: state.episodes.firstOrNull())?.let { episode ->
+    // A Season page back from playback describes an episode as it did before (play-through r8: it came back with no
+    // episode above Play). While the fresh read lands it keeps the episode it last showed; then it moves, in place, to
+    // the one Play would start. A page that first opened while a report was pending published no episode, and keeps
+    // the header it published (its rows may change below it, never the lines above Play).
+    var lastShownEpisodeId by rememberSaveable(item?.id) { mutableStateOf<String?>(null) }
+    val describesEpisode = playbackHeader == null || lastShownEpisodeId != null
+    val shownEpisode = if (seasonPage && describesEpisode && (!playbackWaiting || pageOnScreen)) {
+        val held = if (playbackWaiting) state.episodes.firstOrNull { it.id == lastShownEpisodeId } else null
+        val chosen = state.episodes.firstOrNull { it.id == shownEpisodeId } ?: displayPlayItem ?: held ?: state.episodes.firstOrNull()
+        chosen?.let { episode ->
             state.episodeDetails[episode.id]?.copy(userData = episode.userData) ?: episode
         }
     } else {
         null
     }
+    SideEffect { shownEpisode?.let { lastShownEpisodeId = it.id } }
     shownEpisode?.let { episode -> LaunchedEffect(episode.id) { onEpisodeShown(episode) } }
     // CAT-33: a title with chapters gets a row of them; OK plays from that chapter's start.
     val chapters = if (item?.type in listOf("Movie", "Episode", "Video")) {
@@ -2891,15 +2915,15 @@ fun CatalogDetail(
     }
     val sections = buildList {
         // CAT-06a: a series' Seasons sit right under its actions, then the chosen season's episodes, then Next up.
-        if (!playbackWaiting && item?.type == "Series" && state.seasons.isNotEmpty()) add("seasons" to state.seasons)
-        if (!playbackWaiting &&
+        if (rowsShown && item?.type == "Series" && state.seasons.isNotEmpty()) add("seasons" to state.seasons)
+        if (rowsShown &&
             item?.type in listOf("Series", "Season") &&
             state.episodes.isNotEmpty()
         ) {
             add("episodes" to state.episodes)
         }
-        if (!playbackWaiting && item?.type == "Series" && state.nextUp.isNotEmpty()) add("next" to state.nextUp)
-        if (!playbackWaiting && !state.loading && state.error == null) {
+        if (rowsShown && item?.type == "Series" && state.nextUp.isNotEmpty()) add("next" to state.nextUp)
+        if (rowsShown && (!state.loading || pageOnScreen) && state.error == null) {
             // CAT-05: cast and crew come before extras and the other discovery shelves.
             if (cast.isNotEmpty()) add("people" to cast.map { it.touchPersonItem() })
             if (chapters.isNotEmpty()) add("chapters" to chapters.map { it.chapterItem(item!!) })
@@ -3247,7 +3271,7 @@ fun CatalogDetail(
                                     null
                                 } else {
                                     app.pictureshow.core.heroFacts(
-                                        described,
+                                        detailEndsAtItem(described, state.item),
                                         System.currentTimeMillis()
                                     ).endsAtEpochMillis
                                 }
@@ -3285,7 +3309,11 @@ fun CatalogDetail(
                                             state.captionLanguage
                                         )
                                     }
-                                    DetailFactsRow(facts, arrivalMetadataSemantics)
+                                    if (facts.isEmpty && shownEpisode != null && shownEpisode.id !in state.episodeDetails) {
+                                        DetailFactsRowSpace()
+                                    } else {
+                                        DetailFactsRow(facts, arrivalMetadataSemantics)
+                                    }
                                     // Large type has no room for it above the actions; it is decoration, the overview is not.
                                     app.pictureshow.core.detailTagline(described)?.takeUnless { compactHeader }?.let { tagline ->
                                         Text(
@@ -3339,7 +3367,11 @@ fun CatalogDetail(
                                         if (recoveryActive) {
                                             headerItem
                                         } else {
-                                            seasonTabs.firstOrNull { it.id == state.selectedSeasonId && it.id != item.id } ?: item
+                                            app.pictureshow.core.detailSeasonShownWatched(
+                                                seasonTabs.firstOrNull { it.id == state.selectedSeasonId && it.id != item.id } ?: item,
+                                                state.episodes,
+                                                playbackWaiting
+                                            )
                                         },
                                         playItem, state.busy, initial,
                                         if (playbackLayout) {
@@ -3356,6 +3388,7 @@ fun CatalogDetail(
                                         playedFocus, favoriteFocus, pendingActions, ::headerFocus,
                                         compact = recordingContext,
                                         stableLayout = playbackLayout,
+                                        keepActions = pageOnScreen,
                                         readyQueuedTargets = readyQueuedTargets,
                                         requestCueTarget = requestCueTarget.takeIf { it == headerInputTarget },
                                         readiness = readiness,
@@ -3381,13 +3414,17 @@ fun CatalogDetail(
                                         blocked = recoveryActive || (playbackWaiting && pendingActions == null),
                                         onWrapped = { if (it) actionsWrapped = true },
                                         playsAgain = playsAgain,
+                                        displayPlayItem = displayPlayItem,
                                         onSubtitles = onSubtitleDownload
                                             ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
                                         onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
                                         onShuffle = onShuffle?.takeIf {
                                             // Not offered for a show with nothing to play (review-f1 #8).
-                                            item.type == "Series" && !item.isMissing && !item.isEmptyContainer && playItem != null
+                                            item.type == "Series" &&
+                                                !item.isMissing &&
+                                                !item.isEmptyContainer &&
+                                                (playItem != null || (playbackWaiting && pageOnScreen))
                                         }
                                     ) {
                                         if (trackSelection) selectedSection = "header"
@@ -3480,7 +3517,14 @@ fun CatalogDetail(
 
                                 else -> "Saving progress…"
                             }
-                            Box(Modifier.align(Alignment.TopEnd).background(CatalogBackground).padding(8.dp)) {
+                            // A passive phase over a page already on screen is drawn as nothing (play-through tv31: a
+                            // "Loading item…" box sat over the returned page while it updated). It stays readable to a
+                            // screen reader; a viewer's own command still gets its visible notice.
+                            val passiveOverPage = commandNotice == null && item != null
+                            Box(
+                                Modifier.align(Alignment.TopEnd).alpha(if (passiveOverPage) 0f else 1f).background(CatalogBackground)
+                                    .padding(8.dp)
+                            ) {
                                 if (commandNotice == null) {
                                     // Passive phases remain readable, without queuing speech ahead
                                     // of the focused request, failure or Ready state.
@@ -3998,7 +4042,9 @@ private data class PendingDetailActions(
     val onPlay: () -> Unit,
     val onFromStart: () -> Unit,
     val onPlayed: () -> Unit,
-    val onFavorite: () -> Unit
+    val onFavorite: () -> Unit,
+    /** "resume" or "start" once a play press is queued behind the read. */
+    val queuedPlay: String? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -4016,6 +4062,8 @@ private fun DetailActions(
     pending: PendingDetailActions? = null,
     onHeaderFocus: (String, Boolean) -> Unit = { _, _ -> },
     stableLayout: Boolean = false,
+    /** The page is already on screen (a return or a reload): every action it showed stays while the read lands. */
+    keepActions: Boolean = stableLayout,
     compact: Boolean = false,
     readyQueuedTargets: Set<String> = emptySet(),
     requestCueTarget: String? = null,
@@ -4034,6 +4082,11 @@ private fun DetailActions(
     onShuffle: (() -> Unit)? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
+    /**
+     * Display only: what Play would start as this page last knew it (a return from the player shows the stop it
+     * reported), while the authoritative [playItem] is still being read. Presses still queue behind the read.
+     */
+    displayPlayItem: MediaItem? = playItem,
     onFocus: () -> Unit
 ) {
     val bringIntoView = remember { BringIntoViewRequester() }
@@ -4043,13 +4096,15 @@ private fun DetailActions(
     val feedbackHost = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
     var focusedTarget by remember { mutableStateOf<String?>(null) }
-    val position = playItem?.userData?.playbackPositionTicks
+    val position = displayPlayItem?.userData?.playbackPositionTicks
         ?: if (pending != null && !stableLayout) item.userData.playbackPositionTicks else 0L
     // CAT-21: a missing episode offers nothing that plays, including the returning layout's reserved Play from start.
     val offersFromStart = !item.isMissing && !playsAgain
     val resumes = !playsAgain && position > 0
     // CAT-05b: the Resume pill shows how far in the viewer is, and a reader hears what is left.
-    val resumeBar = playItem?.takeIf { resumes && pending == null }?.let { app.pictureshow.core.resumeProgress(it) }
+    val resumeBar = displayPlayItem
+        ?.takeIf { resumes && (pending == null || stableLayout) }
+        ?.let { app.pictureshow.core.resumeProgress(it) }
     val labels = mapOf(
         "primary" to (pending?.playLabel ?: app.pictureshow.core.detailPrimaryLabel(item, playItem, playsAgain)),
         "from-start" to (pending?.fromStartLabel ?: "Play from start"),
@@ -4076,6 +4131,18 @@ private fun DetailActions(
             }
             )
     )
+    // What the buttons show while a held read is on its way: the page's own labels, never "… when ready" (that
+    // wording, "requested" and the rest stay in what a screen reader hears). A press still queues behind the read.
+    val shownLabels = if (pending != null && pending.available) {
+        mapOf(
+            "primary" to app.pictureshow.core.detailPrimaryLabel(item, displayPlayItem, playsAgain),
+            "from-start" to "Play from start",
+            "played" to if (item.isWatched) "Mark unwatched" else "Mark watched",
+            "favorite" to if (item.userData.isFavorite) "Unfavorite" else "Favorite"
+        )
+    } else {
+        labels
+    }
     // Observe selection during composition: reads made only inside SideEffect do not
     // subscribe this group to the focus callback's state changes.
     val readyTarget = focusedTarget
@@ -4163,8 +4230,12 @@ private fun DetailActions(
 
         // The parent supplies the plain action name and native disabled property.
         // Keep this wording visible without also merging it into TalkBack's label.
-        fun labelSemantics(target: String): Modifier =
-            if (blocked || pending?.available == false || target in requestedTargets) Modifier.clearAndSetSemantics {} else Modifier
+        fun labelSemantics(target: String): Modifier = when {
+            blocked || pending?.available == false || target in requestedTargets -> Modifier.clearAndSetSemantics {}
+            shownLabels[target] != labels[target] ->
+                Modifier.semantics { contentDescription = labels.getValue(target) }
+            else -> Modifier
+        }
 
         fun actionModifier(target: String, tag: String, click: () -> Unit): Modifier {
             val childBringIntoView = childBringIntoViews.getValue(target)
@@ -4338,7 +4409,9 @@ private fun DetailActions(
                 canDownload = onDownload != null,
                 canFindSubtitles = onSubtitles != null,
                 hasTrailer = onTrailer != null,
-                pending = pending != null,
+                // A playback return keeps the actions it showed: Download, subtitles, Trailer and Shuffle don't touch
+                // the progress being saved, so they stay put (and work) instead of popping back in (play-through tv31).
+                pending = pending != null && !keepActions,
                 canShuffle = onShuffle != null
             )
             val showsFromStart = slots.any { it.target == "from-start" }
@@ -4355,7 +4428,7 @@ private fun DetailActions(
                                     Unit
                                 }
                                 DetailPillButton(
-                                    label = labels.getValue("primary"),
+                                    label = shownLabels.getValue("primary"),
                                     icon = "play",
                                     primary = true,
                                     enabled = !blocked && (pending != null || playItem != null),
@@ -4376,7 +4449,8 @@ private fun DetailActions(
                                         null
                                     },
                                     maxWidth = if (widePrimary && showsFromStart) 310.dp else 360.dp,
-                                    progress = resumeBar?.fraction?.takeIf { it > 0f }
+                                    progress = resumeBar?.fraction?.takeIf { it > 0f },
+                                    working = pending?.queuedPlay == "resume"
                                 )
                             }
                         }
@@ -4387,7 +4461,7 @@ private fun DetailActions(
                                     Unit
                                 }
                                 DetailPillButton(
-                                    label = labels.getValue("from-start"),
+                                    label = shownLabels.getValue("from-start"),
                                     icon = "restart",
                                     primary = false,
                                     enabled = !blocked && (pending != null || playItem != null),
@@ -4395,7 +4469,8 @@ private fun DetailActions(
                                     modifier = (fromStartFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
                                         .then(actionModifier("from-start", "from-start", click)),
                                     labelModifier = Modifier.testTag("detail:from-start$suffix-label").then(labelSemantics("from-start")),
-                                    stableWidth = if (stableLayout) DETAIL_FROM_START_STABLE_WIDTH else null
+                                    stableWidth = if (stableLayout) DETAIL_FROM_START_STABLE_WIDTH else null,
+                                    working = pending?.queuedPlay == "start"
                                 )
                             }
                         }
@@ -4403,7 +4478,7 @@ private fun DetailActions(
                             Box(recordHeight.align(Alignment.Top)) {
                                 val click = pending?.onFavorite ?: onFavorite
                                 DetailIconActionButton(
-                                    label = labels.getValue("favorite"),
+                                    label = shownLabels.getValue("favorite"),
                                     icon = if (item.userData.isFavorite) "heart" else "heart-outline",
                                     enabled = !blocked && (pending != null || stableLayout || !busy),
                                     active = item.userData.isFavorite,
@@ -4477,7 +4552,7 @@ private fun DetailActions(
                             Box(recordHeight.align(Alignment.Top)) {
                                 val click = pending?.onPlayed ?: onPlayed
                                 DetailIconActionButton(
-                                    label = labels.getValue("played"),
+                                    label = shownLabels.getValue("played"),
                                     icon = if (item.isWatched) "check" else "eye",
                                     enabled = !blocked && (pending != null || (!item.isEmptyContainer && (stableLayout || !busy))),
                                     active = item.isWatched,

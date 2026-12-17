@@ -170,11 +170,55 @@ Intro/Recap/Preview are limited to ten minutes; Outro/Commercial to thirty. Amon
 
 ## `next-trigger`
 
-Input: integer `durationMs` and `segments`. Expected is integer milliseconds or null. Unknown/nonpositive duration
-yields null. A plausible Outro that starts before the duration triggers at its start, even when its end exceeds the
-runtime. Otherwise trigger at `max(durationMs - 10000, 0)`. Malformed/implausible credits never cut hours of story.
+Input: integer `durationMs`, `segments` and optional boolean `earlyNext` (default true; false is KeepScenes, post-credits
+"keep watching"). Expected is integer milliseconds or null. Unknown/nonpositive duration yields null. With `earlyNext`, a
+plausible Outro that starts before the duration triggers at its start, even when its end exceeds the runtime. Otherwise
+trigger at `durationMs - min(lead, durationMs * 10 / 100)` in integer milliseconds, where `lead` is 10000 with
+`earlyNext` and 30000 without it (KeepScenes ignores credits): the card never covers more than the last tenth of a short
+clip (an 81 s clip gets 8.1 s, not 30 s). Malformed/implausible credits never cut hours of story.
 This operation establishes eligibility timing; UI pause, cancellation, auto-play configuration, countdown, and
 physical playback-end guards are specified in the feature manifest.
+
+## `next-overview`
+
+Input: `overview`, a string or null. Split it on whitespace and drop every id-like word, judged after trimming the
+characters `()[]{}"'<>,.;!?` from its ends: a colon-prefixed key with a digit after the colon (regex
+`^[A-Za-z][A-Za-z0-9+.-]*:\S*\d\S*$`: an importer's `vid:…` id, a URL with digits), or a token of 16 or more
+characters from `[A-Za-z0-9_-]` that has both letters and digits, with digits at least a quarter of its letters and
+digits together (a hash, a UUID). Join what is left with single spaces and trim whitespace and the marks `-–—|·•:;,`
+from both ends. Expected is that string, or null when it has no letter left (blank, or only ids). Real words with
+digits stay: "COVID-19", "4K", "S01E02", "2046", "R2-D2", "Blade Runner 2049". The next-episode card shows no summary
+line for null.
+
+## `season-watched-shown`
+
+Input: `season` (a Jellyfin item with `Type` and `UserData.Played`), `episodes` (the page's episodes as shown, with
+`UserData.Played` and optional `LocationType`) and boolean `reportPending`. Expected `Played`: true when a stop report
+is pending, the item is a `Season`, and every episode that isn't missing (`LocationType: "Virtual"`) shows played (the
+server marks a folder played once all its children are); otherwise the season's own value. Display only: the server's
+answer wins once the report lands. A `Series` page lists one season, so it is never predicted.
+
+## `stop-rule`
+
+Input: integer `positionTicks` (where the player stopped), optional integer `runtimeTicks`, boolean `naturalEnd` and
+optional boolean `video` (default true; false for a type the server records by another rule, such as audio).
+Expected: `positionTicks` and `ended`, the stop as a Jellyfin server with default settings records it for video
+(`UserDataManager.UpdatePlayState`: MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300). A natural end is
+ended at 0; with `video` false, the position as reported, not ended; with no runtime (absent or 0), ended at 0 whatever
+the position (Jellyfin 12.0 assumes a video with no runtime was played through); a zero position, position 0; under
+5 % of the runtime, position 0; past
+90 %, or within one second of the end, ended at 0; an item shorter than 300 s stopped anywhere else, ended at 0;
+otherwise the position as reported. Display only: it predicts the server's answer so a returning page doesn't flip;
+the server's actual answer wins (`reported-stop`).
+
+## `reported-stop`
+
+Input: `server` (the item's user data as last read: `PlaybackPositionTicks`, `Played`, `IsFavorite`, `PlayCount`),
+`reported` (where this device's player stopped: integer `positionTicks` and boolean `ended`, or absent) and boolean
+`reportPending` (the stop report has not landed yet). Expected is the user data a Detail page shows: while the report is
+pending, an `ended` stop shows played at position 0 and any other stop shows its `positionTicks` (0 clears the resume
+point) with `Played` left as the server had it; everything else is the server's. Once the report has landed, or with nothing reported, the server's data is shown as it
+is, even where it differs (the server may mark a short item watched). Display only; the report itself is unchanged.
 
 ## `next-countdown`
 

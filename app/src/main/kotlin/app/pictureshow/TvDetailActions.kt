@@ -50,6 +50,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import app.pictureshow.core.MediaItem
 
 internal val DETAIL_PILL_HEIGHT = 52.dp
 
@@ -101,12 +102,17 @@ internal fun DetailPillButton(
     stableWidth: Dp? = null,
     maxWidth: Dp = 360.dp,
     /** CAT-05b: the Resume pill's watched fraction, drawn as a thin bar under the label; null draws none. */
-    progress: Float? = null
+    progress: Float? = null,
+    /** A press is queued behind a read: a small spinner stands in for the icon, the label stays as it is. */
+    working: Boolean = false
 ) {
     val pillHeight = with(LocalDensity.current) { maxOf(DETAIL_PILL_HEIGHT, 44.sp.toDp()) }
     val reservedWidth = stableWidth?.forDetailFontScale()
+    // A playback return reserves its width so "Play" becoming "Resume from 32:41" doesn't move the row, but the reserve
+    // is a floor, not a cage: a longer label grows the pill to its natural size (up to [maxWidth]) instead of being cut
+    // to "Resume from 32:…" with room to spare (play-through tv18, tv31).
     val sizeModifier = if (reservedWidth != null) {
-        Modifier.width(reservedWidth).height(pillHeight)
+        Modifier.widthIn(min = reservedWidth, max = maxWidth.forDetailFontScale()).height(pillHeight)
     } else {
         Modifier.widthIn(min = if (primary) 132.dp else 148.dp, max = maxWidth.forDetailFontScale()).heightIn(min = pillHeight)
     }
@@ -132,26 +138,31 @@ internal fun DetailPillButton(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
     ) {
         if (reservedWidth != null) {
+            // Icon and label sit together, centred, as on first open; the label takes all the width after the icon.
             Box(
-                Modifier.width(reservedWidth - 40.dp).height(pillHeight - 20.dp),
+                // IntrinsicSize.Max: the progress bar fills the width the label sets rather than stretching the pill.
+                Modifier.widthIn(min = reservedWidth - 40.dp).width(IntrinsicSize.Max).height(pillHeight - 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 progress?.let { PillProgress(it, 26.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
-                Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.align(Alignment.CenterStart).size(20.dp))
-                Text(
-                    label,
-                    modifier = labelModifier.padding(horizontal = 26.dp),
-                    textAlign = TextAlign.Center,
-                    fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    PillIcon(icon, working)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        label,
+                        modifier = labelModifier,
+                        textAlign = TextAlign.Center,
+                        fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         } else {
             Box(Modifier.heightIn(min = pillHeight - 20.dp).width(IntrinsicSize.Max), contentAlignment = Alignment.Center) {
                 progress?.let { PillProgress(it, 0.dp, Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+                    PillIcon(icon, working)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         label,
@@ -163,6 +174,19 @@ internal fun DetailPillButton(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PillIcon(icon: String, working: Boolean) {
+    if (working) {
+        androidx.compose.material3.CircularProgressIndicator(
+            modifier = Modifier.size(20.dp).padding(2.dp),
+            color = androidx.tv.material3.LocalContentColor.current,
+            strokeWidth = 2.dp
+        )
+    } else {
+        Icon(tvIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -271,3 +295,16 @@ private fun detailPillColors(primary: Boolean) = ButtonDefaults.colors(
     disabledContainerColor = if (primary) Color(0x33141824) else Color(0x59141824),
     disabledContentColor = Color(0x8CE8EBF2)
 )
+
+/**
+ * HOME-21 on Detail after a playback return: the header keeps the item it published (its lines never move above Play),
+ * but "Ends at" counts from where the viewer is now. The fresh read (or the session's acknowledged progress) of the same
+ * item lends its watch state; the published header lends the rest. 2046 said "Ends at 1:12 AM" from 28:45 after
+ * being watched to 32:41 (play-through tv18).
+ */
+internal fun detailEndsAtItem(published: MediaItem, fresh: MediaItem?): MediaItem =
+    if (fresh != null && fresh.id == published.id && fresh.userData != published.userData) {
+        published.copy(userData = fresh.userData)
+    } else {
+        published
+    }

@@ -771,7 +771,7 @@ class CatalogDetailReadRecoveryTest {
             PictureshowTheme { CatalogDetail(state.value, {}, {}, {}, {}, {}, onPendingAction = { true }, origin = season) }
         }
         compose.mainClock.advanceTimeBy(1_600)
-        compose.onNodeWithText("Mark watched when ready").assertExists()
+        compose.onNodeWithContentDescription("Mark watched when ready", useUnmergedTree = true).assertExists()
         compose.runOnIdle {
             state.value = state.value.copy(
                 item = season.copy(userData = season.userData.copy(played = true)),

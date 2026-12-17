@@ -108,7 +108,8 @@ class NextEpisodePlayedTest {
     @Test fun defaultKeepScenesCardWaitsForManualPlayInsteadOfCompletingAtCredits() {
         launchCard()
         enableDecoderCountdown()
-        // This exceeds the 18 s remaining in the held source: only a real EOS may auto-advance.
+        // This exceeds the 5 s remaining in the held source: only a real EOS may auto-advance. (The resume sits
+        // inside the last tenth of the 60 s source, where a short item's card appears.)
         compose.mainClock.advanceTimeBy(25_000)
         compose.waitForIdle()
         assertTrue(next.isEmpty())
@@ -171,7 +172,7 @@ class NextEpisodePlayedTest {
         metadataGate.complete(Unit)
         // PLAY-62: the player reads its start from the server, so the server's copy holds the position the route resumes.
         service.detail = app.pictureshow.core.ClientResult.Success(
-            episode.copy(userData = app.pictureshow.core.ItemUserData(playbackPositionTicks = 420_000_000))
+            episode.copy(userData = app.pictureshow.core.ItemUserData(playbackPositionTicks = 550_000_000))
         )
         service.actionResult = app.pictureshow.core.ClientResult.Success(app.pictureshow.core.ItemUserData(played = true))
         launch(earlyNext = earlyNext)
@@ -274,7 +275,7 @@ class NextEpisodePlayedTest {
         shadowOf(compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).setScreenReader(accessible)
         compose.setContent {
             PictureshowTheme {
-                PlayerItemScreen(account, episode, 42_000, catalog, { next += it.id }, { exits++ }, providedOutput = output)
+                PlayerItemScreen(account, episode, 55_000, catalog, { next += it.id }, { exits++ }, providedOutput = output)
             }
         }
         try {
