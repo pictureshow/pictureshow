@@ -13,6 +13,7 @@ import androidx.annotation.RequiresApi
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import app.pictureshow.core.playback.PictureBand
 import java.io.Closeable
 import java.io.IOException
 import kotlin.math.abs
@@ -63,14 +64,22 @@ internal fun frameMatchesPicture(width: Int, height: Int, pictureAspect: Float):
 /**
  * Where to take the next file frame. Until the watch decides, it looks ahead of the picture, cycling through the
  * position on screen and [FILE_LOOK_AHEAD_MS] steps after it ([attempt] counts from 0), so it needn't wait for playback
- * to reach each next key frame. The frame on screen comes back every [FILE_LOOK_STEPS] tries and the band must hold in
- * it too, so a part without bars keeps the whole frame; at worst a zoom comes a few seconds before the bars do. Once
- * decided, it watches the picture as it plays. Never past the last second.
+ * to reach each next key frame; once decided, it watches the picture as it plays. Never past the last second.
  */
 internal fun pictureFileSampleMs(positionMs: Long, durationMs: Long, quick: Boolean, attempt: Int): Long {
     val wanted = if (quick) positionMs + (attempt % FILE_LOOK_STEPS) * FILE_LOOK_AHEAD_MS else positionMs
     return if (durationMs > 1_000) wanted.coerceAtMost(durationMs - 1_000).coerceAtLeast(0) else wanted.coerceAtLeast(0)
 }
+
+/** Whether this try looks at what the screen shows now (the key frame at or before it) rather than ahead. */
+internal fun pictureFileLooksAtScreen(quick: Boolean, attempt: Int): Boolean = !quick || attempt % FILE_LOOK_STEPS == 0
+
+/**
+ * Whether to act on the watch's answer now. A frame from ahead can help the watch decide sooner but never starts a
+ * zoom on its own: a zoom in waits for a frame of what the screen shows, which must have the bars too, so a real
+ * vertical part keeps its whole frame. No band (stay or zoom out) is acted on at once.
+ */
+internal fun pictureZoomTakes(found: PictureBand?, fromFile: Boolean, atScreen: Boolean): Boolean = found == null || !fromFile || atScreen
 
 internal const val FILE_LOOK_STEPS = 4
 
@@ -96,15 +105,19 @@ internal class PictureFrameReader(private val source: PictureFrameSource) {
     private var reader: SourceReader? = null
     private var unreadable = false
 
-    /** The key frame nearest [positionMs], scaled to fit [width] x [height], or null when this file gives none. */
+    /**
+     * A key frame scaled to fit [width] x [height], or null when this file gives none: the last one at or before
+     * [positionMs] when [atOrBefore] (what the screen shows now), else the nearest.
+     */
     @RequiresApi(27)
-    suspend fun frame(positionMs: Long, width: Int, height: Int): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun frame(positionMs: Long, width: Int, height: Int, atOrBefore: Boolean): Bitmap? = withContext(Dispatchers.IO) {
         lock.withLock {
             val started = SystemClock.elapsedRealtime()
             val current = retriever ?: open() ?: return@withLock null
             val opened = SystemClock.elapsedRealtime()
             val frame = try {
-                current.getScaledFrameAtTime(positionMs * 1_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height)
+                val option = if (atOrBefore) MediaMetadataRetriever.OPTION_PREVIOUS_SYNC else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                current.getScaledFrameAtTime(positionMs * 1_000, option, width, height)
             } catch (_: RuntimeException) {
                 null
             }
@@ -124,6 +137,8 @@ internal class PictureFrameReader(private val source: PictureFrameSource) {
         lock.withLock {
             runCatching { retriever?.release() }
             retriever = null
+            reader?.close()
+            reader = null
         }
     }
 

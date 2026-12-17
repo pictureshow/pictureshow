@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import app.pictureshow.core.playback.PictureBand
 import app.pictureshow.core.playback.PictureBandWatch
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -133,6 +134,19 @@ class PictureFramesTest {
         assertEquals(0, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS - 1))
         assertEquals(PictureBandWatch.SAMPLE_EVERY_MS, pictureFilePause(quick = true, lowEnd = true, repeats = FILE_LOOK_STEPS))
         assertEquals(LOW_END_SETTLED_MS, pictureFilePause(quick = false, lowEnd = true, repeats = 2), "once decided, never in a hurry")
+    }
+
+    @Test
+    fun aFrameFromAheadNeverStartsAZoomOnItsOwn() {
+        val band = PictureBand(top = 0.34f, bottom = 0.66f)
+        assertTrue(pictureFileLooksAtScreen(quick = true, attempt = 0))
+        assertFalse(pictureFileLooksAtScreen(quick = true, attempt = 1))
+        assertTrue(pictureFileLooksAtScreen(quick = true, attempt = FILE_LOOK_STEPS))
+        assertTrue(pictureFileLooksAtScreen(quick = false, attempt = 3), "once decided, every look is at the screen")
+        assertFalse(pictureZoomTakes(band, fromFile = true, atScreen = false))
+        assertTrue(pictureZoomTakes(band, fromFile = true, atScreen = true))
+        assertTrue(pictureZoomTakes(null, fromFile = true, atScreen = false), "no band: stay whole or zoom out at once")
+        assertTrue(pictureZoomTakes(band, fromFile = false, atScreen = false), "a screen copy is what the screen shows")
     }
 
     private fun counted(known: Boolean = true, onOpen: () -> Unit = {}) = DataSource.Factory {

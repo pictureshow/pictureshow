@@ -288,23 +288,28 @@ private fun PictureBandSampler(
         var repeats = 0
         var failures = 0
         var last: PictureBand? = null
+        var offered: PictureBand? = null
+        // A band found from frames ahead, waiting for a frame of what the screen shows before the zoom starts.
+        var unconfirmed = false
+        // Set only right after a frame was looked at: a skipped turn (paused, covered, memory low) always waits.
+        var hurry = false
         try {
             // Once the viewer has chosen and the band is known, the choice holds for this viewing: nothing left to watch for.
             while (isActive && zoom.watching) {
                 val quick = watch.band == null &&
                     watch.samples < PictureBandWatch.QUICK_SAMPLES &&
                     (reader == null || lookAhead < FILE_QUICK_TRIES)
-                val pause = pictureFilePause(quick, memory.lowEnd, repeats)
-                if (repeats >= FILE_LOOK_STEPS) repeats = 0
-                delay(pause)
+                delay(if (hurry) 0 else pictureSamplePause(quick, memory.lowEnd))
+                hurry = false
                 if (!zoom.watching) break
                 if (!player.isPlaying || currentCovered) continue
                 if (screen != null && !view.holder.surface.isValid) continue
                 if (!memory.mayCopy()) continue
+                val atScreen = reader == null || unconfirmed || pictureFileLooksAtScreen(quick, lookAhead)
                 val frame = when {
                     reader != null && Build.VERSION.SDK_INT >= 27 -> {
-                        val at = pictureFileSampleMs(player.currentPosition, player.duration, quick, lookAhead++)
-                        reader.frame(at, width, height)?.let { decoded ->
+                        val at = pictureFileSampleMs(player.currentPosition, player.duration, quick && !atScreen, lookAhead++)
+                        reader.frame(at, width, height, atOrBefore = atScreen)?.let { decoded ->
                             if (frameMatchesPicture(decoded.width, decoded.height, aspect)) decoded else null.also { decoded.recycle() }
                         }
                     }
@@ -330,16 +335,25 @@ private fun PictureBandSampler(
                 // looks at one dark frame must not agree on a band in a video that has none.
                 if (previous?.contentEquals(luma.luma) == true) {
                     repeats++
+                    hurry = pictureFilePause(quick, memory.lowEnd, repeats) == 0L
+                    if (repeats >= FILE_LOOK_STEPS) repeats = 0
+                    // What the screen shows is the newest look the watch has: its answer stands for the screen too.
+                    if (atScreen && offered != null) zoom.decide(offered)
+                    if (atScreen) unconfirmed = false
                     continue
                 }
                 repeats = 0
                 previous = luma.luma
                 val decision = withContext(Dispatchers.Default) { watch.offer(luma) }
+                offered = decision
                 if (decision != last && Log.isLoggable(ZOOM_TAG, Log.DEBUG)) {
                     Log.d(ZOOM_TAG, "band=$decision samples=${watch.samples} positionMs=${player.currentPosition} from=$route")
                 }
                 last = decision
-                zoom.decide(decision)
+                val takes = pictureZoomTakes(decision, reader != null, atScreen)
+                if (takes) zoom.decide(decision)
+                unconfirmed = !takes
+                hurry = unconfirmed
             }
         } finally {
             reader?.close()
