@@ -44,6 +44,7 @@ private fun slips(length: Int): Int = when {
 
 /** Letters added, dropped, replaced or swapped with a neighbour to get from [a] to [b], or null past [limit]. */
 private fun editDistance(a: String, b: String, limit: Int): Int? {
+    if (limit == 0) return if (a == b) 0 else null
     if (kotlin.math.abs(a.length - b.length) > limit) return null
     var beforeLast = IntArray(0)
     var last = IntArray(b.length + 1) { it }
