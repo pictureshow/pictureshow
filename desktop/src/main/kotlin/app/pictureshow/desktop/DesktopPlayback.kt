@@ -498,12 +498,26 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     private val linuxLayout = AtomicReference(Triple(0, 0, 0))
     private val zoomWrites = DesktopPictureZoomWriter(
         set = { name, value -> mpv?.set(name, value) ?: error("no player") },
-        cropMarker = { mpv?.get("video-out-params/crop-h") },
-        // Up to a second for the crop to reach mpv's output (paused, it first redraws the frame).
-        awaitCrop = { before ->
-            val end = System.nanoTime() + 1_000_000_000L
-            while (System.nanoTime() < end && !stopped.get() && mpv?.get("video-out-params/crop-h").let { it == null || it == before }) Thread.sleep(2)
-        })
+        awaitCrop = { crop -> awaitCropShown(crop) })
+    /**
+     * Waits (up to a second) until mpv's output carries [crop] ("" for none): its `video-out-params/crop-h` is the
+     * crop's height, or the stored height with none. Paused, a crop that hasn't reached the output after 250 ms gets
+     * one redraw of the current frame (a zero seek).
+     */
+    private fun awaitCropShown(crop: String) {
+        val player = mpv ?: return
+        val expected = if (crop.isEmpty()) player.get("video-params/h") else crop.substringAfter('x').substringBefore('+')
+        val start = System.nanoTime()
+        var refreshed = false
+        while (!stopped.get() && System.nanoTime() - start < 1_000_000_000L) {
+            if (player.get("video-out-params/crop-h") == expected) return
+            if (!refreshed && System.nanoTime() - start > 250_000_000L && player.get("pause") == "yes") {
+                refreshed = true
+                runCatching { player.command("seek", "0", "relative+exact") }
+            }
+            Thread.sleep(1)
+        }
+    }
     /** What the last complete write was placed for: the picture's shape and stored size, and whether subtitles show. */
     @Volatile private var zoomPlacedFor: List<Any?>? = null
     @Volatile private var zoomFailureLogged = 0L

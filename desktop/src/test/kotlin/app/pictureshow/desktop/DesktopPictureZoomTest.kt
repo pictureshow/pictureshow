@@ -149,19 +149,17 @@ class DesktopPictureZoomTest {
 
     @Test fun subtitlesSwitchedOnWhileZoomedKeepTheZoomUntilTheCropIsDrawn() {
         val steps = mutableListOf<String>()
-        var marker = "1280"
         val writer = DesktopPictureZoomWriter(
-            set = { name, value -> steps += "$name=$value"; if (name == "video-crop") marker = if (value.isEmpty()) "1280" else "395" },
-            cropMarker = { marker },
-            awaitCrop = { before -> steps += "await($before)" })
+            set = { name, value -> steps += "$name=$value" },
+            awaitCrop = { crop -> steps += "await($crop)" })
         val zoomed = DesktopPictureView(1.695774, 0.003906)
         writer.place(zoomed); steps.clear()
         // On: the crop first, the old zoom and pan kept until mpv draws it, then neutral.
         writer.place(DesktopPictureView(0.0, 0.0, "720x395+0+442"))
-        assertEquals(listOf("video-crop=720x395+0+442", "await(1280)", "video-zoom=0.0", "video-pan-y=0.0"), steps)
+        assertEquals(listOf("video-crop=720x395+0+442", "await(720x395+0+442)", "video-zoom=0.0", "video-pan-y=0.0"), steps)
         steps.clear()
         // Off: the crop cleared first, the zoom and pan back once mpv draws the whole frame.
         writer.place(zoomed)
-        assertEquals(listOf("video-crop=", "await(395)", "video-zoom=1.695774", "video-pan-y=0.003906"), steps)
+        assertEquals(listOf("video-crop=", "await()", "video-zoom=1.695774", "video-pan-y=0.003906"), steps)
     }
 }

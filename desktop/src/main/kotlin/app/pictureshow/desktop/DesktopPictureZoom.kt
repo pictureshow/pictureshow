@@ -209,13 +209,13 @@ internal fun desktopPictureCrop(
  *
  * Going between the smooth zoom (no subtitles) and the crop (subtitles on) changes both. mpv draws a zoom change on
  * its next frame but a crop only once a new frame has passed the video chain, so the old zoom and pan stay until
- * [awaitCrop] sees the crop on mpv's output (it is given [cropMarker]'s value from before the crop): no frame shows
- * the whole frame between the two (0 such frames while playing in leg 206's `harness/swap2.py` on libmpv 0.42).
+ * [awaitCrop] sees the new crop (its argument, "" for none) on mpv's output. On libmpv 0.42's renderer (leg 206
+ * `harness/swap3.py`) that left no whole or doubly zoomed frame in 11 of 12 switches while playing; paused, mpv
+ * draws the cropped frame about one frame before the zoom change lands.
  */
 internal class DesktopPictureZoomWriter(
     private val set: (String, String) -> Unit,
-    private val cropMarker: () -> String? = { null },
-    private val awaitCrop: (String?) -> Unit = {}
+    private val awaitCrop: (String) -> Unit = {}
 ) {
     @Volatile var written: DesktopPictureView? = null
         private set
@@ -229,9 +229,8 @@ internal class DesktopPictureZoomWriter(
             val cropChanges = was == null || view.crop != was.crop
             val zoomChanges = was == null || view.zoom != was.zoom || view.panY != was.panY
             val swap = was != null && cropChanges && zoomChanges
-            val before = if (swap) cropMarker() else null
             if (cropChanges) set("video-crop", view.crop)
-            if (swap) awaitCrop(before)
+            if (swap) awaitCrop(view.crop)
             if (was == null || view.zoom != was.zoom) set("video-zoom", view.zoom.toString())
             if (was == null || view.panY != was.panY) set("video-pan-y", view.panY.toString())
             written = view
