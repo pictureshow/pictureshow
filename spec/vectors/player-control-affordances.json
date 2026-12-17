@@ -34,8 +34,8 @@
       }
     },
     {
-      "id": "landscape-portrait-inward-corners",
-      "profile": "native-orientation-corner-geometry",
+      "id": "landscape-portrait-upright-phone",
+      "profile": "native-orientation-phone-geometry",
       "input": {
         "windowWidthPx": 1280,
         "windowHeightPx": 720,
@@ -54,19 +54,19 @@
         "adjacentRadiusPx": 3,
         "minimumBackingChannelDelta": 16,
         "glyphViewportDp": 24,
-        "innerStartDp": 7,
-        "innerEndDp": 11,
-        "outerStartDp": 2,
-        "outerEndDp": 6,
-        "minimumDesiredCorePixels": 8,
-        "maximumOppositeCorePixels": 2,
+        "wallStartDp": 8.6,
+        "wallEndDp": 10.2,
+        "bandStartDp": 10.6,
+        "bandEndDp": 13.4,
+        "minimumWallCorePixels": 6,
+        "maximumHoleCorePixels": 1,
         "actionDescription": "Rotate to portrait",
-        "cornerDirection": "inward"
+        "phoneShape": "upright"
       }
     },
     {
-      "id": "portrait-landscape-outward-corners",
-      "profile": "native-orientation-corner-geometry",
+      "id": "portrait-landscape-sideways-phone",
+      "profile": "native-orientation-phone-geometry",
       "input": {
         "windowWidthPx": 720,
         "windowHeightPx": 1280,
@@ -85,14 +85,14 @@
         "adjacentRadiusPx": 3,
         "minimumBackingChannelDelta": 16,
         "glyphViewportDp": 24,
-        "innerStartDp": 7,
-        "innerEndDp": 11,
-        "outerStartDp": 2,
-        "outerEndDp": 6,
-        "minimumDesiredCorePixels": 8,
-        "maximumOppositeCorePixels": 2,
+        "wallStartDp": 8.6,
+        "wallEndDp": 10.2,
+        "bandStartDp": 10.6,
+        "bandEndDp": 13.4,
+        "minimumWallCorePixels": 6,
+        "maximumHoleCorePixels": 1,
         "actionDescription": "Rotate to landscape",
-        "cornerDirection": "outward"
+        "phoneShape": "sideways"
       }
     },
     {

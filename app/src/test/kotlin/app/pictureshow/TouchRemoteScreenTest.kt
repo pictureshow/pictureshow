@@ -18,11 +18,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -164,8 +164,9 @@ class TouchRemoteScreenTest {
         var backs = 0
         show(attached(null)) { backs++ }
         val back = compose.onNodeWithTag("touch:back")
-        back.assertTextContains("‹ Back")
-        assertEquals(20f, back.getBoundsInRoot().left.value, 0.5f)
+        back.assertContentDescriptionEquals("Back")
+        // The arrow's 48 dp target reaches 12 dp past the margin, so the 24 dp arrow inside it sits on the margin.
+        assertEquals(20f - 12f, back.getBoundsInRoot().left.value, 0.5f)
         assertEquals(20f, compose.onNodeWithTag("remote:previous").getBoundsInRoot().left.value, 0.5f)
         back.performClick()
         compose.waitForIdle()

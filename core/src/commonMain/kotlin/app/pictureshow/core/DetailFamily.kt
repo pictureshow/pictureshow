@@ -199,10 +199,12 @@ fun episodeMarker(item: MediaItem): String? = episodeCode(item) ?: airDateLabel(
  * CAT-02b: an episode's title as a viewer reads it. Date-numbered libraries often name a file "2010-12-22 - Mario's
  * Paradox", repeating the air date the facts line already shows; the leading date (with its dash, colon or underscore)
  * goes when it is the episode's own premiere date. Every other title, and anything that isn't an episode, comes back as
- * the server named it. Executed by `detail-family.json` (`episode-title`).
+ * the server named it. A leading file-name code ("s2025.e013075 - ") goes by the same reasoning ([codedTitle]).
+ * Executed by `detail-family.json` (`episode-title`).
  */
 fun episodeTitle(item: MediaItem): String {
     if (item.type != "Episode") return item.name
+    codedTitle(item)?.let { return it }
     val premiere = item.premiereDate?.let(::isoDate) ?: return item.name
     val match = DATED_TITLE.find(item.name) ?: return item.name
     val (y, m, d) = match.destructured
@@ -210,4 +212,19 @@ fun episodeTitle(item: MediaItem): String {
     return item.name.substring(match.range.last + 1).trim().ifBlank { item.name }
 }
 
+/**
+ * The same rule for a file-name episode code: clip importers name a saved video "s2025.e013075 - This is FUN", and
+ * "S01E02 - Pilot" is common where a file has no metadata. The code goes when it is the episode's own season and episode
+ * number, which the server read from it; any other code, or an episode without both numbers, keeps its name.
+ */
+private fun codedTitle(item: MediaItem): String? {
+    val match = CODED_TITLE.find(item.name) ?: return null
+    val (season, episode) = match.destructured
+    if (season.toLongOrNull() != item.parentIndexNumber?.toLong() || episode.toLongOrNull() != item.indexNumber?.toLong()) {
+        return null
+    }
+    return item.name.substring(match.range.last + 1).trim().takeIf(String::isNotEmpty)
+}
+
 private val DATED_TITLE = Regex("""^\s*(\d{4})[-.](\d{2})[-.](\d{2})\s*(?:[-–—:_|]\s*)?(?=\S)""")
+private val CODED_TITLE = Regex("""^\s*[sS](\d{1,4})[ ._-]?[eE](\d{1,7})(?!\d)\s*(?:[-–—:_|]\s*)?(?=\S)""")

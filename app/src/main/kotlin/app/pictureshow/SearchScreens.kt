@@ -718,7 +718,7 @@ fun SearchScreen(
                 },
                 // Room for the last row's focus scale, which this list would otherwise clip.
                 contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(if (editing) 4.dp else 16.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (headInList) item(key = "search:head") { head() }
                 rows.forEachIndexed { rowIndex, row ->
@@ -742,90 +742,91 @@ fun SearchScreen(
                                     LazyRow(
                                         modifier = rowSemantics,
                                         state = rowStates.getValue(row.key),
-                                        // Room for a focused card's scale; less while typing, when the art stands alone.
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (editing) 6.dp else 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(if (editing) 10.dp else 16.dp)
+                                        // Room for a focused card's scale.
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                                     ) {
                                         itemsIndexed(row.items, key = { _, item -> item.id }) { itemIndex, item ->
                                             val target = "${row.key}:${item.id}"
                                             endCard(itemIndex) { endModifier ->
-                                                CatalogCard(
-                                                    item,
-                                                    account,
-                                                    row.wide,
-                                                    // While the keyboard is up the shelves shrink to art alone, so the first two sit
-                                                    // above it (a TV keyboard floats over the lower ~45% of the screen).
-                                                    width = when {
-                                                        editing && row.wide -> SearchTypingWideWidth
-                                                        editing -> SearchTypingPosterWidth
-                                                        row.wide -> SearchWideCardWidth
-                                                        else -> SearchPosterWidth
-                                                    },
-                                                    showText = !editing,
-                                                    onClick = {
-                                                        editing = false
-                                                        keyboard?.hide()
-                                                        selected = target
-                                                        selections = selections + (row.key to target)
-                                                        focusResults = false
-                                                        onOpen(item)
-                                                    },
-                                                    modifier = arrivalTarget(Modifier, target == returnTarget)
-                                                        .focusRequester(requests.getValue(target)).testTag("search:$target")
-                                                        .staysInRow(itemIndex == 0, itemIndex == row.items.lastIndex)
-                                                        .then(endModifier)
-                                                        .onGloballyPositioned { focusedResult.cards[target] = it }
-                                                        .onFocusChanged {
-                                                            if (it.isFocused) {
-                                                                focusedResult.row = section.row
-                                                                focusedResult.titleHeight = section.titleHeight
-                                                                focusedResult.target = target
-                                                            }
-                                                            if (it.isFocused && (!returning || (restored && !handoff) || interacted)) {
-                                                                selected = target
-                                                                selections =
-                                                                    selections + (row.key to target)
+                                                val onClick = {
+                                                    editing = false
+                                                    keyboard?.hide()
+                                                    selected = target
+                                                    selections = selections + (row.key to target)
+                                                    focusResults = false
+                                                    onOpen(item)
+                                                }
+                                                val cardModifier = arrivalTarget(Modifier, target == returnTarget)
+                                                    .focusRequester(requests.getValue(target)).testTag("search:$target")
+                                                    .staysInRow(itemIndex == 0, itemIndex == row.items.lastIndex)
+                                                    .then(endModifier)
+                                                    .onGloballyPositioned { focusedResult.cards[target] = it }
+                                                    .onFocusChanged {
+                                                        if (it.isFocused) {
+                                                            focusedResult.row = section.row
+                                                            focusedResult.titleHeight = section.titleHeight
+                                                            focusedResult.target = target
+                                                        }
+                                                        if (it.isFocused && (!returning || (restored && !handoff) || interacted)) {
+                                                            selected = target
+                                                            selections =
+                                                                selections + (row.key to target)
+                                                        }
+                                                    }
+                                                    .onPreviewKeyEvent {
+                                                        if (it.type != KeyEventType.KeyDown) {
+                                                            false
+                                                        } else {
+                                                            when (it.key) {
+                                                                Key.DirectionUp -> {
+                                                                    if (rowIndex ==
+                                                                        0
+                                                                    ) {
+                                                                        when {
+                                                                            showingSuggestions && state.recent.isNotEmpty() ->
+                                                                                focusInHead(recentFirst)
+                                                                            state.someFailed || state.allFailed ->
+                                                                                focusInHead(retry)
+                                                                            else -> focusField()
+                                                                        }
+                                                                    } else {
+                                                                        scope.launch { focusRow(rowIndex - 1) }
+                                                                    }
+                                                                    true
+                                                                }
+
+                                                                Key.DirectionDown -> {
+                                                                    if (rowIndex <
+                                                                        rows.lastIndex
+                                                                    ) {
+                                                                        scope.launch { focusRow(rowIndex + 1) }
+                                                                    }
+                                                                    true
+                                                                }
+
+                                                                else -> false
                                                             }
                                                         }
-                                                        .onPreviewKeyEvent {
-                                                            if (it.type != KeyEventType.KeyDown) {
-                                                                false
-                                                            } else {
-                                                                when (it.key) {
-                                                                    Key.DirectionUp -> {
-                                                                        if (rowIndex ==
-                                                                            0
-                                                                        ) {
-                                                                            when {
-                                                                                showingSuggestions && state.recent.isNotEmpty() ->
-                                                                                    focusInHead(recentFirst)
-                                                                                state.someFailed || state.allFailed ->
-                                                                                    focusInHead(retry)
-                                                                                else -> focusField()
-                                                                            }
-                                                                        } else {
-                                                                            scope.launch { focusRow(rowIndex - 1) }
-                                                                        }
-                                                                        true
-                                                                    }
-
-                                                                    Key.DirectionDown -> {
-                                                                        if (rowIndex <
-                                                                            rows.lastIndex
-                                                                        ) {
-                                                                            scope.launch { focusRow(rowIndex + 1) }
-                                                                        }
-                                                                        true
-                                                                    }
-
-                                                                    else -> false
-                                                                }
-                                                            }
-                                                        },
-                                                    // CAT-14a: two results with the same card text name their library (TV review T-12).
-                                                    subtitle = homeRowSubtitle(row, item),
-                                                    artworkUrl = artwork(item)
-                                                )
+                                                    }
+                                                // Titles stay under every card while typing too: shrinking the shelves to bare art while the
+                                                // field had focus left results unnamed and made the page jump when focus moved down.
+                                                if (item.type == "Person") {
+                                                    // People as on Detail and Home: a round headshot, or their initials when the server has none.
+                                                    DetailPersonCard(item, account, role = null, onClick = onClick, modifier = cardModifier)
+                                                } else {
+                                                    CatalogCard(
+                                                        item,
+                                                        account,
+                                                        row.wide,
+                                                        width = if (row.wide) SearchWideCardWidth else SearchPosterWidth,
+                                                        onClick = onClick,
+                                                        modifier = cardModifier,
+                                                        // CAT-14a: two results with the same card text name their library (TV review T-12).
+                                                        subtitle = homeRowSubtitle(row, item),
+                                                        artworkUrl = artwork(item)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -883,8 +884,6 @@ fun SearchScreen(
  */
 private val SearchPosterWidth = 104.dp
 private val SearchWideCardWidth = 200.dp
-private val SearchTypingPosterWidth = 60.dp
-private val SearchTypingWideWidth = 160.dp
 
 /** The field's text centre sits near 38 dp, where the results strip puts its own, clear of a TV's overscan margin. */
 private val SearchTopPadding = 16.dp

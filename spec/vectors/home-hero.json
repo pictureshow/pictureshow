@@ -399,6 +399,28 @@
       "expected": null
     },
     {
+      "id": "home-hero-summary-drops-importer-ids",
+      "operation": "hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Overview": "vid:v0f044gc0000cuf107fog65gu7mvlelg Living in London with a little garden. Filmed in 4K."
+        }
+      },
+      "expected": "Living in London with a little garden. Filmed in 4K."
+    },
+    {
+      "id": "home-hero-summary-only-an-id-is-none",
+      "operation": "hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Overview": "vid:v12044gd0000ctrip47og65k2ldk46tg"
+        }
+      },
+      "expected": null
+    },
+    {
       "id": "home-hero-summary-keeps-words-that-only-look-like-links",
       "operation": "hero-summary",
       "input": {
@@ -544,6 +566,20 @@
         }
       },
       "expected": "Science"
+    },
+    {
+      "id": "home-hero-summary-id-only-falls-back-to-genres",
+      "operation": "home-hero-summary",
+      "input": {
+        "item": {
+          "Id": "x",
+          "Overview": "vid:v12044gd0000ctrip47og65k2ldk46tg",
+          "Genres": [
+            "Comedy"
+          ]
+        }
+      },
+      "expected": "Comedy"
     },
     {
       "id": "home-hero-summary-nothing-is-none",

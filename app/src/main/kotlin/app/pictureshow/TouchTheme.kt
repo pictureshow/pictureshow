@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -125,12 +125,11 @@ internal fun TouchRemoveAction(label: String, enabled: Boolean = true, onClick: 
 /** Its text starts on the page edge, the line everything below it hangs from; the target stays 48 dp. */
 @Composable
 internal fun TouchBack(onBack: () -> Unit) {
-    TextButton(
-        onClick = onBack,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("touch:back"),
-        // The end padding fills TextButton's minimum width, which would otherwise centre the word off the page margin.
-        contentPadding = PaddingValues(start = 0.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
-    ) { Text("‹ Back") }
+    // The platform's back arrow, as in an app bar, rather than a "‹ Back" text link; pulled out by the button's own
+    // inset so the arrow lines up with the page margin.
+    IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp).size(48.dp).testTag("touch:back")) {
+        Icon(touchActionIcon("back"), contentDescription = "Back")
+    }
 }
 
 /** The theme's outline, not its fainter variant: a secondary control has to read as a control beside a filled one. */

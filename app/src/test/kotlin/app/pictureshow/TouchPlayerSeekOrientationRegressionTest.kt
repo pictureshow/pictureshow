@@ -375,11 +375,11 @@ class TouchPlayerSeekOrientationRegressionTest {
         )
     }
 
-    @Test fun actualLandscapePortraitActionPaintsInwardCorners() = orientation("landscape-portrait-inward-corners")
+    @Test fun actualLandscapePortraitActionPaintsUprightPhone() = orientation("landscape-portrait-upright-phone")
 
     @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
     @Test
-    fun actualPortraitLandscapeActionRetainsOutwardCorners() = orientation("portrait-landscape-outward-corners")
+    fun actualPortraitLandscapeActionPaintsSidewaysPhone() = orientation("portrait-landscape-sideways-phone")
 
     private fun orientation(id: String) {
         val c = profile(id)
@@ -402,34 +402,25 @@ class TouchPlayerSeekOrientationRegressionTest {
             distance(pixel(image, root, x, y), palette.foreground) < distance(pixel(image, root, x, y), palette.backing)
         }
         val size = c.metric("glyphViewportDp")
-        val innerStart = c.metric("innerStartDp")
-        val innerEnd = c.metric("innerEndDp")
-        val outerStart = c.metric("outerStartDp")
-        val outerEnd = c.metric("outerEndDp")
-        for (right in listOf(false, true)) {
-            for (bottom in listOf(false, true)) {
-                fun mirrored(start: Float, end: Float, reverse: Boolean) = if (reverse) size - end to size - start else start to end
-                val ix = mirrored(innerStart, innerEnd, right)
-                val iy = mirrored(innerStart, innerEnd, bottom)
-                val ox = mirrored(outerStart, outerEnd, right)
-                val oy = mirrored(outerStart, outerEnd, bottom)
-                val inner = count(ix.first, iy.first, ix.second, iy.second)
-                val outer = count(ox.first, oy.first, ox.second, oy.second)
-                val inward = c.expectedText("cornerDirection") == "inward"
-                val desired = if (inward) inner else outer
-                val opposite = if (inward) outer else inner
-                if (desired < c.metric("minimumDesiredCorePixels") ||
-                    opposite > c.metric("maximumOppositeCorePixels")
-                ) {
-                    recordFailure(image, root, glyph, "corner-direction")
-                }
-                assertTrue(
-                    desired >= c.metric("minimumDesiredCorePixels") && opposite <= c.metric("maximumOppositeCorePixels"),
-                    "Actual ${c.expectedText(
-                        "actionDescription"
-                    )} corner must point ${c.expectedText("cornerDirection")}: right=$right bottom=$bottom inner=$inner outer=$outer"
-                )
-            }
+        val wall = c.metric("wallStartDp") to c.metric("wallEndDp")
+        val band = c.metric("bandStartDp") to c.metric("bandEndDp")
+        // Across the phone's middle band: an upright phone's long sides cross it left and right, its screen above and below
+        // is hollow; a sideways phone is the other way round.
+        val upright = c.expectedText("phoneShape") == "upright"
+        for (far in listOf(false, true)) {
+            fun mirrored(range: Pair<Float, Float>) = if (far) size - range.second to size - range.first else range
+            val side = mirrored(wall)
+            val vertical = count(side.first, band.first, side.second, band.second)
+            val horizontal = count(band.first, side.first, band.second, side.second)
+            val walls = if (upright) vertical else horizontal
+            val hollow = if (upright) horizontal else vertical
+            val ok = walls >= c.metric("minimumWallCorePixels") && hollow <= c.metric("maximumHoleCorePixels")
+            if (!ok) recordFailure(image, root, glyph, "phone-shape")
+            assertTrue(
+                ok,
+                "Actual ${c.expectedText("actionDescription")} must show a ${c.expectedText("phoneShape")} phone: far=$far " +
+                    "walls=$walls hollow=$hollow"
+            )
         }
     }
 

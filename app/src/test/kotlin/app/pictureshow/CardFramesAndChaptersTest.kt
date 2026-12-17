@@ -25,6 +25,7 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.TrickplayInfo
 import app.pictureshow.core.User
 import app.pictureshow.core.chapterCards
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +38,8 @@ class CardFramesAndChaptersTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun testFrame(): ImageBitmap = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).asImageBitmap()
+    private fun testFrame(color: Int = android.graphics.Color.GRAY): ImageBitmap =
+        Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.asImageBitmap()
 
     private val account = Account(
         Server("srv", "Home", "https://media.example.test", "12.0.0"),
@@ -159,5 +161,55 @@ class CardFramesAndChaptersTest {
         compose.waitForIdle()
         compose.onNodeWithTag("chapter:frame", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("card:placeholder-icon", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun chapterOpeningOnBlackTakesAFrameFurtherIn() {
+        val title = MediaItem(
+            id = "m1",
+            name = "Fade In",
+            type = "Movie",
+            chapters = listOf(Chapter(startTicks = 0L, name = "Chapter 1"), Chapter(startTicks = 300_000_000L, name = "Chapter 2")),
+            trickplay = trickplay
+        )
+        val asked = mutableListOf<Long>()
+        compose.setContent {
+            Box(Modifier.size(240.dp, 135.dp)) {
+                ChapterCardArt(account, title, chapterCards(title.chapters)[1]) { _, positionMs ->
+                    asked += positionMs
+                    testFrame(if (positionMs < 40_000L) android.graphics.Color.BLACK else android.graphics.Color.GRAY)
+                }
+            }
+        }
+        compose.waitUntil(5_000) { asked.size >= 2 }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chapter:frame", useUnmergedTree = true).assertExists()
+        assertEquals(listOf(33_000L, 40_000L), asked)
+    }
+
+    @Test
+    fun chapterWithOnlyBlackFramesKeepsItsTile() {
+        val title = MediaItem(
+            id = "m1",
+            name = "Fade In",
+            type = "Movie",
+            chapters = listOf(Chapter(startTicks = 0L, name = "Chapter 1"), Chapter(startTicks = 120_000_000L, name = "Chapter 2")),
+            trickplay = trickplay
+        )
+        val asked = mutableListOf<Long>()
+        compose.setContent {
+            Box(Modifier.size(240.dp, 135.dp)) {
+                // Chapter 1 runs 12 s, so only the frames at 3 s and 10 s are its own.
+                ChapterCardArt(account, title, chapterCards(title.chapters)[0]) { _, positionMs ->
+                    asked += positionMs
+                    testFrame(android.graphics.Color.BLACK)
+                }
+            }
+        }
+        compose.waitUntil(5_000) { asked.size >= 2 }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chapter:frame", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("chapter:quiet-tile", useUnmergedTree = true).assertExists()
+        assertEquals(listOf(3_000L, 10_000L), asked)
     }
 }

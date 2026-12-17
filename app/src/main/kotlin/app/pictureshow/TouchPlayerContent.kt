@@ -789,7 +789,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                         Icon(touchActionIcon("back"), stringResource(R.string.player_close))
                     }
                     Text(
-                        if (host.isLive) host.liveProgram?.name ?: host.item.name else host.item.name,
+                        if (host.isLive) host.liveProgram?.name ?: host.item.name else app.pictureshow.core.episodeTitle(host.item),
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f).testTag("touch:title")
@@ -921,7 +921,9 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     }
                     if (locksOrientation) {
                         PlayerIconButton(
-                            if (landscape) "portrait" else "fullscreen",
+                            // A turning phone held the way the screen will go, not the zoom's corner arrows: the zoom
+                            // ("Whole frame") is its own control.
+                            if (landscape) "rotate-portrait" else "rotate-landscape",
                             stringResource(if (landscape) R.string.player_rotate_portrait else R.string.player_rotate_landscape),
                             Modifier.testTag("touch:orientation")
                         ) {
@@ -1087,7 +1089,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     suspended
                                 )
                                 TouchNextEpisodeCard(
-                                    next.name,
+                                    app.pictureshow.core.episodeTitle(next),
                                     shown ?: 0,
                                     shown != null,
                                     play,

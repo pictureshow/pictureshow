@@ -61,7 +61,8 @@ extension MediaItem {
             .components(separatedBy: .newlines).filter {
                 $0.range(of: #"(?i)\b(?:https?://|www\.)\S+"#, options: .regularExpression) == nil
             }
-        return lines.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").nilIfEmpty
+        // An importer's ids ("vid:v12044gd0000…", a hash) are left out as on the next-up card (core summaryWithoutLinks).
+        return PlaybackExtras.nextCardOverview(lines.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " "))
     }
 
     public var homeSummary: String? {

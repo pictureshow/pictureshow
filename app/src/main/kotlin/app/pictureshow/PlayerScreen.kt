@@ -1061,12 +1061,13 @@ internal fun PlayerItemScreen(
                                 isTraversalGroup = true
                                 testTagsAsResourceId = true
                             }.background(
+                                // Dark well before the title line, which sits 44 dp down: on a white picture the old
+                                // straight fade left the title and "Ends at" grey on light grey.
                                 Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        Color(0xC80A0D14),
-                                        Color(0xF20A0D14)
-                                    )
+                                    0f to Color.Transparent,
+                                    .12f to Color(0xB80A0D14),
+                                    .3f to Color(0xE00A0D14),
+                                    1f to Color(0xF20A0D14)
                                 )
                             ).padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = 44.dp, bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1098,7 +1099,7 @@ internal fun PlayerItemScreen(
                                     } else {
                                         MaterialTheme.typography.titleMedium
                                     },
-                                    color = if (host.isLive) Color.Unspecified else Color(0xFFD0D5E2),
+                                    color = if (host.isLive) Color.Unspecified else OsdLineText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1115,7 +1116,7 @@ internal fun PlayerItemScreen(
                                     Text(
                                         "Ends at ${clock.clock(endsAt)}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFFD0D5E2),
+                                        color = OsdLineText,
                                         modifier = Modifier.padding(start = 16.dp).testTag("player:ends-at").clearAndSetSemantics {}
                                     )
                                 }
@@ -1658,6 +1659,7 @@ internal fun PlayerItemScreen(
                                         onSelect = { pick(MediaStreamType.Audio, audio, it, keepOpen = true) },
                                         title = "Audio",
                                         sheet = false,
+                                        tracks = true,
                                         rowDescription = { _, label -> "Audio, $label" }
                                     )
                                 }
@@ -1672,6 +1674,7 @@ internal fun PlayerItemScreen(
                                         onSelect = { pick(MediaStreamType.Subtitle, subtitles, it, keepOpen = true) },
                                         title = "Subtitles",
                                         sheet = false,
+                                        tracks = true,
                                         claimFocus = audio.choices.isEmpty(),
                                         rowDescription = { _, label -> "Subtitles, $label" }
                                     ) { subtitleFooter(subtitles) }
@@ -1697,7 +1700,8 @@ internal fun PlayerItemScreen(
                         menu.choices,
                         selected,
                         onSelect = { pick(type, menu, it, keepOpen = false) },
-                        title = title
+                        title = title,
+                        tracks = true
                     ) {
                         if (type == MediaStreamType.Subtitle) subtitleFooter(menu)
                     }
@@ -2061,3 +2065,6 @@ internal fun PlayerWaitIndicator(modifier: Modifier = Modifier) {
         strokeWidth = 4.dp
     )
 }
+
+/** The OSD's title line and end time: near white, so they read over a light picture through the scrim. */
+private val OsdLineText = Color(0xFFE8EBF3)

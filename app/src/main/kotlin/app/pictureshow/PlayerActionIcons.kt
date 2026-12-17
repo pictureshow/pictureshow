@@ -6,13 +6,17 @@ package app.pictureshow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /** Original player marks; play/pause/Cast reuse the app's existing action vectors. */
 internal fun playerActionIcon(action: String): ImageVector {
     if (action in setOf("play", "pause", "cast", "casting")) return touchActionIcon(action)
+    if (action == "rotate-portrait") return rotatePortraitIcon
+    if (action == "rotate-landscape") return rotateLandscapeIcon
     return ImageVector.Builder(action, 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
             when (action) {
@@ -274,3 +278,42 @@ internal fun playerActionIcon(action: String): ImageVector {
         }
     }.build()
 }
+
+/**
+ * Turning the screen: a phone, held the way the screen will turn, between two arrows that turn around it. The phone's own
+ * mark, so it never reads as the picture's zoom, whose corner arrows ("fullscreen", "portrait") stay with the zoom.
+ */
+private val rotatePortraitIcon: ImageVector = rotateIcon(sideways = false)
+private val rotateLandscapeIcon: ImageVector = rotateIcon(sideways = true)
+
+private fun rotateIcon(sideways: Boolean): ImageVector = ImageVector.Builder("rotate", 24.dp, 24.dp, 24f, 24f).apply {
+    group(rotate = if (sideways) 90f else 0f, pivotX = 12f, pivotY = 12f) {
+        path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+            moveTo(8.5f, 4f)
+            lineTo(15.5f, 4f)
+            lineTo(15.5f, 20f)
+            lineTo(8.5f, 20f)
+            close()
+            moveTo(10.3f, 5.8f)
+            lineTo(10.3f, 18.2f)
+            lineTo(13.7f, 18.2f)
+            lineTo(13.7f, 5.8f)
+            close()
+            // The arrowheads, each where its arc ends.
+            moveTo(22.2f, 11.4f)
+            lineTo(23.4f, 9f)
+            lineTo(20f, 10f)
+            close()
+            moveTo(1.8f, 12.6f)
+            lineTo(0.6f, 15f)
+            lineTo(4f, 14f)
+            close()
+        }
+        path(stroke = SolidColor(Color.White), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
+            moveTo(14.5f, 2.3f)
+            arcTo(10f, 10f, 0f, false, true, 21.7f, 9.5f)
+            moveTo(9.5f, 21.7f)
+            arcTo(10f, 10f, 0f, false, true, 2.3f, 14.5f)
+        }
+    }
+}.build()
