@@ -60,7 +60,7 @@
     text-shadow: 0 2px 16px rgba(0, 0, 0, 0.65);
 }
 .home-title,
-.home-series,
+.home-episode,
 .home-summary {
     overflow: hidden;
     display: -webkit-box;
@@ -72,11 +72,15 @@
     line-height: 1.04;
     letter-spacing: -0.028em;
     margin: 0;
-    -webkit-line-clamp: 2;
+    /* One line on Home, as on TV: a long name never pushes the summary into the shelf below. */
+    -webkit-line-clamp: 1;
 }
-.home-series {
+/* An episode's own name under its series' logo or name. */
+.home-episode {
     font-size: clamp(1.1rem, 1.8vw, 1.75rem);
-    margin-bottom: 0.35rem;
+    font-weight: 550;
+    line-height: 1.25;
+    margin: 0.4rem 0 0;
     -webkit-line-clamp: 1;
 }
 .home-logo {

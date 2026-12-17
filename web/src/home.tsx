@@ -8,6 +8,7 @@ import {
     showHeroFacts,
     type ArtRef,
 } from "../core/src/catalog-presentation";
+import { episodeTitle } from "../core/src/detail-family";
 import { homeNotice, type HomeItem, type HomePrefs } from "../core/src/home";
 import {
     Cards,
@@ -71,22 +72,22 @@ function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
                         />
                     </div>
                 )}
-                {series && (!key || logoKey !== key) && (
-                    <div className="home-series">{series}</div>
-                )}
                 {item && (
                     <h2
                         aria-label={["Featured title", series, item.Name]
                             .filter(Boolean)
                             .join(", ")}
                         className={
-                            key && key === logoKey && !series
-                                ? "sr-only"
-                                : "home-title"
+                            key && key === logoKey ? "sr-only" : "home-title"
                         }
                     >
-                        {item.Name}
+                        {series ?? item.Name}
                     </h2>
+                )}
+                {item && series && (
+                    <div className="home-episode" aria-hidden="true">
+                        {episodeTitle(item)}
+                    </div>
                 )}
                 {item && facts && showHeroFacts(item, clock) && (
                     <p className="home-facts">
