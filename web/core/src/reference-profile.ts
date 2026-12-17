@@ -350,8 +350,24 @@ function videoProfiles(d: any, display: any): any[] {
                 ],
                 186,
             ],
+            // The same picture held upright, as a phone's clip is.
+            [
+                [
+                    condition("Width", "1080"),
+                    condition("Height", "1920"),
+                    condition("VideoFramerate", "30"),
+                ],
+                186,
+            ],
             [[condition("Width", "1921", "GreaterThanEqual")], reported],
-            [[condition("Height", "1081", "GreaterThanEqual")], reported],
+            [[condition("Height", "1921", "GreaterThanEqual")], reported],
+            [
+                [
+                    condition("Width", "1081", "GreaterThanEqual"),
+                    condition("Height", "1081", "GreaterThanEqual"),
+                ],
+                reported,
+            ],
             [
                 [
                     condition(

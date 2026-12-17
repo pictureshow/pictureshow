@@ -116,7 +116,7 @@ public enum ReferenceDeviceProfile {
         var result=[codecProfile(codec,conditions:c)]
         if d.maxWidth>1920,d.rateAtSize<d.maxFrameRate { result.append(codecProfile(codec,conditions:[condition("VideoFramerate",number(d.rateAtSize))],apply:[condition("Width","1921","GreaterThanEqual")])) }
         if relax {
-            let scopes:[([[String:Any]],Int)]=[([condition("Width","1920"),condition("Height","1080"),condition("VideoFramerate","30")],186),([condition("Width","1921","GreaterThanEqual")],level(d)!),([condition("Height","1081","GreaterThanEqual")],level(d)!),([condition("VideoFramerate","30.000000000000004","GreaterThanEqual")],level(d)!),([condition("VideoFramerate","0")],level(d)!)]
+            let scopes:[([[String:Any]],Int)]=[([condition("Width","1920"),condition("Height","1080"),condition("VideoFramerate","30")],186),([condition("Width","1080"),condition("Height","1920"),condition("VideoFramerate","30")],186),([condition("Width","1921","GreaterThanEqual")],level(d)!),([condition("Height","1921","GreaterThanEqual")],level(d)!),([condition("Width","1081","GreaterThanEqual"),condition("Height","1081","GreaterThanEqual")],level(d)!),([condition("VideoFramerate","30.000000000000004","GreaterThanEqual")],level(d)!),([condition("VideoFramerate","0")],level(d)!)]
             result += scopes.map { codecProfile(codec,conditions:[condition("VideoLevel",String($0.1))],apply:$0.0) }
         }
         if required {result.append(codecProfile(codec,conditions:c,apply:[condition("Width",String(d.maxWidth)),condition("Height",String(d.maxHeight)),condition("VideoFramerate",number(d.maxFrameRate))]))};return result
