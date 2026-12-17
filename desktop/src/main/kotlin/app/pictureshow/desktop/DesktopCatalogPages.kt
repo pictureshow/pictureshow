@@ -80,7 +80,7 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                     LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).probe("home"), state = listState,
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (!state.busy && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::home) }
+                        if (!state.busy && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::refreshHome) }
                         val rows = state.homeRows
                         items(rows, key = { it.key }) { shelf ->
                             DesktopHomeShelf(state, c, account, shelf, heading.takeIf { shelf.key == rows.first().key }, frames) { item ->

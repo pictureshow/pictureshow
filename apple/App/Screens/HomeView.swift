@@ -56,18 +56,18 @@ struct HomeView: View {
                         MessageView(symbol: "wifi.exclamationmark", title: HomeNotice(unreachable: true, error: message, hasContent: false, hasDownloads: true, serverName: app.account?.server.name).text ?? message,
                                     actionTitle: "Watch downloads") { app.showingDownloads = true }
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Try again") { Task { await reload() } }.secondaryAction()
+                        Button("Try again") { Task { await reload(refresh: true) } }.secondaryAction()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload() } }
+                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload(refresh: true) } }
                 }
                 #else
-                MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload() } }
+                MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload(refresh: true) } }
                 #endif
             case .loaded(let content):
                 if content.rows.isEmpty && !content.warnings.isEmpty {
-                    MessageView(symbol: "exclamationmark.triangle", title: "Couldn’t load every shelf", message: content.warnings.first, actionTitle: "Try again") { Task { await reload() } }
+                    MessageView(symbol: "exclamationmark.triangle", title: "Couldn’t load every shelf", message: content.warnings.first, actionTitle: "Try again") { Task { await reload(refresh: true) } }
                 } else if content.rows.isEmpty {
                     MessageView(symbol: "film.stack", title: "Nothing here yet", message: "Your libraries are empty, or this account can't see any of them.")
                 } else {
@@ -81,20 +81,20 @@ struct HomeView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
         #endif
         .task(id: app.catalogRevision) { await reload() }
-        .refreshable { await reload() }
+        .refreshable { await reload(refresh: true) }
         #if os(iOS)
         .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
         #endif
     }
 
-    private func reload() async {
+    private func reload(refresh: Bool = false) async {
         let request = UUID()
         generation = request
         await home.load(app: app, discardFailedValue: true) { account, client in
             let prior = home.value
             var content: HomeContent
             do {
-                content = try await client.homeContent(account: account, loadPreferences: {
+                content = try await client.homeContent(account: account, catalogRevision: app.catalogRevision, refresh: refresh, loadPreferences: {
                     await app.loadHomeLayout(account: account, client: client)
                     try Task.checkCancellation()
                     guard generation == request, app.account == account else { throw CancellationError() }
@@ -212,7 +212,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let warning = content.warnings.first {
                 Text(warning).foregroundStyle(.secondary)
-                Button("Try again") { Task { await reload() } }
+                Button("Try again") { Task { await reload(refresh: true) } }
                 #if os(iOS)
                 if app.downloads.hasReady(app.account) { Button("Watch downloads") { app.showingDownloads = true } }
                 #endif

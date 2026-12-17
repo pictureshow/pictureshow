@@ -91,10 +91,11 @@ private func mergeByActivity(_ row: [MediaItem], _ joining: [MediaItem],
     for item in joining { dates[item.id] = joiningDate(item) }
     var merged = row
     for item in joining {
-        let older = dates[item.id].flatMap { at in merged.firstIndex { dates[$0.id].map { $0 < at } == true } }
+        guard let at = dates[item.id] else { continue }
+        let older = merged.firstIndex { dates[$0.id].map { $0 < at } == true }
         merged.insert(item, at: older ?? merged.count)
     }
-    return merged
+    return merged + joining.filter { dates[$0.id] == nil }
 }
 
 extension Catalog {

@@ -5,6 +5,7 @@ package app.pictureshow.desktop
 
 import app.pictureshow.core.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 
@@ -22,6 +23,7 @@ data class DesktopCatalogState(
     val availableRows: List<HomeRow> = emptyList(),
     val homeOwner: String? = null,
     val watchingEvidence: HomeWatchingEvidence = HomeWatchingEvidence(),
+    val showDatesRevision: Long = 0,
     val pendingWatching: DesktopWatchingChange? = null,
     val homeSettling: Boolean = false,
     /** The viewer's libraries in server order, independent of the customizable Libraries row (HOME-08). */
@@ -57,6 +59,8 @@ data class DesktopCatalogState(
 
 /** Non-UI session data for the stream: owned by [DesktopController.catalogSession]. */
 internal class DesktopCatalogSession(val preferences: HomePreferencesStore) {
+    /** A Back-stack snapshot can outlive a play or a manual refresh. Check its dates on every Home load. */
+    val showDatesRevision = AtomicLong()
     /** BROWSE-06: the titles a Play or Shuffle queued; empty for an ordinary viewing. */
     @Volatile var queue: List<MediaItem> = emptyList()
     /** Stop returns to the page that started the viewing (queues, trailers, extras). */
@@ -118,9 +122,15 @@ private suspend fun DesktopController.checkHomeSession(g: Long, account: Account
 internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope {
     val a = mutable.value.account ?: return@coroutineScope
     publish(g) { s ->
-        if (s.catalog.homeOwner == a.key) s.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME)
-        else s.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME, homeRows = emptyList(),
-            catalog = DesktopCatalogState(homeOwner = a.key))
+        val revision = catalogSession.showDatesRevision.get()
+        val sameOwner = s.catalog.homeOwner == a.key
+        val catalog = when {
+            !sameOwner -> DesktopCatalogState(homeOwner = a.key, showDatesRevision = revision)
+            s.catalog.showDatesRevision != revision -> s.catalog.copy(showDatesRevision = revision,
+                watchingEvidence = s.catalog.watchingEvidence.copy(showWatched = emptyMap()))
+            else -> s.catalog
+        }
+        s.copy(route = DesktopRoute.Home, root = DESKTOP_ROOT_HOME, homeRows = if (sameOwner) s.homeRows else emptyList(), catalog = catalog)
     }
     val start = mutable.value
     val progressive = start.homeRows.isEmpty() || start.catalog.homeSettling

@@ -234,14 +234,18 @@ final class ClientTests: XCTestCase {
     }
 
     @MainActor
-    func testFirstWatchingRowUsesShowDateAndReloadReusesItForThatViewer() async throws {
+    func testFirstWatchingRowSharesShowDateUntilCatalogChangesOrViewerRefreshes() async throws {
+        let recent = "2026-12-10T12:00:00Z", older = "2026-12-01T12:00:00Z"
         var reads: [String] = []
+        var serverDate = recent
+        var episodeIDs = ["next", "copy"]
         StubProtocol.handler = { request in
             switch request.url!.lastPathComponent {
             case "Resume":
                 return (200, self.json(#"{"Items":[{"Id":"film","Type":"Movie","UserData":{"PlaybackPositionTicks":10,"LastPlayedDate":"2026-12-05T12:00:00Z"}}]}"#))
             case "NextUp":
-                return (200, self.json(#"{"Items":[{"Id":"next","Type":"Episode","SeriesId":"show"}]}"#))
+                let episodes = episodeIDs.map { ["Id": $0, "Type": "Episode", "SeriesId": "show"] }
+                return (200, try JSONSerialization.data(withJSONObject: ["Items": episodes]))
             case "Items":
                 let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
                 let fields = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value!) })
@@ -252,27 +256,48 @@ final class ClientTests: XCTestCase {
                                         "enableImages": "false", "enableTotalRecordCount": "false"])
                 XCTAssertEqual(request.timeoutInterval, 1.2, accuracy: 0.001)
                 reads.append(viewer)
-                let date = viewer == self.account.userId ? "2026-12-10T12:00:00Z" : "2026-12-01T12:00:00Z"
+                let date = viewer == self.account.userId ? serverDate : older
                 return (200, self.json(#"{"Items":[{"Id":"played","UserData":{"LastPlayedDate":"\#(date)"}}]}"#))
             case "UserViews": return (200, self.json(#"{"Items":[]}"#))
             default: return (200, self.json(#"{"Configuration":{}}"#))
             }
         }
-        var other = account
-        other.userId = "other"
-        for viewer in [account, account, other] {
-            let expected = viewer == account ? ["next", "film"] : ["film", "next"]
+        func load(_ viewer: Account, revision: Int = 0, refresh: Bool = false, expectedDate: String) async throws {
+            let next = try XCTUnwrap(episodeIDs.first)
+            let expected = expectedDate == recent ? [next, "film"] : ["film", next]
             var first: [String]?
-            var content = try await client.homeContent(account: viewer, progress: { snapshot in
+            var content = try await client.homeContent(account: viewer, catalogRevision: revision, refresh: refresh, progress: { snapshot in
                 let watching = snapshot.visibleRows(preferences: .init()).first { $0.id == "watching" }
                 if first == nil { first = watching?.items.map(\.id) }
             })
+            for id in episodeIDs { XCTAssertEqual(content.evidence.showWatched[id], expectedDate) }
             XCTAssertEqual(first, expected)
             XCTAssertEqual(content.visibleRows(preferences: .init()).first?.items.map(\.id), expected)
             content.evidence = try await client.watchingEvidence(rows: content.rows, account: viewer, showWatched: content.evidence.showWatched)
             XCTAssertEqual(content.visibleRows(preferences: .init()).first?.items.map(\.id), expected)
         }
+        try await load(account, expectedDate: recent)
+        serverDate = older
+        try await load(account, expectedDate: recent) // Returning to Home reuses the cached date.
+        episodeIDs.insert("new-copy", at: 0)
+        try await load(account, expectedDate: recent)
+        XCTAssertEqual(reads, [account.userId])
+        var other = account
+        other.userId = "other"
+        try await load(other, expectedDate: older)
         XCTAssertEqual(reads, [account.userId, other.userId])
+
+        try await load(account, revision: 1, expectedDate: older)
+        XCTAssertEqual(reads, [account.userId, other.userId, account.userId])
+        serverDate = recent
+        try await load(account, revision: 1, refresh: true, expectedDate: recent)
+        try await load(account, revision: 1, expectedDate: recent)
+        XCTAssertEqual(reads, [account.userId, other.userId, account.userId, account.userId])
+
+        episodeIDs = ["following", "following-copy"]
+        serverDate = older
+        try await load(account, revision: 1, expectedDate: older)
+        XCTAssertEqual(reads, [account.userId, other.userId, account.userId, account.userId, account.userId])
     }
 
     func testEveryHomeRowRefusedDoesNotBecomeEmptyHome() async throws {

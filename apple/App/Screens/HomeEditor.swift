@@ -118,7 +118,8 @@ struct HomeEditor: View {
         else { await app.loadHomeLayout(account: account, client: client) }
         do {
             guard !Task.isCancelled, app.account == account else { return }
-            let home = try await client.homeContent(account: account, preferences: app.homeLayouts[account.key] ?? .init())
+            let home = try await client.homeContent(account: account, preferences: app.homeLayouts[account.key] ?? .init(),
+                                                    catalogRevision: app.catalogRevision)
             guard !Task.isCancelled, app.account == account else { return }
             rows = home.rows
             ready = app.homeLayouts[account.key] != nil || app.homeLayoutError == nil

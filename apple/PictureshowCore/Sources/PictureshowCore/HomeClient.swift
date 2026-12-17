@@ -7,38 +7,60 @@ actor HomeShowDateCache {
         let server: URL
         let user: String
     }
-    private var dates: [Viewer: [String: String]] = [:]
+    private var viewers: [Viewer: (revision: Int, cache: Dates)] = [:]
 
-    func dates(for items: [MediaItem], account: Account,
-               read: @escaping @Sendable (String) async throws -> String?) async throws -> [String: String] {
+    func cache(for account: Account, revision: Int, refresh: Bool) -> Dates {
         let viewer = Viewer(server: account.server.url, user: account.userId)
-        let saved = dates[viewer] ?? [:]
-        var seen = Set<String>()
-        let missing = items.compactMap { item -> (String, String)? in
-            guard !item.isResumable, let series = item.watchingSeries, saved[item.id] == nil,
-                  seen.insert(item.id).inserted else { return nil }
-            return (item.id, series)
-        }.prefix(24)
-        guard !missing.isEmpty else { return saved }
+        if !refresh, let saved = viewers[viewer], saved.revision == revision { return saved.cache }
+        // An earlier Home load can still be reading. Its answers belong to its own cache.
+        let fresh = Dates()
+        viewers[viewer] = (revision, fresh)
+        return fresh
+    }
 
-        // URLRequest's timeout measures inactivity. Bound the whole batch even if a response keeps trickling in.
-        try await withThrowingTaskGroup(of: (String, String?)?.self) { group in
-            for (id, series) in missing {
-                group.addTask { (id, try await read(series)) }
+    actor Dates {
+        private var saved: [String: String] = [:]
+
+        func dates(for items: [MediaItem],
+                   read: @escaping @Sendable (String) async throws -> String?) async throws -> [String: String] {
+            var episodes: [String: [String]] = [:]
+            var shows: [String] = []
+            var seen = Set<String>()
+            for item in items {
+                guard !item.isResumable, let series = item.watchingSeries, seen.insert(item.id).inserted else { continue }
+                if episodes[series] == nil { shows.append(series) }
+                episodes[series, default: []].append(item.id)
             }
-            group.addTask {
-                try await Task.sleep(for: .milliseconds(1200))
-                return nil
-            }
-            defer { group.cancelAll() }
-            for _ in missing {
-                guard let answer = try await group.next(), let (id, date) = answer else { break }
-                if let date, !date.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    dates[viewer, default: [:]][id] = date
+            var missing: [(String, [String])] = []
+            for series in shows {
+                let ids = episodes[series]!
+                if let date = ids.lazy.compactMap({ self.saved[$0] }).first {
+                    for id in ids { saved[id] = date }
+                } else if missing.count < 24 {
+                    missing.append((series, ids))
                 }
             }
+            guard !missing.isEmpty else { return saved }
+
+            // URLRequest's timeout measures inactivity. Bound the whole batch even if a response keeps trickling in.
+            try await withThrowingTaskGroup(of: ([String], String?)?.self) { group in
+                for (series, ids) in missing {
+                    group.addTask { (ids, try await read(series)) }
+                }
+                group.addTask {
+                    try await Task.sleep(for: .milliseconds(1200))
+                    return nil
+                }
+                defer { group.cancelAll() }
+                for _ in missing {
+                    guard let answer = try await group.next(), let (ids, date) = answer else { break }
+                    if let date, !date.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        for id in ids { saved[id] = date }
+                    }
+                }
+            }
+            return saved
         }
-        return dates[viewer] ?? [:]
     }
 }
 
@@ -63,8 +85,10 @@ extension JellyfinClient {
 
     /// Deliver raw, ordered shelves plus the outstanding keys. The UI can apply its saved placement at every update.
     public func homeContent(account: Account, preferences: HomePreferences = .init(),
+                            catalogRevision: Int = 0, refresh: Bool = false,
                             loadPreferences: (@MainActor @Sendable () async throws -> HomePreferences)? = nil,
                             progress: (@MainActor @Sendable (HomeContent) async -> Void)? = nil) async throws -> HomeContent {
+        let dateCache = await homeShowDates.cache(for: account, revision: catalogRevision, refresh: refresh)
         var layout = preferences
         var layoutReady = false
         var unavailable = Set<String>()
@@ -105,7 +129,7 @@ extension JellyfinClient {
                         }
                         let row = try await self.readHomeRow(read, account: account)
                         if case .next = read {
-                            let dates = try await self.homeShowDates.dates(for: row.items, account: account) { series in
+                            let dates = try await dateCache.dates(for: row.items) { series in
                                 try await self.homeEvidenceItems(account: account, query: self.playedEpisodes(series, limit: 1), timeout: 1.2)
                                     .first?.userData.lastPlayedDate
                             }

@@ -1434,6 +1434,7 @@ export function Detail({
                         undefined,
                         action.desired ? "POST" : "DELETE",
                     );
+                    invalidateCatalogAccount(client);
                     if (!alive.current) return;
                     mutations.set(cacheKey, (mutations.get(cacheKey) ?? 0) + 1);
                     // The viewer's own choice replaces a stop shown from the player.
@@ -1452,7 +1453,6 @@ export function Detail({
                     detailCache.set(cacheKey, next);
                     dataRef.current = next;
                     setData(next);
-                    invalidateCatalogAccount(client);
                     writePending.current = undefined;
                     lastWrite.current = undefined;
                     // Fresh dependent reads can alter resume/Next up; commands wait for them.

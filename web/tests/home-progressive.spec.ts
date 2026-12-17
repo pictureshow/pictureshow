@@ -2,11 +2,25 @@
 import { test, expect } from "@playwright/test";
 import { episode, fixture, isHomeLatest, movie, signIn } from "./fixtures";
 
-test("Continue watching first shows the dated next episode and reuses its date on reload", async ({
+test("Continue watching shares a show date across copies, reuses it on reload, and reads it again after a watch change or refresh", async ({
     page,
 }) => {
     await fixture(page);
-    let dateReads = 0;
+    let dateReads = 0,
+        played = true,
+        failLatest = false;
+    const next = { ...episode, Id: "next", UserData: {}, IndexNumber: 2 };
+    const copy = { ...next, Id: "copy" };
+    let nextEpisodes = [next, copy];
+    const headers = { "access-control-allow-origin": "*" };
+    await page.route(
+        (url) => url.pathname === "/UserPlayedItems/" + episode.Id,
+        (route) => {
+            expect(route.request().method()).toBe("DELETE");
+            played = false;
+            return route.fulfill({ json: { Played: played }, headers });
+        },
+    );
     await page.route(
         (url) =>
             ["/UserItems/Resume", "/Shows/NextUp", "/Items"].includes(
@@ -26,7 +40,12 @@ test("Continue watching first shows the dated next episode and reuses its date o
                     },
                 ];
             } else if (url.pathname === "/Shows/NextUp") {
-                items = [{ ...episode, UserData: {}, IndexNumber: 2 }];
+                items = nextEpisodes;
+            } else if (isHomeLatest(url)) {
+                if (failLatest) return route.fulfill({ status: 503, headers });
+                items = [episode];
+            } else if (url.searchParams.get("ids") === episode.Id) {
+                items = [{ ...episode, UserData: { Played: played } }];
             } else if (url.searchParams.get("sortBy") === "DatePlayed") {
                 expect(Object.fromEntries(url.searchParams)).toMatchObject({
                     parentId: episode.SeriesId,
@@ -45,7 +64,9 @@ test("Continue watching first shows the dated next episode and reuses its date o
                     {
                         Id: "previous",
                         UserData: {
-                            LastPlayedDate: "2026-12-16T21:00:00.1234568Z",
+                            LastPlayedDate: played
+                                ? "2026-12-16T21:00:00.1234568Z"
+                                : "2026-12-16T21:00:00.1234566Z",
                         },
                     },
                 ];
@@ -54,7 +75,7 @@ test("Continue watching first shows the dated next episode and reuses its date o
             }
             return route.fulfill({
                 json: { Items: items },
-                headers: { "access-control-allow-origin": "*" },
+                headers,
             });
         },
     );
@@ -72,20 +93,49 @@ test("Continue watching first shows the dated next episode and reuses its date o
         });
         observer.observe(document, { childList: true, subtree: true });
     });
-    const verify = async () => {
-        await expect(page.locator("html")).toHaveAttribute(
-            "data-first-watching",
-            "next:episode,resume:movie",
-        );
-        await expect(
-            page.locator('[data-shelf="watching"] [data-focus]').first(),
-        ).toHaveAttribute("data-focus", "next:episode");
-        expect(dateReads).toBe(1);
-    };
+    const cards = page.locator('[data-shelf="watching"] [data-focus]');
     await signIn(page);
-    await verify();
+    await expect(page.locator("html")).toHaveAttribute(
+        "data-first-watching",
+        "next:next,resume:movie",
+    );
+    expect(dateReads).toBe(1);
+
+    // The other library copy was dated by the same read and survives a browser reload.
+    nextEpisodes = [copy];
     await page.reload();
-    await verify();
+    await expect(page.locator("html")).toHaveAttribute(
+        "data-first-watching",
+        "next:copy,resume:movie",
+    );
+    expect(dateReads).toBe(1);
+
+    // Unwatching the previous episode changes the show's date, but not its next episode ID.
+    const previous = page.locator('[data-focus="latest:library:episode"]');
+    await previous.click();
+    const watched = page.locator('[data-focus="watched"]');
+    await expect(watched).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(cards.first()).toHaveAttribute("data-focus", "next:copy");
+    expect(dateReads).toBe(1);
+    await previous.click();
+    await watched.click();
+    await expect(watched).toHaveAttribute("aria-pressed", "false");
+    failLatest = true;
+    await page.keyboard.press("Escape");
+    await expect(cards.first()).toHaveAttribute("data-focus", "resume:movie");
+    expect(dateReads).toBe(2);
+
+    failLatest = false;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(dateReads).toBe(3);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute(
+        "data-first-watching",
+        "resume:movie,next:copy",
+    );
+    expect(dateReads).toBe(3);
 });
 
 test("Continue watching receives focus while Latest is held; rail Back restores the exact card", async ({

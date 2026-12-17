@@ -146,12 +146,17 @@ function mergeByActivity(
 ) {
     const combined = [...row];
     const dates = new Map([...row, ...joining].map((i) => [i.Id, activity(i)]));
+    const undated: HomeItem[] = [];
     for (const item of joining) {
         const at = dates.get(item.Id);
+        if (at === undefined) {
+            undated.push(item);
+            continue;
+        }
         const before = combined.findIndex((i) => newer(at, dates.get(i.Id)));
         combined.splice(before < 0 ? combined.length : before, 0, item);
     }
-    return combined;
+    return combined.concat(undated);
 }
 export function rowVisible(key: string, prefs: HomePrefs) {
     const optional = [

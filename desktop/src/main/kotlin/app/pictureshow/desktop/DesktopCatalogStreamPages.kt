@@ -39,7 +39,7 @@ internal fun HomeHeadingRow(state: DesktopState, c: DesktopController, heading: 
         state.catalog.homeNotice?.let { notice ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("home-notice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                InlineTextAction("Retry", "home-notice-retry", c::home)
+                InlineTextAction("Retry", "home-notice-retry", c::refreshHome)
             }
         }
     }

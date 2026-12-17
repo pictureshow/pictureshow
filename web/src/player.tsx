@@ -1698,12 +1698,14 @@ export function Player({
                 succeeded = true;
                 return;
             }
-            if (!fresh.UserData?.Played)
+            if (!fresh.UserData?.Played) {
                 await client.request(
                     `UserPlayedItems/${encode(item.Id)}?userId=${encode(client.account!.user.Id)}`,
                     undefined,
                     "POST",
                 );
+                invalidateCatalogAccount(client);
+            }
             succeeded = true;
             completionSaved.current = true;
         } finally {

@@ -498,6 +498,10 @@ class DesktopController(
         }
     }
     fun home() = page(DesktopRoute.Home) { g -> synchronized(history) { history.clear() }; loadHome(g) }
+    fun refreshHome() {
+        catalogSession.showDatesRevision.incrementAndGet()
+        home()
+    }
     private suspend fun loadHome(g: Long) = loadCatalogHome(g)
     /** A sidebar library: its top page, lit as its own root (TOUCH-02). Folders opened inside it keep this root. */
     fun browseRoot(library: MediaItem) { if (library.isDesktopMusic()) { musicLibrary(library); return }; browse(library); updateState { it.copy(root = desktopLibraryRoot(library.id)) } }
@@ -578,6 +582,7 @@ class DesktopController(
         page(DesktopRoute.Detail) { g ->
             val a = mutable.value.account ?: return@page
             val ud = attempt(g, a) { if (watched) client.played(a, d.id, !d.isWatched) else client.favorite(a, d.id, !d.userData.isFavorite) } ?: return@page
+            if (watched) catalogSession.showDatesRevision.incrementAndGet()
             if (generation.get() == g) patchItemUserData(d.id) { ud }
         }
     }
@@ -649,6 +654,7 @@ class DesktopController(
 
     /** Patch every cached occurrence before a slow/offline return can paint a pre-play badge or resume label. */
     private fun patchPlaybackData(item: MediaItem, position: Double, ended: Boolean) {
+        catalogSession.showDatesRevision.incrementAndGet()
         patchItemUserData(item.id) { playbackReturnData(it, (position.coerceAtLeast(0.0) * 10_000_000).toLong(), ended) }
     }
     private fun patchItemUserData(itemId: String, update: (ItemUserData) -> ItemUserData) {
@@ -665,7 +671,7 @@ class DesktopController(
         val s = mutable.value
         when (s.route) {
             DesktopRoute.Loading -> start()
-            DesktopRoute.Home -> home()
+            DesktopRoute.Home -> refreshHome()
             DesktopRoute.Search -> searchQuery(s.search.query, immediate = true)
             DesktopRoute.Person -> s.person?.let { item -> page(DesktopRoute.Person) { g ->
                 val a = mutable.value.account ?: return@page

@@ -2348,6 +2348,8 @@ enum SpecCaseManifest {
         home-merge-next-episode-between-by-show-date|home-browse/home-rows-captioned
         home-merge-next-episodes-ordered-by-show-date|home-browse/home-rows-captioned
         home-merge-undated-next-episode-goes-last|home-browse/home-rows-captioned
+        home-merge-undated-next-episode-after-older-dated|home-browse/home-rows-captioned
+        home-merge-only-next-episodes-dated-first|home-browse/home-rows-captioned
         home-merge-next-episode-own-later-date-counts|home-browse/home-rows-captioned
         home-merge-next-episode-never-demotes-undated-resume|home-browse/home-rows-captioned
         home-hero-art-movie-own-backdrop-and-logo|home-hero/hero-art

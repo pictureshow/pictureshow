@@ -102,6 +102,7 @@ class DesktopCatalogStreamTest {
                     path == "/DisplayPreferences/usersettings" -> displayPreferences.toString()
                     path == "/UserViews" -> ok(views)
                     path == "/UserItems/Resume" -> ok(resume)
+                    path.startsWith("/UserPlayedItems/") -> buildJsonObject { put("Played", request.method == "POST") }.toString()
                     path == "/Shows/NextUp" -> ok(nextUp)
                     path == "/Items/Filters" -> """{"Genres":["Drama","Comedy"],"Years":[2001],"OfficialRatings":["PG"]}"""
                     path.endsWith("/Ancestors") -> "[]"
@@ -315,14 +316,17 @@ class DesktopCatalogStreamTest {
         }
     }
 
-    @Test fun firstWatchingRowUsesTheShowDateAndReloadReusesIt(): Unit = runBlocking {
+    @Test fun homeReusesTheShowDateUntilWatchStateChangesOrTheViewerRefreshes(): Unit = runBlocking {
         Server().use { s ->
             s.item("film", "Film", "Movie", "UserData" to buildJsonObject {
                 put("PlaybackPositionTicks", 1000); put("LastPlayedDate", "2026-12-03T10:00:00Z")
             })
             s.item("next", "Next episode", "Episode", "SeriesId" to JsonPrimitive("show"))
             s.item("previous", "Previous episode", "Episode", "UserData" to buildJsonObject {
-                put("LastPlayedDate", "2026-12-16T21:00:00Z")
+                put("Played", true); put("LastPlayedDate", "2026-12-16T21:00:00Z")
+            })
+            s.item("older", "Earlier episode", "Episode", "UserData" to buildJsonObject {
+                put("Played", true); put("LastPlayedDate", "2026-12-01T10:00:00Z")
             })
             s.children["show"] = listOf("previous")
             s.resume = listOf("film")
@@ -353,6 +357,21 @@ class DesktopCatalogStreamTest {
                 assertEquals(expected, watchingIds(c.await { !it.busy }))
                 assertEquals(2, s.requests.count { it.path == "/Shows/NextUp" })
                 assertEquals(1, s.itemsQueries("show").size)
+
+                // Unwatching an earlier episode keeps the same Next Up id. Back restores a cached Home.
+                c.detail(Json.decodeFromJsonElement<MediaItem>(s.items.getValue("previous")))
+                c.await { it.route == DesktopRoute.Detail && !it.busy }
+                c.toggleWatched()
+                c.await { !it.busy && it.detail?.isWatched == false }
+                s.children["show"] = listOf("older")
+                c.back()
+                assertEquals(listOf("film", "next"), watchingIds(c.await { it.route == DesktopRoute.Home && !it.busy }))
+                assertEquals(2, s.itemsQueries("show").size)
+
+                s.children["show"] = listOf("previous")
+                c.refreshHome()
+                assertEquals(expected, watchingIds(c.await { !it.busy }))
+                assertEquals(3, s.itemsQueries("show").size)
             }
         }
     }

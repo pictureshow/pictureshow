@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import type { Item, Jellyfin } from "@pictureshow/core";
+import { clearShowDates } from "./home-show-dates";
 
 // A completed viewing can use a later authoritative leaf read for the same
 // account and item. Failed, canceled and incomplete dependent reads never publish.
@@ -64,6 +65,7 @@ export function catalogAccountRevision(client: Jellyfin) {
     return catalogRevisions.get(accountKey(client)) ?? 0;
 }
 export function invalidateCatalogAccount(client: Jellyfin) {
+    clearShowDates(client);
     const account = accountKey(client);
     catalogRevisions.set(account, (catalogRevisions.get(account) ?? 0) + 1);
 }
