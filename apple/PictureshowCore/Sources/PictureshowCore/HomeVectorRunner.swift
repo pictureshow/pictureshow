@@ -163,8 +163,7 @@ public enum HomeVectorRunner {
     static func resolutionSummary(_ value: String) -> String { ["ANY": "Any", "SD": "SD", "HD": "HD", "FULL_HD": "Full HD", "UHD": "4K and above"][value] ?? "Any" }
     static func jumpLetter(_ name: String) -> String {
         guard let first = name.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().first else { return "#" }
-        let groups = ["A":"ÀÁÂÃÄÅĀĂĄ", "C":"ÇĆĈĊČ", "D":"ĎĐ", "E":"ÈÉÊËĒĔĖĘĚ", "G":"ĜĞĠĢ", "H":"ĤĦ", "I":"ÌÍÎÏĨĪĬĮİ", "J":"Ĵ", "K":"Ķ", "L":"ĹĻĽĿŁ", "N":"ÑŃŅŇ", "O":"ÒÓÔÕÖØŌŎŐ", "R":"ŔŖŘ", "S":"ŚŜŞŠ", "T":"ŢŤŦ", "U":"ÙÚÛÜŨŪŬŮŰŲ", "W":"Ŵ", "Y":"ÝŸŶ", "Z":"ŹŻŽ"]
-        if let base = groups.first(where: { $0.value.contains(first) })?.key { return base }
+        if let base = CatalogRules.titleLetterGroups.first(where: { $0.value.contains(first) })?.key { return base }
         return first >= "A" && first <= "Z" ? String(first) : "#"
     }
     static func constraintKeys(_ f: [String: Any]) -> [String] {

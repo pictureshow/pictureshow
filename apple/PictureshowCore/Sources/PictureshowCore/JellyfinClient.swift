@@ -81,6 +81,7 @@ extension JellyfinClient {
 
 public final class JellyfinClient: @unchecked Sendable {
     public let deviceID: String
+    let searchTitleCache = SearchTitleCache()
     private let session: URLSession
     private var decoder: JSONDecoder { JSONDecoder() }
     private let supportsHEVC: Bool

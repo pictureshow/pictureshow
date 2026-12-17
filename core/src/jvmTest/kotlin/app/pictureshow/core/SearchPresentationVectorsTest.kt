@@ -25,6 +25,10 @@ class SearchPresentationVectorsTest {
             val input = case.getValue("input").jsonObject
             fun items(key: String) = Json.decodeFromJsonElement<List<MediaItem>>(input.getValue(key))
             val actual = when (case.getValue("operation").jsonPrimitive.content) {
+                "search-correction" -> correctedSearch(
+                    input.getValue("query").jsonPrimitive.content,
+                    input.getValue("titles").jsonArray.map { it.jsonPrimitive.content }
+                )?.let { JsonPrimitive(it) } ?: JsonNull
                 "search-duplicate-ids" -> JsonArray(searchDuplicateIds(items("items")).sorted().map { JsonPrimitive(it) })
                 "search-library-name" -> searchLibraryName(items("ancestors"), items("libraries"))?.let { JsonPrimitive(it) } ?: JsonNull
                 "search-group-order" -> JsonArray(

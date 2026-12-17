@@ -36,6 +36,54 @@ final class ClientTests: XCTestCase {
         }
         return try JSONSerialization.jsonObject(with: data) as! [String:Any]
     }
+    func testEmptySearchRetriesWithTheLibraryTitleAndRemembersItsWords() async throws {
+        var titleReads = 0
+        var correctedRequests = 0
+        let lock = NSLock()
+        StubProtocol.handler = { request in
+            lock.lock()
+            defer { lock.unlock() }
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+            func value(_ key: String) -> String? { items.first { $0.name == key }?.value }
+            guard let term = value("searchTerm") else {
+                XCTAssertEqual(value("includeItemTypes"), "Movie,Series,BoxSet")
+                XCTAssertEqual(value("recursive"), "true")
+                titleReads += 1
+                if value("userId") == "other" { return (503, Data()) }
+                return (200, self.json(#"{"Items":[{"Name":"Adventure Time"}]}"#))
+            }
+            if term == "Adventure Time" {
+                correctedRequests += 1
+                if value("includeItemTypes") == "Series" {
+                    return (200, self.json(#"{"Items":[{"Id":"series","Name":"Adventure Time","Type":"Series"}]}"#))
+                }
+            }
+            if term == "failed", value("includeItemTypes") == "Movie" { return (503, Data()) }
+            return (200, self.json(#"{"Items":[]}"#))
+        }
+        let failed = try await client.catalogSearch(account: account, query: "failed")
+        XCTAssertNil(failed.showingFor)
+        XCTAssertEqual(titleReads, 0)
+        for query in ["advnture time", "adventrue tiem"] {
+            let result = try await client.catalogSearch(account: account, query: query)
+            XCTAssertEqual(result.query, query)
+            XCTAssertEqual(result.showingFor, "Adventure Time")
+            XCTAssertEqual(result.rows[.shows]?.map(\.id), ["series"])
+            XCTAssertEqual(result.recentQuery, "Adventure Time")
+        }
+        XCTAssertEqual(titleReads, 1)
+        XCTAssertEqual(correctedRequests, 2 * SearchKind.allCases.count)
+
+        var other = account
+        other.userId = "other"
+        let empty = try await client.catalogSearch(account: other, query: "advnture time")
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertNil(empty.showingFor)
+        XCTAssertNil(empty.failed)
+        XCTAssertEqual(titleReads, 2)
+        XCTAssertEqual(correctedRequests, 2 * SearchKind.allCases.count)
+    }
+
     func testReportAttemptRecordsActualStatusAndFixedFailureCategories() async throws {
         let body: [String:Any] = ["ItemId":"item", "PositionTicks": 123_450_000]
         for code in [204, 503, 401] {

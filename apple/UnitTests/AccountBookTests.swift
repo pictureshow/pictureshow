@@ -45,8 +45,7 @@ final class AccountBookTests: XCTestCase {
     }
 
     /// Runs spec/vectors/account-sign-out.json (AUTH-10) against AccountBook and the real store's
-    /// persistence. Apple keeps no per-viewer search history, home preferences, pending writes or
-    /// retired credentials, so those Android stores have nothing to compare here.
+    /// persistence. This test checks account cards, credentials and the selected viewer.
     func testAccountSignOutVectors() throws {
         var spec = URL(fileURLWithPath: #filePath)
         for _ in 0..<3 { spec.deleteLastPathComponent() }

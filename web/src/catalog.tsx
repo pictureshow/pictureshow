@@ -19,6 +19,7 @@ import {
     resumeLabel,
     resumeStartMs,
     episodeLabel,
+    type Account,
     type Item,
     type Row,
 } from "@pictureshow/core";
@@ -47,6 +48,7 @@ import {
     type FamilyItem,
 } from "../core/src/detail-family";
 import {
+    correctedSearch,
     searchKinds as kinds,
     searchGroupOrder,
     searchRequest,
@@ -3317,8 +3319,39 @@ function BrowseGrid({
     );
 }
 
-type SearchState = { query: string; rows: Row[]; errors: string[] };
+type SearchState = {
+    query: string;
+    showingFor?: string;
+    rows: Row[];
+    errors: string[];
+};
 const searchCache = new Map<string, SearchState>();
+const searchTitles = new WeakMap<Account, Promise<string[]>>();
+
+function libraryTitles(client: Jellyfin) {
+    const account = client.account!;
+    const cached = searchTitles.get(account);
+    if (cached) return cached;
+    const parameters = sortNamesParameters(
+        undefined,
+        "Movie,Series,BoxSet",
+        true,
+        "SortName",
+        false,
+        {},
+    );
+    const read = catalog<ItemPage>(client, "Items?" + query(parameters))
+        .then((page) => [
+            ...new Set(page.Items.map((item) => item.Name).filter(Boolean)),
+        ])
+        .catch(() => {
+            searchTitles.delete(account);
+            return [];
+        });
+    searchTitles.set(account, read);
+    return read;
+}
+
 /**
  * Two results that would show the same card get their library named (CAT-14a). Only those are looked up, through the
  * item's ancestors: the library is the CollectionFolder among them. A failed lookup leaves the card as it was.
@@ -3422,10 +3455,11 @@ export function Search({ client, navigate, onError }: Props) {
             return;
         }
         setBusy(true);
-        const timer = window.setTimeout(async () => {
+        const current = () => live && gen === generation.current;
+        async function searchAll(term: string) {
             const results = await Promise.allSettled(
                 kinds.map(async (kind) => {
-                    const request = searchRequest(kind.kind, queryText);
+                    const request = searchRequest(kind.kind, term);
                     const path = request.path + "?" + query(request.query);
                     return {
                         key: `search:${kind.kind}`,
@@ -3436,7 +3470,7 @@ export function Search({ client, navigate, onError }: Props) {
                     };
                 }),
             );
-            if (!live || gen !== generation.current) return;
+            if (!current()) return;
             const errors: string[] = [],
                 rows: Row[] = [];
             results.forEach((result, index) => {
@@ -3450,7 +3484,7 @@ export function Search({ client, navigate, onError }: Props) {
                 }
             });
             const order = searchGroupOrder(
-                queryText,
+                term,
                 rows.map((r) => ({
                     type: kinds.find((k) => "search:" + k.kind === r.key)!.type,
                     names: r.items.map((i) => i.Name),
@@ -3465,9 +3499,28 @@ export function Search({ client, navigate, onError }: Props) {
                         kinds.find((k) => "search:" + k.kind === b.key)!.type,
                     ),
             );
-            await nameLibraries(client, rows);
-            if (!live || gen !== generation.current) return;
-            const value = { query: queryText, rows, errors };
+            return { rows, errors };
+        }
+        const timer = window.setTimeout(async () => {
+            let answer = await searchAll(queryText);
+            if (!answer || !current()) return;
+            let showingFor: string | undefined;
+            if (!answer.rows.length && !answer.errors.length) {
+                const titles = await libraryTitles(client);
+                if (!current()) return;
+                const meant = correctedSearch(queryText, titles);
+                if (meant) {
+                    const retry = await searchAll(meant);
+                    if (!current()) return;
+                    if (retry?.rows.length) {
+                        answer = retry;
+                        showingFor = meant;
+                    }
+                }
+            }
+            await nameLibraries(client, answer.rows);
+            if (!current()) return;
+            const value = { query: queryText, showingFor, ...answer };
             searchCache.set(key, value);
             setData(value);
             setBusy(false);
@@ -3484,11 +3537,16 @@ export function Search({ client, navigate, onError }: Props) {
     const firstDown = useRef(false);
     // #104: Enter before the results arrive keeps focus in the query and hands it to the first result once that
     // query's results render; blurring at once dropped focus to the page background.
-    const pendingResultFocus = useRef<string | null>(null);
+    const pendingSubmit = useRef<string | null>(null);
+    function changeQuery(value: string) {
+        pendingSubmit.current = null;
+        setText(value);
+    }
     useEffect(() => {
-        const pending = pendingResultFocus.current;
-        if (pending === null || data?.query !== pending) return;
-        pendingResultFocus.current = null;
+        const pending = pendingSubmit.current;
+        if (busy || pending === null || data?.query !== pending) return;
+        pendingSubmit.current = null;
+        saveRecent(data.showingFor ?? pending);
         const frame = requestAnimationFrame(() => {
             const card = document.querySelector<HTMLElement>(
                 ".catalog-search .catalog-card",
@@ -3496,7 +3554,7 @@ export function Search({ client, navigate, onError }: Props) {
             if (card && document.activeElement === field.current) card.focus();
         });
         return () => cancelAnimationFrame(frame);
-    }, [data]);
+    }, [data, busy]);
     return (
         <div className="catalog-page catalog-search" ref={ref}>
             <h1>Search</h1>
@@ -3504,14 +3562,15 @@ export function Search({ client, navigate, onError }: Props) {
                 role="search"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    saveRecent(text);
-                    const card = document.querySelector<HTMLElement>(
-                        ".catalog-search .catalog-card",
-                    );
-                    if (card && data?.query === queryText && !busy) {
-                        card.focus();
+                    if (data?.query === queryText && !busy) {
+                        saveRecent(data.showingFor ?? text);
+                        document
+                            .querySelector<HTMLElement>(
+                                ".catalog-search .catalog-card",
+                            )
+                            ?.focus();
                     } else if (queryText.length >= 2) {
-                        pendingResultFocus.current = queryText;
+                        pendingSubmit.current = queryText;
                     }
                 }}
             >
@@ -3531,10 +3590,7 @@ export function Search({ client, navigate, onError }: Props) {
                         value={text}
                         // Typing replaces the last query instead of appending to it.
                         onFocus={(event) => event.currentTarget.select()}
-                        onChange={(event) => {
-                            pendingResultFocus.current = null;
-                            setText(event.target.value);
-                        }}
+                        onChange={(event) => changeQuery(event.target.value)}
                         onKeyDown={(event) => {
                             if (event.key === "ArrowDown") {
                                 event.preventDefault();
@@ -3560,7 +3616,7 @@ export function Search({ client, navigate, onError }: Props) {
                     <button
                         type="button"
                         onClick={() => {
-                            setText("");
+                            changeQuery("");
                             field.current?.focus();
                         }}
                     >
@@ -3569,7 +3625,7 @@ export function Search({ client, navigate, onError }: Props) {
                     <button type="submit">Search</button>
                     <SearchMicrophone
                         onQuery={(v) => {
-                            setText(v);
+                            changeQuery(v);
                             field.current?.focus();
                         }}
                     />
@@ -3587,7 +3643,7 @@ export function Search({ client, navigate, onError }: Props) {
                             <button
                                 key={term}
                                 onClick={() => {
-                                    setText(term);
+                                    changeQuery(term);
                                     field.current?.focus();
                                 }}
                             >
@@ -3626,6 +3682,12 @@ export function Search({ client, navigate, onError }: Props) {
             ) : (
                 <>
                     {busy && <p role="status">Searching…</p>}
+                    {data?.query === queryText && data.showingFor && (
+                        <p role="status">
+                            No results for “{queryText}”. Showing “
+                            {data.showingFor}”.
+                        </p>
+                    )}
                     {data?.query === queryText &&
                         data.rows.map((row) => (
                             <Cards
@@ -3634,7 +3696,9 @@ export function Search({ client, navigate, onError }: Props) {
                                 client={client}
                                 navigate={navigate}
                                 onError={onError}
-                                onOpen={() => saveRecent(text)}
+                                onOpen={() =>
+                                    saveRecent(data.showingFor ?? text)
+                                }
                             />
                         ))}
                     {!busy &&

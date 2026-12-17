@@ -19,6 +19,7 @@ import java.net.URLDecoder
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
@@ -33,6 +34,8 @@ class DesktopSearchTest {
         val executor = Executors.newFixedThreadPool(4)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val searches = CopyOnWriteArrayList<String>()
+        val titleReads = AtomicInteger()
+        @Volatile var failTitles = false
         lateinit var store: AccountStore
         @Volatile var failAll = false
         @Volatile var failShows = false
@@ -62,6 +65,10 @@ class DesktopSearchTest {
                             else -> """{"Items":[],"TotalRecordCount":0}"""
                         }
                     }
+                    path == "/Items" && q["includeItemTypes"] == "Movie,Series,BoxSet" && q["recursive"] == "true" && q["fields"] == "SortName" -> {
+                        titleReads.incrementAndGet()
+                        if (failTitles) { status = 503; "{}" } else """{"Items":[$movie],"TotalRecordCount":1}"""
+                    }
                     path.endsWith("/Ancestors") && failAncestors -> { status = 503; "{}" }
                     path.endsWith("/Ancestors") && noAncestors -> "[]"
                     path.endsWith("/Ancestors") -> """[{"Id":"${if (path.contains("/a/")) "one" else "two"}","Name":"${if (path.contains("/a/")) "Movies" else "Open Movies"}","Type":"CollectionFolder"}]"""
@@ -87,6 +94,41 @@ class DesktopSearchTest {
         override fun close() { server.stop(0); executor.shutdownNow() }
     }
     private suspend fun DesktopController.completed() = withTimeout(8000) { state.first { it.route == DesktopRoute.Search && it.search.completed && !it.busy } }
+
+    @Test fun emptySearchRetriesWithCachedTitlesAndRemembersTheCorrection(): Unit = runBlocking {
+        Fixture().use { f -> f.controller().use { c ->
+            c.searchQuery("Cloud", immediate = true)
+            assertTrue(c.completed().search.rows.isNotEmpty())
+            f.failShows = true
+            c.searchQuery("Cluod", immediate = true)
+            assertTrue(c.completed().search.someFailed)
+            assertEquals(0, f.titleReads.get())
+
+            f.failShows = false
+            f.failTitles = true
+            c.searchQuery("Cluod", immediate = true)
+            val empty = c.completed().search
+            assertTrue(empty.rows.isEmpty())
+            assertFalse(empty.someFailed)
+            assertNull(empty.showingFor)
+
+            f.failTitles = false
+            f.searches.clear()
+            c.searchQuery("Cluod", immediate = true)
+            c.rememberSearch()
+            val found = c.completed().search
+            assertEquals("Cluod", found.query)
+            assertEquals("Cloud", found.showingFor)
+            assertEquals(listOf("Movies", "Episodes"), found.rows.map { it.title })
+            assertEquals(SearchKind.entries.size, f.searches.count { it == "Cluod" })
+            assertEquals(SearchKind.entries.size, f.searches.count { it == "Cloud" })
+            withTimeout(5000) { c.state.first { it.search.recent == listOf("Cloud") } }
+
+            c.searchQuery("Clud", immediate = true)
+            assertEquals("Cloud", c.completed().search.showingFor)
+            assertEquals(2, f.titleReads.get())
+        } }
+    }
 
     @Test fun queryBoundsGroupingDuplicatesFailuresRetryAndHistoryUseTheCurrentAccount(): Unit = runBlocking {
         Fixture().use { f -> f.controller().use { c ->

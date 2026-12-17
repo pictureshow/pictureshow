@@ -37,6 +37,8 @@ public enum CatalogPresentationVectorRunner {
             return CatalogRules.searchDuplicateIds(try decode([MediaItem].self, i["items"])).sorted()
         case ("search-presentation", "search-library-name"):
             return CatalogRules.searchLibraryName(ancestors: try decode([MediaItem].self, i["ancestors"]), libraries: try decode([MediaItem].self, i["libraries"])) as Any? ?? NSNull()
+        case ("search-presentation", "search-correction"):
+            return CatalogRules.correctedSearch(query: try decode(String.self, i["query"]), titles: try decode([String].self, i["titles"])) as Any? ?? NSNull()
         case ("application", "detail-play-item"):
             return Catalog.detailPlayItem(item: try decode(MediaItem.self, i["item"]), nextUp: try decode([MediaItem].self, i["nextUp"]), episodes: try decode([MediaItem].self, i["episodes"]))?.id as Any? ?? NSNull()
         case ("application", "catalog-announcement"):

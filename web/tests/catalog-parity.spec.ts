@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { searchKinds } from "../core/src/catalog-search";
 import { isHomeLatest } from "./fixtures";
 import { test, expect, type Page } from "@playwright/test";
 import axe from "axe-core";
@@ -485,6 +486,75 @@ test("search bounds and generation guard preserve ordered partial results, accou
         page.getByRole("button", { name: "new", exact: true }),
     ).toBeVisible();
     await scan(page);
+});
+
+test("CAT-37 retries a successful empty search and remembers the title that answered", async ({
+    page,
+}) => {
+    const title = "Adventure Time";
+    const show = { Id: "adventure", Type: "Series", Name: title };
+    let titleReads = 0;
+    let correctedRequests = 0;
+    let releaseTitles!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+        releaseTitles = resolve;
+    });
+    await start(page, async (url) => {
+        const types = url.searchParams.get("includeItemTypes");
+        const term = url.searchParams.get("searchTerm");
+        if (term === "partial" && types === "Movie") return { status: 500 };
+        if (term === title) correctedRequests++;
+        if (term === title || term === "direct")
+            return { body: { Items: types === "Series" ? [show] : [] } };
+        if (types === "Movie,Series,BoxSet") {
+            titleReads++;
+            if (titleReads === 1) return { status: 500 };
+            await waiting;
+            return { body: { Items: [show] } };
+        }
+        return {};
+    });
+    await page
+        .getByRole("navigation", { name: "Main navigation" })
+        .getByRole("button", { name: "Search", exact: true })
+        .click();
+    const search = page.locator(".catalog-search");
+    const field = search.getByRole("searchbox");
+    const result = search.locator('[data-focus="search:SHOWS:adventure"]');
+
+    await field.fill("partial");
+    await expect(search.getByRole("alert")).toContainText(
+        "Some search groups could not load",
+    );
+    await field.fill("direct");
+    await expect(result).toBeVisible();
+    expect(titleReads).toBe(0);
+
+    await field.fill("advnture time");
+    await expect(search.getByRole("status")).toContainText("Try another title");
+    await expect(search.getByRole("alert")).toHaveCount(0);
+    await field.fill("adventur time");
+    await expect.poll(() => titleReads).toBe(2);
+    await field.fill("direct");
+    await expect(result).toBeVisible();
+    releaseTitles();
+
+    await field.fill("advnture time");
+    await field.press("Enter");
+    await expect(search.getByRole("status")).toHaveText(
+        "No results for “advnture time”. Showing “Adventure Time”.",
+    );
+    await expect(result).toBeFocused();
+    await expect(field).toHaveValue("advnture time");
+    const recent = search.getByRole("region", { name: "Recent searches" });
+    await expect(
+        recent.getByRole("button", { name: title, exact: true }),
+    ).toBeVisible();
+    await expect(
+        recent.getByRole("button", { name: "advnture time", exact: true }),
+    ).toHaveCount(0);
+    expect(titleReads).toBe(2);
+    expect(correctedRequests).toBe(searchKinds.length);
 });
 
 test("empty containers suppress vacuous watched state but a positive count wins over zero projection", async ({
