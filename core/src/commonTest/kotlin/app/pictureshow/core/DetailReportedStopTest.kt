@@ -17,7 +17,10 @@ class DetailReportedStopTest {
         val shown = detailDisplayedUserData(before, ReportedStop(15 * minute + 550_000_000L, ended = false), reportPending = true)
         assertEquals(15 * minute + 550_000_000L, shown.playbackPositionTicks)
         assertEquals(false, shown.played)
-        assertEquals(before.copy(playbackPositionTicks = 0), detailDisplayedUserData(before, ReportedStop(0, ended = false), reportPending = true))
+        assertEquals(
+            before.copy(playbackPositionTicks = 0),
+            detailDisplayedUserData(before, ReportedStop(0, ended = false), reportPending = true)
+        )
         assertEquals(true, shown.isFavorite)
         val finished = detailDisplayedUserData(before, ReportedStop(0, ended = true), reportPending = true)
         assertEquals(true, finished.played)
