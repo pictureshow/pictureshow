@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -250,16 +251,18 @@ class DetailRecoveryFollowup4Test {
     }
 
     @Test fun pendingActionsPublishTheirNativeOwnershipWithoutChangingTheirLabels() {
+        // Play from start is offered only beside a real resume point, so this return starts from one.
+        val resumed = film.copy(runTimeTicks = 72_000_000_000, userData = ItemUserData(playbackPositionTicks = 9_000_000_000))
         compose.setContent {
             PictureshowTheme {
                 CatalogDetail(
-                    CatalogDetailState(account, film, loading = true, playbackPending = true),
+                    CatalogDetailState(account, resumed, loading = true, playbackPending = true),
                     {},
                     {},
                     {},
                     {},
                     {},
-                    origin = film,
+                    origin = resumed,
                     onPendingAction = { true }
                 )
             }

@@ -23,6 +23,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -58,7 +59,9 @@ class CatalogDetailArrivalBoundsTest {
             productionYear = 2026,
             overview = "A short invented description.",
             genres = listOf("Invented genre"),
-            runTimeTicks = 600_000_000
+            runTimeTicks = 72_000_000_000,
+            // Play from start, the lower row, is offered only beside a real resume point.
+            userData = ItemUserData(playbackPositionTicks = 9_000_000_000)
         )
         val state = mutableStateOf(CatalogDetailState(account, item, loading = true, playbackPending = true))
         compose.setContent {

@@ -33,6 +33,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -57,6 +58,9 @@ class DetailFeedbackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val account = Account(Server("s", "Demo", "https://example.test", "12"), User("u", "Viewer"), "fake")
     private val film = MediaItem("film", "Invented feature", "Movie", overview = "An invented description.")
+
+    /** Play from start is offered only beside a real resume point, so tests that use it return to one. */
+    private val resumedFilm = film.copy(runTimeTicks = 72_000_000_000, userData = ItemUserData(playbackPositionTicks = 9_000_000_000))
     private val failure = "The server could not complete the request (503)."
 
     @Test fun anUnpresentedSettlementDoesNotAnnounceAheadOfFocusOrLeaveReadyOnPeers() {
@@ -482,13 +486,13 @@ class DetailFeedbackTest {
         compose.setContent {
             PictureshowTheme {
                 CatalogDetail(
-                    CatalogDetailState(account, film, loading = true, playbackPending = true),
+                    CatalogDetailState(account, resumedFilm, loading = true, playbackPending = true),
                     {},
                     {},
                     {},
                     {},
                     {},
-                    origin = film,
+                    origin = resumedFilm,
                     onPendingAction = {
                         accepted++
                         true
@@ -508,8 +512,9 @@ class DetailFeedbackTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
             .performSemanticsAction(SemanticsActions.RequestFocus) { it() }
             .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        // The resume point's time left is the only state: no repeated request status on refocus.
         compose.onNodeWithTag("detail:play-pending").assertIsFocused()
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1h 45m left"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         compose.runOnIdle { assertEquals(1, accepted) }
     }
@@ -529,11 +534,10 @@ class DetailFeedbackTest {
     }
 
     @Test fun lowerSelectionAndHeaderStayPutWhileTheWriteFailureIsReadableAndLive() {
-        val tallFilm = film.copy(
+        val tallFilm = resumedFilm.copy(
             name = "An invented feature with a long wrapping title to put its lower action below the first viewport",
             productionYear = 2026,
-            officialRating = "TV-14",
-            runTimeTicks = 600_000_000
+            officialRating = "TV-14"
         )
         val state = mutableStateOf(CatalogDetailState(account, tallFilm, loading = true, playbackPending = true))
         compose.setContent {

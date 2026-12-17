@@ -21,6 +21,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -45,16 +46,18 @@ class DetailPendingPresentationTest {
 
     // The held pills centre their wording across and down; the round icon buttons centre their captions underneath.
     @Test fun heldPillsKeepTheirWordingInTheMiddle() {
+        // Play from start is offered only beside a real resume point, so this return starts from one.
+        val resumed = film.copy(runTimeTicks = 72_000_000_000, userData = ItemUserData(playbackPositionTicks = 9_000_000_000))
         compose.setContent {
             PictureshowTheme {
                 CatalogDetail(
-                    CatalogDetailState(account, film, loading = true, playbackPending = true),
+                    CatalogDetailState(account, resumed, loading = true, playbackPending = true),
                     {},
                     {},
                     {},
                     {},
                     {},
-                    origin = film,
+                    origin = resumed,
                     onPendingAction = { true }
                 )
             }

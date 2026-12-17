@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import app.pictureshow.core.Account
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
@@ -41,7 +42,14 @@ class CatalogDetailBusyFocusTest {
 
     @Test fun theFocusedFavoriteSurvivesBothAcceptedPendingWrites() {
         val account = Account(Server("s", "Test", "https://example.test", "12"), User("u", "Viewer"), "fake")
-        val item = MediaItem("film", "Invented film", "Movie")
+        // Play from start is offered only beside a real resume point, so this return starts from one.
+        val item = MediaItem(
+            "film",
+            "Invented film",
+            "Movie",
+            runTimeTicks = 72_000_000_000,
+            userData = ItemUserData(playbackPositionTicks = 9_000_000_000)
+        )
         val state = mutableStateOf(CatalogDetailState(account, item, loading = true, playbackPending = true))
         val handoff = PlaybackExitHandoff({ 0L }, {})
         handoff.begin("entry")
@@ -66,7 +74,7 @@ class CatalogDetailBusyFocusTest {
                 )
             }
         }
-        // CAT-05/08: on a playback return the reserved Play from start sits beside Play, then Favorite.
+        // CAT-05/08: on a playback return with a resume point, Play from start sits beside Play, then Favorite.
         compose.onNodeWithTag("detail:play-pending").performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithTag("detail:from-start-pending").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithTag("detail:favorite-pending").assertIsFocused()
