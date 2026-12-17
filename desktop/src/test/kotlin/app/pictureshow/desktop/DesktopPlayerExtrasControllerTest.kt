@@ -41,6 +41,7 @@ class DesktopPlayerExtrasControllerTest {
         @Volatile var aspect = 720f / 1280f; @Volatile var vertical = false
         val samples = java.util.concurrent.atomic.AtomicInteger(); val zooms = CopyOnWriteArrayList<Pair<PictureBand?, Float>>()
         override fun pictureAspect() = aspect
+        override fun picturePlaying() = if (closed) null else System.nanoTime() / 1e9
         override fun pictureSample(width: Int, height: Int): LumaFrame {
             val n = samples.incrementAndGet()
             val top = height * 437 / 1280; val bottom = height * 842 / 1280

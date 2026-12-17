@@ -230,7 +230,9 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
                         DesktopTooltip(if (p.paused) "Play" else "Pause", above = true) { FilledIconButton(onClick=c::playerToggle,enabled = !p.isLiveChannel || p.liveWindow?.canTimeShift == true,modifier = Modifier.controlFocus().probe("pause")) { Icon(if (p.paused) DesktopGlyph.Play else DesktopGlyph.Pause, contentDescription = if (p.paused) "Play" else "Pause") } }
                         DesktopTooltip("Forward 10 seconds", above = true) { IconButton(onClick={c.seekBy(10.0)},enabled = !p.isLiveChannel || p.canTimeShift(),modifier = Modifier.controlFocus().probe("seek-forward")) { Icon(DesktopGlyph.TransportForward,contentDescription="Forward 10 seconds") } }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // The track and action controls wrap one by one, so a narrow window (800 x 600 at the smallest) keeps
+                    // every control whole when chapters, the picture zoom and a next episode all show.
+                    FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
                         TrackMenu("Audio", "audio", DesktopGlyph.Audio,
                             desktopAudioChoices(p.audioTracks), p.audioIndex,
                             chipValue = p.audioTracks.firstOrNull { it.index == p.audioIndex }?.let { trackLabel(it, showDefault = false) } ?: "No audio", note = null,

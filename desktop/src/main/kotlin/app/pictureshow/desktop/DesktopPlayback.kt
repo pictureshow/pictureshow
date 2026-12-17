@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import app.pictureshow.core.Account
 import app.pictureshow.core.playback.*
 import kotlinx.serialization.json.*
@@ -66,6 +67,8 @@ interface DesktopPlaybackEngine : AutoCloseable {
     fun pictureAspect(): Float? = null
     /** PLAY-63: a [width] x [height] grey copy of the decoded picture without subtitles, or null when it can't be copied. */
     fun pictureSample(width: Int, height: Int): app.pictureshow.core.playback.LumaFrame? = null
+    /** PLAY-63: the playback position when the picture is playing right now (not paused, buffering or idle), else null. */
+    fun picturePlaying(): Double? = null
     /** PLAY-63: show the picture zoomed toward [band] by [progress] (0 the whole frame, 1 the band filling the video area). */
     fun pictureZoom(band: PictureBand?, progress: Float) {}
 }
@@ -246,7 +249,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             player.initialize()
             linux = LinuxPlayerWindow(player, directory, hdr, ::togglePause, { seek(snapshot().positionSeconds + it) }, playerRelease::release, info = {
                 informationSections(decision, receivedFormats(player::get, linux?.hdrOutput() ?: HdrOutput.Unknown))
-            })
+            }, layout = { w, h, controls -> linuxLayout.set(Triple(w, h, controls)); reapplyPictureZoom() })
             linux!!.start()
         } else {
             val w = requireNotNull(window) { "The player needs a desktop window" }
@@ -339,6 +342,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
         val ready = p.get("vo-configured") == "yes" && p.get("time-pos") != null
+        if (ready && zoomWritten != null) runCatching { pictureShape(p) }.getOrNull()?.let { if (it != zoomShape) reapplyPictureZoom() }
         if (ready) pendingExternalSubtitle?.let { url ->
             pendingExternalSubtitle = null
             p.command("sub-add", url, "cached")
@@ -458,16 +462,39 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         mpv?.set("video-margin-ratio-bottom", bottom.toString())
         reapplyPictureZoom()
     }
+    /** PLAY-63's shape inputs: mpv's stored aspect and rotation tag, read fresh. */
+    private fun pictureShape(player: Mpv): Pair<Float, Int>? {
+        val aspect = player.get("video-params/aspect")?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
+        return aspect to (player.get("video-params/rotate")?.toIntOrNull() ?: 0)
+    }
     override fun pictureAspect(): Float? = if (stopped.get()) null
-        else runCatching { mpv?.get("video-params/aspect")?.toFloatOrNull() }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
-    override fun pictureSample(width: Int, height: Int): app.pictureshow.core.playback.LumaFrame? =
-        if (stopped.get()) null else runCatching { mpv?.screenshotLuma(width, height) }.getOrNull()
+        else runCatching { mpv?.let(::pictureShape)?.let { (aspect, rotate) -> desktopDisplayAspect(aspect, rotate) } }.getOrNull()
+    override fun pictureSample(width: Int, height: Int): app.pictureshow.core.playback.LumaFrame? {
+        if (stopped.get()) return null
+        val player = mpv ?: return null
+        return runCatching {
+            val rotate = player.get("video-params/rotate")?.toIntOrNull() ?: 0
+            // mpv's frame copy is the stored frame: copy it at its own shape, then turn it as it is shown.
+            val sideways = Math.floorMod(rotate, 180) == 90
+            player.screenshotLuma(if (sideways) height else width, if (sideways) width else height)?.let { rotateLuma(it, rotate) }
+        }.getOrNull()
+    }
+    override fun picturePlaying(): Double? {
+        if (stopped.get()) return null
+        val player = mpv ?: return null
+        return runCatching {
+            if (player.get("pause") != "no" || player.get("paused-for-cache") == "yes" || player.get("core-idle") == "yes") null
+            else player.get("time-pos")?.toDoubleOrNull()
+        }.getOrNull()
+    }
     // The zoom's property writes run on their own thread, latest first: an mpv call can wait behind a frame copy, and
     // the page's animation must never wait with it.
     private val zoomTarget = AtomicReference<Pair<PictureBand?, Float>>(null to 0f)
     private val zoomQueued = AtomicBoolean(false)
     private val zoomWriter = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-picture-zoom").apply { isDaemon = true } }
-    private var zoomWritten = DesktopPictureCrop.Whole
+    private val linuxLayout = AtomicReference(Triple(0, 0, 0))
+    @Volatile private var zoomWritten: DesktopPictureView? = null
+    @Volatile private var zoomShape: Pair<Float, Int>? = null
     override fun pictureZoom(band: PictureBand?, progress: Float) {
         zoomTarget.set(band to progress)
         reapplyPictureZoom()
@@ -480,23 +507,26 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             val player = mpv ?: return@execute
             val (band, progress) = zoomTarget.get()
             runCatching {
-                val crop = if (band == null || progress <= 0f) DesktopPictureCrop.Whole else {
-                    val w = player.get("video-params/w")?.toIntOrNull() ?: return@runCatching
-                    val h = player.get("video-params/h")?.toIntOrNull() ?: return@runCatching
-                    val aspect = pictureAspect() ?: return@runCatching
+                val shape = pictureShape(player) ?: return@runCatching
+                zoomShape = shape
+                val aspect = desktopDisplayAspect(shape.first, shape.second)
+                val base = desktopMpvOptions(playbackPreferences).lastOrNull { it.first == "sub-pos" }?.second?.toDoubleOrNull() ?: 100.0
+                val view = if (Platform.isLinux()) {
+                    val (w, h, controls) = linuxLayout.get()
+                    if (w <= 0 || h <= 0) return@runCatching
+                    desktopPictureView(w.toFloat(), h.toFloat(), aspect, band, progress, base, controls.toFloat())
+                } else {
                     // The window's own size (set before this runs on a resize); mpv's osd-dimensions lag a frame behind.
-                    val (ow, oh) = if (Platform.isLinux()) {
-                        val osd = player.get("osd-dimensions")?.let { Json.parseToJsonElement(it).jsonObject } ?: return@runCatching
-                        (osd["w"]?.jsonPrimitive?.content?.toFloatOrNull() ?: return@runCatching) to (osd["h"]?.jsonPrimitive?.content?.toFloatOrNull() ?: return@runCatching)
-                    } else pixels.get().let { it.width.toFloat() to it.height.toFloat() }
-                    val (top, bottom) = if (Platform.isLinux()) 0.0 to 0.0 else viewportMargins.get()
-                    desktopPictureCrop(ow, oh * (1f - top.toFloat() - bottom.toFloat()), w, h, aspect, band, progress)
+                    val size = pixels.get()
+                    val (top, bottom) = viewportMargins.get()
+                    desktopPictureView(size.width.toFloat(), size.height * (1f - top.toFloat() - bottom.toFloat()), aspect, band, progress, base)
                 }
-                if (crop == zoomWritten) return@runCatching
-                if (crop.crop != zoomWritten.crop) player.set("video-crop", crop.crop)
-                if (crop.zoom != zoomWritten.zoom) player.set("video-zoom", crop.zoom.toString())
-                if (crop.panY != zoomWritten.panY) player.set("video-pan-y", crop.panY.toString())
-                zoomWritten = crop
+                val written = zoomWritten
+                if (view == written) return@runCatching
+                if (view.zoom != written?.zoom) player.set("video-zoom", view.zoom.toString())
+                if (view.panY != written?.panY) player.set("video-pan-y", view.panY.toString())
+                if (view.subPos != written?.subPos) player.set("sub-pos", view.subPos.toString())
+                zoomWritten = view
             }
         } }
     }
@@ -611,8 +641,11 @@ private interface DesktopWaylandApi : Library {
 private class LinuxPlayerWindow(
     private val mpv: Mpv, private val out: File, private val hdr: Boolean,
     private val pause: () -> Unit, private val skip: (Double) -> Unit, private val releasePlayer: () -> Unit,
-    private val info: () -> List<PlaybackInfoSection>
+    private val info: () -> List<PlaybackInfoSection>,
+    /** PLAY-63: the window's size and the height of the controls drawn over the video's bottom, in pixels. */
+    private val layout: (Int, Int, Int) -> Unit = { _, _, _ -> }
 ) : AutoCloseable {
+    @Volatile private var controlsHeight = 0
     private val showingInfo = androidx.compose.runtime.mutableStateOf(false)
     fun informationOpen() = showingInfo.value
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "pictureshow-wayland-ui").apply { isDaemon = true } }
@@ -653,6 +686,7 @@ private class LinuxPlayerWindow(
                     val w = native.ps_wayland_width(context); val h = native.ps_wayland_height(context)
                     if (width != w || height != h) {
                         scene?.close(); width = w; height = h
+                        layout(w, h, controlsHeight)
                         scene = androidx.compose.ui.ImageComposeScene(width = w, height = h) {
                             val focus = androidx.compose.runtime.remember { List(7) { androidx.compose.ui.focus.FocusRequester() } }
                             androidx.compose.runtime.LaunchedEffect(showingInfo.value) {
@@ -681,7 +715,9 @@ private class LinuxPlayerWindow(
                                             }
                                         }
                                     } else
-                                    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xEE141820)).padding(12.dp)) {
+                                    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth()
+                                        .onSizeChanged { size -> if (size.height != controlsHeight) { controlsHeight = size.height; layout(w, h, size.height) } }
+                                        .background(androidx.compose.ui.graphics.Color(0xEE141820)).padding(12.dp)) {
                                         androidx.compose.material.Text("Playback controls · Space pause · ←/→ seek · F fullscreen · Esc return", color = androidx.compose.ui.graphics.Color.White)
                                         androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                                             androidx.compose.material.OutlinedButton(onClick = { infoReturnFocus = 0; sections = info(); showingInfo.value = true }, modifier = androidx.compose.ui.Modifier.focusRequester(focus[0]).onFocusChanged { if (it.isFocused) focusedControl = 0 }) { androidx.compose.material.Text("Playback info (I)") }
