@@ -119,9 +119,31 @@ internal fun sheetRowLines(label: String): Pair<String, String?> {
     return if (cut <= 0) label to null else label.substring(0, cut) to label.substring(cut + 3).takeIf(String::isNotBlank)
 }
 
+/**
+ * A track's row. Its label runs language, format, then a descriptive title the server gave it, then badges (core
+ * trackLabelPolicy), so two English tracks both read "English" over small details; a descriptive title ("Commentary with
+ * filmmakers…") takes the name line, where it tells the tracks apart, over the language and format.
+ */
+internal fun trackRowLines(label: String): Pair<String, String?> {
+    val parts = label.split(" · ")
+    val title = parts.getOrNull(2)?.takeUnless {
+        it in TRACK_BADGES || it.startsWith("Track ") || it.startsWith("Unknown format")
+    } ?: return sheetRowLines(label)
+    // The language moves under it: in a narrow sheet "English · Commentary wi…" left the title cut to a word.
+    return title to parts.filterIndexed { index, _ -> index != 2 }.joinToString(" · ")
+}
+
+private val TRACK_BADGES = setOf("Default", "Forced", "SDH", "External")
+
 @Composable
-internal fun TvSheetRowContent(label: String, selected: Boolean?, textSemantics: Boolean = false, trailing: String? = null) {
-    val (name, detail) = sheetRowLines(label)
+internal fun TvSheetRowContent(
+    label: String,
+    selected: Boolean?,
+    textSemantics: Boolean = false,
+    trailing: String? = null,
+    track: Boolean = false
+) {
+    val (name, detail) = if (track) trackRowLines(label) else sheetRowLines(label)
     Row(
         // The button lays its content out from the top; filling the row's height centres the text on the radio and the row.
         Modifier.fillMaxWidth().fillMaxHeight()

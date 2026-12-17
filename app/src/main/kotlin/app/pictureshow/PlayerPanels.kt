@@ -369,6 +369,8 @@ internal fun TrackChoices(
     sheet: Boolean = title != null,
     /** Only one list in a sheet takes focus when it opens; the other is entered with the D-pad. */
     claimFocus: Boolean = true,
+    /** Audio or subtitle tracks, whose descriptive titles go on the name line ([trackRowLines]). */
+    tracks: Boolean = false,
     footer: (@Composable () -> Unit)? = null
 ) {
     val entry = remember { PlayerPanelEntryFocus() }
@@ -480,7 +482,8 @@ internal fun TrackChoices(
                     TvSheetRowContent(
                         label,
                         selected = index == selectedIndex,
-                        textSemantics = touchEnabled
+                        textSemantics = touchEnabled,
+                        track = tracks
                     )
                 }
             }
