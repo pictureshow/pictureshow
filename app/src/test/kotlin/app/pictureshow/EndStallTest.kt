@@ -26,4 +26,12 @@ class EndStallTest {
         assertFalse(run(held(10, 40_000L)).due)
         assertFalse(run(held(6, 80_900L) + held(1, null) + held(1, 80_900L)).due)
     }
+
+    @Test fun waitingOnTheNetworkForTheLastBytesNeverCounts() {
+        assertFalse(endStallCounts(wantsPlaying = true, ready = false, bufferedMs = 79_000, durationMs = 81_015), "buffering")
+        assertTrue(endStallCounts(wantsPlaying = true, ready = false, bufferedMs = 81_015, durationMs = 81_015), "all loaded")
+        assertTrue(endStallCounts(wantsPlaying = true, ready = true, bufferedMs = 79_000, durationMs = 81_015))
+        assertFalse(endStallCounts(wantsPlaying = false, ready = true, bufferedMs = 81_015, durationMs = 81_015), "paused")
+        assertFalse(endStallCounts(wantsPlaying = true, ready = false, bufferedMs = 0, durationMs = 0), "length unknown")
+    }
 }

@@ -1001,7 +1001,12 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         frozenAtEnd = frozenAtEnd.next(
                             if (ended || isLive || decision == null || state.seekTargetMs != null) null else position,
                             duration,
-                            it.playWhenReady && !output.pauseIntent.value
+                            endStallCounts(
+                                it.playWhenReady && !output.pauseIntent.value,
+                                it.playbackState == Player.STATE_READY,
+                                it.bufferedPosition,
+                                duration
+                            )
                         )
                         if (frozenAtEnd.due && decision != null) {
                             PlaybackDiagnostics.write(decision, "end", "reason=frozen-at-end positionMs=$position durationMs=$duration")
@@ -1063,6 +1068,14 @@ private val REPORTED_STOP_VIDEO_TYPES = setOf("Movie", "Episode", "Video", "Musi
  * ended, whether or not the engine said so. [next] takes one sample every tick; a null position (ended, live, seeking,
  * nothing open) or a pause starts the count again.
  */
+/**
+ * Whether a still clock near the end counts toward [EndStall]: only while the viewer wants it playing and the player
+ * either says it is ready or already holds everything to the end. Waiting on the network for the last bytes is
+ * buffering, not an end, and never counts (review, 2026-12-17).
+ */
+internal fun endStallCounts(wantsPlaying: Boolean, ready: Boolean, bufferedMs: Long, durationMs: Long): Boolean =
+    wantsPlaying && (ready || (durationMs > 0 && bufferedMs >= durationMs - EndStall.END_STALL_MARGIN_MS))
+
 internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0) {
     val due get() = stillMs >= END_STALL_MS
 
