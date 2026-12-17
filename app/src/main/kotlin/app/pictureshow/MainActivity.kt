@@ -1358,11 +1358,15 @@ internal fun Pictureshow(
                 PlayerRestoration(item, onRestore = {
                     if (nav.currentBackStackEntry?.id == entry.id) recoverPlaybackEntry(nav, it)
                 }) { onCurrentItem ->
+                    var playing by remember(entry) { mutableStateOf(item) }
                     CompositionLocalProvider(
                         LocalSyncOpen provides entry.savedStateHandle.syncOpen(),
                         LocalPlaybackStartOrigin provides playbackStartOrigin(entry.arguments?.getBoolean("savedResume") == true)
                     ) {
-                        PlayerScreen(account, item, entry.arguments?.getLong("start") ?: 0, catalog, onCurrentItem, onExit = exitPlayback)
+                        PlayerScreen(account, item, entry.arguments?.getLong("start") ?: 0, catalog, {
+                            playing = it
+                            onCurrentItem(it)
+                        }, onExit = { exitPlayback(playing) })
                     }
                 }
             }

@@ -137,6 +137,28 @@ class NextEpisodePlayedTest {
         compose.waitForIdle()
     }
 
+    /** PLAY-18 (play-through 2026-12-17): the transport's Next a third of the way in is a Stop, never Played. */
+    @Test fun transportNextBeforeCardKeepsResumeAndDoesNotMarkPlayed() {
+        releaseLookup.complete(Unit)
+        metadataGate.complete(Unit)
+        service.detail = app.pictureshow.core.ClientResult.Success(
+            episode.copy(userData = app.pictureshow.core.ItemUserData(playbackPositionTicks = 200_000_000))
+        )
+        service.actionResult = app.pictureshow.core.ClientResult.Success(app.pictureshow.core.ItemUserData(played = true))
+        launch(startMs = 20_000)
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        waitUntil { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("player:next")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasTestTag("next:play")).fetchSemanticsNodes().isEmpty())
+        click("player:next")
+        waitUntil { next.isNotEmpty() }
+        compose.runOnIdle {
+            assertEquals(emptyList(), service.actions)
+            assertEquals(listOf("next"), next)
+            assertEquals(1, reports.count { it == "/Sessions/Playing/Stopped" })
+            assertTrue(catalog.changes.value.users["episode"]?.played != true)
+        }
+    }
+
     @Test fun cancelThenBackDoesNotMarkPlayed() {
         launchCard()
         click("next:cancel")
@@ -195,7 +217,8 @@ class NextEpisodePlayedTest {
         accessible: Boolean = false,
         noNext: Boolean = false,
         failAlways: Boolean = false,
-        earlyNext: Boolean = false
+        earlyNext: Boolean = false,
+        startMs: Long = 55_000
     ) {
         val store = object : DataStore<Preferences> {
             override val data = MutableStateFlow(emptyPreferences())
@@ -275,7 +298,7 @@ class NextEpisodePlayedTest {
         shadowOf(compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).setScreenReader(accessible)
         compose.setContent {
             PictureshowTheme {
-                PlayerItemScreen(account, episode, 55_000, catalog, { next += it.id }, { exits++ }, providedOutput = output)
+                PlayerItemScreen(account, episode, startMs, catalog, { next += it.id }, { exits++ }, providedOutput = output)
             }
         }
         try {

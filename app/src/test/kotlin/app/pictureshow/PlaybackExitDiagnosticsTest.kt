@@ -60,7 +60,7 @@ class PlaybackExitDiagnosticsTest {
 
     @Test fun hostOwnedObservationSurvivesPlayerRemovalAndReadsRealDetailFocusWithAccessibilityOff() {
         lateinit var nav: NavHostController
-        lateinit var exit: () -> Unit
+        lateinit var exit: (MediaItem?) -> Unit
         val account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "fake")
         val item = MediaItem("film", "Private invented title", "Movie")
         shadowOf(compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).setEnabled(false)
@@ -88,7 +88,7 @@ class PlaybackExitDiagnosticsTest {
         compose.runOnIdle { nav.navigate("player") }
         compose.onNodeWithText("Player").assertExists()
         ShadowLog.clear()
-        compose.runOnIdle { finishPlayback(null, exit) }
+        compose.runOnIdle { finishPlayback(null) { exit(null) } }
         compose.onNodeWithText("Player").assertDoesNotExist()
         compose.onNodeWithTag("detail:play").assertIsFocused()
         compose.mainClock.advanceTimeBy(1_100)
@@ -98,6 +98,53 @@ class PlaybackExitDiagnosticsTest {
         assertTrue(line.endsWith("contentFocused=true"), line)
         assertFalse(line.contains("Private") || line.contains("fixture") || line.contains("{item}"), line)
         compose.runOnIdle { assertEquals("item?item={item}", nav.currentDestination?.route) }
+    }
+
+    private val first = MediaItem("e1", "Episode one", "Episode", seriesId = "series")
+    private val second = MediaItem("e2", "Episode two", "Episode", seriesId = "series")
+
+    /** Play-through 2026-12-17 (tv23): Back after Next lands on the playing episode's page, not the one left. */
+    @Test fun exitAfterNextReplacesTheLeftEpisodesPageWithThePlayingOne() {
+        assertEquals(listOf("home", "item:e2"), exitScenario(first, second))
+        compose.onNodeWithText("Page e2").assertExists()
+    }
+
+    @Test fun exitWithoutNextReturnsToTheSamePage() = assertEquals(listOf("home", "item:e1"), exitScenario(first, first))
+
+    @Test fun exitAfterNextFromTheSeriesPageKeepsTheSeriesPage() =
+        assertEquals(listOf("home", "item:series"), exitScenario(MediaItem("series", "A series", "Series"), second))
+
+    private fun decode(raw: String) = kotlinx.serialization.json.Json.decodeFromString(MediaItem.serializer(), raw)
+
+    private fun exitScenario(detail: MediaItem, playing: MediaItem): List<String> {
+        lateinit var nav: NavHostController
+        lateinit var exit: (MediaItem?) -> Unit
+        compose.setContent {
+            nav = rememberNavController()
+            exit = rememberPlaybackExit(nav)
+            NavHost(nav, startDestination = "home") {
+                composable("home") { BasicText("Home") }
+                composable("item?item={item}", listOf(navArgument("item") { type = NavType.StringType })) {
+                    BasicText("Page " + decode(it.arguments!!.getString("item")!!).id)
+                }
+                composable("player?item={item}", listOf(navArgument("item") { type = NavType.StringType })) { BasicText("Player") }
+            }
+        }
+        compose.runOnIdle {
+            nav.navigate(itemRoute(detail))
+            nav.navigate(
+                "player?item=" + android.net.Uri.encode(kotlinx.serialization.json.Json.encodeToString(MediaItem.serializer(), first))
+            )
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { exit(playing) }
+        compose.waitForIdle()
+        return compose.runOnIdle {
+            nav.currentBackStack.value.mapNotNull { entry ->
+                val route = entry.destination.route ?: return@mapNotNull null
+                entry.arguments?.getString("item")?.let { "item:" + decode(it).id } ?: route
+            }
+        }
     }
 
     @Test fun aScreenWithoutAnInputTargetReportsNoContentFocus() = focusScenario(target = false)

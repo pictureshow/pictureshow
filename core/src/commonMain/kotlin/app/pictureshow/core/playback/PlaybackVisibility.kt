@@ -19,28 +19,22 @@ const val LAST_ACTION_WINDOW_MS = 30_000L
  */
 fun restoresLastAction(hiddenAtMs: Long?, nowMs: Long): Boolean = hiddenAtMs != null && nowMs - hiddenAtMs in 0..LAST_ACTION_WINDOW_MS
 
-/** PLAY-05: BACK pressed shortly after controls auto-hide re-shows them instead of leaving the player. */
-const val BACK_AUTO_HIDE_GRACE_MS = 3_000L
-
 /** PLAY-05: how long the "BACK again stops playback" visual hint stays visible after Back hides controls. */
 const val BACK_EXIT_HINT_MS = 3_000L
 
 enum class TvPlayerBackAction {
     HideControls,
-    ShowControls,
     Exit
 }
 
 /**
- * PLAY-05: while controls are up, Back hides them. When hidden, a Back arriving within [BACK_AUTO_HIDE_GRACE_MS]
- * of an *auto*-hide re-shows the controls instead of exiting. A deliberate Back hide clears [autoHiddenAtMs],
- * so a second Back exits immediately. A clock that went backwards never triggers the grace window.
+ * PLAY-05: one rule, as the official Jellyfin Android TV client has it: Back with the controls up hides them (with the
+ * "BACK again stops playback" hint); Back with them down leaves the player. There is no timed exception: a grace
+ * window after an auto-hide made the same press re-show the controls or leave depending on a clock the viewer could
+ * not see (play-through 2026-12-17, tv71).
  */
-fun tvPlayerBackAction(controlsVisible: Boolean, autoHiddenAtMs: Long?, nowMs: Long): TvPlayerBackAction = when {
-    controlsVisible -> TvPlayerBackAction.HideControls
-    autoHiddenAtMs != null && nowMs - autoHiddenAtMs in 0..BACK_AUTO_HIDE_GRACE_MS -> TvPlayerBackAction.ShowControls
-    else -> TvPlayerBackAction.Exit
-}
+fun tvPlayerBackAction(controlsVisible: Boolean): TvPlayerBackAction =
+    if (controlsVisible) TvPlayerBackAction.HideControls else TvPlayerBackAction.Exit
 
 enum class BackPressPath {
     Key,

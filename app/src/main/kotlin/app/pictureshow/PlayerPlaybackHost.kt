@@ -431,7 +431,10 @@ internal class PlaybackHostState(
         }
         val generation = output.stopGeneration
         fun mayAdvance() = !exitRequested && output.foreground.value && output.stopGeneration == generation
-        controller?.closeForNext(::mayAdvance) {
+        // PLAY-18: Next before the card's window is an ordinary stop at the real position; the server decides played.
+        val completes = app.pictureshow.core.nextAdvanceCompletes(output.position().milliseconds, nextTriggerMs(), atEnd)
+        PlaybackDiagnostics.write("continuation-advance item=${item.id} reason=$reason completes=$completes")
+        controller?.closeForNext(::mayAdvance, completes) {
             advanceReported = true
             if (!exitRequested) {
                 if (mayAdvance()) {
@@ -970,6 +973,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
         }
         LaunchedEffect(player) {
             var networkCheck = 0
+            var frozenAtEnd = EndStall()
             while (true) {
                 val currentNetwork = if (networkCheck++ % 20 == 0 && controller != null) {
                     playbackNetwork(context, account.server.url)
@@ -991,6 +995,19 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         liveBufferExpired = output.liveBufferExpired
                         position = state.seekTargetMs ?: if (ended) output.position().milliseconds else it.currentPosition.coerceAtLeast(0)
                         duration = it.duration.takeIf { value -> value != C.TIME_UNSET && value > 0 } ?: 0
+                        // The last frame held with the clock at the end and no end from the engine (play-through
+                        // 2026-12-17, tv66-68: a 1:21 clip sat at -0:00 reading Pause): after 3 s it is the end.
+                        val decision = state.decision
+                        frozenAtEnd = frozenAtEnd.next(
+                            if (ended || isLive || decision == null || state.seekTargetMs != null) null else position,
+                            duration,
+                            it.playWhenReady && !output.pauseIntent.value
+                        )
+                        if (frozenAtEnd.due && decision != null) {
+                            PlaybackDiagnostics.write(decision, "end", "reason=frozen-at-end positionMs=$position durationMs=$duration")
+                            frozenAtEnd = EndStall()
+                            output.onEnded(decision)
+                        }
                     }
                     view.keepScreenOn = player?.playWhenReady == true && state.error == null && !asleep
                 }
@@ -1040,3 +1057,23 @@ internal fun syncCloseReason(reason: String): app.pictureshow.core.sync.SyncClos
 
 /** Jellyfin's Video items, whose stop the server records by its video rule (`UserDataManager.UpdatePlayState`). */
 private val REPORTED_STOP_VIDEO_TYPES = setOf("Movie", "Episode", "Video", "MusicVideo", "Trailer", "Recording")
+
+/**
+ * A playing item whose clock sits within [END_STALL_MARGIN_MS] of its duration without moving for [END_STALL_MS] has
+ * ended, whether or not the engine said so. [next] takes one sample every tick; a null position (ended, live, seeking,
+ * nothing open) or a pause starts the count again.
+ */
+internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0) {
+    val due get() = stillMs >= END_STALL_MS
+
+    fun next(positionMs: Long?, durationMs: Long, playing: Boolean, tickMs: Long = 500): EndStall = when {
+        positionMs == null || !playing || durationMs <= 0 || positionMs < durationMs - END_STALL_MARGIN_MS -> EndStall()
+        positionMs == this.positionMs -> copy(stillMs = stillMs + tickMs)
+        else -> EndStall(positionMs, 0)
+    }
+
+    companion object {
+        const val END_STALL_MS = 3_000L
+        const val END_STALL_MARGIN_MS = 500L
+    }
+}

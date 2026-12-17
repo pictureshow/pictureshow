@@ -713,14 +713,18 @@ internal class PlaybackSession(
     fun close(afterFinished: () -> Unit = {}) {
         // Back/Stop also cancels a played request that is still waiting on the network.
         nextCompletion?.cancel()
-        closeForNext({ false }, afterFinished)
+        closeForNext({ false }, afterFinished = afterFinished)
     }
 
-    /** A deliberate card advance completes only while navigation still intends to open the next item. */
-    fun closeForNext(shouldAdvance: () -> Boolean, afterFinished: () -> Unit) {
+    /**
+     * A deliberate card advance completes only while navigation still intends to open the next item. [complete] false
+     * (Next pressed before the card's window, PLAY-18) closes like Back: the real position, no Played.
+     */
+    fun closeForNext(shouldAdvance: () -> Boolean, complete: Boolean = true, afterFinished: () -> Unit) {
         if (closing) return
         val completing =
-            !ending &&
+            complete &&
+                !ending &&
                 !endReported &&
                 started &&
                 (decision?.isLive != true || allowLiveCompletion) &&

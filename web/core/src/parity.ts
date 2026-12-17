@@ -395,6 +395,19 @@ export function nextCountdown(
     const toEnd = Math.ceil(mediaLeftMs / speed / 1000);
     return creditsCountdown ? Math.min(wallSeconds, toEnd) : toEnd;
 }
+/**
+ * PLAY-18: whether moving on to the next item completes the one being left.
+ * Only from the next card's window (`triggerMs`) or after the physical end; an
+ * earlier Next is an ordinary stop at the real position, and the server's own
+ * resume rules decide whether it counts as played.
+ */
+export function nextAdvanceCompletes(
+    positionMs: number,
+    triggerMs: number | null,
+    ended: boolean,
+): boolean {
+    return ended || (triggerMs !== null && positionMs >= triggerMs);
+}
 /** The most of an item a next card without credits may sit over: a tenth. */
 export const NEXT_CARD_MAX_SHARE_PERCENT = 10;
 /**

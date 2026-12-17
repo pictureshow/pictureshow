@@ -229,7 +229,6 @@ internal fun PlayerItemScreen(
     val pauseIntent by output.pauseIntent.collectAsState()
     val setupError by host::setupError
     var controls by remember { mutableStateOf(false) }
-    var autoHiddenAtMs by remember { mutableStateOf<Long?>(null) }
     var backExitHint by remember { mutableStateOf(false) }
     var controlsFeedback by remember { mutableStateOf<String?>(null) }
     var focusSpeaksControlsHidden by remember { mutableStateOf(false) }
@@ -451,7 +450,6 @@ internal fun PlayerItemScreen(
 
     fun hideControls(fromBack: Boolean = false) {
         controls = false
-        autoHiddenAtMs = null
         lastAction.hidden(android.os.SystemClock.uptimeMillis())
         if (accessibleControls) {
             controlsFeedback = CONTROLS_HIDDEN_FEEDBACK
@@ -465,7 +463,6 @@ internal fun PlayerItemScreen(
 
     fun showRemoteControls() {
         controls = true
-        autoHiddenAtMs = null
         backExitHint = false
         if (rootFocused) {
             focusControls = true
@@ -513,12 +510,8 @@ internal fun PlayerItemScreen(
                 chooserRequest = null
             }
 
-            else -> when (tvPlayerBackAction(controls, autoHiddenAtMs, android.os.SystemClock.uptimeMillis())) {
+            else -> when (tvPlayerBackAction(controls)) {
                 TvPlayerBackAction.HideControls -> hideControls(fromBack = true)
-                TvPlayerBackAction.ShowControls -> {
-                    showRemoteControls()
-                    interaction++
-                }
                 TvPlayerBackAction.Exit -> finish(reason = "back")
             }
         }
@@ -549,7 +542,6 @@ internal fun PlayerItemScreen(
     }
     LaunchedEffect(controls) {
         if (controls) {
-            autoHiddenAtMs = null
             backExitHint = false
             controlsFeedback = null
             focusSpeaksControlsHidden = false
@@ -736,9 +728,7 @@ internal fun PlayerItemScreen(
         interaction
     ) {
         controls = false
-        val now = android.os.SystemClock.uptimeMillis()
-        autoHiddenAtMs = now
-        lastAction.hidden(now)
+        lastAction.hidden(android.os.SystemClock.uptimeMillis())
         rootFocus.requestFocus()
     }
     PlayerSeekHost((seekOpen || extraPanel != null) && error == null && !switching, player = {
