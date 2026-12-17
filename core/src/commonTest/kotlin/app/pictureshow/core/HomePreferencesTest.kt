@@ -77,6 +77,39 @@ class HomePreferencesTest {
         assertEquals(850, testScheduler.currentTime)
     }
 
+    @Test fun showDatesAreReadOncePerUnstartedNextEpisodeAndASlowShowIsLeftOut() = runTest {
+        // HOME-12: one read per unstarted next episode with a show; a started one carries its own date, a film has no
+        // show, and a show that doesn't answer in time is left out rather than holding Continue watching back.
+        fun next(id: String, series: String?, position: Long = 0) =
+            MediaItem(id, id, "Episode", seriesId = series, userData = ItemUserData(position))
+        val queries = mutableListOf<BrowseQuery>()
+        val dates = readShowsLastWatched(
+            listOf(next("a2", "a"), next("b5", "b"), next("c3", "c", position = 1_000), film("film"), next("slow2", "slow"))
+        ) { query ->
+            queries += query
+            when (query.parentId) {
+                "a" -> listOf(MediaItem("a1", userData = ItemUserData(lastPlayedDate = "2026-12-16T21:00:00Z")))
+                "b" -> listOf(MediaItem("b4"))
+                else -> {
+                    kotlinx.coroutines.delay(5_000)
+                    error("The slow show should have timed out")
+                }
+            }
+        }
+        assertEquals(mapOf("a2" to "2026-12-16T21:00:00Z"), dates)
+        assertEquals(listOf("a", "b", "slow"), queries.map { it.parentId })
+        assertTrue(
+            queries.all {
+                it.includeItemTypes == "Episode" &&
+                    it.recursive &&
+                    it.sortBy == "DatePlayed" &&
+                    it.descending &&
+                    it.limit == 1
+            }
+        )
+        assertEquals(1_200, testScheduler.currentTime)
+    }
+
     @Test fun hiddenAndOrderedRowsKeepUnknownNewRowsInOriginalOrderAndNeverInventContents() {
         val rows = listOf("a", "b", "c", "d").map { HomeRow(it, it, listOf(film(it))) } + HomeRow("empty", "Empty", emptyList())
         assertEquals(

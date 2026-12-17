@@ -85,9 +85,17 @@ fun readHomePreferences(document: JsonObject): HomePreferences? = try {
     null
 }
 
-/** Optional evidence fetched after Home is shown. An incomplete read leaves the active resume in place. */
+/**
+ * Optional evidence fetched after Home is shown. An incomplete read leaves the active resume in place.
+ * [showWatched] is read before the row is first shown instead (HOME-12): for a next episode's id, when its show was last
+ * watched, so the row can place it among what's in progress.
+ */
 @Serializable
-data class HomeWatchingEvidence(val series: List<MediaItem> = emptyList(), val history: List<MediaItem> = emptyList())
+data class HomeWatchingEvidence(
+    val series: List<MediaItem> = emptyList(),
+    val history: List<MediaItem> = emptyList(),
+    val showWatched: Map<String, String> = emptyMap()
+)
 
 private fun MediaItem.homeSeriesId(): String? = seriesId?.takeIf { (type == "Episode" || type.isBlank()) && it.isNotBlank() }
 
@@ -204,13 +212,61 @@ private fun latestBySeries(items: List<MediaItem>, preferResumable: Boolean = fa
     return items.filterIndexed { index, item -> key(item)?.let { winners[it] == index } ?: true }
 }
 
-/** A dated resume from Next Up joins the active resumes in activity order. Keep the server order when evidence is absent. */
-private fun mergeResumable(resume: List<MediaItem>, next: List<MediaItem>): List<MediaItem> = resume.toMutableList().apply {
-    next.forEach { item ->
-        val date = item.activity()
-        val older = if (date == null) -1 else indexOfFirst { current -> current.activity()?.let { it < date } == true }
-        add(if (older < 0) size else older, item)
+/**
+ * Each joining item goes in front of the first item last watched before it; an undated one goes last. What is already
+ * in the row keeps its order, so a missing date never demotes anything (the server's order stands).
+ */
+private fun mergeByActivity(
+    row: List<MediaItem>,
+    joining: List<MediaItem>,
+    date: (MediaItem) -> Instant? = MediaItem::activity
+): List<MediaItem> {
+    val dates = (row + joining).associate { it.id to date(it) }
+    return row.toMutableList().apply {
+        joining.forEach { item ->
+            val at = dates[item.id]
+            val older = if (at == null) -1 else indexOfFirst { current -> dates[current.id]?.let { it < at } == true }
+            add(if (older < 0) size else older, item)
+        }
     }
+}
+
+/**
+ * HOME-12 (operator menu 2026-12-17, "Last watched first"): an unstarted next episode is dated by when its show was
+ * last watched, since Jellyfin gives it no date of its own. Its own date counts too, if it has a later one.
+ */
+private fun MediaItem.nextActivity(evidence: HomeWatchingEvidence): Instant? = listOfNotNull(
+    activity(),
+    evidence.showWatched[id]?.let { runCatching { Instant.parse(it.trim()) }.getOrNull() }
+).maxOrNull()
+
+/**
+ * HOME-12: when the viewer last watched the show of each unstarted next episode in [next], keyed by that episode's id.
+ * One small read per show (its most recently played episode), all at once; a show that doesn't answer within
+ * [timeoutMs] is left out, and its next episode then keeps its place after the dated ones.
+ */
+suspend fun readShowsLastWatched(
+    next: List<MediaItem>,
+    timeoutMs: Long = 1_200,
+    read: suspend (BrowseQuery) -> List<MediaItem>
+): Map<String, String> = coroutineScope {
+    next.filter { !it.isResumable && it.homeSeriesId() != null }.distinctBy { it.id }.take(24).map { item ->
+        async {
+            withTimeoutOrNull(timeoutMs) {
+                read(
+                    BrowseQuery(
+                        item.homeSeriesId().orEmpty(),
+                        "Episode",
+                        recursive = true,
+                        sortBy = "DatePlayed",
+                        descending = true,
+                        limit = 1,
+                        fields = ""
+                    )
+                )
+            }?.firstOrNull()?.userData?.lastPlayedDate?.takeIf { it.isNotBlank() }?.let { item.id to it }
+        }
+    }.awaitAll().filterNotNull().toMap()
 }
 
 /** Most recent evidenced activity per series wins; hiding Next Up never removes a Resume entry or marks it played. */
@@ -234,7 +290,10 @@ fun customizedHome(
         val resumedIds = activeResume.map(MediaItem::id).toSet()
         val candidates = nextPerSeries.filterNot { seriesKey(it) in resumedSeries || it.id in resumedIds }
         val (resumable, upcoming) = candidates.partition(MediaItem::isResumable)
-        val combined = (mergeResumable(activeResume, resumable) + upcoming).distinctBy { it.id }
+        val upcomingIds = upcoming.map(MediaItem::id).toSet()
+        val combined = mergeByActivity(mergeByActivity(activeResume, resumable), upcoming) { item ->
+            if (item.id in upcomingIds) item.nextActivity(evidence) else item.activity()
+        }.distinctBy { it.id }
         val captions = upcoming.associate { it.id to nextCaption(it) }
         listOf(HomeRow("watching", "Continue watching", combined, wide = true, captions = captions)) +
             rows.filterNot { it.key in listOf("resume", "nextup") }
@@ -252,8 +311,13 @@ fun customizedHome(
  * screen is pushed down by a slower row landing above it. A hidden row never holds the rows below it back.
  * With nothing pending this is [customizedHome].
  */
-fun homeRowsSoFar(rows: List<HomeRow>, pending: Set<String>, preferences: HomePreferences): List<HomeRow> {
-    val shown = customizedHome(rows.filter { it.key !in pending }, preferences)
+fun homeRowsSoFar(
+    rows: List<HomeRow>,
+    pending: Set<String>,
+    preferences: HomePreferences,
+    evidence: HomeWatchingEvidence = HomeWatchingEvidence()
+): List<HomeRow> {
+    val shown = customizedHome(rows.filter { it.key !in pending }, preferences, evidence)
     if (pending.isEmpty()) return shown
     fun shownAs(key: String) = if (preferences.mergeWatching && key in listOf("resume", "nextup")) "watching" else key
     // customizedHome puts the combined row first and otherwise keeps source order among rows with the same slot.

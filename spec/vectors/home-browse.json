@@ -5170,6 +5170,421 @@
           }
         }
       ]
+    },
+    {
+      "id": "home-merge-next-episode-dated-by-its-show",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12 (operator 2026-12-17, last watched first): Jellyfin gives an unstarted next episode no date, so it takes the date its show was last watched. Watched last night, it goes in front of older half-watched titles.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-03T10:00:00Z"
+                }
+              },
+              {
+                "Id": "half",
+                "Type": "Episode",
+                "Name": "half",
+                "SeriesId": "other",
+                "SeriesName": "Other",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "e2",
+                "Type": "Episode",
+                "Name": "e2",
+                "SeriesId": "badjelly",
+                "SeriesName": "Badjelly",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "e2": "2026-12-16T21:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "e2",
+            "film",
+            "half"
+          ],
+          "captions": {
+            "e2": "Next \u00b7 S1 E2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-next-episode-between-by-show-date",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: a next episode sits among the half-watched titles by its show's date, not before or after all of them.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-06T10:00:00Z"
+                }
+              },
+              {
+                "Id": "half",
+                "Type": "Episode",
+                "Name": "half",
+                "SeriesId": "other",
+                "SeriesName": "Other",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 1,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-01T10:00:00Z",
+                  "PlaybackPositionTicks": 1000
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "e5",
+                "Type": "Episode",
+                "Name": "e5",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 5
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "e5": "2026-12-03T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "film",
+            "e5",
+            "half"
+          ],
+          "captions": {
+            "e5": "Next \u00b7 S2 E5"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-next-episodes-ordered-by-show-date",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: two dated next episodes are placed by date even when the server lists the older one first.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-05T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "n1",
+                "Type": "Episode",
+                "Name": "n1",
+                "SeriesId": "first-show",
+                "SeriesName": "First-Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              },
+              {
+                "Id": "n2",
+                "Type": "Episode",
+                "Name": "n2",
+                "SeriesId": "second-show",
+                "SeriesName": "Second-Show",
+                "ParentIndexNumber": 3,
+                "IndexNumber": 4
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "n1": "2026-12-02T10:00:00Z",
+            "n2": "2026-12-08T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "n2",
+            "film",
+            "n1"
+          ],
+          "captions": {
+            "n1": "Next \u00b7 S1 E2",
+            "n2": "Next \u00b7 S3 E4"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-undated-next-episode-goes-last",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: a show whose date wasn't read in time keeps its next episode after the dated titles, in server order.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-05T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "u1",
+                "Type": "Episode",
+                "Name": "u1",
+                "SeriesId": "unread",
+                "SeriesName": "Unread",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              },
+              {
+                "Id": "d2",
+                "Type": "Episode",
+                "Name": "d2",
+                "SeriesId": "dated",
+                "SeriesName": "Dated",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 3
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "d2": "2026-12-10T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "d2",
+            "film",
+            "u1"
+          ],
+          "captions": {
+            "u1": "Next \u00b7 S1 E2",
+            "d2": "Next \u00b7 S1 E3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-next-episode-own-later-date-counts",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: a next episode with its own later play date (started, then stopped at the very start) uses that date.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-05T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "own",
+                "Type": "Episode",
+                "Name": "own",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2,
+                "UserData": {
+                  "LastPlayedDate": "2026-12-09T10:00:00Z"
+                }
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "own": "2026-12-02T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "own",
+            "film"
+          ],
+          "captions": {
+            "own": "Next \u00b7 S1 E2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "home-merge-next-episode-never-demotes-undated-resume",
+      "operation": "home-rows-captioned",
+      "note": "HOME-12: a half-watched title with no date keeps its place; a dated next episode goes before the first older dated title.",
+      "input": {
+        "rows": [
+          {
+            "key": "resume",
+            "title": "Continue watching",
+            "items": [
+              {
+                "Id": "first",
+                "Type": "Episode",
+                "Name": "first",
+                "SeriesId": "undated",
+                "SeriesName": "Undated",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 1,
+                "UserData": {
+                  "PlaybackPositionTicks": 1000
+                }
+              },
+              {
+                "Id": "film",
+                "Type": "Movie",
+                "Name": "film",
+                "UserData": {
+                  "PlaybackPositionTicks": 1000,
+                  "LastPlayedDate": "2026-12-01T10:00:00Z"
+                }
+              }
+            ]
+          },
+          {
+            "key": "nextup",
+            "title": "Next up",
+            "items": [
+              {
+                "Id": "n1",
+                "Type": "Episode",
+                "Name": "n1",
+                "SeriesId": "show",
+                "SeriesName": "Show",
+                "ParentIndexNumber": 1,
+                "IndexNumber": 2
+              }
+            ]
+          }
+        ],
+        "preferences": {},
+        "watchingEvidence": {
+          "showWatched": {
+            "n1": "2026-12-05T10:00:00Z"
+          }
+        }
+      },
+      "expected": [
+        {
+          "key": "watching",
+          "title": "Continue watching",
+          "ids": [
+            "first",
+            "n1",
+            "film"
+          ],
+          "captions": {
+            "n1": "Next \u00b7 S1 E2"
+          }
+        }
+      ]
     }
   ]
 }

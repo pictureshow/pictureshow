@@ -27,7 +27,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -99,6 +101,58 @@ class CatalogModelsTest {
         advanceUntilIdle()
         assertEquals("watching", vm.state.value.rows.first().key)
         assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun continueWatchingFirstAppearsWithTheNextEpisodeDatedByItsShow() = runTest(dispatcher) {
+        // HOME-12 (operator 2026-12-17, "Last watched first"): a show watched last night is in front of an older film,
+        // from the row's very first appearance, and the date isn't read again while the next episode stays the same.
+        service.libraryViews = ok(ItemPage(listOf(movies)))
+        val film = MediaItem("film", "The Glass Comet", "Movie", userData = ItemUserData(1_000, lastPlayedDate = "2026-12-03T10:00:00Z"))
+        val next =
+            MediaItem(
+                "e2",
+                "The Dark Forest",
+                "Episode",
+                seriesId = "badjelly",
+                seriesName = "Badjelly",
+                parentIndexNumber = 1,
+                indexNumber = 2
+            )
+        service.resumeItems = ok(ItemPage(listOf(film)))
+        service.nextItems = ok(ItemPage(listOf(next)))
+        service.pageBlock = { query ->
+            if (query.parentId == "badjelly" && query.sortBy == "DatePlayed" && query.limit == 1) {
+                ok(
+                    ItemPage(
+                        listOf(
+                            MediaItem(
+                                "e1",
+                                type = "Episode",
+                                seriesId = "badjelly",
+                                userData = ItemUserData(lastPlayedDate = "2026-12-16T21:00:00Z")
+                            )
+                        )
+                    )
+                )
+            } else {
+                ok(ItemPage())
+            }
+        }
+        val shown = mutableListOf<List<String>>()
+        val vm = own(CatalogHomeViewModel(account, session))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.state.collect { state -> state.rows.firstOrNull { it.key == "watching" }?.let { row -> shown += row.items.map { it.id } } }
+        }
+        advanceUntilIdle()
+        assertEquals(listOf("e2", "film"), shown.first())
+        assertEquals(listOf("e2", "film"), vm.state.value.rows.first().items.map { it.id })
+        fun dateReads() = service.queries.count { it.sortBy == "DatePlayed" && it.limit == 1 }
+        assertEquals(1, dateReads())
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(listOf("e2", "film"), vm.state.value.rows.first().items.map { it.id })
+        assertEquals(1, dateReads())
     }
 
     @Test

@@ -423,6 +423,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
      * whose first read uses them.
      */
     private var evidence = app.pictureshow.core.HomeWatchingEvidence()
+
+    /**
+     * HOME-12: when each next episode's show was last watched, by the episode's id, read before Continue watching is
+     * first shown. A new next episode (the viewer watched on) has a new id and is read again.
+     */
+    private var showWatched = emptyMap<String, String>()
+    private fun dated(evidence: app.pictureshow.core.HomeWatchingEvidence) = evidence.copy(showWatched = showWatched)
     private var watchingShown = false
     private var visibleRows = emptySet<String>()
     private var heldWatching: Pair<HomeRow, HomeRow?>? = null
@@ -536,7 +543,20 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         .also { StartupProbe.mark("home:configuration") }
                 }
                 val resume = async { session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
-                val next = async { session.call(account) { nextUp(account) }.also { StartupProbe.mark("home:nextUp") } }
+                val next = async {
+                    session.call(account) { nextUp(account) }.also { page ->
+                        StartupProbe.mark("home:nextUp")
+                        // HOME-12: Continue watching waits for these dates, or a show watched last night would sit
+                        // behind every older half-watched title until the next reload.
+                        val undated = (page as? ClientResult.Success)?.value?.items.orEmpty().filter { it.id !in showWatched }
+                        if (undated.isNotEmpty()) {
+                            showWatched = showWatched + app.pictureshow.core.readShowsLastWatched(undated) { query ->
+                                (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
+                            }
+                            StartupProbe.mark("home:nextUp-dated")
+                        }
+                    }
+                }
                 val viewsRead = async { session.call(account) { views(account) } }
                 val libraryRead = async {
                     (viewsRead.await() as? ClientResult.Success)?.value?.items.orEmpty().also { StartupProbe.mark("home:views") }
@@ -600,7 +620,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     var out = reads.filterNot { it.isCompleted }
                     while (true) {
                         val (rows, pending) = answered()
-                        val shown = app.pictureshow.core.homeRowsSoFar(rows, pending, preferences.preferences)
+                        val shown = app.pictureshow.core.homeRowsSoFar(rows, pending, preferences.preferences, dated(evidence))
                         val current = state.value
                         val committed = current.rows
                         val completed = committed + shown.filter { row -> committed.none { it.key == row.key } }
@@ -620,7 +640,8 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                 reads.forEach { it.await() }
                 StartupProbe.mark("home:answered")
                 val rows = answered().first
-                val customized = namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences, evidence), libraries)
+                val customized =
+                    namedLibraries(app.pictureshow.core.customizedHome(rows, preferences.preferences, dated(evidence)), libraries)
                 StartupProbe.mark("home:named")
                 currentCoroutineContext().ensureActive()
                 val failures = listOf(views, resume.await(), next.await()) + latest.values.map { it.await() } +
@@ -681,7 +702,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     }
                     if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty()) {
                         evidence = fresh
-                        val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, fresh)
+                        val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, dated(fresh))
                         val watching = refined.firstOrNull { it.key == "watching" }
                         val original = customized.firstOrNull { it.key == "watching" }
                         if (watching != null &&
