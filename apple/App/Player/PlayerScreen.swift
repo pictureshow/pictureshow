@@ -946,26 +946,33 @@ struct PlayerTurnState: Equatable {
 }
 
 /// Applies `PlayerTurnState` to the window: the app delegate reports `held`, and a turn is requested when needed.
-/// Closing the player leaves no hold and requests no turn. iPad doesn't hold.
+/// Closing the player, or the video leaving this screen, leaves no hold and turns the window back to the way the phone
+/// is held (iOS would otherwise keep it until the phone moves). iPad does not hold.
 @MainActor final class PlayerTurn: ObservableObject {
     /// What the app delegate reports as supported while a phone player holds the window; nil: the app's own set.
     static var held: UIInterfaceOrientationMask?
     private var state = PlayerTurnState()
     private var observer: NSObjectProtocol?
     private var active = false
+    /// The way the window was turned when the player opened: where it goes back to when the phone can't say.
+    private var openedWay: PlayerOrientation = .portrait
 
     func follow(_ wanted: PlayerOrientation?, local: Bool) {
         guard UIDevice.current.userInterfaceIdiom == .phone, let scene = Self.scene else { return }
         if !active {
             active = true
+            openedWay = scene.interfaceOrientation.isLandscape ? .landscape : .portrait
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.deviceTurned() }
             }
         }
         let window: PlayerOrientation = scene.interfaceOrientation.isLandscape ? .landscape : .portrait
-        let turn = state.follow(wanted, window: window, device: Self.way(UIDevice.current.orientation), local: local)
+        let device = Self.way(UIDevice.current.orientation)
+        let turn = state.follow(wanted, window: window, device: device, local: local)
         apply(in: scene)
+        // Off this screen (Picture in Picture, AirPlay) the window goes back to the way the phone is held.
+        if !local { settle(scene, device: device); return }
         guard let turn else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: Self.mask(turn))) { error in
             NSLog("player turn refused: %@", error.localizedDescription)
@@ -976,11 +983,26 @@ struct PlayerTurnState: Equatable {
     func release() {
         guard active else { return }
         active = false
+        let device = Self.way(UIDevice.current.orientation)
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         state.suspend()
-        if let scene = Self.scene { apply(in: scene) }
+        guard let scene = Self.scene else { return }
+        apply(in: scene)
+        settle(scene, device: device)
+    }
+
+    /// With no hold left, iOS keeps the window as it is until the phone moves: turn it back to the way the phone is
+    /// held now (as Android's unspecified request follows the sensor), or when the phone can't say (lying flat, a
+    /// simulator), the way it was when the player opened. One request; nothing stays held.
+    private func settle(_ scene: UIWindowScene, device: PlayerOrientation?) {
+        let way = device ?? openedWay
+        guard way != (scene.interfaceOrientation.isLandscape ? .landscape : .portrait) else { return }
+        NSLog("player settle to %@ (device %@)", way.rawValue, device?.rawValue ?? "unknown")
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: Self.mask(way))) { error in
+            NSLog("player settle refused: %@", error.localizedDescription)
+        }
     }
 
     private func deviceTurned() {
