@@ -26,7 +26,9 @@ data class AccountSnapshot(
     val retiredDeviceAccounts: List<Account> = emptyList(),
     val deviceUpgradeRetryAfter: Map<String, Long> = emptyMap(),
     val homePreferences: Map<String, HomePreferences> = emptyMap(),
-    val pendingHomePreferences: Set<String> = emptySet()
+    val pendingHomePreferences: Set<String> = emptySet(),
+    /** HOME-12: per viewer, when each next episode's show was last watched, so Home opens in order without waiting. */
+    val showWatched: Map<String, Map<String, String>> = emptyMap()
 ) {
     val currentAccount: Account? get() = accounts.firstOrNull { it.key == currentKey }
 
@@ -220,6 +222,7 @@ class AccountStore(private val persistence: TextPersistence) {
             recentSearches = snapshot.recentSearches - key,
             homePreferences = snapshot.homePreferences - key,
             pendingHomePreferences = snapshot.pendingHomePreferences - key,
+            showWatched = snapshot.showWatched - key,
             retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot { it.key == key },
             lastServer = snapshot.accounts.firstOrNull { it.key == key }?.server ?: snapshot.lastServer
         )
@@ -233,6 +236,7 @@ class AccountStore(private val persistence: TextPersistence) {
             recentSearches = snapshot.recentSearches - key,
             homePreferences = snapshot.homePreferences - key,
             pendingHomePreferences = snapshot.pendingHomePreferences - key,
+            showWatched = snapshot.showWatched - key,
             retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot { it.key == key },
             // Retain only the public server record, never the signed-out user's identity or token.
             lastServer = snapshot.accounts.firstOrNull { it.key == key }?.server ?: snapshot.lastServer
@@ -248,6 +252,7 @@ class AccountStore(private val persistence: TextPersistence) {
             recentSearches = snapshot.recentSearches - removed,
             homePreferences = snapshot.homePreferences - removed,
             pendingHomePreferences = snapshot.pendingHomePreferences - removed,
+            showWatched = snapshot.showWatched - removed,
             retiredDeviceAccounts = snapshot.retiredDeviceAccounts.filterNot { it.server.id == server.id && it.server.url == server.url },
             deviceUpgradeRetryAfter = snapshot.deviceUpgradeRetryAfter - server.id,
             lastServer = snapshot.lastServer?.takeUnless { it.id == server.id && it.url == server.url }
@@ -270,6 +275,14 @@ class AccountStore(private val persistence: TextPersistence) {
             homePreferences = snapshot.homePreferences + (key to preferences),
             pendingHomePreferences = if (pending) snapshot.pendingHomePreferences + key else snapshot.pendingHomePreferences - key
         )
+    }
+
+    suspend fun saveShowWatched(key: String, dates: Map<String, String>) = update { snapshot ->
+        if (snapshot.accounts.none { it.key == key }) {
+            snapshot
+        } else {
+            snapshot.copy(showWatched = snapshot.showWatched + (key to dates))
+        }
     }
 
     suspend fun clearSearches(key: String) = update { it.copy(recentSearches = it.recentSearches - key) }

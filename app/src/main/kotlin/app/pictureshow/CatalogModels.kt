@@ -15,6 +15,7 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.isEmptyContainer
 import app.pictureshow.core.isMissing
 import app.pictureshow.core.readHomeWatchingEvidence
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -34,6 +35,25 @@ import kotlinx.coroutines.selects.select
 /** Shared across an account's back stack so detail changes immediately reach existing screens. */
 class CatalogSession(val service: CatalogService, private val accounts: AccountStore, private val onRefresh: () -> Unit = {}) {
     val homePreferences = app.pictureshow.core.HomePreferencesStore(service, accounts)
+
+    /** HOME-12: the show dates kept from the last launch. They only speed Home up, so a failed read or write is nothing. */
+    internal suspend fun showWatched(account: Account): Map<String, String> = try {
+        accounts.load().showWatched[account.key].orEmpty()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyMap()
+    }
+
+    internal suspend fun keepShowWatched(account: Account, dates: Map<String, String>) {
+        try {
+            if (accounts.load().showWatched[account.key].orEmpty() != dates) accounts.saveShowWatched(account.key, dates)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Read again on the next launch.
+        }
+    }
 
     data class Changes(
         val revision: Long = 0,
@@ -430,6 +450,23 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
      * all again; coming back to Home with nothing changed doesn't.
      */
     private var showWatched = emptyMap<String, String>()
+
+    /**
+     * A launch opens on the dates the last one kept, so Home waits only for a next episode it hasn't seen (on the
+     * projector the reads held the first card back 0.2 to 0.35 s). They are read again once Home is up.
+     */
+    private var showDates = ShowDates.UNREAD
+
+    private enum class ShowDates { UNREAD, KEPT, READ }
+
+    private fun forgetShowDates() {
+        showWatched = emptyMap()
+        showDates = ShowDates.READ
+    }
+
+    private suspend fun readShowDates(next: List<MediaItem>) = app.pictureshow.core.readShowsLastWatched(next) { query ->
+        (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
+    }
     private fun dated(evidence: app.pictureshow.core.HomeWatchingEvidence) = evidence.copy(showWatched = showWatched)
     private var watchingShown = false
     private var visibleRows = emptySet<String>()
@@ -440,7 +477,8 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
             var revision: Long? = null
             session.changes.collect { changes ->
                 if (app.pictureshow.core.catalogRevisionNeedsRefresh(revision, changes.revision)) {
-                    showWatched = emptyMap()
+                    // The first pass is the launch itself, which opens on the kept dates.
+                    if (revision != null) forgetShowDates()
                     reload()
                 }
                 revision = changes.revision
@@ -521,7 +559,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
 
     /** Pull-to-refresh: the same read, with the page's refresh indicator held until it settles. */
     fun refresh() {
-        showWatched = emptyMap()
+        forgetShowDates()
         reload(pulled = true)
     }
 
@@ -555,11 +593,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         StartupProbe.mark("home:nextUp")
                         // HOME-12: Continue watching waits for these dates, or a show watched last night would sit
                         // behind every older half-watched title until the next reload.
+                        if (showDates == ShowDates.UNREAD) {
+                            showWatched = session.showWatched(account)
+                            showDates = if (showWatched.isEmpty()) ShowDates.READ else ShowDates.KEPT
+                        }
                         val undated = (page as? ClientResult.Success)?.value?.items.orEmpty().filter { it.id !in showWatched }
                         if (undated.isNotEmpty()) {
-                            showWatched = showWatched + app.pictureshow.core.readShowsLastWatched(undated) { query ->
-                                (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
-                            }
+                            showWatched = showWatched + readShowDates(undated)
                             StartupProbe.mark("home:nextUp-dated")
                         }
                     }
@@ -704,10 +744,20 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                     )
                 }
                 if (!unreachable) {
+                    val upcoming = rows.firstOrNull { it.key == "nextup" }?.items.orEmpty()
+                    val shownDates = showWatched
+                    if (showDates == ShowDates.KEPT) {
+                        // A rewatch on another device leaves the next episode, and so the kept date, as it was.
+                        showWatched = showWatched + readShowDates(upcoming)
+                        showDates = ShowDates.READ
+                    }
+                    if (next.await() is ClientResult.Success) {
+                        session.keepShowWatched(account, showWatched.filterKeys { id -> upcoming.any { it.id == id } })
+                    }
                     val fresh = readHomeWatchingEvidence(rows, preferences.preferences) { query ->
                         (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
                     }
-                    if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty()) {
+                    if (fresh.series.isNotEmpty() || fresh.history.isNotEmpty() || showWatched != shownDates) {
                         evidence = fresh
                         val refined = app.pictureshow.core.customizedHome(rows, preferences.preferences, dated(fresh))
                         val watching = refined.firstOrNull { it.key == "watching" }

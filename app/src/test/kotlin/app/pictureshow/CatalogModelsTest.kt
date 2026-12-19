@@ -160,6 +160,45 @@ class CatalogModelsTest {
     }
 
     @Test
+    fun aNewLaunchOpensOnTheKeptShowDatesAndReadsThemAgainOnceHomeIsUp() = runTest(dispatcher) {
+        accounts.remember(account)
+        service.libraryViews = ok(ItemPage(listOf(movies)))
+        val film = MediaItem("film", "The Glass Comet", "Movie", userData = ItemUserData(1_000, lastPlayedDate = "2026-12-03T10:00:00Z"))
+        fun next(id: String, series: String) =
+            MediaItem(id, id, "Episode", seriesId = series, seriesName = series, parentIndexNumber = 1, indexNumber = 2)
+        service.resumeItems = ok(ItemPage(listOf(film)))
+        service.nextItems = ok(ItemPage(listOf(next("a2", "a"))))
+        var watched = "2026-12-16T21:00:00Z"
+        var gate: CompletableDeferred<Unit>? = null
+        service.pageBlock = { query ->
+            if (query.sortBy == "DatePlayed" && query.limit == 1) {
+                gate?.await()
+                ok(ItemPage(listOf(MediaItem("seen", type = "Episode", userData = ItemUserData(lastPlayedDate = watched)))))
+            } else {
+                ok(ItemPage())
+            }
+        }
+        fun order(vm: CatalogHomeViewModel) = vm.state.value.rows.firstOrNull { it.key == "watching" }?.items?.map { it.id }
+        val first = own(CatalogHomeViewModel(account, session))
+        advanceUntilIdle()
+        assertEquals(listOf("a2", "film"), order(first))
+
+        // The server doesn't answer the date read: the next launch shows the row in order all the same.
+        gate = CompletableDeferred()
+        watched = "2026-12-01T10:00:00Z"
+        val second = own(CatalogHomeViewModel(account, CatalogSession(service, accounts)))
+        runCurrent()
+        assertEquals(listOf("a2", "film"), order(second))
+        // Then the dates are read again, and what changed elsewhere moves the row.
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("film", "a2"), order(second))
+        assertEquals(mapOf("a2" to "2026-12-01T10:00:00Z"), accounts.load().showWatched[account.key])
+        accounts.removeAccount(account.key)
+        assertTrue(accounts.load().showWatched.isEmpty())
+    }
+
+    @Test
     fun latestOnlyFetchesMovieAndTvLibraries() = runTest(dispatcher) {
         service.libraryViews =
             ok(ItemPage(listOf(movies, MediaItem("music", collectionType = "music"), shows, MediaItem("sets", collectionType = "boxsets"))))
