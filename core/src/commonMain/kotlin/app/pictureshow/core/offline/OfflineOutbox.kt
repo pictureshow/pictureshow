@@ -110,7 +110,14 @@ private fun localChange(
     val restarted = when (record.phase) {
         CONFLICT -> {
             if (event.op != "viewing" || sequence == record.sequence) return record.ignore(CONFLICT)
-            record.copy(base = event.base ?: record.base, phase = DIRTY, conflict = null, positionTicks = null, played = null, watchedAt = null)
+            record.copy(
+                base = event.base ?: record.base,
+                phase = DIRTY,
+                conflict = null,
+                positionTicks = null,
+                played = null,
+                watchedAt = null
+            )
         }
         SYNCED -> record.copy(base = event.base ?: record.base, phase = DIRTY, positionTicks = null, played = null, watchedAt = null)
         else -> record
