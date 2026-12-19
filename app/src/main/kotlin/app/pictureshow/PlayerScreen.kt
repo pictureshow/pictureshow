@@ -853,6 +853,21 @@ internal fun PlayerItemScreen(
                         // on the focused node; a sibling live region can be occluded by the video.
                         // Once controls are visible, their surface is not another screen-reader target.
                         // A delayed Done click can trigger TalkBack's focus recovery after the
+            // Behind the subtitles, which sit right above the title line, over the fade.
+            if (controlsVisible) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight).background(
+                        // Dark well before the title line, which sits 44 dp down: on a white picture the old
+                        // straight fade left the title and "Ends at" grey on light grey.
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            .12f to Color(0xB80A0D14),
+                            .3f to Color(0xE00A0D14),
+                            1f to Color(0xF20A0D14)
+                        )
+                    )
+                )
+            }
                         // timeline was restored. Keep the root hidden without hiding its children.
                         if (!restoringSeekFocus && !controls) contentDescription = controlsFeedback ?: "Video player"
                         if (!restoringSeekFocus && !controls) {
@@ -1076,21 +1091,12 @@ internal fun PlayerItemScreen(
                         Modifier.fillMaxWidth()
                             .onSizeChanged {
                                 controlsHeight = with(density) { it.height.toDp() }
-                            }.onGloballyPositioned {
-                                controlsTop = it.positionInRoot().y.toInt()
                             }.semantics {
                                 isTraversalGroup = true
                                 testTagsAsResourceId = true
-                            }.background(
-                                // Dark well before the title line, which sits 44 dp down: on a white picture the old
-                                // straight fade left the title and "Ends at" grey on light grey.
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    .12f to Color(0xB80A0D14),
-                                    .3f to Color(0xE00A0D14),
-                                    1f to Color(0xF20A0D14)
-                                )
-                            ).padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = 44.dp, bottom = 32.dp),
+                            }.padding(start = TV_PLAYER_SIDE_INSET, end = TV_PLAYER_SIDE_INSET, top = 44.dp, bottom = 32.dp)
+                            // The title line, the first thing in the chrome a subtitle must not touch.
+                            .onGloballyPositioned { controlsTop = it.positionInRoot().y.toInt() },
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -2047,6 +2053,7 @@ internal fun PlayerSubtitles(
             }
             override fun onCues(cueGroup: CueGroup) {
                 cues = cueGroup
+                it.setBottomPaddingFraction(subtitleBottomPadding(bounds, safe))
             }
         }
         player?.addListener(listener)
