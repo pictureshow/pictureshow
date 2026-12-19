@@ -56,7 +56,7 @@ import {
     searchLibraryName,
 } from "../core/src/catalog-search";
 import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
-import { PlaylistArt } from "./playlist-art";
+import { LibraryArt, PlaylistArt } from "./playlist-art";
 import { presentReturn, ReturnHint, type ReturnStop } from "./return-stop";
 import { Chapters, DiscoveryRows, PhotoViewer } from "./catalog-discovery";
 import {
@@ -628,31 +628,35 @@ export function Cards({
                                             lazy
                                         />
                                     ) : (
-                                        <span aria-hidden="true">
-                                            {/* A neutral glyph: ▶ on a card reads as a Play button. */}
-                                            {item.Type === "Person"
-                                                ? "♙"
-                                                : item.Type === "BoxSet" ||
-                                                    item.CollectionType ===
-                                                        "boxsets"
-                                                  ? "▦"
-                                                  : item.CollectionType ===
-                                                      "livetv"
-                                                    ? "▣"
-                                                    : item.CollectionType ===
-                                                        "tvshows"
-                                                      ? "▰"
+                                        <LibraryArt
+                                            client={client}
+                                            library={item}
+                                            // A neutral glyph: ▶ on a card reads as a Play button.
+                                            empty={
+                                                item.Type === "Person"
+                                                    ? "♙"
+                                                    : item.Type === "BoxSet" ||
+                                                        item.CollectionType ===
+                                                            "boxsets"
+                                                      ? "▦"
                                                       : item.CollectionType ===
-                                                          "movies"
-                                                        ? "▥"
+                                                          "livetv"
+                                                        ? "▣"
                                                         : item.CollectionType ===
-                                                            "playlists"
-                                                          ? "☷"
+                                                            "tvshows"
+                                                          ? "▰"
                                                           : item.CollectionType ===
-                                                              "music"
-                                                            ? "♫"
-                                                            : "◇"}
-                                        </span>
+                                                              "movies"
+                                                            ? "▥"
+                                                            : item.CollectionType ===
+                                                                "playlists"
+                                                              ? "☷"
+                                                              : item.CollectionType ===
+                                                                  "music"
+                                                                ? "♫"
+                                                                : "◇"
+                                            }
+                                        />
                                     )}
                                     {(row.key === "watching" ||
                                         row.key === "resume" ||
@@ -851,7 +855,7 @@ async function detailData(client: Jellyfin, id: string): Promise<DetailData> {
             ),
             catalog<ItemPage>(
                 client,
-                `Shows/${encode(id)}/Episodes?fields=${encode(CARD_FIELDS+",Trickplay")}`,
+                `Shows/${encode(id)}/Episodes?fields=${encode(CARD_FIELDS + ",Trickplay")}`,
             ),
             catalog<ItemPage>(
                 client,
@@ -865,7 +869,7 @@ async function detailData(client: Jellyfin, id: string): Promise<DetailData> {
         episodes = (
             await catalog<ItemPage>(
                 client,
-                `Shows/${encode(item.SeriesId!)}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS+",Trickplay")}`,
+                `Shows/${encode(item.SeriesId!)}/Episodes?seasonId=${encode(id)}&fields=${encode(CARD_FIELDS + ",Trickplay")}`,
             )
         ).Items;
         try {
@@ -1598,7 +1602,10 @@ export function Detail({
         if (!queuedActionName(kind)) return normal;
         return (
             <span className="catalog-requested-label">
-                <span className="catalog-requested-spinner" aria-hidden="true" />
+                <span
+                    className="catalog-requested-spinner"
+                    aria-hidden="true"
+                />
                 {normal}
             </span>
         );
@@ -2145,7 +2152,12 @@ export function Detail({
                                               : "Add favorite"
                                           : actionLabel("favorite", "Favorite")}
                                 </button>
-                                {playable(shown) && <FindSubtitles client={client} item={shown} />}
+                                {playable(shown) && (
+                                    <FindSubtitles
+                                        client={client}
+                                        item={shown}
+                                    />
+                                )}
                                 {slots.some((s) => s.target === "trailer") && (
                                     <button
                                         data-focus="trailer"

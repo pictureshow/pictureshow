@@ -25,8 +25,8 @@ android {
         applicationId = "app.pictureshow"
         minSdk = 23
         targetSdk = 36
-        versionCode = 64
-        versionName = "0.3.0-rc62"
+        versionCode = 65
+        versionName = "0.3.0-rc63"
         buildConfigField("boolean", "FIRE_TV", fireTv.toString())
         manifestPlaceholders["assistantSearchAction"] =
             if (fireTv) "android.intent.action.SEARCH" else "com.google.android.gms.actions.SEARCH_ACTION"

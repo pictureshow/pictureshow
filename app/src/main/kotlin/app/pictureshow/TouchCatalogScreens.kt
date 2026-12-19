@@ -261,7 +261,7 @@ private fun TouchLibrariesGrid(
         }
         item(key = "destination:live-tv") {
             TouchCatalogCard(
-                MediaItem("destination:live-tv", "Live TV", type = "CollectionFolder"),
+                MediaItem("destination:live-tv", "Live TV", type = "CollectionFolder", collectionType = "livetv"),
                 account,
                 true,
                 onLiveTv,
@@ -1435,7 +1435,12 @@ internal fun TouchCatalogCard(
     artworkProgress = artworkProgress,
     showProgress = showProgress,
     subtitle = subtitle ?: missingItemLabel(item, localToday()),
-    artworkUrl = artworkUrl
+    artworkUrl = artworkUrl,
+    artwork = if (artworkUrl == null && hasCollage(item)) {
+        { art -> TouchCatalogArtwork(item, account, wide, art) }
+    } else {
+        null
+    }
 )
 
 @Composable
@@ -1446,14 +1451,14 @@ internal fun TouchCatalogArtwork(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop
 ) {
-    if (!app.pictureshow.core.playlistNeedsCollage(item)) {
+    if (!hasCollage(item)) {
         app.pictureshow.ui.CatalogArtwork(item, account, wide, modifier, contentScale)
         return
     }
-    // BROWSE-09 on the phone too (review-f1 #7): a playlist's card is drawn from its first entries, over the neutral surface.
+    // BROWSE-09 and CAT-20 on the phone too: the card is drawn from what it holds, over the neutral surface.
     BoxWithConstraints(modifier) {
         app.pictureshow.ui.CatalogArtwork(item, account, wide, Modifier.matchParentSize(), contentScale)
-        val collage = rememberPlaylistCollage(item, account)
+        val collage = rememberCollage(item, account)
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
         if (collage.isNotEmpty()) PlaylistCollage(collage, account, pixels, Modifier.matchParentSize())
     }

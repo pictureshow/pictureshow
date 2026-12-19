@@ -4974,11 +4974,19 @@ internal fun CatalogCard(
                     )
                     if (showResumeFrame) ResumeFrameOverlay(item)
                     if (nameInArtwork) {
+                        // A cover can be bright and lettered right where the name sits: shade the art, most at the top.
+                        Box(Modifier.matchParentSize().background(Color(0x33101420)))
                         Text(
                             item.name,
                             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth()
-                                .background(Brush.verticalGradient(listOf(Color(0xE6101420), Color(0x00101420))))
-                                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 18.dp),
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color(0xF2101420),
+                                        0.45f to Color(0xCC101420),
+                                        1f to Color(0x00101420)
+                                    )
+                                )
+                                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 30.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = Color.White,
@@ -5209,10 +5217,10 @@ internal fun CatalogArtwork(
             label = "artwork"
         )
         val isLabelTile = item.type in PURE_LABEL_TILE_TYPES
-        // BROWSE-09: a playlist shows its first entries' art (Plex's 2x2) from the viewer's own read, over the neutral
-        // surface while they load.
-        val collage = if (artworkUrl == null && showPlaceholder && app.pictureshow.core.playlistNeedsCollage(item)) {
-            rememberPlaylistCollage(item, account)
+        // BROWSE-09 and CAT-20: a playlist shows its first entries' art (Plex's 2x2) and a library its newest title's, from
+        // the viewer's own read, over the neutral surface while they load.
+        val collage = if (artworkUrl == null && showPlaceholder && hasCollage(item)) {
+            rememberCollage(item, account)
         } else {
             emptyList()
         }

@@ -19,20 +19,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import app.pictureshow.core.Account
+import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ImageRef
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.imageRefUrl
+import app.pictureshow.core.libraryArt
+import app.pictureshow.core.libraryArtQuery
 import app.pictureshow.core.music.MusicService
 import app.pictureshow.core.playlistCollage
 import app.pictureshow.core.playlistCollageRequest
+import app.pictureshow.core.playlistNeedsCollage
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import org.koin.compose.getKoin
 
 /**
- * Collage art per account and playlist, so a grid scrolled back into view does not ask the server again. A playlist edit
+ * Collage art per account and playlist or library, so a grid scrolled back into view does not ask the server again. A playlist edit
  * forgets that playlist and sign-out forgets the account (review-f1 #6).
  */
 internal object PlaylistCollageCache {
@@ -62,19 +65,29 @@ internal object PlaylistCollageCache {
 /** A grid of playlists asks for at most this many collages at once, so a fast scroll can't stack up reads. */
 private val collageReads = Semaphore(4)
 
+/** Whether [item]'s card is drawn from pictures of what it holds: a playlist (BROWSE-09) or a library (CAT-20). */
+internal fun hasCollage(item: MediaItem): Boolean = playlistNeedsCollage(item) || libraryArtQuery(item) != null
+
 /**
- * BROWSE-09: the pictures a playlist's card is drawn from, read once (as this viewer) from its first entries in playlist
- * order. Empty until they arrive (and for a playlist with no art among its entries), so the neutral surface shows.
+ * The pictures such a card is drawn from, read once as this viewer: a playlist's first entries in its own order, a library's
+ * newest titles. Empty until they arrive, and when nothing inside has art, so the neutral surface shows.
  */
 @Composable
-internal fun rememberPlaylistCollage(item: MediaItem, account: Account): List<ImageRef> {
-    val koin = getKoin()
-    val music = remember(koin) { koin.getOrNull<MusicService>() }
-    val refs by produceState(PlaylistCollageCache.get(account.key, item.id) ?: emptyList(), account.key, item.id, music) {
-        if (PlaylistCollageCache.get(account.key, item.id) != null || music == null) return@produceState
-        val answer = collageReads.withPermit { music.music(account, playlistCollageRequest(item.id)) }
-        val page = (answer as? ClientResult.Success)?.value ?: return@produceState
-        val art = playlistCollage(page.items)
+internal fun rememberCollage(item: MediaItem, account: Account): List<ImageRef> {
+    // A Home hosted without the app's services (a preview, a test) keeps its icons.
+    val koin = remember { org.koin.mp.KoinPlatform.getKoinOrNull() }
+    val music = remember(koin) { koin?.getOrNull<MusicService>() }
+    val catalog = remember(koin) { koin?.getOrNull<CatalogService>() }
+    val refs by produceState(PlaylistCollageCache.get(account.key, item.id) ?: emptyList(), account.key, item.id, music, catalog) {
+        if (PlaylistCollageCache.get(account.key, item.id) != null) return@produceState
+        val query = libraryArtQuery(item)
+        val art = collageReads.withPermit {
+            if (query != null) {
+                (catalog?.items(account, query) as? ClientResult.Success)?.value?.let { libraryArt(it.items) }
+            } else {
+                (music?.music(account, playlistCollageRequest(item.id)) as? ClientResult.Success)?.value?.let { playlistCollage(it.items) }
+            }
+        } ?: return@produceState
         PlaylistCollageCache.put(account.key, item.id, art)
         value = art
     }
@@ -82,7 +95,7 @@ internal fun rememberPlaylistCollage(item: MediaItem, account: Account): List<Im
 }
 
 /**
- * Draws [refs] over the playlist's neutral surface: one picture fills the tile, two split it side by side, three put
+ * Draws [refs] over the card's neutral surface: one picture fills the tile, two split it side by side, three put
  * one tall picture beside two stacked, four make a 2x2 grid. Each picture fades in as it loads.
  */
 @Composable

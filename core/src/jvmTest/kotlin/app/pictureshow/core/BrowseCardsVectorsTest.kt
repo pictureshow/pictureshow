@@ -95,6 +95,15 @@ class BrowseCardsVectorsTest {
                 val children = wire.decodeFromJsonElement<List<MediaItem>>(input.getValue("children"))
                 put("tiles", JsonArray(playlistCollage(children).map { JsonPrimitive("${it.itemId}/${it.type}/${it.tag}") }))
             }
+
+            "library-art" -> buildJsonObject {
+                val query = libraryArtQuery(item())
+                put("types", query?.includeItemTypes?.let(::JsonPrimitive) ?: JsonNull)
+                put("sortBy", query?.sortBy?.let(::JsonPrimitive) ?: JsonNull)
+                val titles = wire.decodeFromJsonElement<List<MediaItem>>(input.getValue("titles"))
+                put("tiles", JsonArray(libraryArt(titles).map { JsonPrimitive("${it.itemId}/${it.type}/${it.tag}") }))
+            }
+
             "letter-rail-shown" -> buildJsonObject {
                 put(
                     "shown",

@@ -1,4 +1,8 @@
-import { playlistArt } from "../../src/playlist-art";
+import {
+    libraryArt,
+    libraryArtQuery,
+    playlistArt,
+} from "../../src/playlist-art";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import * as search from "./catalog-search";
 import * as family from "./detail-family";
@@ -110,6 +114,13 @@ export const browseSliceVectors: Record<
         "playlist-collage": (i) => ({
             needsCollage: i.item.Type === "Playlist",
             tiles: playlistArt(i.children).map((t) =>
+                [t.itemId, t.kind, t.tag].join("/"),
+            ),
+        }),
+        "library-art": (i) => ({
+            types: libraryArtQuery(i.item)?.types ?? null,
+            sortBy: libraryArtQuery(i.item)?.sortBy ?? null,
+            tiles: libraryArt(i.titles).map((t) =>
                 [t.itemId, t.kind, t.tag].join("/"),
             ),
         }),

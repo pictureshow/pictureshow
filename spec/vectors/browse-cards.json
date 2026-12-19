@@ -61,6 +61,182 @@
       "expected": { "needsCollage": true, "tiles": [] }
     },
     {
+      "id": "library-art-newest-backdrop",
+      "operation": "library-art",
+      "input": {
+        "item": {
+          "Id": "lib",
+          "Type": "CollectionFolder",
+          "CollectionType": "movies",
+          "ImageTags": {
+            "Primary": "server-collage"
+          }
+        },
+        "titles": [
+          {
+            "Id": "m1",
+            "Type": "Movie",
+            "ImageTags": {
+              "Primary": "p1"
+            }
+          },
+          {
+            "Id": "m2",
+            "Type": "Movie",
+            "ImageTags": {
+              "Primary": "p2",
+              "Thumb": "t2"
+            },
+            "BackdropImageTags": [
+              "b2"
+            ]
+          },
+          {
+            "Id": "m3",
+            "Type": "Movie",
+            "BackdropImageTags": [
+              "b3"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "types": "Movie",
+        "sortBy": "DateCreated",
+        "tiles": [
+          "m2/Backdrop/b2"
+        ]
+      },
+      "note": "CAT-20: the newest title with a backdrop gives the tile's picture; the server's own library picture is never used (ACCESS-01)."
+    },
+    {
+      "id": "library-art-music-covers",
+      "operation": "library-art",
+      "input": {
+        "item": {
+          "Id": "lib",
+          "Type": "CollectionFolder",
+          "CollectionType": "music"
+        },
+        "titles": [
+          {
+            "Id": "a1",
+            "Type": "MusicAlbum",
+            "ImageTags": {
+              "Primary": "c1"
+            }
+          },
+          {
+            "Id": "a2",
+            "Type": "MusicAlbum"
+          },
+          {
+            "Id": "a3",
+            "Type": "MusicAlbum",
+            "ImageTags": {
+              "Primary": "c1"
+            }
+          },
+          {
+            "Id": "a4",
+            "Type": "MusicAlbum",
+            "ImageTags": {
+              "Primary": "c4"
+            }
+          },
+          {
+            "Id": "a5",
+            "Type": "MusicAlbum",
+            "ImageTags": {
+              "Primary": "c5"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "types": "MusicAlbum",
+        "sortBy": "DateCreated",
+        "tiles": [
+          "a1/Primary/c1",
+          "a4/Primary/c4"
+        ]
+      },
+      "note": "CAT-20: with no backdrop, the first two different covers."
+    },
+    {
+      "id": "library-art-shows-by-newest-episode",
+      "operation": "library-art",
+      "input": {
+        "item": {
+          "Id": "lib",
+          "Type": "CollectionFolder",
+          "CollectionType": "tvshows"
+        },
+        "titles": []
+      },
+      "expected": {
+        "types": "Series",
+        "sortBy": "DateLastContentAdded",
+        "tiles": []
+      },
+      "note": "CAT-20: no titles keeps the icon."
+    },
+    {
+      "id": "library-art-locked-collection-withheld",
+      "operation": "library-art",
+      "input": {
+        "item": {
+          "Id": "lib",
+          "Type": "CollectionFolder",
+          "CollectionType": "boxsets"
+        },
+        "titles": [
+          {
+            "Id": "c1",
+            "Type": "BoxSet",
+            "LockData": true,
+            "BackdropImageTags": [
+              "x1"
+            ]
+          },
+          {
+            "Id": "c2",
+            "Type": "BoxSet",
+            "LockData": false,
+            "BackdropImageTags": [
+              "x2"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "types": "BoxSet",
+        "sortBy": "DateCreated",
+        "tiles": [
+          "c2/Backdrop/x2"
+        ]
+      },
+      "note": "ACCESS-01: a locked collection's art can show titles this viewer may not see."
+    },
+    {
+      "id": "library-art-playlists-keep-their-icon",
+      "operation": "library-art",
+      "input": {
+        "item": {
+          "Id": "lib",
+          "Type": "CollectionFolder",
+          "CollectionType": "playlists"
+        },
+        "titles": []
+      },
+      "expected": {
+        "types": null,
+        "sortBy": null,
+        "tiles": []
+      },
+      "note": "CAT-20: nothing is read for playlists, photos or Live TV."
+    },
+    {
       "id": "card-badge.watched-movie-wears-the-check",
       "operation": "card-badge",
       "input": {

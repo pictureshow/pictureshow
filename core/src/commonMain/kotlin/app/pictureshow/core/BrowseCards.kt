@@ -183,3 +183,42 @@ fun playlistCollageRequest(playlist: String): MusicRequest = MusicRequest(
 
 /** How many entries to read for a collage: enough to find four distinct pictures in a playlist of one show's episodes. */
 const val PLAYLIST_COLLAGE_READ = 24
+
+/**
+ * CAT-20: the read a library's tile takes its picture from: the library's newest titles, as this viewer. The server's own
+ * picture of a library is withheld ([artworkWithheld], ACCESS-01: it can be built from titles this viewer may not see).
+ * Null for a library whose tile keeps its icon (playlists, photos, Live TV) and for anything that isn't a library.
+ */
+fun libraryArtQuery(library: MediaItem): BrowseQuery? {
+    if (library.type !in setOf("CollectionFolder", "UserView")) return null
+    val (types, sort) = when (library.collectionType?.takeIf(String::isNotBlank)) {
+        "movies" -> "Movie" to "DateCreated"
+        // A show counts as new when it last got an episode.
+        "tvshows" -> "Series" to "DateLastContentAdded"
+        "music" -> "MusicAlbum" to "DateCreated"
+        "boxsets" -> "BoxSet" to "DateCreated"
+        "homevideos", "musicvideos" -> "Movie,Video,MusicVideo" to "DateCreated"
+        "books" -> "Book" to "DateCreated"
+        null -> "Movie,Series" to "DateCreated"
+        else -> return null
+    }
+    // The card fields, not a short list of our own: naming fields turns images off in [CatalogService.items].
+    return BrowseQuery(library.id, types, recursive = true, sortBy = sort, descending = true, limit = LIBRARY_ART_READ)
+}
+
+/**
+ * CAT-20: what a library's tile shows, from [titles] (newest first): the first backdrop, which is wide like the tile and
+ * carries no lettering of its own; with none (music, books), the first two different covers side by side. Empty keeps the
+ * icon. Executed by `browse-cards.json` (`library-art`).
+ */
+fun libraryArt(titles: List<MediaItem>): List<ImageRef> {
+    val shown = titles.filterNot(::artworkWithheld)
+    shown.firstNotNullOfOrNull { title ->
+        title.backdropImageTags.firstOrNull()?.takeIf(String::isNotBlank)?.let { ImageRef(title.id, "Backdrop", it) }
+    }?.let { return listOf(it) }
+    return shown.mapNotNull { title -> title.imageTags["Primary"]?.takeIf(String::isNotBlank)?.let { ImageRef(title.id, "Primary", it) } }
+        .distinctBy { it.tag }.take(2)
+}
+
+/** How many of a library's newest titles to read: the newest few can lack a backdrop. */
+const val LIBRARY_ART_READ = 12
