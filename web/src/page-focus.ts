@@ -89,8 +89,9 @@ export function restorePageFocus(
             // screen: restoring the scroll after it could leave focus below the fold.
             // A successor (the loaded page's Play after the loading one) can also sit
             // lower on the page than the control it replaces.
-            if (first && entry.scroll !== undefined)
-                window.scrollTo(0, entry.scroll);
+            // A page opened for the first time starts at its top, not where the page
+            // before it was scrolled to.
+            if (first) window.scrollTo(0, entry.scroll ?? 0);
             target.scrollIntoView({ block: "nearest", inline: "nearest" });
             first = false;
             settled = target;

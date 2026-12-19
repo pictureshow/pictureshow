@@ -51,6 +51,19 @@
 .chapter-strip a {
     flex: none;
 }
+.chapter-strip a {
+    display: grid;
+    gap: 0.4rem;
+    color: inherit;
+    font-size: 0.9rem;
+    text-decoration: none;
+}
+.chapter-strip a img {
+    border-radius: 4px;
+}
+.chapter-strip a:hover {
+    text-decoration: underline;
+}
 .chapter-strip a img,
 .chapter-art {
     display: block;
