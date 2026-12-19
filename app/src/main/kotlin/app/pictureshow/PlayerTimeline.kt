@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,9 @@ internal fun PlayerTimeline(
     liveExpired: Boolean = false,
     liveEdgeAvailable: Boolean = false,
     liveWindow: ObservedLiveWindow? = null,
+    /** The remote's seek bar: its focus and keys, and whether it has focus now. Null leaves the bar a picture. */
+    bar: Modifier? = null,
+    barFocused: Boolean = false,
     onGoLive: () -> Unit = {},
     onOpenSeek: () -> Unit = {}
 ) {
@@ -117,8 +121,22 @@ internal fun PlayerTimeline(
     val fraction = if (total != null) (timelinePosition.toFloat() / total).coerceIn(0f, 1f) else 0f
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(20.dp).clearAndSetSemantics {}) {
-            val trackHeight = (if (seeking) 9.dp else 7.dp).toPx()
+        // A screen reader uses the position control below instead, so only a plain remote lands on the bar.
+        val track = if (bar != null && !accessibleControls) {
+            Modifier.semantics { contentDescription = "Seek bar" }.testTag("player:seek-bar").then(bar).focusable()
+        } else {
+            Modifier.clearAndSetSemantics {}
+        }
+        Canvas(Modifier.fillMaxWidth().height(20.dp).then(track)) {
+            val trackHeight = (
+                if (barFocused) {
+                    11.dp
+                } else if (seeking) {
+                    9.dp
+                } else {
+                    7.dp
+                }
+                ).toPx()
             val top = (size.height - trackHeight) / 2f
             val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
             drawRoundRect(
@@ -150,10 +168,25 @@ internal fun PlayerTimeline(
                         )
                     }
                 }
-                val thumbRadius = (if (seeking) 8.5.dp else 7.dp).toPx()
+                val thumbRadius = (
+                    if (barFocused) {
+                        10.dp
+                    } else if (seeking) {
+                        8.5.dp
+                    } else {
+                        7.dp
+                    }
+                    ).toPx()
                 val maxThumbX = (size.width - thumbRadius).coerceAtLeast(thumbRadius)
                 val thumbX = (if (rtl) size.width - fillWidth else fillWidth).coerceIn(thumbRadius, maxThumbX)
                 val centerY = size.height / 2f
+                if (barFocused) {
+                    drawCircle(
+                        Color.White.copy(alpha = 0.35f),
+                        radius = thumbRadius + 5.dp.toPx(),
+                        center = Offset(thumbX, centerY)
+                    )
+                }
                 drawCircle(Color(0x990A0D14), radius = thumbRadius + 1.5.dp.toPx(), center = Offset(thumbX, centerY))
                 drawCircle(Color.White, radius = thumbRadius, center = Offset(thumbX, centerY))
             }

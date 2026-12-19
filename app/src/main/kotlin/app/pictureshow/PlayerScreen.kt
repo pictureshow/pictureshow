@@ -303,6 +303,10 @@ internal fun PlayerItemScreen(
         Modifier.focusRequester(requester).onFocusChanged { if (it.isFocused) lastAction.focused(requester) }
     }
     var preferLastAction by remember { mutableStateOf(false) }
+    val barFocus = remember { FocusRequester() }
+    var barFocused by remember { mutableStateOf(false) }
+    // The control Up left for the seek bar; Down goes back to it.
+    var barFrom by remember { mutableStateOf<FocusRequester?>(null) }
 
     // VOD reaches Speed, Quality, Playback info and Watch together through the settings sheet, so they return there.
     fun extraPanelFocus(title: String?) = when {
@@ -732,6 +736,13 @@ internal fun PlayerItemScreen(
         lastAction.hidden(android.os.SystemClock.uptimeMillis())
         rootFocus.requestFocus()
     }
+    /** OK on the seek bar does what the Play/Pause button does. */
+    fun playOrPause() {
+        val pending = deferredNext
+        if (primaryEnabled) if (pending != null) finish(pending) else host.player?.performTouchPrimaryAction(host.sync)
+        interaction++
+    }
+
     PlayerSeekHost((seekOpen || extraPanel != null) && error == null && !switching, player = {
         Box(
             Modifier.fillMaxSize().background(Color.Black).testTag("player:frame")
@@ -760,6 +771,7 @@ internal fun PlayerItemScreen(
                     seek = ::keySeek,
                     showControls = { showRemoteControls() },
                     showPlayPause = { showRemoteControls(keepPlace = false) },
+                    barFocused = barFocused,
                     interact = { interaction++ },
                     back = {
                         if (backGate.admit(BackPressPath.Key, android.os.SystemClock.uptimeMillis())) handleBack()
@@ -1173,7 +1185,21 @@ internal fun PlayerItemScreen(
                             onGoLive = host::goLive,
                             onOpenSeek = {
                                 seekOpen = true
-                            }
+                            },
+                            barFocused = barFocused,
+                            bar = Modifier.focusProperties { canFocus = !restoringSeekFocus }
+                                .then(remembersAction(barFocus))
+                                .onFocusChanged {
+                                    barFocused = it.isFocused
+                                    if (!it.isFocused) heldSeek.reset()
+                                }
+                                .playerSeekBarKeys(
+                                    playPause = ::playOrPause,
+                                    down = {
+                                        (barFrom ?: playFocus).let { to -> if (!to.requestIfAttached()) playFocus.requestIfAttached() }
+                                    },
+                                    up = { if (!sheetOpen) openTracks(barFocus) }
+                                )
                         )
                         if (host.isLive) {
                             // Keep every direct opener composed; native focus scrolls and the passive cue exposes overflow.
@@ -1345,12 +1371,13 @@ internal fun PlayerItemScreen(
                                 modifier = if (restoringSeekFocus) {
                                     Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
                                 } else {
-                                    // PLAY-32: Up from the controls (nothing sits above them) opens Audio & subtitles,
-                                    // returning to the control it came from. A screen reader reaches the button instead.
+                                    // PLAY-03: Up from any control lands on the seek bar right above, and Down comes back to it.
+                                    // A screen reader reaches the position control instead.
                                     Modifier.onPreviewKeyEvent { event ->
                                         if (event.key != Key.DirectionUp || accessibleControls) return@onPreviewKeyEvent false
                                         if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 && !sheetOpen) {
-                                            openTracks(lastAction.current() ?: audioFocus)
+                                            barFrom = lastAction.current()
+                                            barFocus.requestIfAttached()
                                         }
                                         true
                                     }

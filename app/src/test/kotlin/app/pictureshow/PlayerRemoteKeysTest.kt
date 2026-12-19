@@ -315,4 +315,33 @@ class PlayerRemoteKeysTest {
             assertEquals(listOf(10_000L, 10_000L, 30_000L, 60_000L, 120_000L, -10_000L), steps)
         }
     }
+
+    /** PLAY-03: on the seek bar Left and Right seek, OK plays or pauses, Down leaves it and Up opens the track sheet. */
+    @Test
+    fun theSeekBarSeeksPlaysAndGivesUpAndDownTheirOwnPlaces() {
+        val bar = FocusRequester()
+        var focused by mutableStateOf(false)
+        val done = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                Column(
+                    Modifier.playerRemoteKeys(true, false, { done += "seek $it" }, { done += "show" }, {}, back = {}, barFocused = focused)
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.focusRequester(bar).onFocusChanged { focused = it.isFocused }
+                            .playerSeekBarKeys({ done += "play" }, { done += "down" }, { done += "up" }).focusable()
+                    ) { Text("Bar") }
+                }
+            }
+        }
+        compose.runOnIdle { bar.requestFocus() }
+        compose.onRoot().performKeyInput {
+            pressKey(Key.DirectionRight)
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.DirectionCenter)
+            pressKey(Key.DirectionDown)
+            pressKey(Key.DirectionUp)
+        }
+        compose.runOnIdle { assertEquals(listOf("seek 10000", "seek -10000", "play", "down", "up"), done) }
+    }
 }

@@ -3,7 +3,12 @@
  */
 package app.pictureshow
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -37,7 +42,8 @@ internal fun pauseFocusAllowed(rootFocused: Boolean, sheetOpen: Boolean, seeking
 /**
  * Direction keys seek only on the playback surface. OK on the surface shows the controls on Play/Pause without
  * changing playback ([showPlayPause]), so OK twice always pauses; UP/DOWN show them where the viewer last was. A visible Ask segment overrides surface OK to skip once.
- * Focused controls keep normal D-pad activation/navigation.
+ * Focused controls keep normal D-pad activation/navigation; on the seek bar ([barFocused]) Left and Right seek as they do on the
+ * surface.
  */
 internal fun Modifier.playerRemoteKeys(
     enabled: Boolean,
@@ -50,7 +56,8 @@ internal fun Modifier.playerRemoteKeys(
     menu: (() -> Unit)? = null,
     durationMs: Long = 0L,
     heldSeek: HeldSeekTracker = HeldSeekTracker(),
-    showPlayPause: () -> Unit = showControls
+    showPlayPause: () -> Unit = showControls,
+    barFocused: Boolean = false
 ): Modifier = onPreviewKeyEvent { event ->
     val key = event.key
     if (key == Key.Back) {
@@ -71,7 +78,7 @@ internal fun Modifier.playerRemoteKeys(
         return@onPreviewKeyEvent true
     }
     val center = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
-    if (rootFocused && horizontal) {
+    if ((rootFocused || barFocused) && horizontal) {
         if (event.type == KeyEventType.KeyDown) {
             val native = event.nativeKeyEvent
             val step = heldSeek.stepMs(native.repeatCount, native.downTime, native.eventTime, durationMs)
@@ -92,6 +99,40 @@ internal fun Modifier.playerRemoteKeys(
     } else {
         if (event.type == KeyEventType.KeyDown) interact()
         false
+    }
+}
+
+/**
+ * PLAY-03: the seek bar's own keys. OK plays or pauses, Down goes back to the control the viewer came from, and Up opens
+ * Audio & subtitles (PLAY-32). Left and Right are [playerRemoteKeys]'.
+ */
+internal fun Modifier.playerSeekBarKeys(playPause: () -> Unit, down: () -> Unit, up: () -> Unit): Modifier = composed {
+    var pressed by remember { mutableStateOf(false) }
+    onPreviewKeyEvent { event ->
+        val first = event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0
+        when (event.key) {
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                // Only a press that began here counts, so the release of the key that brought focus does nothing.
+                if (first) pressed = true
+                if (event.type == KeyEventType.KeyUp && pressed) {
+                    pressed = false
+                    playPause()
+                }
+                true
+            }
+
+            Key.DirectionDown -> {
+                if (first) down()
+                true
+            }
+
+            Key.DirectionUp -> {
+                if (first) up()
+                true
+            }
+
+            else -> false
+        }
     }
 }
 
