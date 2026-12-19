@@ -600,7 +600,9 @@ class MusicHostTest {
         music.request(album("a"))
         until("the track to play") { music.state.value.isPlaying }
         // The app's own player holds the audio focus; the fixture's doesn't until told to.
+        val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
         lastPlayer!!.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+        until("the player to ask for the sound") { audio.lastAudioFocusRequest != null }
         music.pause()
         until("the pause") { !music.state.value.isPlaying && music.state.value.queue!!.paused }
         var changes = 0
@@ -609,7 +611,6 @@ class MusicHostTest {
                 changes += 1
             }
         })
-        val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
         val before = music.state.value.queue!!.revision
         audio.lastAudioFocusRequest.listener.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_LOSS)
         pump(600)
