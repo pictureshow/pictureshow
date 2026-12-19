@@ -1436,7 +1436,7 @@ internal fun TouchCatalogCard(
     showProgress = showProgress,
     subtitle = subtitle ?: missingItemLabel(item, localToday()),
     artworkUrl = artworkUrl,
-    artwork = if (artworkUrl == null && hasCollage(item)) {
+    artwork = if (artworkUrl == null && app.pictureshow.ui.hasCollage(item)) {
         { art -> TouchCatalogArtwork(item, account, wide, art) }
     } else {
         null
@@ -1451,7 +1451,7 @@ internal fun TouchCatalogArtwork(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop
 ) {
-    if (!hasCollage(item)) {
+    if (!app.pictureshow.ui.hasCollage(item)) {
         app.pictureshow.ui.CatalogArtwork(item, account, wide, modifier, contentScale)
         return
     }
@@ -1460,7 +1460,7 @@ internal fun TouchCatalogArtwork(
         app.pictureshow.ui.CatalogArtwork(item, account, wide, Modifier.matchParentSize(), contentScale)
         val collage = rememberCollage(item, account)
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
-        if (collage.isNotEmpty()) PlaylistCollage(collage, account, pixels, Modifier.matchParentSize())
+        if (collage.isNotEmpty()) app.pictureshow.ui.CollageArt(collage, account, pixels, Modifier.matchParentSize())
     }
 }
 

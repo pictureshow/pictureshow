@@ -370,6 +370,8 @@ struct LibraryShelf: View {
 
 struct LibraryTile: View {
     @State private var hasArt = false
+    /// CAT-20: pictures of the library's newest titles, read as this viewer; empty keeps the icon.
+    @State private var pictures: [HeroImage] = []
     @EnvironmentObject private var app: AppModel
     let library: MediaItem
     /// Fixed width in a shelf; nil fills the grid column.
@@ -386,8 +388,14 @@ struct LibraryTile: View {
     private var tile: some View {
         tileBase
             .overlay {
-                ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: library, kind: .wide, width: Int((width ?? 400) * 2)) }, placeholderSymbol: library.symbol, loaded: $hasArt)
+                HStack(spacing: 0) {
+                    if pictures.isEmpty { ArtworkImage(url: nil, placeholderSymbol: library.symbol, loaded: $hasArt) }
+                    ForEach(pictures, id: \.tag) { picture in
+                        ArtworkImage(url: url(picture), placeholderSymbol: library.symbol, loaded: picture == pictures.first ? $hasArt : nil)
+                    }
+                }
             }
+            .task(id: (app.account?.key ?? "") + "\u{0}" + library.id) { await loadPictures() }
             // The dark scrim keeps a white name readable over a picture; on the plain placeholder it only muddied
             // the tile (grey into black under the light theme), so the name then uses the text colour instead.
             .overlay { if hasArt { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom) } }
@@ -397,6 +405,22 @@ struct LibraryTile: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(library.name)
             .accessibilityAddTraits(.isButton)
+    }
+
+    private func url(_ picture: HeroImage) -> URL? {
+        app.account.flatMap {
+            app.client?.image(account: $0, id: picture.itemId, type: picture.type == "Backdrop" ? "Backdrop/0" : picture.type,
+                              tag: picture.tag, width: Int((width ?? 400) * 2))
+        }
+    }
+
+    private func loadPictures() async {
+        guard let account = app.account, let client = app.client else { pictures = []; return }
+        if let kept = app.libraryPictures[account.key]?[library.id] { pictures = kept; return }
+        pictures = []
+        guard let read = try? await client.libraryArt(account: account, library: library), !Task.isCancelled, app.account == account else { return }
+        app.libraryPictures[account.key, default: [:]][library.id] = read
+        pictures = read
     }
 
     /// Fixed 16:9 size in a shelf; in a grid, the column width at 16:9.

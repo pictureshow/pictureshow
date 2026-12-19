@@ -126,10 +126,23 @@ private fun DesktopHomeShelf(
                                 CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
                                     .padding(8.dp).clip(androidx.compose.foundation.shape.CircleShape))
                             }
-                            else -> null
+                            else -> collageArtwork(item, account, wide, c)
                         })
                 }
             }
+        }
+    }
+}
+
+/** A playlist's or library's card art, drawn from what it holds (BROWSE-09, CAT-20); null for every other card. */
+internal fun collageArtwork(item: MediaItem, account: Account, wide: Boolean, c: DesktopController): (@Composable (Modifier) -> Unit)? {
+    if (!hasCollage(item)) return null
+    return { modifier ->
+        BoxWithConstraints(modifier) {
+            CatalogArtwork(item, account, wide, Modifier.matchParentSize())
+            val refs = rememberCollage(item, account, c.client, c.client)
+            val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
+            if (refs.isNotEmpty()) CollageArt(refs, account, pixels, Modifier.matchParentSize())
         }
     }
 }
@@ -272,7 +285,7 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
             VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
         } else {
         LazyVerticalGrid(GridCells.FixedSize(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(state.items, key = { it.id }) { item -> CatalogCard(item,account,false,{c.open(item)},Modifier.focusOutline().probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}") }
+            items(state.items, key = { it.id }) { item -> CatalogCard(item,account,false,{c.open(item)},Modifier.focusOutline().probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, false, c)) }
         }
         VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
         }

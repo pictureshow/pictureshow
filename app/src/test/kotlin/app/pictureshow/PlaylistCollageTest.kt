@@ -48,13 +48,13 @@ class PlaylistCollageTest {
     private lateinit var koin: KoinApplication
 
     @Before fun koin() {
-        PlaylistCollageCache.forgetAccount(account.key)
+        app.pictureshow.ui.CollageCache.forgetAccount(account.key)
         koin = startKoin { modules(module { single<MusicService> { music } }) }
     }
 
     @After fun stop() {
         stopKoin()
-        PlaylistCollageCache.forgetAccount(account.key)
+        app.pictureshow.ui.CollageCache.forgetAccount(account.key)
     }
 
     @Test fun thePhoneGridDrawsAPlaylistFromItsEntries() {
@@ -67,18 +67,18 @@ class PlaylistCollageTest {
         compose.waitForIdle()
         compose.onNodeWithTag("card:playlist-collage:2", useUnmergedTree = true).assertExists()
         assertEquals("Playlists/pl-touch/Items", music.requests.single().path)
-        assertEquals(PlaylistCollageCache.get(account.key, playlist.id)?.size, 2)
+        assertEquals(app.pictureshow.ui.CollageCache.get(account.key, playlist.id)?.size, 2)
     }
 
     @Test fun anEditOrSignOutForgetsTheCollage() {
-        PlaylistCollageCache.put(account.key, playlist.id, emptyList())
-        PlaylistCollageCache.forget(account.key, playlist.id)
-        assertEquals(null, PlaylistCollageCache.get(account.key, playlist.id))
-        PlaylistCollageCache.put(account.key, playlist.id, emptyList())
-        PlaylistCollageCache.put("other", playlist.id, emptyList())
-        PlaylistCollageCache.forgetAccount(account.key)
-        assertEquals(null, PlaylistCollageCache.get(account.key, playlist.id))
-        assertEquals(emptyList(), PlaylistCollageCache.get("other", playlist.id))
-        PlaylistCollageCache.forgetAccount("other")
+        app.pictureshow.ui.CollageCache.put(account.key, playlist.id, emptyList())
+        app.pictureshow.ui.CollageCache.forget(account.key, playlist.id)
+        assertEquals(null, app.pictureshow.ui.CollageCache.get(account.key, playlist.id))
+        app.pictureshow.ui.CollageCache.put(account.key, playlist.id, emptyList())
+        app.pictureshow.ui.CollageCache.put("other", playlist.id, emptyList())
+        app.pictureshow.ui.CollageCache.forgetAccount(account.key)
+        assertEquals(null, app.pictureshow.ui.CollageCache.get(account.key, playlist.id))
+        assertEquals(emptyList(), app.pictureshow.ui.CollageCache.get("other", playlist.id))
+        app.pictureshow.ui.CollageCache.forgetAccount("other")
     }
 }

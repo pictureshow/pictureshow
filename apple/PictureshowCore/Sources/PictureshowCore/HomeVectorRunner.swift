@@ -41,6 +41,11 @@ public enum HomeVectorRunner {
                 return ["sourceId": frame.source, "width": frame.tile.info.width, "sheet": frame.tile.sheet,
                         "column": frame.tile.column, "row": frame.tile.row, "positionMs": frame.position] as [String: Any]
             }
+        case "library-art":
+            let query = try decode(MediaItem.self, i["item"]!).libraryArtQuery
+            let tiles = try (i["titles"] as? [[String: Any]] ?? []).map { try decode(MediaItem.self, $0) }
+            return ["types": query?.types as Any? ?? NSNull(), "sortBy": query?.sortBy as Any? ?? NSNull(),
+                    "tiles": Catalog.libraryArt(tiles).map { "\($0.itemId)/\($0.type)/\($0.tag)" }] as [String: Any]
         case "live-tv-offered":
             let info = try (i["info"] as? [String: Any]).map { try decode(LiveInfo.self, $0) }
             return LiveInfo.offered(info, to: i["userId"] as? String)

@@ -2418,6 +2418,11 @@ enum SpecCaseManifest {
         resume-trickplay.unstarted-returns-null|browse-cards/resume-trickplay
         resume-trickplay.watched-returns-null|browse-cards/resume-trickplay
         resume-trickplay.ambiguous-multi-version-returns-null|browse-cards/resume-trickplay
+        library-art-newest-backdrop|browse-cards/library-art
+        library-art-music-covers|browse-cards/library-art
+        library-art-shows-by-newest-episode|browse-cards/library-art
+        library-art-locked-collection-withheld|browse-cards/library-art
+        library-art-playlists-keep-their-icon|browse-cards/library-art
         server-display-name.alone-with-a-real-name-is-its-name|shell/server-display-name
         server-display-name.alone-with-a-container-id-has-no-name|shell/server-display-name
         server-display-name.alone-with-a-blank-name-has-no-name|shell/server-display-name

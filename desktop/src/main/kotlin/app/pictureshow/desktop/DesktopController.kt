@@ -352,7 +352,7 @@ class DesktopController(
         val account = mutable.value.account ?: return
         page(DesktopRoute.Accounts) { g ->
             finishViewing()
-            store.signOutKeepingAccount(account.key); snapshotAccounts(); synchronized(history) { history.clear() }
+            store.signOutKeepingAccount(account.key); app.pictureshow.ui.CollageCache.forgetAccount(account.key); snapshotAccounts(); synchronized(history) { history.clear() }
             publish(g) { DesktopState(route = if (store.snapshots.value.accounts.isEmpty()) DesktopRoute.SignIn else DesktopRoute.Accounts,
                 server = account.server, accounts = store.snapshots.value.accounts, rememberedServers = store.snapshots.value.rememberedServers,
                 returnFocus = "account:${account.key}", settings = it.settings) }

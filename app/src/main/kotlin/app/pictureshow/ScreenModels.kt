@@ -634,7 +634,7 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
                     SignOutFocus.key = account.key
                     accounts.signOutKeepingAccount(account.key)
                     // What this viewer was allowed to see is not kept past sign-out.
-                    PlaylistCollageCache.forgetAccount(account.key)
+                    app.pictureshow.ui.CollageCache.forgetAccount(account.key)
                     LiveTvOfferCache.clear(account.key)
                     mutableState.update { it.copy(busy = false, finished = true) }
                     // Capture queued credentials before forgetting them, just as account removal does.

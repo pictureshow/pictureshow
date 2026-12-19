@@ -14,6 +14,8 @@ import PictureshowCore
     @Published var preferences: Preferences { didSet { preferences.save() } }
     /// Set while the viewer is adding another account, so the sign-in flow shows over the app.
     @Published var addingAccount = false
+    /// CAT-20: each viewer's library pictures, read once per launch. Not published: a tile keeps its own copy.
+    var libraryPictures: [String: [String: [HeroImage]]] = [:]
     @Published var player: PlayerRequest? {
         // Every teardown (closing, a relock, signing out, "Switch user") clears the viewing, and the window with it.
         didSet {
@@ -181,6 +183,7 @@ import PictureshowCore
         }
         // OFF-09: the viewer's downloads, their place and the download set's token go with the sign-in.
         if player?.account.key == account.key { player = nil }
+        libraryPictures[account.key] = nil
         Task { await ArtworkLoader.shared.clear(account) }
         downloads.removeViewer(account)
         // SEERR-02: the account's Seerr connection goes with its sign-in.
