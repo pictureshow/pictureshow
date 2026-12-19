@@ -134,8 +134,11 @@ internal fun TouchPictureshow(
         splashHeld = false
     }
     val signedIn = state.snapshot.currentAccount?.expired == false
-    val inPlayer = touchOwnsScreen(route)
-    val showNavigation = touchShowsNavigation(route, signedIn)
+    // Closing a player changes the route some frames before its page replaces the picture. Until the player has really left,
+    // the screen is still its own, or the app's bars flash beside the last picture.
+    val shownEntries by nav.visibleEntries.collectAsStateWithLifecycle()
+    val inPlayer = touchOwnsScreen(route) || shownEntries.any { touchOwnsScreen(it.destination.route) }
+    val showNavigation = touchShowsNavigation(route, signedIn) && !inPlayer
     val sync: SyncPlayHost = koinInject()
     SyncPlayCoordinator(state.snapshot.currentAccount, catalog, onMusicOpen = {
         nav.navigate(MUSIC_NOW_ROUTE) {
