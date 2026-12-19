@@ -71,12 +71,25 @@
 .catalog-card:hover {
     background: #242c3e;
 }
-.catalog-card:focus-visible {
-    outline: 3px solid var(--color-app-accent);
-    background: #2b344a;
+/* A pointer left lying on the page doesn't mark a second card while the keyboard moves. */
+html[data-input="keyboard"] .catalog-card:hover {
+    background: transparent;
+}
+/* A ring around the picture is a card's whole focus mark, on every page: no box behind the
+   caption. The doubled class outranks the buttons' own ring and light fill in shell.css. */
+.app-content .catalog-card.catalog-card:focus {
+    outline: none;
+    background: transparent;
     box-shadow: none;
-    outline-offset: 3px;
-    transform: scale(1.025);
+    color: inherit;
+    transform: none;
+}
+.catalog-card:is(:focus-visible, [data-ring]:focus) .catalog-art,
+html[data-input="keyboard"] .catalog-card:focus .catalog-art {
+    outline: 3px solid white;
+    outline-offset: 2px;
+    /* A dark edge on both sides keeps the ring visible over a bright picture. */
+    box-shadow: 0 0 0 7px rgba(9, 10, 14, 0.6);
 }
 .catalog-art {
     position: relative;
@@ -293,9 +306,6 @@
     .catalog-cards > li {
         flex-basis: 230px;
     }
-    .catalog-card:focus-visible {
-        transform: scale(1.05);
-    }
 }
 @media (max-width: 800px) {
     .catalog-home-heading {
@@ -442,11 +452,6 @@
         margin: 0.5rem 0;
     }
 }
-@media (prefers-reduced-motion: reduce) {
-    .catalog-card:focus-visible {
-        transform: none;
-    }
-}
 /* Libraries open on their grid; they do not advertise whole-library playback. */
 .catalog-library-page .catalog-detail-hero {
     min-height: 0;
@@ -480,21 +485,6 @@
     }
     .catalog-grid {
         grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    }
-    .catalog-card:focus {
-        outline: 4px solid var(--color-app-accent);
-        outline-offset: 3px;
-        background: #2b344a;
-    }
-}
-@media (min-width: 1500px) {
-    /* Card focus keeps a dark surface so secondary metadata stays readable.
-       White-filled focus is reserved for pills and transport buttons. */
-    .app-content .catalog-card:focus {
-        background: #2b344a;
-        color: var(--color-tv-onSurface);
-        outline: 4px solid var(--color-app-accent);
-        box-shadow: none;
     }
 }
 @media (min-width: 1500px) {

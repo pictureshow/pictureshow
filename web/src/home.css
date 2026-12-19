@@ -231,33 +231,6 @@
 .catalog-grid > li {
     min-width: 0;
 }
-html[data-input="keyboard"]
-    .app-content
-    .catalog-card:focus-visible
-    .catalog-art {
-    outline: 3px solid white;
-    outline-offset: 2px;
-}
-/* On Home that ring around the picture is the whole focus mark: no box behind the caption. */
-.app-content .home-page .catalog-card:focus {
-    outline: none;
-    background: transparent;
-    box-shadow: none;
-    color: inherit;
-    transform: none;
-}
-.app-content .home-page .catalog-card:focus-visible .catalog-art {
-    outline: 3px solid white;
-    outline-offset: 2px;
-    /* A dark edge on both sides keeps the ring visible over a bright picture. */
-    box-shadow: 0 0 0 7px rgba(9, 10, 14, 0.6);
-}
-html[data-input="keyboard"]
-    .home-page
-    .catalog-card:focus-visible
-    :is(.catalog-muted, .catalog-card-state) {
-    color: var(--color-app-muted);
-}
 .home-page .catalog-account-actions {
     margin-inline: var(--home-inset);
     padding-bottom: 1rem;
