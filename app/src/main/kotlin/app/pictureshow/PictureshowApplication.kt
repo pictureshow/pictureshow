@@ -260,8 +260,8 @@ class PictureshowApplication :
                         PhotoViewerViewModel(parameters.get(), parameters.get(), parameters[2], parameters[3], parameters.get())
                     }
                     viewModel { SessionViewModel(get(), get()) }
-                    viewModel { (account: Account, item: app.pictureshow.core.MediaItem) ->
-                        MusicLibraryViewModel(account, item, get(), get())
+                    viewModel { parameters ->
+                        MusicLibraryViewModel(parameters.get(), parameters.get(), get(), get(), parameters.getOrNull<Boolean>() ?: true)
                     }
                     viewModel { parameters ->
                         val account: Account = parameters.get()

@@ -83,7 +83,7 @@ class OfflineRouteWindowTest {
                 if (tv) {
                     offlineTvScreens(nav, { account }, { error("no player in the gap") }, { musicEnded++ })
                 } else {
-                    offlineTouchScreens(nav, { account }, { error("no player in the gap") }, { musicEnded++ })
+                    offlineTouchScreens(nav, { account }, { error("no player in the gap") }, { musicEnded++ }, {})
                 }
             }
         }

@@ -219,7 +219,10 @@ private fun MusicPhotoLayer(
     val context = LocalContext.current
     val model = remember(photo, account?.server) {
         when (photo) {
-            is MusicPhoto.Artist -> account?.let { imageRefUrl(it.server, photo.ref, pixels, quality = 85) }
+            // Decoded at the size it is served, not the size it is drawn, so the album's page and the player share one picture.
+            is MusicPhoto.Artist -> account?.let {
+                ImageRequest.Builder(context).data(imageRefUrl(it.server, photo.ref, pixels, quality = 85)).size(Size.ORIGINAL).build()
+            }
             is MusicPhoto.Cover -> photo.url?.let { softCover(context, it) }
             is MusicPhoto.Looking -> null
         }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,12 +141,14 @@ internal fun TouchPictureshow(
     val inPlayer = touchOwnsScreen(route) || shownEntries.any { touchOwnsScreen(it.destination.route) }
     val showNavigation = touchShowsNavigation(route, signedIn) && !inPlayer
     val sync: SyncPlayHost = koinInject()
-    SyncPlayCoordinator(state.snapshot.currentAccount, catalog, onMusicOpen = {
-        nav.navigate(MUSIC_NOW_ROUTE) {
-            popUpTo("home")
-            launchSingleTop = true
-        }
-    }) { navigatePlaybackEntry(nav, it) }
+    val player = rememberMusicPlayerSheet()
+    // Anything that opens a page opens it on top: a page under the player would look like a press that did nothing.
+    var playerOver by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(backStackEntry?.id) {
+        if (playerOver != null && playerOver != backStackEntry?.id) player.close()
+        playerOver = backStackEntry?.id
+    }
+    SyncPlayCoordinator(state.snapshot.currentAccount, catalog, onMusicOpen = { player.open() }) { navigatePlaybackEntry(nav, it) }
     val remoteTarget: RemoteTargetHost = koinInject()
     val remote: RemoteControllerHost = koinInject()
     val remoteState by remote.state.collectAsStateWithLifecycle()
@@ -186,7 +189,7 @@ internal fun TouchPictureshow(
     }
     val music: MusicHost = koinInject()
     LaunchedEffect(music, cast) { music.bindCast(cast) }
-    TouchMusicPrompts(music) { play ->
+    val playElsewhere: (MusicPlay) -> Unit = { play ->
         val tracks = play.tracks.drop(play.start ?: 0)
         if (remoteState.controller?.phase == "attached") {
             remote.playNow(tracks.map(MusicTrack::id))
@@ -213,6 +216,7 @@ internal fun TouchPictureshow(
             )
         }
     }
+    TouchMusicPrompts(music, playElsewhere)
     TouchCastAttention(castState, cast)
     TouchCastDroppedNotice(castState, cast)
     // Play here, or Resume here with no player left open: the receiver's position, in a new local player.
@@ -220,7 +224,7 @@ internal fun TouchPictureshow(
         val start = castState.localStart ?: return@LaunchedEffect
         if (start.music) {
             music.resumeCast(start)
-            nav.navigate(MUSIC_NOW_ROUTE) { launchSingleTop = true }
+            player.open()
             cast.localStartHandled(start.serial)
             return@LaunchedEffect
         }
@@ -232,15 +236,23 @@ internal fun TouchPictureshow(
     // The shell subcomposes its content; keep effects with the host so its graph exists first.
     val seerrTabs = rememberSeerrConnection(state.snapshot.currentKey) != null
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
+    val covered by remember { derivedStateOf { player.open >= 1f } }
     TouchShell(showNavigation, rememberTouchLitTab(backStackEntry), {
         if (it == "home") landingApplied = true
         selectTouchTab(nav, it)
     }, fullscreen = inPlayer, above = {
-        if (!inPlayer && route != MUSIC_NOW_ROUTE) TouchMusicBar(music) { nav.navigate(MUSIC_NOW_ROUTE) { launchSingleTop = true } }
+        if (!inPlayer) TouchMusicBar(music, player) { player.open() }
         if (!inPlayer && route != "remote") TouchRemoteBar(remoteState, remote.now()) { nav.navigate("remote") { launchSingleTop = true } }
         if (!inPlayer && route != "cast") TouchCastBar(castState) { nav.navigate("cast") { launchSingleTop = true } }
         if (!inPlayer) TouchSyncStayReminder(route)
-    }, tabs = if (seerrTabs) touchTabsWithRequests(requestsLabel) else touchTabs) {
+    }, tabs = if (seerrTabs) touchTabsWithRequests(requestsLabel) else touchTabs, covered = covered, over = {
+        if (!inPlayer) {
+            TouchMusicPlayer(music, player, catalog) { item, role ->
+                player.close()
+                nav.navigate(musicRoute(item, role))
+            }
+        }
+    }) {
         LaunchedEffect(state.snapshot.currentKey, state.snapshot.currentAccount?.expired, state.snapshot.currentAccount?.accessToken) {
             val key = state.snapshot.currentKey
             val expired = state.snapshot.currentAccount?.expired
@@ -306,7 +318,7 @@ internal fun TouchPictureshow(
             enterTransition = { touchEnterTransition(initialState.destination.route) },
             exitTransition = { touchExitTransition(initialState.destination.route) }
         ) {
-            offlineTouchScreens(nav, { state.snapshot.currentAccount }, { catalog }, music::beforeVideo)
+            offlineTouchScreens(nav, { state.snapshot.currentAccount }, { catalog }, music::beforeVideo, player::open)
             seerrTouchScreens(nav) { state.snapshot.currentAccount?.takeUnless { it.expired } }
             composable("waiting") { StartupMark() }
             composable("servers") { entry ->
@@ -635,18 +647,24 @@ internal fun TouchPictureshow(
                     val item = remember(entry) { Json.decodeFromString<MediaItem>(requireNotNull(entry.arguments?.getString("item"))) }
                     val library = entry.arguments?.getString("library").orEmpty()
                     if (item.collectionType == "music") {
-                        val vm: MusicLibraryViewModel = koinViewModel(parameters = { parametersOf(account, item) })
-                        TouchMusicLibrary(vm, music, { next, role -> nav.navigate(musicRoute(next, role, item.id)) }) { nav.popBackStack() }
+                        val vm: MusicLibraryViewModel = koinViewModel(parameters = { parametersOf(account, item, false) })
+                        TouchMusicLibrary(vm, music) { next, role -> nav.navigate(musicRoute(next, role, item.id)) }
                     } else {
                         val role = entry.arguments?.getString("role").orEmpty()
                         val vm: MusicDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, role, library, catalog) })
                         TouchMusicDetail(vm, music, { next, nextRole ->
                             nav.navigate(musicRoute(next, nextRole, library))
-                        }, { nav.popBackStack() }) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } }
+                        }, { nav.popBackStack() }, playElsewhere) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } }
                     }
                 }
             }
-            composable(MUSIC_NOW_ROUTE) { TouchMusicNow(music) { nav.popBackStack() } }
+            // The player isn't a page any more. A stack saved by an older version may still name it.
+            composable(MUSIC_NOW_ROUTE) {
+                LaunchedEffect(Unit) {
+                    nav.popBackStack()
+                    player.open()
+                }
+            }
             composable(
                 PHOTO_ROUTE_PATTERN,
                 arguments = listOf(

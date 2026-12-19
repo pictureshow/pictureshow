@@ -4,6 +4,9 @@
 package app.pictureshow
 
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pictureshow.core.Account
@@ -12,6 +15,7 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.ItemPage
+import app.pictureshow.core.ItemUserData
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MUSIC_QUEUE_LIMIT
@@ -77,7 +81,7 @@ internal const val MUSIC_ROUTE_PATTERN = "music?item={item}&role={role}&library=
 internal const val MUSIC_NOW_ROUTE = "music-now"
 
 /** The read every music screen makes: an expired session ends the account, the same as a catalog read does. */
-private suspend fun MusicService.read(account: Account, accounts: AccountStore, request: MusicRequest): ClientResult<ItemPage> {
+internal suspend fun MusicService.read(account: Account, accounts: AccountStore, request: MusicRequest): ClientResult<ItemPage> {
     val result = music(account, request)
     if (result is ClientResult.Failure && result.error.kind in listOf(ErrorKind.INVALID_CREDENTIALS, ErrorKind.EXPIRED)) {
         accounts.expire(account.key, account.accessToken)
@@ -133,15 +137,18 @@ internal class MusicLibraryViewModel(
     val account: Account,
     library: MediaItem,
     private val music: MusicService,
-    private val accounts: AccountStore
+    private val accounts: AccountStore,
+    /** The phone reads its lists through [browse], so it doesn't start the TV's. */
+    preload: Boolean = true
 ) : ViewModel() {
+    val browse by lazy { MusicBrowse(account, library.id, music, accounts, viewModelScope) }
     private val mutable = MutableStateFlow(MusicLibraryState(account, library))
     val state: StateFlow<MusicLibraryState> = mutable.asStateFlow()
     private val jobs = mutableMapOf<MusicSection, Job>()
     private var landingJob: Job? = null
 
     init {
-        load(MusicSection.ALBUMS)
+        if (preload) load(MusicSection.ALBUMS)
     }
 
     fun selectLanding() {
@@ -414,13 +421,39 @@ internal class MusicDetailViewModel(
 
     init {
         reload()
+        viewModelScope.launch {
+            MusicFavorites.changes.collect { (owner, id, data) -> if (owner == account.key) applyFavorite(id, data) }
+        }
     }
 
     fun dismissMessage() = mutable.update { it.copy(message = null) }
 
+    private fun applyFavorite(id: String, data: ItemUserData) = mutable.update { current ->
+        current.copy(
+            item = if (id == current.item.id) current.item.copy(userData = data) else current.item,
+            tracks = current.tracks.map { if (it.id == id) it.copy(userData = data) else it }
+        )
+    }
+
+    /**
+     * A page opened from a song knows only a name. Its year, its picture and whether it is a favorite come from the
+     * server; without an answer the page keeps what it has.
+     */
+    private fun refreshItem() {
+        val item = state.value.item
+        if (item.type !in setOf("MusicAlbum", "MusicArtist")) return
+        viewModelScope.launch {
+            val answer = music.music(account, musicItemsByIdsRequest(listOf(item.id)))
+            val read =
+                (answer as? ClientResult.Success)?.value?.items?.firstOrNull { it.id == item.id && it.type == item.type } ?: return@launch
+            mutable.update { it.copy(item = read) }
+        }
+    }
+
     fun reload() {
         job?.cancel()
         mutable.update { it.copy(loading = true, error = null) }
+        refreshItem()
         job = viewModelScope.launch {
             val before = state.value
             when {
@@ -446,7 +479,12 @@ internal class MusicDetailViewModel(
                 }
                 before.isArtist -> {
                     val albums = music.read(account, accounts, musicArtistAlbumsRequest(before.item.id, before.role, before.library))
-                    val tracks = music.read(account, accounts, musicArtistTracksRequest(before.item.id, before.role, before.library))
+                    fun songs(role: ArtistRole) = musicArtistTracksRequest(before.item.id, role, before.library)
+                    var tracks = music.read(account, accounts, songs(before.role))
+                    // An album can be credited to someone its songs aren't: the songs they appear on are then what Play means.
+                    if (before.role == ArtistRole.ALBUM_ARTIST && (tracks as? ClientResult.Success)?.value?.totalRecordCount == 0) {
+                        tracks = music.read(account, accounts, songs(ArtistRole.ARTIST))
+                    }
                     mutable.update {
                         it.copy(
                             albums = (albums as? ClientResult.Success)?.value?.items.orEmpty(),
@@ -546,11 +584,9 @@ internal class MusicDetailViewModel(
         viewModelScope.launch {
             when (val answer = session.call(account) { favorite(account, id, value) }) {
                 is ClientResult.Failure -> mutable.update { it.copy(message = answer.error.message) }
-                is ClientResult.Success -> mutable.update { current ->
-                    current.copy(
-                        item = if (id == current.item.id) current.item.copy(userData = answer.value) else current.item,
-                        tracks = current.tracks.map { if (it.id == id) it.copy(userData = answer.value) else it }
-                    )
+                is ClientResult.Success -> {
+                    applyFavorite(id, answer.value)
+                    MusicFavorites.changes.tryEmit(Triple(account.key, id, answer.value))
                 }
             }
         }
@@ -715,3 +751,34 @@ internal val musicQualityOptions = listOf(
 )
 
 internal fun musicQualityLabel(value: String): String = musicQualityOptions.firstOrNull { it.first == value }?.second ?: value
+
+/** A song's heart is on its album's page and in the player at once: a change in one shows in the other. */
+internal object MusicFavorites {
+    val changes = kotlinx.coroutines.flow.MutableSharedFlow<Triple<String, String, ItemUserData>>(extraBufferCapacity = 16)
+}
+
+internal class MusicHeart(val on: Boolean, val toggle: () -> Unit)
+
+/** The playing song's heart, read from the server; null until it is known, as with no server or a song on this device only. */
+@androidx.compose.runtime.Composable
+internal fun rememberMusicHeart(account: Account?, song: String, catalog: CatalogSession?): MusicHeart? {
+    val music = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<MusicService>() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var on by remember(account?.key, song) { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+    if (account == null || catalog == null || music == null) return null
+    androidx.compose.runtime.LaunchedEffect(account.key, song) {
+        val answer = music.music(account, musicItemsByIdsRequest(listOf(song)))
+        (answer as? ClientResult.Success)?.value?.items?.firstOrNull()?.let { on = it.userData.isFavorite }
+        MusicFavorites.changes.collect { (owner, id, data) -> if (owner == account.key && id == song) on = data.isFavorite }
+    }
+    val now = on ?: return null
+    return MusicHeart(now) {
+        on = !now
+        scope.launch {
+            when (val answer = catalog.call(account) { favorite(account, song, !now) }) {
+                is ClientResult.Failure -> on = now
+                is ClientResult.Success -> MusicFavorites.changes.tryEmit(Triple(account.key, song, answer.value))
+            }
+        }
+    }
+}

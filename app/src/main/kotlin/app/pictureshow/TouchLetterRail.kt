@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 
 internal val TOUCH_LETTER_RAIL_WIDTH = 28.dp
 private val LETTER_HEIGHT = 18.dp
+private val MARKED_LETTER_HEIGHT = 23.dp
 private val LETTER_TEXT = 11.dp
 private val LETTER_BUBBLE = 56.dp
 
@@ -71,14 +72,16 @@ internal fun TouchLetterRail(
     current: String?,
     waiting: String?,
     onLetter: (letter: String, settled: Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Puts the current letter on a disc, as the music library draws it. */
+    marked: Boolean = false
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val report by rememberUpdatedState(onLetter)
     var held by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(modifier.width(TOUCH_LETTER_RAIL_WIDTH).fillMaxHeight()) {
-        val entry = minOf(LETTER_HEIGHT, maxHeight / JUMP_LETTERS.size)
+        val entry = minOf(if (marked) MARKED_LETTER_HEIGHT else LETTER_HEIGHT, maxHeight / JUMP_LETTERS.size)
         val top = (maxHeight - entry * JUMP_LETTERS.size) / 2
         // A phone on its side has no room for every letter's text: it names every second or third, and all still answer.
         val step = ceil(LETTER_TEXT / entry).toInt().coerceAtLeast(1)
@@ -133,7 +136,15 @@ internal fun TouchLetterRail(
         ) {
             JUMP_LETTERS.forEachIndexed { index, letter ->
                 Box(Modifier.width(TOUCH_LETTER_RAIL_WIDTH).height(entry), contentAlignment = Alignment.Center) {
-                    if (index % step == 0) {
+                    val here = marked && letter == current
+                    if (here) {
+                        Box(
+                            Modifier.wrapContentSize(
+                                unbounded = true
+                            ).size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                        )
+                    }
+                    if (index % step == 0 || here) {
                         Text(
                             letter,
                             // Taller than its share of a short strip: it may stand over its neighbours' gaps, never be cut.
@@ -142,6 +153,7 @@ internal fun TouchLetterRail(
                             lineHeight = textSize,
                             fontWeight = if (letter == current) FontWeight.Bold else FontWeight.Medium,
                             color = when {
+                                here -> MaterialTheme.colorScheme.onPrimary
                                 letter == current -> MaterialTheme.colorScheme.primary
                                 letter in letters -> MaterialTheme.colorScheme.onSurfaceVariant
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavBackStackEntry
@@ -160,10 +161,15 @@ internal fun TouchShell(
     fullscreen: Boolean = false,
     above: @Composable () -> Unit = {},
     tabs: List<Pair<String, String>> = touchTabs,
+    /** [over] hides everything here: it isn't drawn, and a screen reader doesn't wander into it. */
+    covered: Boolean = false,
+    /** Drawn over the bars and behind the clock: the music player. */
+    over: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     // Playback owns its control insets; the video itself fills the window behind cutouts.
-    val viewport = if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()
+    val shown = if (covered) Modifier.drawWithContent {}.clearAndSetSemantics {} else Modifier
+    val viewport = if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().then(shown).safeDrawingPadding()
     BoxWithConstraints(viewport) {
         val rail = maxWidth >= 600.dp
         val navigationVisible = showNavigation && WindowInsets.ime.getBottom(LocalDensity.current) == 0
@@ -204,4 +210,5 @@ internal fun TouchShell(
             }
         }
     }
+    over()
 }
