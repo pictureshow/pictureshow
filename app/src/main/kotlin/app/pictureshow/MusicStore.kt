@@ -54,7 +54,9 @@ internal data class MusicSnapshot(
     val context: String? = null,
     val contextName: String? = null,
     val sequence: Long = 0,
-    val tracks: List<MusicTrack> = emptyList()
+    val tracks: List<MusicTrack> = emptyList(),
+    /** Taken off Home by the viewer (MUS-14). Playing anything brings it back. */
+    val putAway: Boolean = false
 )
 
 @Serializable

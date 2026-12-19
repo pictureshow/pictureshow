@@ -26,6 +26,7 @@ import app.pictureshow.core.music.musicDeviceProfile
 import app.pictureshow.core.music.musicEntries
 import app.pictureshow.core.music.musicGenreTracksRequest
 import app.pictureshow.core.music.musicIdBatches
+import app.pictureshow.core.music.musicLetters
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.musicOutputFacts
 import app.pictureshow.core.music.musicOutputRepeats
@@ -84,6 +85,8 @@ class MusicVectorsTest {
     @Test fun playlists() = run("music-playlists")
 
     @Test fun photo() = run("music-photo")
+
+    @Test fun letters() = run("music-letters")
 
     private fun run(suite: String) {
         val document = json.parseToJsonElement(
@@ -246,6 +249,12 @@ class MusicVectorsTest {
                 text(input, "route")!!,
                 input.getValue("ceiling").jsonPrimitive.int,
                 input["reasons"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+            )
+        )
+        "letters" -> json.encodeToJsonElement(
+            musicLetters(
+                input.getValue("total").jsonPrimitive.content.toInt(),
+                input.getValue("below").jsonArray.map { it.jsonPrimitive.content.toInt() }
             )
         )
         "photo-artists" -> json.encodeToJsonElement(

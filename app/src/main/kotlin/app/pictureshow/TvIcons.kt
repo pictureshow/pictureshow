@@ -182,6 +182,53 @@ internal fun tvIcon(kind: String): ImageVector {
                     lineTo(10f, 15f)
                     close()
                 }
+                "repeat", "repeat-one" -> {
+                    // Two arrows chasing each other round; repeating one song puts its 1 in the middle.
+                    moveTo(4f, 11.5f)
+                    lineTo(4f, 9.5f)
+                    arcTo(2.5f, 2.5f, 0f, false, true, 6.5f, 7f)
+                    lineTo(19.5f, 7f)
+                    moveTo(16.5f, 4f)
+                    lineTo(19.5f, 7f)
+                    lineTo(16.5f, 10f)
+                    moveTo(20f, 12.5f)
+                    lineTo(20f, 14.5f)
+                    arcTo(2.5f, 2.5f, 0f, false, true, 17.5f, 17f)
+                    lineTo(4.5f, 17f)
+                    moveTo(7.5f, 14f)
+                    lineTo(4.5f, 17f)
+                    lineTo(7.5f, 20f)
+                    if (kind == "repeat-one") {
+                        moveTo(11f, 10.8f)
+                        lineTo(12.5f, 10f)
+                        lineTo(12.5f, 14f)
+                    }
+                }
+                "queue" -> {
+                    // A list with a note at its end.
+                    moveTo(3.5f, 6f)
+                    lineTo(13f, 6f)
+                    moveTo(3.5f, 11f)
+                    lineTo(13f, 11f)
+                    moveTo(3.5f, 16f)
+                    lineTo(9f, 16f)
+                    moveTo(17.5f, 16.5f)
+                    lineTo(17.5f, 6f)
+                    lineTo(21f, 6f)
+                    circle(15.2f, 16.8f, 2.3f)
+                }
+                "move" -> {
+                    moveTo(8f, 19f)
+                    lineTo(8f, 5f)
+                    moveTo(4.5f, 8.5f)
+                    lineTo(8f, 5f)
+                    lineTo(11.5f, 8.5f)
+                    moveTo(16f, 5f)
+                    lineTo(16f, 19f)
+                    moveTo(12.5f, 15.5f)
+                    lineTo(16f, 19f)
+                    lineTo(19.5f, 15.5f)
+                }
                 "shuffle" -> {
                     moveTo(3f, 7f)
                     lineTo(7.5f, 7f)

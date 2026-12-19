@@ -220,9 +220,16 @@ private suspend fun offlineInteractiveApi(context: Context, account: Account, id
 internal fun isPlayerRoute(route: String?): Boolean =
     listOf("player?", "offline-player?", "online-player?").any { route?.startsWith(it) == true }
 
-/** TV's music bar sits under everything but a player and Now playing, whichever route the video plays on. */
-internal fun tvShowsMusicBar(musicVisible: Boolean, route: String?): Boolean =
-    musicVisible && !isPlayerRoute(route) && route != MUSIC_NOW_ROUTE
+/**
+ * TV's music bar sits under the other screens while music sounds, never on Home, which has the song's card, nor on a music
+ * page, a player or a photo. On Downloads it stays while paused too: with no server that page is all there is (MUS-11).
+ */
+internal fun tvShowsMusicBar(musicVisible: Boolean, sounding: Boolean, route: String?): Boolean = when {
+    !musicVisible || route == null || isPlayerRoute(route) -> false
+    route == OFFLINE_DOWNLOADS_ROUTE -> true
+    route == "home" || route == "libraries" || route == MUSIC_NOW_ROUTE || route.startsWith("music?") || route.startsWith("photo?") -> false
+    else -> sounding
+}
 
 internal fun offlineStreamRoute(entry: OfflineEntry, start: OfflineStreamStart) =
     "online-player?entry=${Uri.encode(entry.id)}&start=${start.positionMs}" +

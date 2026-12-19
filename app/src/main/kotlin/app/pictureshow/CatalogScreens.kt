@@ -233,7 +233,8 @@ private fun BoxScope.HomeHeroBackdropLayer(
     heroState: HomeHeroState,
     rows: List<app.pictureshow.core.HomeRow>,
     fallback: MediaItem?,
-    account: Account
+    account: Account,
+    music: HomeMusic?
 ) {
     val heroShown = rememberHomeHeroShown(heroState, rows, fallback)
     HeroBackdrop(
@@ -247,6 +248,14 @@ private fun BoxScope.HomeHeroBackdropLayer(
         fadeMillis = HERO_SWITCH_FADE_MILLIS,
         switch = heroState.hero
     )
+    if (music != null && heroShown?.id == HOME_MUSIC_ID) {
+        HomeMusicWash(
+            music,
+            account,
+            { heroState.hero.fade },
+            Modifier.align(Alignment.TopEnd).fillMaxWidth(HOME_BACKDROP_WIDTH_FRACTION).fillMaxHeight(HOME_BACKDROP_HEIGHT_FRACTION)
+        )
+    }
 }
 
 @Composable
@@ -255,7 +264,8 @@ private fun HomeHeroHeaderBlock(
     rows: List<app.pictureshow.core.HomeRow>,
     fallback: MediaItem?,
     account: Account,
-    handoff: Boolean
+    handoff: Boolean,
+    music: HomeMusic?
 ) {
     val heroShown = rememberHomeHeroShown(heroState, rows, fallback)
     val largeType = LocalDensity.current.fontScale > UNBOUNDED_TITLE_FONT_SCALE
@@ -267,7 +277,9 @@ private fun HomeHeroHeaderBlock(
             .catalogFocusTarget(!handoff).testTag("home:hero"),
         contentAlignment = Alignment.TopStart
     ) {
-        if (heroShown != null) {
+        if (heroShown?.id == HOME_MUSIC_ID) {
+            music?.let { HomeMusicHero(it, heroState.hero.fade, largeType, Modifier.fillMaxWidth(.5f)) }
+        } else if (heroShown != null) {
             val subtitle = heroSubtitle(heroShown).takeUnless { largeType }
             HeroTitleBlock(
                 heroShown,
@@ -296,7 +308,7 @@ internal fun heroSubtitle(item: MediaItem): String? =
 /** Each navigation entry owns its saveable focus identity and lazy-list scroll positions. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CatalogHome(
+internal fun CatalogHome(
     state: CatalogHomeState,
     account: Account,
     onOpen: (MediaItem) -> Unit,
@@ -321,7 +333,9 @@ fun CatalogHome(
     /** F1c: whether Continue watching is on screen with Home in front, so a late change to it can wait. */
     onWatchingInView: (Boolean) -> Unit = {},
     onHeaderSettings: (() -> Unit)? = null,
-    onRowsInView: (Set<String>) -> Unit = {}
+    onRowsInView: (Set<String>) -> Unit = {},
+    /** MUS-14: the playing or paused song's card in the first row; null when nothing is queued or it was put away. */
+    music: HomeMusic? = null
 ) {
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -330,7 +344,19 @@ fun CatalogHome(
         StartupProbe.first("home:resumed")
         onResume()
     }
-    val rows = state.rows.filter { it.items.isNotEmpty() }
+    var selectedRow by rememberSaveable { mutableStateOf("") }
+    var selectedItem by rememberSaveable { mutableStateOf("") }
+    var selectedRowIndex by rememberSaveable { mutableStateOf(0) }
+    var rowSelections by rememberSaveable { mutableStateOf(mapOf<String, String>()) }
+    var rowPositions by rememberSaveable { mutableStateOf(mapOf<String, Int>()) }
+    val videoRows = state.rows.filter { it.items.isNotEmpty() }
+    val musicHost = videoRows.musicRow()
+    var musicShown by rememberSaveable { mutableStateOf(false) }
+    // It never moves the card under the remote: a song that starts while the viewer is along the row waits until they leave it.
+    val inTheWay = !musicShown && musicHost != null && selectedRow == musicHost.key && (rowPositions[musicHost.key] ?: 0) > 0
+    val homeMusic = music?.takeIf { !inTheWay && (musicHost != null || (!state.loading && !state.settling)) && videoRows.isNotEmpty() }
+    SideEffect { musicShown = homeMusic != null }
+    val rows = videoRows.withMusic(homeMusic)
     if (rows.isNotEmpty()) StartupProbe.first("home:compose-rows")
     val list = rememberLazyListState()
     val currentRowsInView by rememberUpdatedState(onRowsInView)
@@ -349,11 +375,6 @@ fun CatalogHome(
             currentWatchingInView(false)
         }
     }
-    var selectedRow by rememberSaveable { mutableStateOf("") }
-    var selectedItem by rememberSaveable { mutableStateOf("") }
-    var selectedRowIndex by rememberSaveable { mutableStateOf(0) }
-    var rowSelections by rememberSaveable { mutableStateOf(mapOf<String, String>()) }
-    var rowPositions by rememberSaveable { mutableStateOf(mapOf<String, Int>()) }
     var restored by remember { mutableStateOf(false) }
     val search = remember { FocusRequester() }
     var initialNavigation by remember { mutableStateOf(false) }
@@ -451,6 +472,7 @@ fun CatalogHome(
     val retry = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var movement by remember { mutableStateOf<Job?>(null) }
+    var puttingAway by remember { mutableStateOf<String?>(null) }
     val rowStates = mutableMapOf<String, LazyListState>()
     val requesters = mutableMapOf<String, FocusRequester>()
     rows.forEach { row ->
@@ -771,12 +793,12 @@ fun CatalogHome(
         // (TV GPUs are fill-bound). It paints its own while it isn't resumed: navigation fades it over or under a page.
         val opaque = if (homeLifecycle == Lifecycle.State.RESUMED) Modifier else Modifier.background(CatalogBackground)
         Box(Modifier.fillMaxSize().then(opaque)) {
-            HomeHeroBackdropLayer(heroState, rows, heroFallback, account)
+            HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
             BrowseClockOverlay()
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth)) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
-                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff)
+                HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic)
                 LazyColumn(
                     state = list,
                     modifier = reveal.then(listEnd).fillMaxWidth().weight(1f).testTag("home").accessibilityGroup().onPreviewKeyEvent {
@@ -903,7 +925,24 @@ fun CatalogHome(
                                                                 false
                                                             }
                                                         }
-                                                    if (item.type == "Person") {
+                                                    if (item.id == HOME_MUSIC_ID) {
+                                                        homeMusic?.let { playing ->
+                                                            HomeMusicCard(
+                                                                playing.copy(
+                                                                    onOpen = {
+                                                                        select(rowIndex, itemIndex)
+                                                                        playing.onOpen()
+                                                                    },
+                                                                    onPutAway = {
+                                                                        puttingAway = row.key
+                                                                        playing.onPutAway()
+                                                                    }
+                                                                ),
+                                                                row.wide,
+                                                                cardModifier
+                                                            )
+                                                        }
+                                                    } else if (item.type == "Person") {
                                                         DetailPersonCard(
                                                             person = item,
                                                             account = account,
@@ -1058,6 +1097,14 @@ fun CatalogHome(
         if (offered && homeLifecycle == Lifecycle.State.RESUMED && selectedRow !in listOf("account", "search", "settings", "profile")) {
             focusAction("header", 0, retry)
         }
+    }
+    // Put away, the remote goes to the card that took its place, or to the first row when it had a row to itself.
+    LaunchedEffect(homeMusic == null, puttingAway) {
+        val from = puttingAway ?: return@LaunchedEffect
+        if (homeMusic != null) return@LaunchedEffect
+        puttingAway = null
+        movement?.cancel()
+        movement = scope.launch { focusRow(rows.indexOfFirst { it.key == from }.coerceAtLeast(0), emptyMap(), mapOf(from to 1)) }
     }
     // The first stable key owns the request. Slower shelves can append while its layout attaches.
     val firstRow = rows.firstOrNull()
@@ -1875,7 +1922,7 @@ private val LetterRailEntryHeight = 17.dp
  * Up and Down move between letters and hold at the ends, OK jumps, Left goes back to the card the viewer came from.
  */
 @Composable
-private fun LetterRail(
+internal fun LetterRail(
     letters: List<String>,
     current: String?,
     entry: () -> String?,
@@ -5128,7 +5175,7 @@ internal fun DetailGenresAndCredits(genres: List<String>, credits: List<String>,
 
 /** A shelf card's one-line title; while its card has focus it scrolls to show the whole title (read only here). */
 @Composable
-private fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.State<Boolean>) {
+internal fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.State<Boolean>) {
     var cut by remember(title) { mutableStateOf(false) }
     // A title that fits never scrolls, so it stays exactly above its year instead of stepping in for the fade.
     val focused = focusState.value && cut
@@ -5151,10 +5198,10 @@ private fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.S
 }
 
 /** The band at each end of a scrolling card title over which it fades out. */
-private val MarqueeFade = 6.dp
+internal val MarqueeFade = 6.dp
 
 /** Fades a marquee's text out across [fade] at each end. One small offscreen layer, for the one focused title. */
-private fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+internal fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
     val edge = fade.toPx() / size.width
     drawRect(
@@ -5172,15 +5219,15 @@ private fun Modifier.marqueeEdges(fade: Dp) = graphicsLayer { compositingStrateg
 internal const val CARD_FOCUS_SCALE = 1.06f
 internal val CardArtShape = RoundedCornerShape(8.dp)
 internal val CardRingWidth = 3.dp
-private val CardTitleGap = 10.dp
-private val CardBadgeInset = 6.dp
+internal val CardTitleGap = 10.dp
+internal val CardBadgeInset = 6.dp
 private val CardMarkSize = 22.dp
-private val CardProgressHeight = 4.dp
+internal val CardProgressHeight = 4.dp
 
 /** A resting card's title: a step under white, so the focused one (white) stands out. */
 internal val CardTitle = Color(0xFFD9DEEA)
-private val AccentMark = Color(0xFFB8C4FF)
-private val BadgeScrim = Color(0xD9101420)
+internal val AccentMark = Color(0xFFB8C4FF)
+internal val BadgeScrim = Color(0xD9101420)
 
 /** How much of [CatalogBackground] covers a Detail backdrop: none with the header in place, most once it has scrolled off. */
 internal fun detailBackdropShade(list: LazyListState, backdropHeight: Float): Float {

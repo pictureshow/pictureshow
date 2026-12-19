@@ -129,7 +129,9 @@ internal data class MusicUi(
     val output: MusicOutput? = null,
     val message: String? = null,
     val prompt: MusicPrompt? = null,
-    val canRetrySave: Boolean = false
+    val canRetrySave: Boolean = false,
+    /** The viewer took this queue off Home (MUS-14). It stays under Music, and the next play clears this. */
+    val putAway: Boolean = false
 ) {
     val current: MusicRow? get() = queue?.current?.let(::row)
     val paused: Boolean get() = !isPlaying
@@ -393,6 +395,7 @@ internal class MusicHost(
     private var reports = MusicReportState()
     private var playContext: String? = null
     private var contextName: String? = null
+    private var putAway = false
     private var sequence = 0L
     private var tracks: Map<String, MusicTrack> = emptyMap()
     private var player: ExoPlayer? = null
@@ -469,6 +472,7 @@ internal class MusicHost(
         session = MusicSessionState()
         playContext = null
         contextName = null
+        putAway = false
         sequence = 0
         tracks = emptyMap()
         queue = QueueStoreState(QueueState(next?.server?.id ?: "", next?.user?.id ?: ""))
@@ -541,6 +545,7 @@ internal class MusicHost(
         tracks = saved.tracks.associateBy(MusicTrack::id)
         playContext = saved.context
         contextName = saved.contextName
+        putAway = saved.putAway
         sequence = saved.sequence
         val removed = restored.removed.size
         commitPending(account)
@@ -1035,6 +1040,17 @@ internal class MusicHost(
         if (!groupTransport("stop")) endOutput("stop")
     }
 
+    /** Off Home: the sound ends where it is, and the queue is kept under Music until something plays again. */
+    fun putAway() = enqueue {
+        val active = account ?: return@enqueue
+        if (queue.committed.current == null) return@enqueue
+        putAway = true
+        remoteMusic()?.stop()
+        if (player != null && !groupTransport("stop")) endOutput("stop")
+        store.save(active, snapshot(queue.committed))
+        publish()
+    }
+
     /**
      * Pictureshow locked again (AUTH-18): the sound, the notification and the media session end, so nothing can resume
      * it until the viewer is unlocked. The position is saved and the queue stays. A Cast receiver is left alone: it is
@@ -1073,6 +1089,7 @@ internal class MusicHost(
 
     /** The output exists from the first Play until Stop. */
     private fun activate() {
+        putAway = false
         if (player == null) {
             createOutput()
             startService(this)
@@ -1124,7 +1141,7 @@ internal class MusicHost(
 
     private fun snapshot(q: QueueState): MusicSnapshot {
         val media = q.entries.map(QueueEntry::media).toSet()
-        return MusicSnapshot(q, playContext, contextName, sequence, media.mapNotNull(tracks::get))
+        return MusicSnapshot(q, playContext, contextName, sequence, media.mapNotNull(tracks::get), putAway)
     }
 
     /** The viewer's downloaded tracks as last read, and a count that moves each time they're read, so shown art follows. */
@@ -1210,6 +1227,7 @@ internal class MusicHost(
                 queue = q.takeIf { account != null },
                 context = playContext,
                 contextName = contextName,
+                putAway = putAway,
                 tracks = shownTracks(),
                 outputActive = running != null,
                 isPlaying = running?.isPlaying == true,

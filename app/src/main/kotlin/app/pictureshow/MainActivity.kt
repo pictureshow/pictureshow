@@ -552,10 +552,11 @@ internal fun Pictureshow(
     val remoteTarget: RemoteTargetHost = koinInject()
     RemoteTargetBinding(state.snapshot.currentAccount, catalog, nav, remoteTarget)
     val music: MusicHost = koinInject()
+    val openNow: () -> Unit = { nav.navigate(MUSIC_NOW_ROUTE) { launchSingleTop = true } }
     val accessibleNavigation = rememberAssistiveServiceInUse()
     val musicState by music.state.collectAsStateWithLifecycle()
     val tvRoute = backStackEntry?.destination?.route
-    val musicBarShown = tvShowsMusicBar(musicState.visible, tvRoute)
+    val musicBarShown = tvShowsMusicBar(musicState.visible, musicState.outputActive && musicState.queue?.paused == false, tvRoute)
     val syncStayShown = tvShowsSyncStay(tvRoute)
     var musicBarHeight by remember { mutableIntStateOf(0) }
     val cardFrameHttp = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<io.ktor.client.HttpClient>()
@@ -601,7 +602,7 @@ internal fun Pictureshow(
             } else {
                 0.dp
             }
-        ).catalogSearchKey(
+        ).musicPlayKey(music, enabled = !isPlayerRoute(tvRoute)).catalogSearchKey(
             enabled = state.snapshot.currentAccount?.expired == false && isCatalogSearchRoute(backStackEntry?.destination?.route),
             onSearch = {
                 if (backStackEntry?.destination?.route?.startsWith("search?") == true) {
@@ -1223,7 +1224,8 @@ internal fun Pictureshow(
                                 { nav.navigate(SEERR_ROUTE) }
                             } else {
                                 null
-                            }
+                            },
+                            music = rememberHomeMusic(music, openNow).takeUnless { destination == "libraries" }
                         )
                     }
                 }
@@ -1390,17 +1392,28 @@ internal fun Pictureshow(
                 val library = entry.arguments?.getString("library").orEmpty()
                 if (item.collectionType == "music") {
                     val vm: MusicLibraryViewModel = koinViewModel(parameters = { parametersOf(account, item) })
-                    TvMusicLibrary(vm, music) { next, role -> nav.navigate(musicRoute(next, role, item.id)) }
+                    TvMusicLibrary(vm, music, openNow) { next, role -> nav.navigate(musicRoute(next, role, item.id)) }
                 } else {
                     val role = entry.arguments?.getString("role").orEmpty()
                     val vm: MusicDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, role, library, catalog) })
-                    TvMusicDetail(vm, music, { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } }) { next, nextRole ->
+                    TvMusicDetail(vm, music, {
+                        nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true }
+                    }, openNow) { next, nextRole ->
                         nav.navigate(musicRoute(next, nextRole, library))
                     }
                 }
             }
         }
-        composable(MUSIC_NOW_ROUTE) { TvMusicNow(music) { nav.popBackStack() } }
+        composable(MUSIC_NOW_ROUTE) {
+            TvMusicNow(
+                music,
+                catalog,
+                onOpen = { item, role ->
+                    // The page takes the player's place, so Back goes to where the player was opened from.
+                    nav.navigate(musicRoute(item, role)) { popUpTo(MUSIC_NOW_ROUTE) { inclusive = true } }
+                }
+            ) { nav.popBackStack() }
+        }
         composable(
             PHOTO_ROUTE_PATTERN,
             arguments = listOf(
@@ -1544,7 +1557,7 @@ internal fun Pictureshow(
         barShown = musicBarShown,
         stayShown = syncStayShown,
         onHeight = { musicBarHeight = it },
-        onOpen = { nav.navigate(MUSIC_NOW_ROUTE) { launchSingleTop = true } }
+        onOpen = openNow
     ) { TvSyncStayReminder(tvRoute) }
     val tvRemote: RemoteControllerHost = koinInject()
     TvMusicPrompts(music) { play -> tvRemote.playNow(play.tracks.drop(play.start ?: 0).map(MusicTrack::id)) }

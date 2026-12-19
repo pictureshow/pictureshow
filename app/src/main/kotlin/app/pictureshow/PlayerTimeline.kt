@@ -70,6 +70,8 @@ internal fun PlayerTimeline(
     bar: Modifier? = null,
     barFocused: Boolean = false,
     onGoLive: () -> Unit = {},
+    /** The clocks under the bar; music sets them larger, for a player read from across the room. */
+    timeStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
     onOpenSeek: () -> Unit = {}
 ) {
     if (live) {
@@ -218,7 +220,7 @@ internal fun PlayerTimeline(
             ) {
                 Text(
                     playerTime(timelinePosition),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = timeStyle,
                     color = Color(0xFFD0D5E2),
                     modifier = Modifier.clearAndSetSemantics {}
                 )
@@ -228,7 +230,7 @@ internal fun PlayerTimeline(
                 val remaining = (total - timelinePosition).coerceAtLeast(0L)
                 Text(
                     "-${playerTime(remaining)}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = timeStyle,
                     color = Color(0xFFD0D5E2),
                     modifier = Modifier.clearAndSetSemantics {}
                 )

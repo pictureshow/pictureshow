@@ -77,7 +77,7 @@ internal const val MUSIC_ROUTE_PATTERN = "music?item={item}&role={role}&library=
 internal const val MUSIC_NOW_ROUTE = "music-now"
 
 /** The read every music screen makes: an expired session ends the account, the same as a catalog read does. */
-private suspend fun MusicService.read(account: Account, accounts: AccountStore, request: MusicRequest): ClientResult<ItemPage> {
+internal suspend fun MusicService.read(account: Account, accounts: AccountStore, request: MusicRequest): ClientResult<ItemPage> {
     val result = music(account, request)
     if (result is ClientResult.Failure && result.error.kind in listOf(ErrorKind.INVALID_CREDENTIALS, ErrorKind.EXPIRED)) {
         accounts.expire(account.key, account.accessToken)
@@ -139,6 +139,9 @@ internal class MusicLibraryViewModel(
     val state: StateFlow<MusicLibraryState> = mutable.asStateFlow()
     private val jobs = mutableMapOf<MusicSection, Job>()
     private var landingJob: Job? = null
+
+    /** TV's tabs, read by what's on screen rather than from the top down. */
+    val browse by lazy { TvMusicBrowse(account, library.id, music, accounts, viewModelScope) }
 
     init {
         load(MusicSection.ALBUMS)

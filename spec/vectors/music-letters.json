@@ -1,0 +1,370 @@
+{
+  "schemaVersion": 1,
+  "suite": "music-letters",
+  "cases": [
+    {
+      "id": "music-letters.every-letter",
+      "operation": "letters",
+      "input": {
+        "total": 300,
+        "below": [
+          5,
+          15,
+          25,
+          35,
+          45,
+          55,
+          65,
+          75,
+          85,
+          95,
+          105,
+          115,
+          125,
+          135,
+          145,
+          155,
+          165,
+          175,
+          185,
+          195,
+          205,
+          215,
+          225,
+          235,
+          245,
+          255,
+          265
+        ]
+      },
+      "expected": [
+        {
+          "letter": "#",
+          "index": 0
+        },
+        {
+          "letter": "A",
+          "index": 5
+        },
+        {
+          "letter": "B",
+          "index": 15
+        },
+        {
+          "letter": "C",
+          "index": 25
+        },
+        {
+          "letter": "D",
+          "index": 35
+        },
+        {
+          "letter": "E",
+          "index": 45
+        },
+        {
+          "letter": "F",
+          "index": 55
+        },
+        {
+          "letter": "G",
+          "index": 65
+        },
+        {
+          "letter": "H",
+          "index": 75
+        },
+        {
+          "letter": "I",
+          "index": 85
+        },
+        {
+          "letter": "J",
+          "index": 95
+        },
+        {
+          "letter": "K",
+          "index": 105
+        },
+        {
+          "letter": "L",
+          "index": 115
+        },
+        {
+          "letter": "M",
+          "index": 125
+        },
+        {
+          "letter": "N",
+          "index": 135
+        },
+        {
+          "letter": "O",
+          "index": 145
+        },
+        {
+          "letter": "P",
+          "index": 155
+        },
+        {
+          "letter": "Q",
+          "index": 165
+        },
+        {
+          "letter": "R",
+          "index": 175
+        },
+        {
+          "letter": "S",
+          "index": 185
+        },
+        {
+          "letter": "T",
+          "index": 195
+        },
+        {
+          "letter": "U",
+          "index": 205
+        },
+        {
+          "letter": "V",
+          "index": 215
+        },
+        {
+          "letter": "W",
+          "index": 225
+        },
+        {
+          "letter": "X",
+          "index": 235
+        },
+        {
+          "letter": "Y",
+          "index": 245
+        },
+        {
+          "letter": "Z",
+          "index": 255
+        }
+      ],
+      "exact": true
+    },
+    {
+      "id": "music-letters.a-letter-with-no-title-is-left-out",
+      "operation": "letters",
+      "input": {
+        "total": 9,
+        "below": [
+          0,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ]
+      },
+      "expected": [
+        {
+          "letter": "A",
+          "index": 0
+        },
+        {
+          "letter": "U",
+          "index": 3
+        }
+      ],
+      "exact": true
+    },
+    {
+      "id": "music-letters.titles-past-z-stay-out-of-z",
+      "operation": "letters",
+      "input": {
+        "total": 12,
+        "below": [
+          0,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "expected": [
+        {
+          "letter": "A",
+          "index": 0
+        }
+      ],
+      "exact": true
+    },
+    {
+      "id": "music-letters.a-server-that-ignores-the-question-gets-none",
+      "operation": "letters",
+      "input": {
+        "total": 39472,
+        "below": [
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472,
+          39472
+        ]
+      },
+      "expected": [],
+      "exact": true
+    },
+    {
+      "id": "music-letters.falling-counts-get-none",
+      "operation": "letters",
+      "input": {
+        "total": 9,
+        "below": [
+          4,
+          3,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5
+        ]
+      },
+      "expected": [],
+      "exact": true
+    },
+    {
+      "id": "music-letters.a-missing-count-gets-none",
+      "operation": "letters",
+      "input": {
+        "total": 9,
+        "below": [
+          0,
+          3
+        ]
+      },
+      "expected": [],
+      "exact": true
+    },
+    {
+      "id": "music-letters.empty-list",
+      "operation": "letters",
+      "input": {
+        "total": 0,
+        "below": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "expected": [],
+      "exact": true
+    }
+  ]
+}

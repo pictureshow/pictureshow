@@ -279,3 +279,32 @@ fun musicListState(loading: Boolean, items: Int, error: ClientError?): MusicList
 
 /** Nothing to play has no Play: an album whose tracks are all missing isn't a playable container (MUS-02). */
 fun playableTracks(tracks: List<MediaItem>): List<MediaItem> = tracks.filter(::trackIsAvailable)
+
+/** The tabs a TV's letters stand beside (MUS-13). Songs are left out: their sort name starts with their track number. */
+val MUSIC_LETTER_SECTIONS = setOf(MusicSection.ALBUMS, MusicSection.ALBUM_ARTISTS, MusicSection.ARTISTS)
+
+/** What each count is asked below: a to z, then the character after z, which closes Z. */
+val MUSIC_LETTER_BOUNDS: List<String> = ('a'..'z').map(Char::toString) + "{"
+
+/** How many titles sort before [bound]: the server's total, with no rows read. */
+fun musicLetterRequest(section: MusicSection, library: String, bound: String): MusicRequest {
+    val list = musicSectionRequest(section, library)
+    return list.copy(parameters = list.parameters - "fields" + mapOf("nameLessThan" to bound, "limit" to "0"))
+}
+
+@Serializable
+data class MusicLetter(val letter: String, val index: Int)
+
+/**
+ * Where each letter starts in a list sorted by name, from the counts below [MUSIC_LETTER_BOUNDS]. A letter with no title
+ * is left out, and titles that sort before A are under #. Counts that don't rise make no list, so a server that ignores
+ * the question gets no letters rather than wrong ones.
+ */
+fun musicLetters(total: Int, below: List<Int>): List<MusicLetter> {
+    if (below.size != MUSIC_LETTER_BOUNDS.size || below.zipWithNext().any { (a, b) -> a > b } || below.last() > total) return emptyList()
+    if (below.first() == below.last()) return emptyList()
+    return buildList {
+        if (below.first() > 0) add(MusicLetter("#", 0))
+        ('A'..'Z').forEachIndexed { at, letter -> if (below[at + 1] > below[at]) add(MusicLetter(letter.toString(), below[at])) }
+    }
+}
