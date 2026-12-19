@@ -213,7 +213,7 @@ internal fun PlayerItemScreen(
     val accessibleControls = rememberAssistiveServiceInUse()
     val output = host.output
     val localPreferences by host::localPreferences
-    var subtitleDelayMs by host::subtitleDelayMs
+    val subtitleDelayMs by host::subtitleDelayMs
     val controller by host::controller
     val state by host::state
     val player by host::player
@@ -1748,30 +1748,25 @@ internal fun PlayerItemScreen(
                     subtitleDelayOpen = false
                     returnFocus = subtitleFocus
                 }
-                PlayerPanel("Subtitle delay", closeDelay, scrollable = false) {
-                    val first = remember { FocusRequester() }
-                    Column(
-                        Modifier.tvSheetSurface(TV_SHEET_WIDTH)
-                            .padding(horizontal = 20.dp, vertical = 28.dp).focusGroup()
-                            .focusProperties { onEnter = { first.requestFocus() } }
-                    ) {
-                        Text(
-                            "Subtitle delay",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.padding(start = 12.dp, bottom = 24.dp).clearAndSetSemantics { hideFromAccessibility() }
-                        )
-                        Box(Modifier.focusRequester(first).focusGroup()) {
-                            SubtitleDelayControls(subtitleDelayMs, true) {
-                                subtitleDelayMs = it
-                                output.setSubtitleDelayMs(it)
-                                interaction++
-                            }
-                        }
-                    }
-                    LaunchedEffect(Unit) {
-                        androidx.compose.runtime.withFrameNanos { }
-                        first.requestFocus()
-                    }
+                // Where this viewing's subtitles aren't: at the top, unless they are placed up there.
+                val atBottom = remember { topCues || localPreferences.subtitleStyle.position == "Top" }
+                PlayerPanel(
+                    "Subtitle delay",
+                    closeDelay,
+                    scrollable = false,
+                    alignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
+                ) {
+                    SubtitleDelayBar(
+                        subtitleDelayMs,
+                        onChange = { value, held ->
+                            host.adjustSubtitleDelay(value, held)
+                            interaction++
+                        },
+                        onDone = { close(closeDelay) },
+                        modifier = Modifier.padding(vertical = 28.dp)
+                    )
+                }
+            }
                 }
             }
             if (subtitleDownloadOpen && error == null && !switching && !exitRequested) {

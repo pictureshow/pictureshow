@@ -162,6 +162,8 @@ internal fun PlayerPanel(
     scrollable: Boolean = true,
     onHandoff: () -> Unit = {},
     inActivityWindow: Boolean = false,
+    /** Where an unscrolled panel sits; a side sheet unless it says otherwise. */
+    alignment: Alignment = Alignment.CenterEnd,
     content: @Composable PlayerPanelScope.() -> Unit
 ) {
     val activityHost = LocalView.current
@@ -236,7 +238,7 @@ internal fun PlayerPanel(
                 }
             }
         }
-        PlayerPanelContent(title, scrollable, firstLayout) { panelScope.content() }
+        PlayerPanelContent(title, scrollable, firstLayout, alignment = alignment) { panelScope.content() }
     }
 }
 
@@ -247,12 +249,14 @@ internal fun PlayerPanelContent(
     modifier: Modifier = Modifier,
     announcePane: Boolean = true,
     paneTitleText: String = title,
+    alignment: Alignment = Alignment.CenterEnd,
     content: @Composable () -> Unit
 ) {
     val scroll = rememberScrollState()
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+    val side = alignment == Alignment.CenterEnd
+    Box(modifier.fillMaxSize(), contentAlignment = alignment) {
         Column(
-            Modifier.widthIn(max = 680.dp).fillMaxWidth(.85f).fillMaxHeight().testTag("player:panel")
+            Modifier.then(if (side) Modifier.widthIn(max = 680.dp).fillMaxWidth(.85f).fillMaxHeight() else Modifier).testTag("player:panel")
                 .then(
                     if (scrollable) {
                         Modifier.background(Color(0xF510131C)).verticalScroll(scroll).padding(32.dp)

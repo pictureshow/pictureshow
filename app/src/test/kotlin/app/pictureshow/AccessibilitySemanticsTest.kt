@@ -204,7 +204,7 @@ class AccessibilitySemanticsTest {
 
     @Test
     fun subtitleDelayButtonsKeepTheirCurrentValueInTheirState() {
-        compose.setContent { PictureshowTheme { SubtitleDelayControls(500, true, {}) } }
+        compose.setContent { PictureshowTheme { SubtitleDelayBar(500, { _, _ -> }, {}) } }
         compose.onNodeWithTag("delay:later").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "+0.5 s"))
     }
 }
