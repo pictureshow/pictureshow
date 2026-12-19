@@ -15,6 +15,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,8 +35,10 @@ import app.pictureshow.core.playback.PlaybackClient
 import app.pictureshow.core.playback.PlaybackRequest
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 /** A destructive action waiting for its explicit yes; every confirmation opens on Cancel. */
@@ -154,7 +157,13 @@ internal fun rememberOfflineDownloads(
     val open = rememberSaveable(account.key) { mutableStateOf(listOf<String>()) }
     val controller = remember(account.key) { OfflineDownloadsController(account, engine, scope, onPlay, open) }
     val library = libraries[account.key] ?: OfflineLibrary()
-    return OfflineDownloadsView(controller, library, offlineSections(library, network, tv, controller.open), conflicts, network)
+    // Read again when a viewing here ends or a sync brings the server's place.
+    val settled by engine.viewings.revision.collectAsState()
+    val items = library.manifest.entries.map(OfflineEntry::itemId)
+    val places by produceState(emptyMap<String, Long>(), store, items, settled, conflicts) {
+        value = withContext(Dispatchers.IO) { store.resumeTicks(items) }
+    }
+    return OfflineDownloadsView(controller, library, offlineSections(library, network, tv, controller.open, places), conflicts, network)
 }
 
 /** One preview's choices. Held apart from its screens so TV and touch can't drift on what gets downloaded. */

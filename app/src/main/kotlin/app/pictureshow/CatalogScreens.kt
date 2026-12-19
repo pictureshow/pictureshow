@@ -5032,13 +5032,7 @@ internal fun CatalogCard(
                     artworkOverlay?.invoke(this)
                     val fraction = if (showProgress) app.pictureshow.core.cardProgress(item, artworkProgress) else null
                     if (fraction != null) {
-                        Box(
-                            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                .padding(start = CardBadgeInset, end = CardBadgeInset, bottom = CardBadgeInset)
-                                .height(CardProgressHeight).background(BadgeScrim, RoundedCornerShape(50)).testTag("card:progress")
-                        ) {
-                            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(AccentMark, RoundedCornerShape(50)))
-                        }
+                        CardProgressLine(fraction, Modifier.align(Alignment.BottomStart).testTag("card:progress"))
                     }
                 }
                 // Pure label tiles (Genre, MusicGenre, Studio) show their name centered over the tile art/tint with
@@ -5270,6 +5264,17 @@ internal fun CatalogArtwork(
                 )
             )
         }
+    }
+}
+
+/** CAT-02a: the thin line across the foot of a card's art, for a title the viewer is part-way through. */
+@Composable
+internal fun CardProgressLine(fraction: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().padding(start = CardBadgeInset, end = CardBadgeInset, bottom = CardBadgeInset)
+            .height(CardProgressHeight).background(BadgeScrim, RoundedCornerShape(50))
+    ) {
+        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(AccentMark, RoundedCornerShape(50)))
     }
 }
 

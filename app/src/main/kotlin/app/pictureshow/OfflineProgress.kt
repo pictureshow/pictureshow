@@ -113,6 +113,12 @@ internal class OfflineProgressStore(private val file: File, account: Account, pr
         offlineResumeTicks(saved.outbox[itemId], saved.lastKnown[itemId])
     }
 
+    /** [resumeTicks] for a list of downloads at once. */
+    suspend fun resumeTicks(itemIds: List<String>): Map<String, Long> = mutex.withLock {
+        val saved = load()
+        itemIds.associateWith { offlineResumeTicks(saved.outbox[it], saved.lastKnown[it]) }
+    }
+
     /** The outbox record and last-known server data for [itemId], for a title's own page to work out where its local Play starts. */
     suspend fun place(itemId: String): Pair<OfflineOutboxEntry?, OfflineUserData?> = mutex.withLock {
         val saved = load()

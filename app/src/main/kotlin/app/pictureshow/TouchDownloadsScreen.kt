@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -140,6 +141,14 @@ internal fun OfflineRowTouch(account: Account, row: OfflineRow, controller: Offl
         }
         Box(artSize.background(Color(0xFF1F2433))) {
             if (art != null) AsyncImage(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            // As on the phone's own cards (`CatalogResumeBar`).
+            row.watched?.let {
+                LinearProgressIndicator(
+                    progress = { it },
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().testTag("downloads:watched:${row.key}")
+                        .clearAndSetSemantics {}
+                )
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(row.title, style = MaterialTheme.typography.titleSmall)
