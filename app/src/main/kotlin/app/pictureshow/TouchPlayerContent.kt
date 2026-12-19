@@ -323,6 +323,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             playerNote = null
         }
     }
+    val qualityFixed = "Quality is fixed for this download."
     val downloadLabel = stringResource(
         R.string.player_playing_download,
         touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
@@ -874,14 +875,14 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     }
                     TouchBarButton(
                         {
-                            qualityOpen = true
+                            if (offlineQuality) playerNote = qualityFixed else qualityOpen = true
                             ui.interact()
                         },
                         Modifier.widthIn(max = 180.dp).testTag("touch:quality").semantics {
                             contentDescription = if (offlineQuality) downloadLabel else "Quality · ${host.qualityLabel}"
-                            stateDescription = if (offlineQuality) "Quality is fixed for this download." else host.qualityLabel
+                            stateDescription = if (offlineQuality) qualityFixed else host.qualityLabel
                         },
-                        enabled = !offlineQuality && !host.state.preparing && host.state.decision != null,
+                        enabled = offlineQuality || (!host.state.preparing && host.state.decision != null),
                         contentPadding = PaddingValues(
                             start = if (host.isLive) 0.dp else TOUCH_BAR_TEXT_INSET,
                             end = 0.dp,
@@ -889,27 +890,23 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             bottom = 8.dp
                         )
                     ) {
-                        // Upright on a phone the words would squeeze the title into a thin column, so it's an icon there.
-                        if (narrow) {
+                        // Upright on a phone the words would squeeze the title into a thin column, so it's an icon there. A
+                        // download's is always one, dimmed like Watch together: a tap says why.
+                        if (narrow || offlineQuality) {
                             val tint = if (offlineQuality) Color.White.copy(alpha = .45f) else Color.White
                             Icon(playerActionIcon("quality"), null, tint = tint)
                         } else {
                             Text(
-                                if (offlineQuality) downloadLabel else "Quality · ${host.qualityLabel}",
+                                "Quality · ${host.qualityLabel}",
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
-                val qualityNotice = if (offlineQuality) {
-                    "Quality is fixed for this download."
-                } else {
-                    null
-                }
-                qualityNotice?.let {
+                if (offlineQuality) {
                     Text(
-                        it,
+                        downloadLabel,
                         color = Color.White,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("touch:quality-notice")
