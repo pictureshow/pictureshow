@@ -237,6 +237,7 @@ internal class OfflineApi(private val client: Call.Factory, private val identity
         val body = buildJsonObject {
             write.positionTicks?.let { put("PlaybackPositionTicks", it) }
             write.played?.let { put("Played", it) }
+            write.lastPlayedDate?.let { put("LastPlayedDate", it) }
         }
         call(
             "${account.server.url.trimEnd('/')}/UserItems/$itemId/UserData?userId=${account.user.id}",

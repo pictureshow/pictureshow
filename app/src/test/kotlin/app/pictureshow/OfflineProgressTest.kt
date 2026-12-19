@@ -7,8 +7,10 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
 import java.io.File
 import java.io.IOException
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,18 +37,23 @@ class OfflineProgressTest {
 
         override suspend fun read(account: Account, itemId: String): OfflineUserData = data
 
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? {
-            writes += positionTicks to played
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? {
+            writes += write.positionTicks to write.played
             if (!ignoreWrites) {
-                data = data.copy(positionTicks = positionTicks ?: data.positionTicks, played = played ?: data.played)
-                if (played == true) data = data.copy(playCount = data.playCount + 1)
+                data = data.copy(
+                    positionTicks = write.positionTicks ?: data.positionTicks,
+                    played = write.played ?: data.played,
+                    lastPlayedDate = write.lastPlayedDate ?: data.lastPlayedDate
+                )
+                if (write.played == true) data = data.copy(playCount = data.playCount + 1)
             }
             return if (loseAnswer) null else 204
         }
     }
 
     private val file: File get() = File(folder.root, "progress.json")
-    private fun store() = OfflineProgressStore(file, account)
+    private var clock = Instant.parse("2026-12-18T20:00:00.123456789Z")
+    private fun store() = OfflineProgressStore(file, account) { clock }
 
     @Test
     fun `an unchanged server takes the new position and only that`() = runBlocking<Unit> {
@@ -78,7 +85,7 @@ class OfflineProgressTest {
         val store = store()
         store.remember("i", OfflineUserData(positionTicks = 100))
         store.completed("i", 1)
-        val remote = Remote(OfflineUserData(positionTicks = 0, played = true, playCount = 3))
+        val remote = Remote(OfflineUserData(played = true, playCount = 3, lastPlayedDate = "2026-12-18T20:00:00.123Z"))
         store.sync(remote)
         assertTrue(remote.writes.isEmpty())
         assertEquals(3, remote.data.playCount)
@@ -111,6 +118,32 @@ class OfflineProgressTest {
         remote.ignoreWrites = true
         store.sync(remote)
         assertEquals(setOf("i"), store.conflicts.value.keys)
+    }
+
+    @Test
+    fun `the server learns when an offline viewing happened, not when it synced`() = runBlocking<Unit> {
+        val store = store()
+        store.remember("i", OfflineUserData(positionTicks = 100))
+        store.viewing("i", 1, 300)
+        clock = Instant.parse("2026-12-18T20:21:00.5Z")
+        store.viewing("i", 1, 500)
+        // Hours later, after a restart, the server is back.
+        clock = Instant.parse("2026-12-19T09:00:00Z")
+        val remote = Remote(OfflineUserData(positionTicks = 100, lastPlayedDate = "2026-12-01T08:00:00.0000000Z"))
+        assertTrue(store().sync(remote))
+        assertEquals("2026-12-18T20:21:00.500Z", remote.data.lastPlayedDate)
+        assertEquals(500L, remote.data.positionTicks)
+    }
+
+    @Test
+    fun `a newer date from another device stays`() = runBlocking<Unit> {
+        val store = store()
+        store.remember("i", OfflineUserData(positionTicks = 100))
+        store.viewing("i", 1, 500)
+        val remote = Remote(OfflineUserData(positionTicks = 100, lastPlayedDate = "2026-12-19T08:00:00.0000000Z"))
+        assertTrue(store.sync(remote))
+        assertEquals("2026-12-19T08:00:00.0000000Z", remote.data.lastPlayedDate)
+        assertEquals(500L, remote.data.positionTicks)
     }
 
     @Test

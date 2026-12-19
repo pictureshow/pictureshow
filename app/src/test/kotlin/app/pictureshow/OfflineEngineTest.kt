@@ -22,6 +22,7 @@ import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.collectionPlayOrder
 import app.pictureshow.core.offline.offlineDecodeManifest
 import app.pictureshow.core.offline.offlineEncodeManifest
@@ -1159,16 +1160,16 @@ class OfflineEngineTest {
         }
 
         override suspend fun read(account: Account, itemId: String) = OfflineUserData()
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? = 200
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? = 200
     }
 
     private class ServerAt(var data: OfflineUserData) : OfflineProgressRemote {
         val writes = mutableListOf<Long?>()
         override suspend fun sameViewer(account: Account) = true
         override suspend fun read(account: Account, itemId: String) = data
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? {
-            writes += positionTicks
-            positionTicks?.let { data = data.copy(positionTicks = it) }
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? {
+            writes += write.positionTicks
+            write.positionTicks?.let { data = data.copy(positionTicks = it, lastPlayedDate = write.lastPlayedDate ?: data.lastPlayedDate) }
             return 200
         }
     }

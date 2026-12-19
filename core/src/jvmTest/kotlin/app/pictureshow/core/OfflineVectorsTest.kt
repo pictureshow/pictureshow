@@ -662,7 +662,8 @@ class OfflineVectorsTest {
                 event.long("sequence"),
                 event.decoded<OfflineUserData>("current"),
                 event.decoded<OfflineUserData>("base"),
-                event.int("status")
+                event.int("status"),
+                event.text("watchedAt")
             )
         )
         return buildJsonObject {
