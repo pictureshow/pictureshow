@@ -241,8 +241,8 @@ private fun TouchLibrariesGrid(
     val shortWindow = isShortTouchWindow()
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
     LazyVerticalGrid(
-        // Two across on the smallest phones (320 dp between the margins), so Movies isn't a screen down.
-        columns = GridCells.Adaptive(148.dp),
+        // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down.
+        columns = GridCells.Adaptive(if (LocalConfiguration.current.screenWidthDp < 360) 128.dp else 148.dp),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
