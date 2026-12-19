@@ -3,11 +3,18 @@
  */
 package app.pictureshow
 
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,6 +31,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.playback.SubtitleTiming
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** PLAY-11 (core `SubtitleTiming.label`) without its "Timing: " prefix, for the Subtitles sheet's row value. */
 internal fun subtitleDelayValue(delayMs: Int): String =
@@ -97,3 +105,37 @@ internal fun SubtitleDelayControls(delayMs: Int, enabled: Boolean, onChange: (In
         )
     }
 }
+
+/**
+ * An Earlier or Later button (the sign of [direction]; 0 is Reset) that keeps stepping while a finger holds it.
+ * Returns its click: one step, unless the press that just ended was a hold.
+ */
+@Composable
+internal fun rememberHeldDelayPress(
+    source: InteractionSource,
+    direction: Int,
+    delayMs: () -> Int,
+    onChange: (Int, Boolean) -> Unit
+): () -> Unit {
+    val pressed by source.collectIsPressedAsState()
+    val current by rememberUpdatedState(delayMs)
+    val change by rememberUpdatedState(onChange)
+    val stepped = remember { booleanArrayOf(false) }
+    LaunchedEffect(pressed) {
+        if (!pressed || direction == 0) return@LaunchedEffect
+        stepped[0] = false
+        val started = withFrameMillis { it }
+        delay(HOLD_STARTS_MS)
+        while (true) {
+            stepped[0] = true
+            change(SubtitleTiming.heldStep(current(), direction, withFrameMillis { it } - started), true)
+            delay(SubtitleTiming.HELD_EVERY_MS)
+        }
+    }
+    return {
+        if (stepped[0]) stepped[0] = false else change(if (direction == 0) 0 else SubtitleTiming.step(current(), direction), false)
+    }
+}
+
+/** As long as Android's own key repeat waits, so a tap is never a hold. */
+private const val HOLD_STARTS_MS = 400L

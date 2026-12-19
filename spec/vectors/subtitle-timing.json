@@ -89,6 +89,76 @@
       "expected": 0
     },
     {
+      "id": "play-11.held-starts-at-a-tenth",
+      "operation": "held-step",
+      "input": {
+        "ms": 300,
+        "direction": 1,
+        "heldMs": 500
+      },
+      "expected": 400
+    },
+    {
+      "id": "play-11.held-a-fifth-after-a-second",
+      "operation": "held-step",
+      "input": {
+        "ms": 1000,
+        "direction": 1,
+        "heldMs": 1000
+      },
+      "expected": 1200
+    },
+    {
+      "id": "play-11.held-lands-on-its-own-multiples",
+      "operation": "held-step",
+      "input": {
+        "ms": 1100,
+        "direction": 1,
+        "heldMs": 1500
+      },
+      "expected": 1200
+    },
+    {
+      "id": "play-11.held-half-a-second-after-two",
+      "operation": "held-step",
+      "input": {
+        "ms": 1200,
+        "direction": 1,
+        "heldMs": 2000
+      },
+      "expected": 1500
+    },
+    {
+      "id": "play-11.held-earlier-mirrors-later",
+      "operation": "held-step",
+      "input": {
+        "ms": -1200,
+        "direction": -1,
+        "heldMs": 2000
+      },
+      "expected": -1500
+    },
+    {
+      "id": "play-11.held-back-through-zero",
+      "operation": "held-step",
+      "input": {
+        "ms": 300,
+        "direction": -1,
+        "heldMs": 2500
+      },
+      "expected": 0
+    },
+    {
+      "id": "play-11.held-stops-at-the-limit",
+      "operation": "held-step",
+      "input": {
+        "ms": 9800,
+        "direction": 1,
+        "heldMs": 9000
+      },
+      "expected": 10000
+    },
+    {
       "id": "play-11.can-step-at-limit",
       "operation": "can-step",
       "input": {

@@ -191,6 +191,8 @@ export function playerVector(suite: string, operation: string, i: any) {
                     return timing.canStepDelay(i.ms, i.direction);
                 case "step":
                     return timing.stepDelay(i.ms, i.direction);
+                case "held-step":
+                    return timing.heldStepDelay(i.ms, i.direction, i.heldMs);
                 case "section":
                     return timing.timingSection(i.subtitleOn, i.burnedIn);
                 case "help":

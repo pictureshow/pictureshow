@@ -47,6 +47,14 @@ export const normalizeDelay = (ms: number) =>
     Math.trunc(Math.min(10000, Math.max(-10000, ms)) / 100) * 100 || 0;
 export const stepDelay = (ms: number, direction: number) =>
     normalizeDelay(normalizeDelay(ms) + Math.sign(direction) * 100);
+/** A held button: 0.1 s steps for the first second, then 0.2 s, then 0.5 s, each landing on its own multiples. */
+export const heldStepDelay = (ms: number, direction: number, heldMs: number) => {
+    const size = heldMs < 1000 ? 100 : heldMs < 2000 ? 200 : 500,
+        from = normalizeDelay(ms);
+    if (!direction) return from;
+    const sign = Math.sign(direction);
+    return normalizeDelay(sign * (Math.floor((sign * from) / size) + 1) * size);
+};
 export const canStepDelay = (ms: number, direction: number) =>
     stepDelay(ms, direction) !== normalizeDelay(ms);
 export const timingSection = (on: boolean, burned: boolean) =>

@@ -5,6 +5,7 @@
 
 package app.pictureshow
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -221,11 +222,19 @@ private fun TouchTrackChoices(
                 Text("Subtitle delay: ${subtitleDelayValue(host.subtitleDelayMs)}", Modifier.testTag("touch:subtitle-delay"))
                 Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(-100 to "Earlier", 0 to "Reset", 100 to "Later").forEach { (delta, label) ->
-                        TextButton(enabled = !burnedIn, modifier = Modifier.heightIn(min = 48.dp), onClick = {
-                            host.subtitleDelayMs =
-                                if (delta == 0) 0 else (host.subtitleDelayMs + delta).coerceIn(-10_000, 10_000)
-                            host.output.setSubtitleDelayMs(host.subtitleDelayMs)
-                        }) { Text(label) }
+                        val held = remember { MutableInteractionSource() }
+                        val press = rememberHeldDelayPress(
+                            held,
+                            delta,
+                            { host.subtitleDelayMs },
+                            host::adjustSubtitleDelay
+                        )
+                        TextButton(
+                            enabled = !burnedIn,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            interactionSource = held,
+                            onClick = press
+                        ) { Text(label) }
                     }
                 }
                 downloadButton()

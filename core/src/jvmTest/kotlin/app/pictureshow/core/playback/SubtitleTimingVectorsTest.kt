@@ -29,6 +29,7 @@ class SubtitleTimingVectorsTest {
             val actual: JsonElement = when (val op = case.getValue("operation").jsonPrimitive.content) {
                 "label" -> JsonPrimitive(SubtitleTiming.label(int("ms")))
                 "step" -> JsonPrimitive(SubtitleTiming.step(int("ms"), int("direction")))
+                "held-step" -> JsonPrimitive(SubtitleTiming.heldStep(int("ms"), int("direction"), int("heldMs").toLong()))
                 "can-step" -> JsonPrimitive(SubtitleTiming.canStep(int("ms"), int("direction")))
                 "normalize" -> JsonPrimitive(SubtitleTiming.normalize(int("ms")))
                 "section" -> JsonPrimitive(SubtitleTiming.section(bool("subtitleOn"), bool("burnedIn")).name)

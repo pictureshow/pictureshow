@@ -459,6 +459,18 @@ class TouchPlayerControlsTest {
         compose.runOnIdle { assertEquals(100, host.subtitleDelayMs) }
         compose.onNodeWithText("Reset").performClick()
         compose.runOnIdle { assertEquals(0, host.subtitleDelayMs) }
+        // Held, it keeps going and speeds up; letting go doesn't add a step of its own.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Later").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.onNodeWithText("Later").performTouchInput { up() }
+        val held = host.subtitleDelayMs
+        assertTrue(held in 3_000..8_000, "held 3 s: $held")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(held, host.subtitleDelayMs)
+        compose.onNodeWithText("Earlier").performClick()
+        compose.runOnIdle { assertEquals(held - 100, host.subtitleDelayMs) }
     }
 
     // rc53 phone, landscape: with the last track chosen the sheet opened half-scrolled, Off cut under the title.

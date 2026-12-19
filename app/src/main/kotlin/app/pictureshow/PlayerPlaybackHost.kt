@@ -50,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -300,6 +301,25 @@ internal class PlaybackHostState(
         controller?.routeChanged()
     }
     var subtitleDelayMs by mutableIntStateOf(0)
+    private var heldSubtitleDelay: Job? = null
+
+    /**
+     * PLAY-11. A press moves the captions at once. Each change makes the player read them again, so while a button is
+     * [held] they follow when it's let go, and the picture plays on undisturbed.
+     */
+    fun adjustSubtitleDelay(milliseconds: Int, held: Boolean = false) {
+        subtitleDelayMs = milliseconds
+        heldSubtitleDelay?.cancel()
+        heldSubtitleDelay = null
+        if (held) {
+            heldSubtitleDelay = reportScope.launch {
+                delay(app.pictureshow.core.playback.SubtitleTiming.HELD_EVERY_MS * 3)
+                output.setSubtitleDelayMs(milliseconds)
+            }
+        } else {
+            output.setSubtitleDelayMs(milliseconds)
+        }
+    }
     var probe by mutableStateOf<DeviceCapabilityProbe?>(null)
     var controller by mutableStateOf<PlaybackSession?>(null)
     var setupError by mutableStateOf<String?>(null)
