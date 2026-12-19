@@ -95,7 +95,9 @@ internal data class OfflineApiItem(
     @SerialName("Album") val album: String? = null,
     @SerialName("AlbumId") val albumId: String? = null,
     @SerialName("AlbumArtist") val albumArtist: String? = null,
-    @SerialName("Artists") val artists: List<String> = emptyList()
+    @SerialName("Artists") val artists: List<String> = emptyList(),
+    @SerialName("AlbumArtists") val albumArtists: List<app.pictureshow.core.NamedItem> = emptyList(),
+    @SerialName("ArtistItems") val artistItems: List<app.pictureshow.core.NamedItem> = emptyList()
 ) {
     fun candidate(): OfflineCandidate = sources.firstOrNull().let { source ->
         OfflineCandidate(

@@ -17,6 +17,7 @@ import app.pictureshow.core.music.MusicSessionState
 import app.pictureshow.core.music.PlaylistEditEvent
 import app.pictureshow.core.music.PlaylistEditState
 import app.pictureshow.core.music.albumDiscs
+import app.pictureshow.core.music.artistPhoto
 import app.pictureshow.core.music.createPlaylistBody
 import app.pictureshow.core.music.mergeMusicPage
 import app.pictureshow.core.music.musicArtistAlbumsRequest
@@ -29,6 +30,7 @@ import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.musicOutputFacts
 import app.pictureshow.core.music.musicOutputRepeats
 import app.pictureshow.core.music.musicPermutation
+import app.pictureshow.core.music.musicPhotoArtists
 import app.pictureshow.core.music.musicPlayDecision
 import app.pictureshow.core.music.musicSectionRequest
 import app.pictureshow.core.music.musicWindow
@@ -80,6 +82,8 @@ class MusicVectorsTest {
     @Test fun quality() = run("music-quality")
 
     @Test fun playlists() = run("music-playlists")
+
+    @Test fun photo() = run("music-photo")
 
     private fun run(suite: String) {
         val document = json.parseToJsonElement(
@@ -244,6 +248,16 @@ class MusicVectorsTest {
                 input["reasons"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
             )
         )
+        "photo-artists" -> json.encodeToJsonElement(
+            musicPhotoArtists(json.decodeFromJsonElement<MediaItem>(input.getValue("item")))
+        )
+        "artist-photo" -> artistPhoto(json.decodeFromJsonElement<MediaItem>(input.getValue("item")))?.let { ref ->
+            buildJsonObject {
+                put("itemId", ref.itemId)
+                put("type", ref.type)
+                put("tag", ref.tag)
+            }
+        } ?: JsonNull
         else -> error("Unknown music operation: $operation")
     }
 }

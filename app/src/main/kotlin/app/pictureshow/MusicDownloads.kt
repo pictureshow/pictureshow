@@ -262,8 +262,11 @@ internal fun OfflineEntry.musicTrack(art: (OfflineEntry) -> java.io.File?): Musi
     title = labels.title,
     artist = labels.artist,
     album = labels.album,
+    albumId = labels.albumId,
     artUrl = art(this)?.takeIf { it.isFile }?.let { Uri.fromFile(it).toString() },
-    durationTicks = runtimeTicks
+    durationTicks = runtimeTicks,
+    artistId = labels.artistId ?: labels.albumArtistId,
+    albumArtistId = labels.albumArtistId
 )
 
 /**

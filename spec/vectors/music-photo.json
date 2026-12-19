@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "suite": "music-photo",
+  "cases": [
+    {
+      "id": "music-photo.album-uses-its-album-artist",
+      "operation": "photo-artists",
+      "input": {
+        "item": {
+          "Id": "al",
+          "Type": "MusicAlbum",
+          "AlbumArtists": [
+            {
+              "Id": "band",
+              "Name": "band"
+            }
+          ],
+          "ArtistItems": [
+            {
+              "Id": "band",
+              "Name": "band"
+            },
+            {
+              "Id": "guest",
+              "Name": "guest"
+            }
+          ]
+        }
+      },
+      "expected": [
+        "band"
+      ]
+    },
+    {
+      "id": "music-photo.song-uses-the-album-artist-then-its-own",
+      "operation": "photo-artists",
+      "input": {
+        "item": {
+          "Id": "t",
+          "Type": "Audio",
+          "AlbumArtists": [
+            {
+              "Id": "band",
+              "Name": "band"
+            }
+          ],
+          "ArtistItems": [
+            {
+              "Id": "guest",
+              "Name": "guest"
+            }
+          ]
+        }
+      },
+      "expected": [
+        "band",
+        "guest"
+      ]
+    },
+    {
+      "id": "music-photo.same-artist-is-asked-for-once",
+      "operation": "photo-artists",
+      "input": {
+        "item": {
+          "Id": "t",
+          "Type": "Audio",
+          "AlbumArtists": [
+            {
+              "Id": "band",
+              "Name": "band"
+            }
+          ],
+          "ArtistItems": [
+            {
+              "Id": "band",
+              "Name": "band"
+            }
+          ]
+        }
+      },
+      "expected": [
+        "band"
+      ]
+    },
+    {
+      "id": "music-photo.compilation-album-has-no-guest-speak-for-it",
+      "operation": "photo-artists",
+      "input": {
+        "item": {
+          "Id": "al",
+          "Type": "MusicAlbum",
+          "ArtistItems": [
+            {
+              "Id": "guest",
+              "Name": "guest"
+            }
+          ]
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "music-photo.artist-is-its-own",
+      "operation": "photo-artists",
+      "input": {
+        "item": {
+          "Id": "band",
+          "Type": "MusicArtist"
+        }
+      },
+      "expected": [
+        "band"
+      ]
+    },
+    {
+      "id": "music-photo.playlist-has-none",
+      "operation": "photo-artists",
+      "input": {
+        "item": {
+          "Id": "p",
+          "Type": "Playlist"
+        }
+      },
+      "expected": []
+    },
+    {
+      "id": "music-photo.backdrop-is-the-photo",
+      "operation": "artist-photo",
+      "input": {
+        "item": {
+          "Id": "band",
+          "Type": "MusicArtist",
+          "BackdropImageTags": [
+            "b1",
+            "b2"
+          ],
+          "ImageTags": {
+            "Primary": "p",
+            "Thumb": "t"
+          }
+        }
+      },
+      "expected": {
+        "itemId": "band",
+        "type": "Backdrop",
+        "tag": "b1"
+      }
+    },
+    {
+      "id": "music-photo.thumb-and-portrait-are-not",
+      "operation": "artist-photo",
+      "input": {
+        "item": {
+          "Id": "band",
+          "Type": "MusicArtist",
+          "ImageTags": {
+            "Primary": "p",
+            "Thumb": "t"
+          }
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "music-photo.only-an-artist-has-one",
+      "operation": "artist-photo",
+      "input": {
+        "item": {
+          "Id": "lib",
+          "Type": "CollectionFolder",
+          "CollectionType": "music",
+          "BackdropImageTags": [
+            "b1"
+          ]
+        }
+      },
+      "expected": null
+    }
+  ]
+}

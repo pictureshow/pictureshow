@@ -29,7 +29,11 @@ internal data class MusicTrack(
     val album: String? = null,
     val albumId: String? = null,
     val artUrl: String? = null,
-    val durationTicks: Long? = null
+    val durationTicks: Long? = null,
+    /** Whose song it is, for "Go to artist". Null in a queue saved before songs knew it; the photo asks the server then. */
+    val artistId: String? = null,
+    /** Whose album it is on, whose photo the album page and the player share (MUS-12). */
+    val albumArtistId: String? = null
 )
 
 internal fun Account.musicTrack(item: MediaItem): MusicTrack = MusicTrack(
@@ -39,7 +43,9 @@ internal fun Account.musicTrack(item: MediaItem): MusicTrack = MusicTrack(
     album = item.album,
     albumId = item.albumId,
     artUrl = imageUrl(server, item, 512),
-    durationTicks = item.runTimeTicks
+    durationTicks = item.runTimeTicks,
+    artistId = item.artistItems.firstOrNull()?.id ?: item.albumArtists.firstOrNull()?.id,
+    albumArtistId = item.albumArtists.firstOrNull()?.id
 )
 
 @Serializable

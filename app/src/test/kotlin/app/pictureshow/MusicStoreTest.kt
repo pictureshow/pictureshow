@@ -46,7 +46,7 @@ class MusicStoreTest {
         context = "album",
         contextName = "Album",
         sequence = 2,
-        tracks = listOf(MusicTrack("a", "Title a"), MusicTrack("b", "Title b"))
+        tracks = listOf(MusicTrack("a", "Title a", artistId = "singer", albumArtistId = "band"), MusicTrack("b", "Title b"))
     )
 
     private fun savedText(): String {
@@ -61,6 +61,23 @@ class MusicStoreTest {
     @Test fun aSavedQueueReadsBack() {
         savedText()
         assertEquals(saved, runBlocking { store.load(account) })
+    }
+
+    /** A queue saved before songs knew their artist, word for word as that version wrote it. */
+    @Test fun aQueueSavedBeforeSongsKnewTheirArtistStillLoads() {
+        savedText()
+        file.writeText(
+            """{"queue":{"server":"s","viewer":"v","entries":[{"id":"e1","media":"a"}],"order":["e1"],"current":"e1"},""" +
+                """"context":"MusicAlbum:al","contextName":"Album","sequence":1,"tracks":[{"id":"a","title":"Title a",""" +
+                """"artist":"Band","album":"Album","albumId":"al","artUrl":"https://media.example.test/a","durationTicks":10}]}"""
+        )
+        val loaded = runBlocking { store.load(account) }!!
+        assertEquals("e1", loaded.queue.current)
+        assertEquals(
+            MusicTrack("a", "Title a", "Band", "Album", "al", "https://media.example.test/a", 10),
+            loaded.tracks.single()
+        )
+        assertNull(loaded.tracks.single().artistId)
     }
 
     @Test fun aCorruptFileIsNoQueue() {

@@ -144,6 +144,8 @@ internal fun offlineBuildEntry(item: OfflineApiItem, choice: OfflineChoice, sequ
                 album = item.album,
                 albumId = item.albumId,
                 artist = item.artists.filter(String::isNotBlank).joinToString(", ").ifBlank { null } ?: item.albumArtist,
+                artistId = item.artistItems.firstOrNull()?.id,
+                albumArtistId = item.albumArtists.firstOrNull()?.id,
                 trackNumber = item.episodeNumber,
                 discNumber = item.seasonNumber,
                 year = item.year

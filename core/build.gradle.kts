@@ -67,6 +67,7 @@ tasks.named<ProcessResources>("jvmTestProcessResources") {
             "music-reports.json",
             "music-quality.json",
             "music-playlists.json",
+            "music-photo.json",
             "music-offline.json"
         )
     val remoteSuites = listOf(

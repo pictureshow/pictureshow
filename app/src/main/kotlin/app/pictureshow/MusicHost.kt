@@ -32,6 +32,7 @@ import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.control.CastViewedItem
 import app.pictureshow.core.control.QueueEntry
 import app.pictureshow.core.control.QueueEvent
 import app.pictureshow.core.control.QueueState
@@ -334,7 +335,7 @@ internal class MusicHost(
     fun resumeCast(returning: CastLocalStart) = enqueue {
         val owner = account ?: return@enqueue
         val rows = returning.items.map {
-            MusicTrack(it.itemId, it.title.orEmpty(), artist = it.artist, album = it.album, artUrl = it.imageUrl)
+            castTrack(it, tracks[it.itemId])
         }
         start(MusicPlay(owner.key, rows, returning.items.indexOfFirst { it.entry == returning.entry }.coerceAtLeast(0), null, null, false))
         commit { QueueEvent("repeat", revision = it.revision, generation = it.generation, repeat = returning.repeat) }
@@ -1171,8 +1172,7 @@ internal class MusicHost(
                 shuffled = cast.shuffled
             )
             val remoteTracks = cast.queue.associate {
-                it.itemId to
-                    MusicTrack(it.itemId, it.title.orEmpty(), artist = it.artist, album = it.album, artUrl = it.imageUrl)
+                it.itemId to castTrack(it, tracks[it.itemId])
             }
             mutable.update {
                 change(it).copy(
@@ -1914,6 +1914,19 @@ internal class MusicHost(
         }
     }
 }
+
+/** A song as the Cast queue names it. Cast carries no artist or album ids, so they come from the song this device already [known]. */
+internal fun castTrack(item: CastViewedItem, known: MusicTrack?) = MusicTrack(
+    item.itemId,
+    item.title.orEmpty(),
+    artist = item.artist,
+    album = item.album,
+    albumId = known?.albumId,
+    artUrl = item.imageUrl,
+    durationTicks = known?.durationTicks,
+    artistId = known?.artistId,
+    albumArtistId = known?.albumArtistId
+)
 
 /** A Cast receiver can't open this device's files, so a saved-art file URI is sent as no art. */
 private fun castArt(url: String?): String? = url?.takeUnless { it.startsWith("file:") }

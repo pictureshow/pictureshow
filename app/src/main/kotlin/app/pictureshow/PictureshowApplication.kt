@@ -209,6 +209,7 @@ class PictureshowApplication :
                     viewModel { (account: Account) -> SeerrViewModel(account, get()) }
                     single<CatalogService> { get<JellyfinService>() as CatalogService }
                     single<app.pictureshow.core.music.MusicService> { get<JellyfinService>() as app.pictureshow.core.music.MusicService }
+                    single { MusicPhotoFinder(get()) }
                     single {
                         val application = this@PictureshowApplication
                         val name = deviceDisplayName(application)

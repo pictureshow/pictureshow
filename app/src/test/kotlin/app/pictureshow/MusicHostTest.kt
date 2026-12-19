@@ -411,7 +411,9 @@ class MusicHostTest {
         ShadowLooper.idleMainLooper()
     }
 
-    private fun tracks(vararg ids: String) = ids.map { MusicTrack(it, "Title $it", durationTicks = 1_000_000) }
+    private fun tracks(vararg ids: String) = ids.map {
+        MusicTrack(it, "Title $it", durationTicks = 1_000_000, artistId = "singer", albumArtistId = "band")
+    }
 
     private fun album(vararg ids: String, start: Int? = null, context: String = "album", shuffle: Boolean = false) =
         MusicPlay(account.key, tracks(*ids), start, context, "Album", shuffle)
@@ -527,6 +529,13 @@ class MusicHostTest {
         pump(100)
         val restored = second.state.value
         assertEquals("Title b", restored.current!!.track.title)
+        assertEquals(
+            "singer" to "band",
+            restored.current!!.track.let {
+                it.artistId to it.albumArtistId
+            },
+            "The song still knows its artist"
+        )
         assertEquals(2, restored.queue!!.entries.size)
         assertTrue(restored.queue!!.paused)
         assertFalse(restored.outputActive)

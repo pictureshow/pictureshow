@@ -72,6 +72,17 @@ class MusicDownloadsTest {
         )
     }
 
+    /** MUS-12: a downloaded song names the artist a streamed one does, so it finds the same photo. */
+    @Test fun aDownloadedSongKeepsItsArtist() {
+        val named = { id: String -> listOf(app.pictureshow.core.NamedItem(id, id)) }
+        val song = track("1").copy(albumId = "al", albumArtists = named("band"), artistItems = named("singer"))
+        val entry = offlineBuildEntry(song, OfflineChoice("1", OfflinePreset.original), 1)
+        assertEquals("band" to "singer", entry.labels.albumArtistId to entry.labels.artistId)
+        val play = entry.musicTrack { null }
+        assertEquals(listOf("band", "singer"), play.photoSource().artists)
+        assertEquals("al", play.albumId)
+    }
+
     /** OFF-06: the budget refuses before anything is queued, naming what's needed and what's left. */
     @Test fun anAlbumBiggerThanTheLimitIsRefusedWithBothSizes() {
         val ask = musicDownloadQuestion(true, listOf(track("1"), track("2")), library(cap = 15_000_000), "Album")

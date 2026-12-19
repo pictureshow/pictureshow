@@ -70,6 +70,9 @@ data class OfflineLabels(
     /** A track's album: its saved artwork is the album's, since a track rarely has an image of its own. */
     val albumId: String? = null,
     val artist: String? = null,
+    /** Whose song and whose album it is, so a downloaded song finds the same photo a streamed one does (MUS-12). */
+    val artistId: String? = null,
+    val albumArtistId: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
     val year: Int? = null,
