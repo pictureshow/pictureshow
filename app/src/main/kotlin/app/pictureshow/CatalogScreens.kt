@@ -5121,9 +5121,12 @@ internal fun DetailGenresAndCredits(genres: List<String>, credits: List<String>,
 /** A shelf card's one-line title; while its card has focus it scrolls to show the whole title (read only here). */
 @Composable
 private fun ShelfCardTitle(title: String, focusState: androidx.compose.runtime.State<Boolean>) {
-    val focused = focusState.value
+    var cut by remember(title) { mutableStateOf(false) }
+    // A title that fits never scrolls, so it stays exactly above its year instead of stepping in for the fade.
+    val focused = focusState.value && cut
     Text(
         title,
+        onTextLayout = { if (!focusState.value) cut = it.hasVisualOverflow },
         maxLines = 1,
         overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
         style = MaterialTheme.typography.titleSmall,

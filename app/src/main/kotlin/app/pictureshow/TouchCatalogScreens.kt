@@ -1111,18 +1111,22 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
     }
 }
 
-/** Download and Find subtitles share a line where the column has the room; on a phone each keeps its own. */
+/**
+ * Download and Find subtitles share a line where the column has the room, each as wide as its words: stretched over a
+ * tablet's column, Download alone was the widest thing on the page. On a phone each keeps its own line.
+ */
 @Composable
 private fun TouchDetailMoreActions(download: (@Composable (Modifier) -> Unit)?, subtitles: (@Composable (Modifier) -> Unit)?) {
     if (download == null && subtitles == null) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (download != null && subtitles != null && maxWidth >= TOUCH_DETAIL_TWO_ACROSS) {
+        if (maxWidth >= TOUCH_DETAIL_TWO_ACROSS) {
             Row(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("touch:detail:more-actions"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                download(Modifier.weight(1f).fillMaxHeight())
-                subtitles(Modifier.weight(1f).fillMaxHeight())
+                val cell = Modifier.widthIn(min = TOUCH_DETAIL_MORE_MIN).fillMaxHeight()
+                download?.invoke(cell)
+                subtitles?.invoke(cell)
             }
         } else {
             Column(Modifier.testTag("touch:detail:more-actions"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1138,6 +1142,7 @@ internal val TOUCH_DETAIL_THREE_ACROSS = 560.dp
 
 /** Room for Download and Find subtitles side by side. */
 internal val TOUCH_DETAIL_TWO_ACROSS = 440.dp
+private val TOUCH_DETAIL_MORE_MIN = 176.dp
 
 internal val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
 

@@ -159,8 +159,10 @@ class CardFramesAndChaptersTest {
                 ChapterCardArt(account, title, chapter) { _, _ -> testFrame() }
             }
         }
-        compose.waitForIdle()
-        compose.onNodeWithTag("chapter:frame", useUnmergedTree = true).assertExists()
+        // The picture is checked for black off the main thread, which waitForIdle doesn't wait for.
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("chapter:frame", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("card:placeholder-icon", useUnmergedTree = true).assertDoesNotExist()
     }
 

@@ -4,10 +4,11 @@
 package app.pictureshow
 
 import android.net.Uri
+import android.os.SystemClock
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -17,7 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,13 +46,31 @@ import org.koin.core.parameter.parametersOf
 
 /** Sign-in steps, every playing route (downloaded or streamed) and the photo viewer own the whole screen. */
 internal fun touchShowsNavigation(route: String?, signedIn: Boolean): Boolean = signedIn &&
+    route != null &&
     route !in listOf("waiting", "servers") &&
-    route?.startsWith("login?") != true &&
-    route?.startsWith("quick?") != true &&
+    !route.startsWith("login?") &&
+    !route.startsWith("quick?") &&
     !touchOwnsScreen(route)
 
 /** Routes that draw edge to edge with no app bars over them: the players and the photo viewer (PHOTO-01). */
 internal fun touchOwnsScreen(route: String?): Boolean = isPlayerRoute(route) || route?.startsWith("photo?") == true
+
+/** The system's splash stays up at most this long on its own account; past it the app draws the mark itself. */
+private const val SPLASH_HOLD_MS = 2_500L
+
+/**
+ * While composed, keeps the window from drawing its first frame, so the system's splash stays until a real page is ready:
+ * without it a cold start went splash, blank, "Loading…", blank, Home.
+ */
+@Composable
+private fun HoldSplash(untilUptimeMs: Long) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val hold = ViewTreeObserver.OnPreDrawListener { SystemClock.uptimeMillis() >= untilUptimeMs }
+        view.viewTreeObserver.addOnPreDrawListener(hold)
+        onDispose { view.viewTreeObserver.removeOnPreDrawListener(hold) }
+    }
+}
 
 @Composable
 internal fun TouchPictureshow(
@@ -75,8 +96,10 @@ internal fun TouchPictureshow(
                 // Touch catalog has no TV launcher channels.
             }
         }
+    val holdUntil = remember { SystemClock.uptimeMillis() + SPLASH_HOLD_MS }
     if (state.loading) {
-        TouchShell(false, null, {}) { TouchPage("Pictureshow") { Text("Loading saved accounts…") } }
+        HoldSplash(holdUntil)
+        StartupMark()
         return
     }
     if (state.error != null) {
@@ -102,6 +125,14 @@ internal fun TouchPictureshow(
     // Credentials stay in memory. Recreated navigation already belongs to the loaded account.
     var installedToken by remember { mutableStateOf(state.snapshot.currentAccount?.accessToken) }
     val route = backStackEntry?.destination?.route
+    var splashHeld by remember { mutableStateOf(true) }
+    if (splashHeld) HoldSplash(holdUntil)
+    LaunchedEffect(route) {
+        if (route == null || route == "waiting") return@LaunchedEffect
+        // The route changes a frame before its page is composed; letting go at once drew the bar over nothing.
+        repeat(2) { withFrameNanos { } }
+        splashHeld = false
+    }
     val signedIn = state.snapshot.currentAccount?.expired == false
     val inPlayer = touchOwnsScreen(route)
     val showNavigation = touchShowsNavigation(route, signedIn)
@@ -266,10 +297,15 @@ internal fun TouchPictureshow(
             consumeSearchEntry()
         }
         RemoteTargetBinding(state.snapshot.currentAccount, catalog, nav, remoteTarget)
-        NavHost(navController = nav, startDestination = "waiting") {
+        NavHost(
+            navController = nav,
+            startDestination = "waiting",
+            enterTransition = { touchEnterTransition(initialState.destination.route) },
+            exitTransition = { touchExitTransition(initialState.destination.route) }
+        ) {
             offlineTouchScreens(nav, { state.snapshot.currentAccount }, { catalog }, music::beforeVideo)
             seerrTouchScreens(nav) { state.snapshot.currentAccount?.takeUnless { it.expired } }
-            composable("waiting") { TouchPage("Pictureshow") { Text("Loading…") } }
+            composable("waiting") { StartupMark() }
             composable("servers") { entry ->
                 val vm: ServerViewModel = koinViewModel()
                 val screen by vm.state.collectAsStateWithLifecycle()

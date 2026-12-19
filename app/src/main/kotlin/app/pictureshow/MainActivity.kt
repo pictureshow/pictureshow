@@ -1806,7 +1806,7 @@ internal fun serverPhrase(snapshot: app.pictureshow.core.AccountSnapshot, server
  * one splash rather than a splash, then a blank page with "Loading…". The mark is an API 26 vector; older TVs get navy.
  */
 @Composable
-private fun StartupMark() {
+internal fun StartupMark() {
     Box(
         Modifier.fillMaxSize().background(AppBackground).semantics { contentDescription = "Pictureshow is loading" },
         contentAlignment = Alignment.Center
@@ -1815,7 +1815,8 @@ private fun StartupMark() {
             Image(
                 painterResource(R.drawable.ic_launcher_foreground),
                 contentDescription = null,
-                modifier = Modifier.size(160.dp).testTag("startup:mark")
+                // Android 12 draws its own starting window with the mark on a 288 dp canvas.
+                modifier = Modifier.size(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 288.dp else 160.dp).testTag("startup:mark")
             )
         }
     }
