@@ -11,17 +11,19 @@ import app.pictureshow.core.Account
 import app.pictureshow.core.AccountStore
 import app.pictureshow.core.ClientError
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.JUMP_LETTERS
 import app.pictureshow.core.MediaItem
-import app.pictureshow.core.music.MUSIC_LETTER_BOUNDS
-import app.pictureshow.core.music.MUSIC_LETTER_SECTIONS
 import app.pictureshow.core.music.MUSIC_PAGE
-import app.pictureshow.core.music.MusicLetter
+import app.pictureshow.core.music.MusicFilter
 import app.pictureshow.core.music.MusicSection
 import app.pictureshow.core.music.MusicService
+import app.pictureshow.core.music.MusicSort
+import app.pictureshow.core.music.musicBrowseRequest
 import app.pictureshow.core.music.musicFavoriteArtistsRequest
+import app.pictureshow.core.music.musicHasLetters
 import app.pictureshow.core.music.musicLetterRequest
-import app.pictureshow.core.music.musicLetters
-import app.pictureshow.core.music.musicSectionRequest
+import app.pictureshow.core.music.musicLetterStarts
+import app.pictureshow.core.music.musicSorts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -31,34 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-/** An order for one tab, with the words the Sort button shows. */
-internal data class TvMusicSort(val label: String, val by: String, val descending: Boolean = false) {
-    val byName: Boolean get() = this == MusicSortName || this == MusicSortSongName
-}
-
-internal val MusicSortName = TvMusicSort("Name", "SortName")
-
-/** A song's sort name begins with its disc and track number, so a list of songs by name has to ask for the name itself. */
-internal val MusicSortSongName = TvMusicSort("Name", "Name")
-private val SortAdded = TvMusicSort("Newest added", "DateCreated,SortName", descending = true)
-
-internal fun musicSorts(section: MusicSection): List<TvMusicSort> = when (section) {
-    MusicSection.ALBUMS -> listOf(
-        MusicSortName,
-        TvMusicSort("Artist", "AlbumArtist,SortName"),
-        SortAdded,
-        TvMusicSort("Newest released", "ProductionYear,PremiereDate,SortName", descending = true),
-        TvMusicSort("Recently played", "DatePlayed,SortName", descending = true)
-    )
-    MusicSection.SONGS -> listOf(
-        MusicSortSongName,
-        TvMusicSort("Artist", "Artist,Album,ParentIndexNumber,IndexNumber"),
-        SortAdded,
-        TvMusicSort("Most played", "PlayCount,SortName", descending = true)
-    )
-    MusicSection.ALBUM_ARTISTS, MusicSection.ARTISTS, MusicSection.PLAYLISTS -> listOf(MusicSortName, SortAdded)
-    MusicSection.GENRES, MusicSection.FAVORITES -> listOf(MusicSortName)
-}
+/** Where one letter starts in a list by name. */
+internal data class TvMusicLetter(val letter: String, val index: Int)
 
 /**
  * One tab of a music library on TV. The whole list has its length from the first answer, and a page is read when its
@@ -69,7 +45,7 @@ internal class TvMusicShelf(val section: MusicSection) {
     var sort by mutableStateOf(sorts.first())
     var total by mutableStateOf<Int?>(null)
     var error by mutableStateOf<ClientError?>(null)
-    var letters by mutableStateOf<List<MusicLetter>>(emptyList())
+    var letters by mutableStateOf<List<TvMusicLetter>>(emptyList())
     val rows = mutableStateMapOf<Int, MediaItem>()
 
     /** Where the viewer was, so a page opened from here comes back to its card. */
@@ -116,7 +92,7 @@ internal class TvMusicBrowse(
         show(shelf, at, at)
     }
 
-    fun sort(shelf: TvMusicShelf, sort: TvMusicSort) {
+    fun sort(shelf: TvMusicShelf, sort: MusicSort) {
         if (shelf.sort == sort) return
         shelf.reading.values.forEach(Job::cancel)
         shelf.reading.clear()
@@ -142,14 +118,7 @@ internal class TvMusicBrowse(
                     ?.value?.items.orEmpty()
             }
             val lead = shelf.pinned.size
-            val request = musicSectionRequest(
-                shelf.section,
-                library,
-                shelf.sort.by,
-                shelf.sort.descending,
-                (start - lead).coerceAtLeast(0),
-                MUSIC_PAGE
-            )
+            val request = musicBrowseRequest(shelf.section, library, shelf.sort, MusicFilter(), (start - lead).coerceAtLeast(0), MUSIC_PAGE)
             when (val answer = music.read(account, accounts, request)) {
                 is ClientResult.Failure -> if (order == shelf.order) shelf.error = answer.error
                 is ClientResult.Success -> if (order == shelf.order) {
@@ -168,27 +137,36 @@ internal class TvMusicBrowse(
 
     private fun readLetters(shelf: TvMusicShelf) {
         val total = shelf.total ?: return
-        if (shelf.lettersRead || shelf.section !in MUSIC_LETTER_SECTIONS || total < LETTERS_FROM) return
+        if (shelf.lettersRead || !musicHasLetters(shelf.section, MusicSort.TITLE) || total < LETTERS_FROM) return
         shelf.lettersRead = true
         scope.launch {
             val few = Semaphore(LETTER_READS)
-            val below = MUSIC_LETTER_BOUNDS.map { bound ->
+            val before = JUMP_LETTERS.drop(1).map { letter ->
                 async {
                     few.withPermit {
-                        (music.read(account, accounts, musicLetterRequest(shelf.section, library, bound)) as? ClientResult.Success)
+                        (
+                            music.read(
+                                account,
+                                accounts,
+                                musicLetterRequest(shelf.section, library, MusicFilter(), letter)
+                            ) as? ClientResult.Success
+                            )
                             ?.value?.totalRecordCount
                     }
                 }
             }.awaitAll()
-            shelf.letters = if (below.any { it == null }) emptyList() else musicLetters(total, below.filterNotNull())
-            if (below.any { it == null }) shelf.lettersRead = false
+            if (before.any { it == null }) {
+                shelf.lettersRead = false
+                return@launch
+            }
+            shelf.letters = musicLetterStarts(before.filterNotNull(), total).map { (letter, index) -> TvMusicLetter(letter, index) }
         }
     }
 
     /** The songs from [index] on, as they're listed: OK on one song plays through the list from there. */
     fun songsFrom(shelf: TvMusicShelf, index: Int, onReady: (List<MediaItem>) -> Unit, onFailed: (String) -> Unit) {
         scope.launch {
-            val request = musicSectionRequest(shelf.section, library, shelf.sort.by, shelf.sort.descending, index, SONGS_QUEUED)
+            val request = musicBrowseRequest(shelf.section, library, shelf.sort, MusicFilter(), index, SONGS_QUEUED)
             when (val answer = music.read(account, accounts, request)) {
                 is ClientResult.Failure -> onFailed(answer.error.message)
                 is ClientResult.Success -> onReady(answer.value.items)

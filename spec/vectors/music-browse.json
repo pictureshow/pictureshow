@@ -1,0 +1,238 @@
+{
+  "schemaVersion": 1,
+  "suite": "music-browse",
+  "cases": [
+    {
+      "id": "music-browse.albums-by-name",
+      "operation": "browse",
+      "input": {
+        "section": "ALBUMS",
+        "sort": "TITLE",
+        "start": 1800
+      },
+      "expected": {
+        "path": "Items",
+        "parameters": {
+          "parentId": "lib",
+          "sortBy": "SortName",
+          "sortOrder": "Ascending",
+          "startIndex": "1800",
+          "includeItemTypes": "MusicAlbum"
+        }
+      }
+    },
+    {
+      "id": "music-browse.songs-by-name-not-track-number",
+      "operation": "browse",
+      "input": {
+        "section": "SONGS",
+        "sort": "TITLE"
+      },
+      "expected": {
+        "path": "Items",
+        "parameters": {
+          "sortBy": "Name"
+        }
+      }
+    },
+    {
+      "id": "music-browse.songs-by-artist-stay-in-album-order",
+      "operation": "browse",
+      "input": {
+        "section": "SONGS",
+        "sort": "ARTIST"
+      },
+      "expected": {
+        "path": "Items",
+        "parameters": {
+          "sortBy": "AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName"
+        }
+      }
+    },
+    {
+      "id": "music-browse.newest-release-first",
+      "operation": "browse",
+      "input": {
+        "section": "ALBUMS",
+        "sort": "RELEASED"
+      },
+      "expected": {
+        "path": "Items",
+        "parameters": {
+          "sortBy": "PremiereDate,ProductionYear,SortName",
+          "sortOrder": "Descending"
+        }
+      }
+    },
+    {
+      "id": "music-browse.album-filters",
+      "operation": "browse",
+      "input": {
+        "section": "ALBUMS",
+        "sort": "TITLE",
+        "favorites": true,
+        "genre": "g",
+        "decade": 1990
+      },
+      "expected": {
+        "path": "Items",
+        "parameters": {
+          "filters": "IsFavorite",
+          "genreIds": "g",
+          "years": "1990,1991,1992,1993,1994,1995,1996,1997,1998,1999"
+        }
+      }
+    },
+    {
+      "id": "music-browse.artist-favorites-use-their-own-flag",
+      "operation": "browse",
+      "input": {
+        "section": "ALBUM_ARTISTS",
+        "sort": "TITLE",
+        "favorites": true
+      },
+      "expected": {
+        "path": "Artists/AlbumArtists",
+        "parameters": {
+          "isFavorite": "true",
+          "filters": null
+        }
+      }
+    },
+    {
+      "id": "music-browse.a-letter-is-counted-not-listed",
+      "operation": "letter",
+      "input": {
+        "section": "ALBUMS",
+        "letter": "M"
+      },
+      "expected": {
+        "path": "Items",
+        "parameters": {
+          "nameLessThan": "m",
+          "limit": "1",
+          "enableImages": "false",
+          "enableTotalRecordCount": "true"
+        }
+      }
+    },
+    {
+      "id": "music-browse.letters-with-no-titles-are-left-out",
+      "operation": "letter-starts",
+      "input": {
+        "before": [
+          3,
+          5,
+          5,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "total": 12
+      },
+      "expected": {
+        "#": 0,
+        "A": 3,
+        "C": 5,
+        "Z": 9
+      },
+      "exact": true
+    },
+    {
+      "id": "music-browse.no-symbols-no-hash",
+      "operation": "letter-starts",
+      "input": {
+        "before": [
+          0,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "total": 4
+      },
+      "expected": {
+        "A": 0
+      },
+      "exact": true
+    },
+    {
+      "id": "music-browse.where-a-title-is-filed",
+      "operation": "letter-at",
+      "input": {
+        "before": [
+          3,
+          5,
+          5,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "total": 12,
+        "index": 8
+      },
+      "expected": "C"
+    }
+  ]
+}

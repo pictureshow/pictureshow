@@ -70,7 +70,9 @@ import app.pictureshow.core.imageUrl
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MusicListState
 import app.pictureshow.core.music.MusicSection
+import app.pictureshow.core.music.MusicSort
 import app.pictureshow.core.music.albumArtistLine
+import app.pictureshow.core.music.musicHasLetters
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
@@ -144,7 +146,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
                     overflow = TextOverflow.Ellipsis
                 )
                 if (shelf != null && shelf.sorts.size > 1) {
-                    HeaderPill("Sort: ${shelf.sort.label}", touchActionIcon("sort"), "music:sort") { sorting = true }
+                    HeaderPill("Sort: ${shelf.sort.title}", touchActionIcon("sort"), "music:sort") { sorting = true }
                 }
                 HeaderPill("Shuffle all", tvIcon("shuffle"), "music:shuffle-all", enabled = !state.shuffling) {
                     vm.shuffleAll { tracks ->
@@ -233,7 +235,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
             "Sort ${shelf.section.title.lowercase()}",
             shelf.sort,
             shelf.sorts,
-            TvMusicSort::label,
+            MusicSort::title,
             onSelect = {
                 opened = false
                 vm.tvBrowse.sort(shelf, it)
@@ -308,7 +310,7 @@ private fun MusicShelfGrid(
     val letterFocus = remember { JUMP_LETTERS.associateWith { FocusRequester() } }
     var railEntry by remember { mutableStateOf<String?>(null) }
     val total = shelf.total
-    val letters = shelf.letters.takeIf { shelf.sort.byName }.orEmpty()
+    val letters = shelf.letters.takeIf { musicHasLetters(shelf.section, shelf.sort) }.orEmpty()
     val names = remember(letters) { letters.map { it.letter } }
     val here = letters.lastOrNull { it.index <= shelf.place.coerceAtLeast(0) }?.letter
     val currentLetter by rememberUpdatedState(here)
