@@ -1224,8 +1224,17 @@ internal class MusicHost(
         preparing?.cancel()
         val running = player ?: return
         running.repeatMode = if (group() == null && musicOutputRepeats(queue.committed)) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        running.playWhenReady = !queue.committed.paused
+        followQueue(running)
         preparing = scope.launch { prepareWindow() }
+    }
+
+    /**
+     * A paused player is left alone: once another app holds the sound, Media3 answers every repeated pause with a fresh
+     * "focus lost", and pausing again for that answer never ended. Play is always asked, so it can take the sound back.
+     */
+    private fun followQueue(running: ExoPlayer) {
+        val play = !queue.committed.paused
+        if (play || running.playWhenReady) running.playWhenReady = play
     }
 
     private suspend fun prepareWindow() {
@@ -1373,7 +1382,7 @@ internal class MusicHost(
             if (plan.removeBefore > 0) running.removeMediaItems(0, plan.removeBefore)
             if (plan.add.isNotEmpty()) running.addMediaSources(plan.add.map { source(active, prepared.getValue(it)) })
         }
-        running.playWhenReady = !queue.committed.paused
+        followQueue(running)
         updateOutputLabel()
     }
 
@@ -1621,6 +1630,8 @@ internal class MusicHost(
             enqueue {
                 applySession(cause)
                 if (groupTransport("pause")) return@enqueue
+                // Another app taking the sound from music that is already paused changes nothing.
+                if (queue.committed.paused) return@enqueue
                 commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
             }
         }

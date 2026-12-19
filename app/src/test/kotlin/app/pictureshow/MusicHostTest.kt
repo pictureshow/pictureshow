@@ -591,6 +591,34 @@ class MusicHostTest {
         assertNotNull(runBlocking { MusicStore(context).load(other) })
     }
 
+    /** MUS-05: the sound lost to another app while paused is no news; answering it used to pause again without end. */
+    @Test fun anotherAppTakingTheSoundWhilePausedLeavesPlayWorking() {
+        paceNetworkClock = true
+        longStreams += "a"
+        val music = host()
+        ready(music)
+        music.request(album("a"))
+        until("the track to play") { music.state.value.isPlaying }
+        // The app's own player holds the audio focus; the fixture's doesn't until told to.
+        lastPlayer!!.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+        music.pause()
+        until("the pause") { !music.state.value.isPlaying && music.state.value.queue!!.paused }
+        var changes = 0
+        lastPlayer!!.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                changes += 1
+            }
+        })
+        val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
+        val before = music.state.value.queue!!.revision
+        audio.lastAudioFocusRequest.listener.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_LOSS)
+        pump(600)
+        assertTrue(changes <= 2, "Pausing a paused player answered itself $changes times")
+        assertEquals(before, music.state.value.queue!!.revision)
+        music.play()
+        until("Play to work again") { music.state.value.isPlaying }
+    }
+
     @Test fun aVideoStopsTheAudioOnceAndKeepsTheQueue() {
         val music = host()
         ready(music)
