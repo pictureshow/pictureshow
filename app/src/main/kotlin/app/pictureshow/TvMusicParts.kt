@@ -163,6 +163,7 @@ private val BAR_HEIGHTS = listOf(
 @Composable
 internal fun MusicCover(url: String?, name: String, size: Dp, modifier: Modifier = Modifier, seed: String = name) {
     var failed by remember(url) { mutableStateOf(false) }
+    var last by remember { mutableStateOf<String?>(null) }
     Box(
         modifier.size(size).clip(RoundedCornerShape(if (size < 80.dp) 6.dp else 10.dp)).background(placeholderTint(seed))
             .clearAndSetSemantics {},
@@ -184,7 +185,16 @@ internal fun MusicCover(url: String?, name: String, size: Dp, modifier: Modifier
             }
         }
         if (url != null && !failed) {
-            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { failed = true })
+            // The last song's cover stays under the next one until that has loaded, so a skip never blinks.
+            if (last != null && last != url) AsyncImage(last, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(
+                url,
+                null,
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { last = url },
+                onError = { failed = true }
+            )
         }
     }
 }

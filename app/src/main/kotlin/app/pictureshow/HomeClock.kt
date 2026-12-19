@@ -57,7 +57,13 @@ internal fun HomeClock(modifier: Modifier = Modifier) {
 
 /** Top-right clock with a subtle top scrim so the time stays legible over bright hero art on every browse page. */
 @Composable
-internal fun BoxScope.BrowseClockOverlay(topPadding: Dp = 18.dp, endPadding: Dp = 48.dp, scrim: Boolean = true) {
+internal fun BoxScope.BrowseClockOverlay(
+    topPadding: Dp = 18.dp,
+    endPadding: Dp = 48.dp,
+    scrim: Boolean = true,
+    /** Above what the page draws next. Home turns this off: its title starts inside the shade, which dimmed the name. */
+    scrimOver: Boolean = true
+) {
     if (scrim) {
         Box(
             Modifier
@@ -65,7 +71,7 @@ internal fun BoxScope.BrowseClockOverlay(topPadding: Dp = 18.dp, endPadding: Dp 
                 .fillMaxWidth()
                 .height(80.dp)
                 .background(Brush.verticalGradient(listOf(CatalogBackground.copy(alpha = 0.74f), Color.Transparent)))
-                .zIndex(0.5f)
+                .zIndex(if (scrimOver) 0.5f else 0f)
         )
     }
     HomeClock(Modifier.align(Alignment.TopEnd).padding(top = topPadding, end = endPadding).zIndex(1f))

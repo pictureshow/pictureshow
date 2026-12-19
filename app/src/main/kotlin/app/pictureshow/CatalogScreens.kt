@@ -278,7 +278,9 @@ private fun HomeHeroHeaderBlock(
         contentAlignment = Alignment.TopStart
     ) {
         if (heroShown?.id == HOME_MUSIC_ID) {
-            music?.let { HomeMusicHero(it, heroState.hero.fade, largeType, Modifier.fillMaxWidth(.5f)) }
+            music?.let {
+                HomeMusicHero(it, heroState.hero.fade, largeType, Modifier.fillMaxWidth(.5f).padding(top = if (largeType) 0.dp else 12.dp))
+            }
         } else if (heroShown != null) {
             val subtitle = heroSubtitle(heroShown).takeUnless { largeType }
             HeroTitleBlock(
@@ -795,7 +797,7 @@ internal fun CatalogHome(
         Box(Modifier.fillMaxSize().then(opaque)) {
             HomeHeroBackdropLayer(heroState, rows, heroFallback, account, homeMusic)
             // HOME-28: the time, top right over the hero with a subtle top scrim for contrast over bright art.
-            BrowseClockOverlay()
+            BrowseClockOverlay(scrimOver = false)
             Column(Modifier.fillMaxSize().padding(start = RailCollapsedWidth)) {
                 // HOME-20..22: the focused title's logo or name, facts and summary, above the shelves.
                 HomeHeroHeaderBlock(heroState, rows, heroFallback, account, handoff, homeMusic)
