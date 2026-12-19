@@ -17,6 +17,20 @@ data class HomeNotice(
 const val HOME_UNREACHABLE_DOWNLOADS_TEXT = "Could not reach the server. Your downloads still play."
 
 /**
+ * A server's name inside a sentence. One nobody chose (a container's id, which Jellyfin uses until it's given a name)
+ * says nothing to a viewer, so it reads "your server".
+ */
+fun spokenServerName(name: String?): String {
+    val trimmed = name?.trim().orEmpty()
+    val id = trimmed.replace("-", "")
+    return when {
+        trimmed.isEmpty() -> "the server"
+        id.length >= 12 && id.any(Char::isDigit) && id.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } -> "your server"
+        else -> trimmed
+    }
+}
+
+/**
  * A server out of reach (no answer at all, not a refusal) with something still on the page keeps that page and says
  * so in one line, naming the server, with the way to downloads when this viewer has ready ones. With nothing left on
  * the page, ready downloads lead. Anything else is the read's own error.
@@ -24,7 +38,7 @@ const val HOME_UNREACHABLE_DOWNLOADS_TEXT = "Could not reach the server. Your do
 fun homeNotice(unreachable: Boolean, error: String?, hasContent: Boolean, hasDownloads: Boolean, serverName: String?): HomeNotice = when {
     unreachable && hasContent -> HomeNotice(
         HomeNoticeKind.ShowingEarlier,
-        "Can't reach ${serverName?.trim()?.takeIf(String::isNotEmpty) ?: "the server"}. Showing what was loaded earlier.",
+        "Can't reach ${spokenServerName(serverName)}. Showing what was loaded earlier.",
         watchDownloads = hasDownloads,
         retry = true
     )

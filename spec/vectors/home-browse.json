@@ -130,6 +130,74 @@
       }
     },
     {
+      "id": "home-notice-container-id-is-your-server",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "3f9a1c07be52"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "Can't reach your server. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-uuid-is-your-server",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "0f8fad5b-d9cb-469f-a165-70867728950e"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "Can't reach your server. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-word-of-hex-letters-is-a-name",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "Decade Facade"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "Can't reach Decade Facade. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
+      "id": "home-notice-short-number-is-a-name",
+      "operation": "home-notice",
+      "input": {
+        "unreachable": true,
+        "error": "Could not reach the server. Check your connection and try again.",
+        "hasContent": true,
+        "hasDownloads": false,
+        "serverName": "1984"
+      },
+      "expected": {
+        "kind": "ShowingEarlier",
+        "text": "Can't reach 1984. Showing what was loaded earlier.",
+        "watchDownloads": false,
+        "retry": true
+      }
+    },
+    {
       "id": "home-notice-empty-page-downloads-first",
       "operation": "home-notice",
       "input": {
