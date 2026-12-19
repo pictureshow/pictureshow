@@ -2,6 +2,31 @@
 export const focusable =
     'button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]';
 let railOpener: HTMLElement | null = null;
+/** Where an arrow goes on Home, as on TV: along a row, and between rows to the card each
+ *  row was left on (its tab stop). The row's heading link sits after its last card. */
+function homeStep(
+    key: string,
+    from: HTMLElement,
+    shelf: HTMLElement,
+): HTMLElement | "start" | "top" | "bottom" | null {
+    const cards = [...shelf.querySelectorAll<HTMLElement>(".catalog-card")],
+        index = cards.indexOf(from),
+        stop = (s?: Element) =>
+            s?.querySelector<HTMLElement>('.catalog-card[tabindex="0"]') ??
+            null;
+    if (key === "ArrowLeft") return index > 0 ? cards[index - 1] : "start";
+    if (key === "ArrowRight")
+        return index < 0
+            ? stop(shelf)
+            : (cards[index + 1] ??
+                  shelf.querySelector<HTMLElement>(".home-row-link"));
+    if (key === "ArrowDown" && index < 0) return stop(shelf);
+    const shelves = [...document.querySelectorAll(".home-page .catalog-shelf")];
+    const at = shelves.indexOf(shelf);
+    return key === "ArrowDown"
+        ? (stop(shelves[at + 1]) ?? "bottom")
+        : (stop(shelves[at - 1]) ?? "top");
+}
 export function spatialKey(e: KeyboardEvent, back: () => void) {
     const active = document.activeElement as HTMLElement | null;
     const editing = active?.matches("input,textarea,select");
@@ -13,29 +38,30 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         rail.clientHeight > rail.clientWidth;
     const inRail = !!rail?.contains(active);
     const backKey = e.key === "Escape" || e.key === "Backspace";
+    const shelf =
+        scope === document
+            ? active?.closest<HTMLElement>(".home-page .catalog-shelf")
+            : null;
     if (
-        sideRail &&
-        scope === document &&
-        active &&
-        !inRail &&
-        active.matches(".home-page .catalog-card")
+        shelf &&
+        active?.matches(".catalog-card, .home-row-link") &&
+        e.key.startsWith("Arrow")
     ) {
-        const shelf = active.closest(".catalog-shelf");
-        const atLeft = shelf?.querySelector(".catalog-card") === active;
-        const atTop =
-            shelf === document.querySelector(".home-page .catalog-shelf");
-        const target =
-            e.key === "ArrowLeft" && atLeft
-                ? "home"
-                : e.key === "ArrowUp" && atTop
-                  ? "search"
-                  : null;
-        if (target) {
+        const step = homeStep(e.key, active, shelf);
+        const root =
+            step === "start" ? "home" : step === "top" ? "search" : null;
+        const target = root
+            ? sideRail
+                ? rail.querySelector<HTMLElement>(`[data-root="${root}"]`)
+                : null
+            : (step as HTMLElement | null);
+        if (target && root) railOpener = active;
+        // The first row's Up and the last row's Down have the rest of the page beyond them.
+        if (target || (step !== "top" && step !== "bottom")) {
             e.preventDefault();
-            railOpener = active;
-            rail.querySelector<HTMLElement>(
-                '[data-root="' + target + '"]',
-            )?.focus();
+            target?.focus();
+            if (!root)
+                target?.scrollIntoView({ block: "nearest", inline: "nearest" });
             return;
         }
     }
@@ -72,17 +98,10 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
             (e.key === "ArrowLeft" || e.key === "ArrowRight"))
     )
         return;
-    // In a scrolled Home row the rail can sit closer than the card before; only the
-    // first card (handled above) leaves the row to the left.
-    const row =
-        e.key === "ArrowLeft"
-            ? active?.closest<HTMLElement>(".home-page .catalog-cards")
-            : null;
     const nodes = [...scope.querySelectorAll<HTMLElement>(focusable)].filter(
         (n) =>
             n.getClientRects().length &&
             !n.closest("[inert]") &&
-            (!row || row.contains(n)) &&
             (!sideRail ||
                 !["ArrowDown", "ArrowUp"].includes(e.key) ||
                 !!rail.contains(n) === inRail),

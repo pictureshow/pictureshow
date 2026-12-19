@@ -559,9 +559,9 @@ export function Cards({
                                 onKeyDown={(event) => {
                                     if (
                                         !grid &&
-                                        // On Home, Left from the first card opens the rail.
+                                        // Home's row ends lead to the rail and to the heading link.
+                                        !home &&
                                         ((index === 0 &&
-                                            !home &&
                                             event.key === "ArrowLeft") ||
                                             (index === row.items.length - 1 &&
                                                 event.key === "ArrowRight"))

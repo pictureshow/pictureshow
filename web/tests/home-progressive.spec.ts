@@ -229,6 +229,41 @@ test("Left walks a scrolled Home row back to its first card before it opens the 
     ).toBeFocused();
 });
 
+test("Up and Down on Home go from card to card, and a row's heading link leads only into its own row", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1350, height: 900 });
+    await fixture(page);
+    await signIn(page);
+    const resume = page.locator('[data-focus="resume:movie"]'),
+        next = page.locator('[data-focus="next:episode"]'),
+        latest = page.locator('[data-focus="latest:library:movie"]'),
+        last = page.locator('[data-focus="latest:library:series"]'),
+        link = page.locator('[data-focus="row:latest:library"]');
+    const press = async (key: string, target: typeof link) => {
+        await page.keyboard.press(key);
+        await expect(target).toBeFocused();
+    };
+    await expect(resume).toBeFocused();
+    await expect(last).toBeVisible();
+    // A row is entered at its first card, then at the card it was left on, as on TV.
+    await press("ArrowDown", latest);
+    await press("ArrowRight", last);
+    await press("ArrowUp", resume);
+    await press("ArrowRight", next);
+    await press("ArrowDown", last);
+    await press("ArrowUp", next);
+    await press("ArrowDown", last);
+    // The heading link is one step past the last card, and never leads to another row.
+    await press("ArrowRight", link);
+    await press("ArrowRight", last);
+    await press("ArrowRight", link);
+    await press("ArrowDown", last);
+    await press("ArrowLeft", latest);
+    await press("Shift+Tab", link);
+    await press("ArrowUp", next);
+});
+
 test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding rail", async ({
     page,
 }) => {
