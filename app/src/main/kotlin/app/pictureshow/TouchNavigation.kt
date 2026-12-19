@@ -88,6 +88,9 @@ internal fun rememberTouchLitTab(entry: NavBackStackEntry?): String? {
 private const val TOUCH_HOME_FIRST_KEY = "touch.homeFirst"
 
 internal fun selectTouchTab(nav: NavHostController, tab: String) {
+    // The music player lies over whichever page it was opened from and the bar opens it anywhere, so it is nobody's place:
+    // kept with one, a tab would come back to a player that has since been stopped.
+    if (nav.currentBackStackEntry?.destination?.route == MUSIC_NOW_ROUTE) nav.popBackStack()
     val destination = if (tab == "search") searchRoute() else tab
     if (touchTabFor(nav.currentBackStackEntry?.destination?.route) == tab &&
         nav.currentBackStackEntry?.destination?.route in

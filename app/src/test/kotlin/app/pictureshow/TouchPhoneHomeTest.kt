@@ -347,6 +347,46 @@ class TouchPhoneHomeTest {
         compose.onNodeWithText("Home page").assertIsDisplayed()
     }
 
+    // TOUCH-02a: the music player isn't a place, so no tab comes back to one that has since been stopped.
+    @Test fun noTabComesBackToTheMusicPlayer() {
+        lateinit var open: (String) -> Unit
+        compose.setContent {
+            MaterialTheme {
+                val nav = rememberNavController()
+                val entry by nav.currentBackStackEntryAsState()
+                open = { nav.navigate(it) }
+                TouchShell(showNavigation = true, selected = rememberTouchLitTab(entry), onTab = { selectTouchTab(nav, it) }) {
+                    NavHost(navController = nav, startDestination = "home") {
+                        composable("home") { Text("Home page") }
+                        composable("libraries") { Text("Libraries page") }
+                        composable("settings") { Text("Settings page") }
+                        composable("search?query={query}&keyboard={keyboard}") { Text("Search page") }
+                        composable("item/{id}") { Column { Text("Item ${it.arguments?.getString("id")}") } }
+                        composable(MUSIC_NOW_ROUTE) { Text("Player") }
+                    }
+                }
+            }
+        }
+        fun tab(label: String) = compose.onNode(hasText(label) and isSelectable()).performClick()
+        compose.runOnIdle { open(MUSIC_NOW_ROUTE) }
+        tab("Search")
+        tab("Home")
+        compose.onNodeWithText("Home page").assertIsDisplayed()
+        // Over a title, it's the title that comes back; and the tab it lies over still goes to its root.
+        compose.runOnIdle { open("item/film") }
+        compose.runOnIdle { open(MUSIC_NOW_ROUTE) }
+        tab("Libraries")
+        compose.runOnIdle { open(MUSIC_NOW_ROUTE) }
+        tab("Home")
+        compose.onNodeWithText("Item film").assertIsDisplayed()
+        tab("Libraries")
+        compose.onNodeWithText("Libraries page").assertIsDisplayed()
+        tab("Home")
+        compose.runOnIdle { open(MUSIC_NOW_ROUTE) }
+        tab("Home")
+        compose.onNodeWithText("Home page").assertIsDisplayed()
+    }
+
     @Test fun ownerIsTheRootItselfElseWhatWasStoredElseWhatWasLitBefore() {
         assertEquals("home" to false, touchOwner("home", "settings", "libraries"))
         assertEquals("settings" to false, touchOwner("license/3", null, "home"))
