@@ -387,18 +387,31 @@ struct LibraryTile: View {
 
     private var tile: some View {
         tileBase
+            // One icon across the whole tile, like the Live TV tile's, until a picture fades in over it.
+            .background(Theme.placeholder)
+            .overlay {
+                if !hasArt {
+                    Image(systemName: library.symbol).font(.system(size: platformValue(tv: 64, touch: 40), weight: .light)).foregroundStyle(Theme.muted)
+                }
+            }
             .overlay {
                 HStack(spacing: 0) {
-                    if pictures.isEmpty { ArtworkImage(url: nil, placeholderSymbol: library.symbol, loaded: $hasArt) }
                     ForEach(pictures, id: \.tag) { picture in
-                        ArtworkImage(url: url(picture), placeholderSymbol: library.symbol, loaded: picture == pictures.first ? $hasArt : nil)
+                        // The empty fallback leaves the tile's own icon showing: two covers each drew their own while loading.
+                        ArtworkImage(url: url(picture), fallbackText: "", loaded: picture == pictures.first ? $hasArt : nil)
                     }
                 }
             }
             .task(id: (app.account?.key ?? "") + "\u{0}" + library.id) { await loadPictures() }
             // The dark scrim keeps a white name readable over a picture; on the plain placeholder it only muddied
             // the tile (grey into black under the light theme), so the name then uses the text colour instead.
-            .overlay { if hasArt { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom) } }
+            // Dark enough behind the whole name that white stays readable (4.5:1) over a white picture.
+            .overlay {
+                if hasArt {
+                    LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.55), location: 0.72), .init(color: .black.opacity(0.8), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 Text(library.name).font(.headline).foregroundStyle(hasArt ? Color.white : Color.primary).padding(platformValue(tv: 20, touch: 12))
             }
@@ -410,14 +423,15 @@ struct LibraryTile: View {
     private func url(_ picture: HeroImage) -> URL? {
         app.account.flatMap {
             app.client?.image(account: $0, id: picture.itemId, type: picture.type == "Backdrop" ? "Backdrop/0" : picture.type,
-                              tag: picture.tag, width: Int((width ?? 400) * 2))
+                              tag: picture.tag, width: Int((width ?? platformValue(tv: 560, touch: 400)) * 2))
         }
     }
 
     private func loadPictures() async {
-        guard let account = app.account, let client = app.client else { pictures = []; return }
+        guard let account = app.account, let client = app.client else { pictures = []; hasArt = false; return }
         if let kept = app.libraryPictures[account.key]?[library.id] { pictures = kept; return }
         pictures = []
+        hasArt = false
         guard let read = try? await client.libraryArt(account: account, library: library), !Task.isCancelled, app.account == account else { return }
         app.libraryPictures[account.key, default: [:]][library.id] = read
         pictures = read

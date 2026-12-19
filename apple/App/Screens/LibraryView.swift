@@ -40,8 +40,8 @@ struct LibrariesView: View {
                     SyncStayBanner(sync: app.syncPlay).padding(.top, 12)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 420, touch: 300)), spacing: Theme.cardSpacing)], spacing: platformValue(tv: 56, touch: 16)) {
                         // LIVE-01: Live TV is its own card; a server view typed livetv isn't repeated as a library.
-                        if app.liveTVOffered { LiveTVTile(width: platformValue(tv: 420, touch: nil)) }
-                        ForEach(items.filter { !$0.isLiveTvLibrary }) { library in LibraryTile(library: library, width: platformValue(tv: 420, touch: nil)) }
+                        if app.liveTVOffered { LiveTVTile(width: nil) }
+                        ForEach(items.filter { !$0.isLiveTvLibrary }) { library in LibraryTile(library: library, width: nil) }
                     }
                     .padding(Theme.gutter)
                 }

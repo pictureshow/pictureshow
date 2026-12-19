@@ -49,8 +49,20 @@ extension MediaItem {
         case "MusicArtist": return "music.mic"
         case "MusicGenre": return "guitars"
         case "Audio": return "music.note"
-        case "Playlist": return mediaType == "Audio" ? "music.note.list" : "film"
-        case "CollectionFolder", "UserView": return collectionType == "tvshows" ? "tv" : collectionType == "music" ? "music.note" : "film"
+        case "Playlist" where mediaType == "Audio": return "music.note.list"
+        default: break
+        }
+        // CAT-20: a library, playlist or folder shows the kind of media it holds.
+        switch CatalogRules.placeholderKind(self) {
+        case "shows": return "tv"
+        case "music": return "music.note"
+        case "videos": return "video"
+        case "photos": return "photo"
+        case "books": return "book"
+        case "livetv": return "tv.and.mediabox"
+        case "playlists": return "play.square.stack"
+        case "collections": return "square.stack"
+        case "folder": return "folder"
         default: return "film"
         }
     }
