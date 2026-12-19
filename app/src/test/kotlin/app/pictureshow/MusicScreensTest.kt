@@ -6,9 +6,11 @@ package app.pictureshow
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -26,9 +28,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -72,6 +77,7 @@ import org.robolectric.shadows.ShadowLooper
 /** The queue on a TV has to work with five keys, and on a phone with a screen reader, with no gesture needed. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h1080dp-xhdpi")
+@OptIn(ExperimentalTestApi::class)
 class MusicScreensTest {
     @get:Rule(order = -2)
     val timeLimit = PerTestTimeLimit(180)
@@ -228,24 +234,52 @@ class MusicScreensTest {
         assertTrue(bar.bottom > bar.top, "The bar is drawn: $bar")
     }
 
-    @Test fun tvQueueRowsMoveAndRemoveWithButtons() {
-        queueOf("a", "b", "c", "d")
+    private fun openTvQueue() {
         compose.setContent { TvTheme { TvMusicNow(host) {} } }
-        val rows = host.state.value.upNext
-        compose.onNodeWithTag("music:queue:up:${rows[0].entry}").assertIsNotEnabled()
-        compose.onNodeWithTag("music:queue:down:${rows[2].entry}").assertIsNotEnabled()
-        compose.onNodeWithTag("music:queue:down:${rows[0].entry}").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(listOf("c", "b", "d"))
-        compose.onNodeWithTag("music:queue:up:${rows[2].entry}").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:now:queue").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun press(tag: String, keys: List<Key>) {
+        keys.forEach { key ->
+            compose.onNodeWithTag(tag).performKeyInput { pressKey(key) }
+            compose.waitForIdle()
+        }
+    }
+
+    /** Move, two Downs and OK put the song two places on, in one write, and what's playing never moves. */
+    @Test fun tvQueueCarriesASongAndPutsItDown() {
+        queueOf("a", "b", "c", "d")
+        openTvQueue()
+        val song = host.state.value.upNext[0].entry
+        compose.onNodeWithTag("music:queue:$song").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:queue:move:$song").requestFocus().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        press("music:queue", listOf(Key.DirectionDown, Key.DirectionDown))
+        assertEquals(listOf("b", "c", "d"), upNext(), "Nothing is saved while the song is carried")
+        press("music:queue", listOf(Key.DirectionCenter))
         waitFor(listOf("c", "d", "b"))
-        compose.onNodeWithTag("music:queue:remove:${rows[1].entry}").performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(listOf("d", "b"))
         assertEquals("a", host.state.value.current?.track?.id, "What's playing never moved")
+    }
+
+    @Test fun tvQueueOffersItsEditsAsNamedActions() {
+        queueOf("a", "b", "c", "d")
+        openTvQueue()
+        val rows = host.state.value.upNext
+        fun actions(entry: String) = compose.onNodeWithTag("music:queue:$entry").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Move down", "Remove"), actions(rows[0].entry).map { it.label }, "The first row can't move up")
+        assertEquals(listOf("Move up", "Remove"), actions(rows[2].entry).map { it.label }, "The last row can't move down")
+        actions(rows[1].entry).first { it.label == "Move up" }.action()
+        waitFor(listOf("c", "b", "d"))
+        actions(rows[0].entry).first { it.label == "Remove" }.action()
+        waitFor(listOf("c", "d"))
     }
 
     @Test fun tvQueueRowJumps() {
         queueOf("a", "b", "c")
-        compose.setContent { TvTheme { TvMusicNow(host) {} } }
+        openTvQueue()
         val target = host.state.value.upNext[1].entry
         compose.onNodeWithTag("music:queue:$target").performSemanticsAction(SemanticsActions.OnClick)
         until { host.state.value.current?.track?.id == "c" }
@@ -302,9 +336,10 @@ class MusicScreensTest {
         until { music.writes == listOf("move e1 1") }
     }
 
-    private fun songsTab(): MusicLibraryViewModel {
+    private fun songsTab(asked: (app.pictureshow.core.music.MusicRequest) -> Unit = {}): MusicLibraryViewModel {
         val music = MusicModelsTest.FakeMusic()
         music.pages = {
+            asked(it)
             ClientResult.Success(ItemPage(listOf(MediaItem(id = "s", name = "Title s", type = "Audio", indexNumber = 7)), 1))
         }
         val store = AccountStore(Memory())
@@ -322,11 +357,15 @@ class MusicScreensTest {
         compose.onNodeWithText("7").assertDoesNotExist()
     }
 
-    @Test fun tvSongsListShowsNoAlbumNumbers() {
-        val vm = songsTab()
+    /** A song's sort name starts with its track number, so a list of songs by name has to ask for the name itself. */
+    @Test fun tvSongsAreListedByNameWithNoAlbumNumbers() {
+        val asked = mutableListOf<app.pictureshow.core.music.MusicRequest>()
+        val vm = songsTab { asked += it }
         compose.setContent { TvTheme { TvMusicLibrary(vm, host) { _, _ -> } } }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Title s").assertExists() }.isSuccess }
+        compose.onNodeWithTag("music:tab:SONGS").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("music:track:s").assertExists() }.isSuccess }
         compose.onNodeWithText("7").assertDoesNotExist()
+        assertTrue(asked.any { it.parameters["includeItemTypes"] == "Audio" && it.parameters["sortBy"] == "Name" }, "$asked")
     }
 
     @Test fun touchPlaylistEditShowsEachRowsChanges() {
@@ -336,11 +375,24 @@ class MusicScreensTest {
         editShowsTheRowsChanges(music, vm)
     }
 
-    @Test fun tvPlaylistEditShowsEachRowsChanges() {
+    /** On TV a playlist is played until the viewer asks to change it; then a song is carried and the server told once. */
+    @Test fun tvPlaylistEditMovesASong() {
         val music = MusicModelsTest.FakeMusic()
         val vm = editablePlaylist(music)
         compose.setContent { TvTheme { TvMusicDetail(vm, host) { _, _ -> } } }
-        editShowsTheRowsChanges(music, vm)
+        until { vm.state.value.tracks.size == 2 && vm.state.value.canEdit }
+        compose.waitForIdle()
+        compose.onNodeWithText("7", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("music:more").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:edit").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:track:e1").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:edit:move:e1").requestFocus().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        press("music:songs", listOf(Key.DirectionDown, Key.DirectionCenter))
+        until { music.writes == listOf("move e1 1") }
     }
 
     @Test fun theBarShowsOnlyWithAQueueAndOpensNowPlaying() {
@@ -378,61 +430,35 @@ class MusicScreensTest {
 
     private fun bounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
-    /** The transport and the modes sit on their own rows, and Play/Pause has one width, so nothing moves when it toggles. */
-    @Test fun tvNowPlayingControlsSitOnTwoFixedRows() {
+    /** Put away, the queue is kept but Home doesn't show it, even after a restart; the next play brings it back. */
+    @Test fun putAwayLastsUntilTheNextPlay() {
         queueOf("a", "b")
-        compose.setContent { TvTheme { TvMusicNow(host) {} } }
-        compose.waitForIdle()
-        assertEquals(MusicToggleWidth, bounds("music:toggle").width)
-        val stop = bounds("music:stop")
-        val repeat = bounds("music:repeat")
-        assertTrue(repeat.top >= stop.bottom, "Repeat starts the second row: $repeat under $stop")
-        assertEquals(bounds("music:previous").left, repeat.left, "Both rows start at the same edge")
-        compose.onNode(hasTestTag("music:repeat") and hasAnyAncestor(hasTestTag("music:modes"))).assertExists()
-        compose.onNode(hasTestTag("music:stop") and hasAnyAncestor(hasTestTag("music:transport"))).assertExists()
-        compose.onNodeWithText("Clear up next").assertExists()
-        compose.onNodeWithText("Stop and clear").assertExists()
+        host.putAway()
+        until { host.state.value.putAway }
+        assertEquals(listOf("b"), upNext(), "The queue is still here")
+        val saved = runBlocking { MusicStore(ApplicationProvider.getApplicationContext()).load(account) }
+        assertEquals(true, saved?.putAway, "A restart remembers it")
+        host.play()
+        until { !host.state.value.putAway }
+        val after = runBlocking { MusicStore(ApplicationProvider.getApplicationContext()).load(account) }
+        assertEquals(false, after?.putAway)
     }
 
-    @Test fun tvPlayPauseTogglesWithoutMovingItsNeighbours() {
-        val playing = androidx.compose.runtime.mutableStateOf(false)
-        val focus = androidx.compose.ui.focus.FocusRequester()
-        compose.setContent { TvTheme { androidx.compose.foundation.layout.Row { TvTransport(host, playing.value, true, focus) } } }
-        val toggle = bounds("music:toggle")
-        val next = bounds("music:next")
-        compose.runOnIdle { playing.value = true }
-        compose.onNodeWithText("Pause").assertExists()
-        assertEquals(toggle, bounds("music:toggle"))
-        assertEquals(next, bounds("music:next"))
-    }
-
-    @Test fun tvBarToggleHasAFixedWidth() {
-        queueOf("a")
-        compose.setContent { TvTheme { TvMusicBar(host) {} } }
-        compose.waitForIdle()
-        assertEquals(MusicToggleWidth, bounds("music:bar:toggle").width)
-    }
-
-    /** The selected tab is shown by its ring, not a glyph that resizes it, and Shuffle all sits with the heading. */
-    @Test fun tvLibraryTabsCarryNoGlyphAndShuffleAllSitsWithTheHeading() {
-        val vm = songsTab()
-        compose.setContent { TvTheme { TvMusicLibrary(vm, host) { _, _ -> } } }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Title s").assertExists() }.isSuccess }
-        compose.onNodeWithText("·", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("music:tab:SONGS").assertTextEquals("Songs")
-        compose.onNode(hasTestTag("music:shuffle-all") and hasAnyAncestor(hasTestTag("music:tabs"))).assertDoesNotExist()
-        assertTrue(bounds("music:shuffle-all").bottom <= bounds("music:tab:SONGS").top, "Shuffle all sits above the tabs")
-    }
-
-    /** A mixed list has no numbers, so the slot holds the track's art rather than an empty indent. */
-    @Test fun tvSongsRowsShowArtInsteadOfAnEmptyNumber() {
-        val vm = songsTab()
-        compose.setContent { TvTheme { TvMusicLibrary(vm, host) { _, _ -> } } }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Title s").assertExists() }.isSuccess }
-        val art = compose.onNodeWithTag("music:art:s", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(48.dp, art.width)
-        val title = compose.onNodeWithText("Title s", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(art.right + 12.dp, title.left, "The title follows the art, with no blank column")
+    /** MUS-14: second in the row of what's unfinished, so the first card and the order of the rest stay. */
+    @Test fun theSongTakesTheSecondPlaceOnHome() {
+        fun film(id: String) = MediaItem(id = id, name = id, type = "Movie")
+        val music =
+            HomeMusic(MediaItem(id = HOME_MUSIC_ID, name = "Song"), tracks("a")[0], MusicPhoto.Cover(null, null), false, 0, 0, {}, {})
+        val watching = app.pictureshow.core.HomeRow("watching", "Continue watching", listOf(film("x"), film("y")))
+        val latest = app.pictureshow.core.HomeRow("latest", "Latest", listOf(film("z")))
+        fun ids(rows: List<app.pictureshow.core.HomeRow>) = rows.map { row -> row.items.map(MediaItem::id) }
+        assertEquals(listOf(listOf("x", HOME_MUSIC_ID, "y"), listOf("z")), ids(listOf(watching, latest).withMusic(music)))
+        assertEquals(
+            listOf(listOf("z"), listOf(HOME_MUSIC_ID)),
+            ids(listOf(latest).withMusic(music)),
+            "With nothing to continue, its own row"
+        )
+        assertEquals(listOf(watching, latest), listOf(watching, latest).withMusic(null))
     }
 
     @Test fun touchSongsRowsShowArtInsteadOfAnEmptyNumber() {
@@ -467,7 +493,14 @@ class MusicScreensTest {
         val vm = editablePlaylist(music)
         compose.setContent { TvTheme { TvMusicDetail(vm, host) { _, _ -> } } }
         until { vm.state.value.tracks.size == 2 && vm.state.value.canEdit }
-        pageActionsHoldTheRestBehindMore { compose.onNodeWithText("Add to favorites").assertExists() }
+        compose.waitForIdle()
+        listOf("Shuffle", "Add to favorites", "More").forEach { compose.onNodeWithContentDescription(it).assertExists() }
+        compose.onNodeWithTag("music:play-next").assertDoesNotExist()
+        compose.onNodeWithTag("music:more").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        listOf("music:play-next", "music:add-queue", "music:add-playlist", "music:mix", "music:rename", "music:edit").forEach {
+            compose.onNodeWithTag(it).assertExists()
+        }
     }
 
     @Test fun touchPageActionsHoldTheRestBehindMore() {

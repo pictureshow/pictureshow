@@ -565,7 +565,7 @@ private fun MusicSongList(
                         modifier = Modifier.focusRequester(requester),
                         outer = (if (edits) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier)
                             .onFocusChanged { if (it.hasFocus) last = index },
-                        actions = if (edits && entry != null) {
+                        actions = if (entry != null && editing) {
                             listOf(
                                 MusicRowAction(tvIcon("move"), "Move ${song.name}", "music:edit:move:$entry") {
                                     lift = MusicLift(entry, line.index)

@@ -81,6 +81,8 @@ class CorpusVectorsTest {
                     "cast-queue",
                     "music-catalog",
                     "music-offline",
+                    "music-letters",
+                    "music-photo",
                     "music-playlists",
                     "music-quality",
                     "music-queue",

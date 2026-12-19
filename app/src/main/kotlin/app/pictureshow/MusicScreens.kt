@@ -3,9 +3,7 @@
  */
 package app.pictureshow
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -54,13 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Border
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonBorder
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ClickableSurfaceScale
-import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
@@ -74,27 +65,7 @@ import org.koin.core.parameter.parametersOf
 private val MusicBackground = Color(0xFF10131C)
 private val MusicMuted = Color(0xFFC3C9D8)
 
-/**
- * Secondary text inside a focusable row or card. It follows the row's own content color, so it stays readable when focus
- * turns the row light; the fixed [MusicMuted] is for text on the page's dark background only.
- */
-internal val musicMutedOnRow: Color
-    @Composable get() = LocalContentColor.current.copy(alpha = 0.78f)
-
-/**
- * A row as wide as the page doesn't grow on focus: it would cover its own More button and leave the safe area. Its fill
- * shows focus.
- */
-internal val musicRowScale: ClickableSurfaceScale
-    @Composable get() = ClickableSurfaceDefaults.scale(focusedScale = 1f)
 private val MusicError = Color(0xFFFFCCB8)
-
-/** Play/Pause keeps one width, so toggling it never moves the controls beside it. It fits "Pause" at 1.3 text scale. */
-internal val MusicToggleWidth = 112.dp
-
-/** The resting ring of a selected tab or a page's primary action: the app's selected-season outline. */
-internal val musicSelectedBorder: ButtonBorder
-    @Composable get() = ButtonDefaults.border(border = Border(BorderStroke(2.dp, SelectedSeasonOutline), shape = CircleShape))
 
 @Composable
 private fun TvHeading(title: String, modifier: Modifier = Modifier, large: Boolean = false) {

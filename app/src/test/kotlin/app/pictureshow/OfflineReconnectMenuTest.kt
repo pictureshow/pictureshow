@@ -102,12 +102,21 @@ class OfflineReconnectMenuTest {
         listOf("downloads", "home", null).forEach { assertFalse(isPlayerRoute(it)) }
     }
 
-    @Test fun `TV's music bar stays off every playing route, downloaded and streamed too`() {
-        listOf("player?item={item}&start={start}", "offline-player?entry={entry}", OFFLINE_STREAM_ROUTE, MUSIC_NOW_ROUTE).forEach {
-            assertFalse(tvShowsMusicBar(musicVisible = true, it), it)
-        }
-        listOf(OFFLINE_DOWNLOADS_ROUTE, "home", null).forEach { assertTrue(tvShowsMusicBar(musicVisible = true, it), it.toString()) }
-        assertFalse(tvShowsMusicBar(musicVisible = false, "home"))
+    @Test fun `TV's music bar is under other pages while music sounds, and always on Downloads`() {
+        fun shown(route: String?, sounding: Boolean = true, queued: Boolean = true) = tvShowsMusicBar(queued, sounding, route)
+        listOf(
+            "player?item={item}&start={start}",
+            "offline-player?entry={entry}",
+            OFFLINE_STREAM_ROUTE,
+            MUSIC_NOW_ROUTE,
+            MUSIC_ROUTE_PATTERN
+        )
+            .forEach { assertFalse(shown(it), it) }
+        assertFalse(shown("home"), "Home has the song's card")
+        assertTrue(shown("settings"))
+        assertFalse(shown("settings", sounding = false), "Paused music asks for no room")
+        assertTrue(shown(OFFLINE_DOWNLOADS_ROUTE, sounding = false), "With no server this is the only way back to it")
+        assertFalse(shown(OFFLINE_DOWNLOADS_ROUTE, queued = false))
     }
 
     private lateinit var nav: NavHostController

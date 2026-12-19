@@ -141,7 +141,7 @@ internal class MusicLibraryViewModel(
     private var landingJob: Job? = null
 
     /** TV's tabs, read by what's on screen rather than from the top down. */
-    val browse by lazy { TvMusicBrowse(account, library.id, music, accounts, viewModelScope) }
+    val tvBrowse by lazy { TvMusicBrowse(account, library.id, music, accounts, viewModelScope) }
 
     init {
         load(MusicSection.ALBUMS)

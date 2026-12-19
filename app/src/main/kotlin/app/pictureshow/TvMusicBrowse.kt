@@ -32,29 +32,29 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /** An order for one tab, with the words the Sort button shows. */
-internal data class MusicSort(val label: String, val by: String, val descending: Boolean = false) {
+internal data class TvMusicSort(val label: String, val by: String, val descending: Boolean = false) {
     val byName: Boolean get() = this == MusicSortName || this == MusicSortSongName
 }
 
-internal val MusicSortName = MusicSort("Name", "SortName")
+internal val MusicSortName = TvMusicSort("Name", "SortName")
 
 /** A song's sort name begins with its disc and track number, so a list of songs by name has to ask for the name itself. */
-internal val MusicSortSongName = MusicSort("Name", "Name")
-private val SortAdded = MusicSort("Newest added", "DateCreated,SortName", descending = true)
+internal val MusicSortSongName = TvMusicSort("Name", "Name")
+private val SortAdded = TvMusicSort("Newest added", "DateCreated,SortName", descending = true)
 
-internal fun musicSorts(section: MusicSection): List<MusicSort> = when (section) {
+internal fun musicSorts(section: MusicSection): List<TvMusicSort> = when (section) {
     MusicSection.ALBUMS -> listOf(
         MusicSortName,
-        MusicSort("Artist", "AlbumArtist,SortName"),
+        TvMusicSort("Artist", "AlbumArtist,SortName"),
         SortAdded,
-        MusicSort("Newest released", "ProductionYear,PremiereDate,SortName", descending = true),
-        MusicSort("Recently played", "DatePlayed,SortName", descending = true)
+        TvMusicSort("Newest released", "ProductionYear,PremiereDate,SortName", descending = true),
+        TvMusicSort("Recently played", "DatePlayed,SortName", descending = true)
     )
     MusicSection.SONGS -> listOf(
         MusicSortSongName,
-        MusicSort("Artist", "Artist,Album,ParentIndexNumber,IndexNumber"),
+        TvMusicSort("Artist", "Artist,Album,ParentIndexNumber,IndexNumber"),
         SortAdded,
-        MusicSort("Most played", "PlayCount,SortName", descending = true)
+        TvMusicSort("Most played", "PlayCount,SortName", descending = true)
     )
     MusicSection.ALBUM_ARTISTS, MusicSection.ARTISTS, MusicSection.PLAYLISTS -> listOf(MusicSortName, SortAdded)
     MusicSection.GENRES, MusicSection.FAVORITES -> listOf(MusicSortName)
@@ -116,7 +116,7 @@ internal class TvMusicBrowse(
         show(shelf, at, at)
     }
 
-    fun sort(shelf: TvMusicShelf, sort: MusicSort) {
+    fun sort(shelf: TvMusicShelf, sort: TvMusicSort) {
         if (shelf.sort == sort) return
         shelf.reading.values.forEach(Job::cancel)
         shelf.reading.clear()

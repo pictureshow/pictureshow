@@ -101,7 +101,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
     val account = state.account
     var tab by rememberSaveable { mutableStateOf(RECOMMENDED) }
     val section = MusicSection.entries.firstOrNull { it.name == tab }
-    val shelf = section?.let(vm.browse::shelf)
+    val shelf = section?.let(vm.tvBrowse::shelf)
     val tabs = remember {
         listOf(TvTabItem(RECOMMENDED, "Recommended", "music:tab:RECOMMENDED")) +
             MusicSection.entries.map { TvTabItem(it.name, it.title, "music:tab:${it.name}") }
@@ -185,14 +185,14 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
         } else {
             key(shelf.section, shelf.order) {
                 MusicShelfGrid(
-                    vm.browse,
+                    vm.tvBrowse,
                     shelf,
                     account,
                     ui,
                     returning = opened,
                     toTabs = toTabs,
                     onSong = { index ->
-                        vm.browse.songsFrom(
+                        vm.tvBrowse.songsFrom(
                             shelf,
                             index,
                             onReady = { songs ->
@@ -233,10 +233,10 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
             "Sort ${shelf.section.title.lowercase()}",
             shelf.sort,
             shelf.sorts,
-            MusicSort::label,
+            TvMusicSort::label,
             onSelect = {
                 opened = false
-                vm.browse.sort(shelf, it)
+                vm.tvBrowse.sort(shelf, it)
                 sorting = false
             },
             onClose = { sorting = false }
