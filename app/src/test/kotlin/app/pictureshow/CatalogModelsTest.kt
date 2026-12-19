@@ -168,7 +168,7 @@ class CatalogModelsTest {
             MediaItem(id, id, "Episode", seriesId = series, seriesName = series, parentIndexNumber = 1, indexNumber = 2)
         service.resumeItems = ok(ItemPage(listOf(film)))
         service.nextItems = ok(ItemPage(listOf(next("a2", "a"))))
-        var watched = "2026-12-16T21:00:00Z"
+        var watched: String? = "2026-12-16T21:00:00Z"
         var gate: CompletableDeferred<Unit>? = null
         service.pageBlock = { query ->
             if (query.sortBy == "DatePlayed" && query.limit == 1) {
@@ -194,7 +194,14 @@ class CatalogModelsTest {
         advanceUntilIdle()
         assertEquals(listOf("film", "a2"), order(second))
         assertEquals(mapOf("a2" to "2026-12-01T10:00:00Z"), accounts.load().showWatched[account.key])
-        accounts.removeAccount(account.key)
+
+        // A show that no longer has a date loses the kept one; signing out drops them all, and a late save stays out.
+        watched = null
+        own(CatalogHomeViewModel(account, CatalogSession(service, accounts)))
+        advanceUntilIdle()
+        assertEquals(mapOf("a2" to ""), accounts.load().showWatched[account.key])
+        accounts.signOutKeepingAccount(account.key)
+        accounts.saveShowWatched(account.key, mapOf("a2" to "2026-12-01T10:00:00Z"))
         assertTrue(accounts.load().showWatched.isEmpty())
     }
 

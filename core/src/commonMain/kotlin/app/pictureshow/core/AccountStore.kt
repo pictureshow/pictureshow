@@ -277,8 +277,9 @@ class AccountStore(private val persistence: TextPersistence) {
         )
     }
 
+    /** A Home read can outlive its session: nothing is kept for a viewer who has signed out meanwhile (AUTH-10). */
     suspend fun saveShowWatched(key: String, dates: Map<String, String>) = update { snapshot ->
-        if (snapshot.accounts.none { it.key == key }) {
+        if (snapshot.accounts.none { it.key == key && !it.signedOut }) {
             snapshot
         } else {
             snapshot.copy(showWatched = snapshot.showWatched + (key to dates))

@@ -90,21 +90,23 @@ class HomePreferencesTest {
                 next("c3", "c", position = 1_000),
                 film("film"),
                 next("slow2", "slow"),
-                next("a2-copy", "a")
+                next("a2-copy", "a"),
+                next("d2", "down")
             )
         ) { query ->
             queries += query
             when (query.parentId) {
                 "a" -> listOf(MediaItem("a1", userData = ItemUserData(lastPlayedDate = "2026-12-16T21:00:00Z")))
                 "b" -> listOf(MediaItem("b4"))
+                "down" -> null
                 else -> {
                     kotlinx.coroutines.delay(5_000)
                     error("The slow show should have timed out")
                 }
             }
         }
-        assertEquals(mapOf("a2" to "2026-12-16T21:00:00Z", "a2-copy" to "2026-12-16T21:00:00Z"), dates)
-        assertEquals(listOf("a", "b", "slow"), queries.map { it.parentId })
+        assertEquals(mapOf("a2" to "2026-12-16T21:00:00Z", "a2-copy" to "2026-12-16T21:00:00Z", "b5" to ""), dates)
+        assertEquals(listOf("a", "b", "slow", "down"), queries.map { it.parentId })
         assertTrue(
             queries.all {
                 it.includeItemTypes == "Episode" &&

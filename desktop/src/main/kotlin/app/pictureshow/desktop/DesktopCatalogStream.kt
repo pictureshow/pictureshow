@@ -134,11 +134,13 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     }
     val start = mutable.value
     val progressive = start.homeRows.isEmpty() || start.catalog.homeSettling
-    suspend fun watchingItems(query: BrowseQuery): List<MediaItem> {
+    /** Null when the read failed, which says nothing about the show's date. */
+    suspend fun answeredItems(query: BrowseQuery): List<MediaItem>? {
         val answer = client.items(a, query)
         checkHomeSession(g, a, answer)
-        return (answer as? ClientResult.Success)?.value?.items.orEmpty()
+        return (answer as? ClientResult.Success)?.value?.items
     }
+    suspend fun watchingItems(query: BrowseQuery): List<MediaItem> = answeredItems(query).orEmpty()
     val prefsRead = async { catalogSession.preferences.read(a) }
     val configuration = async { client.configuration(a) }
     val viewsRead = async { client.views(a) }
@@ -147,7 +149,7 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
         client.nextUp(a).also { page ->
             val known = start.catalog.watchingEvidence.showWatched
             val undated = (page as? ClientResult.Success)?.value?.items.orEmpty().filterNot { it.id in known }
-            val dates = readShowsLastWatched(undated, read = ::watchingItems)
+            val dates = readShowsLastWatched(undated, read = ::answeredItems)
             if (dates.isNotEmpty()) publish(g) { s ->
                 val evidence = s.catalog.watchingEvidence
                 s.copy(catalog = s.catalog.copy(watchingEvidence = evidence.copy(showWatched = evidence.showWatched + dates)))

@@ -243,34 +243,36 @@ private fun MediaItem.nextActivity(evidence: HomeWatchingEvidence): Instant? = l
 ).maxOrNull()
 
 /**
- * HOME-12: when the viewer last watched the show of each unstarted next episode in [next], keyed by that episode's id.
- * One small read per show (its most recently played episode), all at once; a show that doesn't answer within
- * [timeoutMs] is left out, and its next episode then keeps its place after the dated ones.
+ * HOME-12: when the viewer last watched the show of each unstarted next episode in [next], keyed by that episode's id;
+ * blank when the show has no such date, so nobody asks or waits for it again. One small read per show (its most
+ * recently played episode), all at once. A show whose read fails ([read] gives null) or outlasts [timeoutMs] is left
+ * out. Without a date an episode keeps its place after the dated ones.
  */
 suspend fun readShowsLastWatched(
     next: List<MediaItem>,
     timeoutMs: Long = 1_200,
-    read: suspend (BrowseQuery) -> List<MediaItem>
+    read: suspend (BrowseQuery) -> List<MediaItem>?
 ): Map<String, String> = coroutineScope {
     // One read per show: the same show can appear twice (copies in two libraries), and each copy takes its date.
-    next.filter { !it.isResumable && it.homeSeriesId() != null }.distinctBy { it.id }
-        .groupBy { it.homeSeriesId().orEmpty() }.entries.take(24).map { (series, episodes) ->
-            async {
-                withTimeoutOrNull(timeoutMs) {
-                    read(
-                        BrowseQuery(
-                            series,
-                            "Episode",
-                            recursive = true,
-                            sortBy = "DatePlayed",
-                            descending = true,
-                            limit = 1,
-                            fields = ""
-                        )
-                    )
-                }?.firstOrNull()?.userData?.lastPlayedDate?.takeIf { it.isNotBlank() }?.let { date -> episodes.map { it.id to date } }
+    val shows = next.filter { !it.isResumable && it.homeSeriesId() != null }.distinctBy { it.id }
+        .groupBy { it.homeSeriesId().orEmpty() }.entries.take(24)
+    shows.map { (series, episodes) ->
+        async {
+            val newest = BrowseQuery(
+                series,
+                "Episode",
+                recursive = true,
+                sortBy = "DatePlayed",
+                descending = true,
+                limit = 1,
+                fields = ""
+            )
+            withTimeoutOrNull(timeoutMs) { read(newest) }?.let { answer ->
+                val date = answer.firstOrNull()?.userData?.lastPlayedDate?.trim().orEmpty()
+                episodes.map { it.id to date }
             }
-        }.awaitAll().filterNotNull().flatten().toMap()
+        }
+    }.awaitAll().filterNotNull().flatten().toMap()
 }
 
 /** Most recent evidenced activity per series wins; hiding Next Up never removes a Resume entry or marks it played. */

@@ -465,7 +465,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
     }
 
     private suspend fun readShowDates(next: List<MediaItem>) = app.pictureshow.core.readShowsLastWatched(next) { query ->
-        (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items.orEmpty()
+        (session.call(account) { items(account, query) } as? ClientResult.Success)?.value?.items
     }
     private fun dated(evidence: app.pictureshow.core.HomeWatchingEvidence) = evidence.copy(showWatched = showWatched)
     private var watchingShown = false
