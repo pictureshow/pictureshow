@@ -36,7 +36,7 @@ const good = {
 describe("playback-information strict vector runner", () => {
     it("runs a well-formed conversion-notice case", () => {
         expect(runVector(good)).toBe(
-            "Converting this video for this browser\nIts video format won't play on this browser.\nIt still plays, and a 1080p H.264 copy on the server plays directly.",
+            "Converting this video for this browser\nIts video format won't play on this browser, so the server converts it.\nA 1080p H.264 copy would play as it is.",
         );
     });
     it("fails unknown operations instead of passing them", () => {

@@ -16,18 +16,18 @@ public struct ConversionNotice: Equatable, Sendable {
         let videos = query.filter { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }
         let copied = PlaybackInformation.method(method, url: url) != "Transcode" || (videos.count == 1 && videos[0].value?.lowercased() == "copy")
         let categories: [(Set<String>, String, String)] = [
-            (["videocodecnotsupported"], "Its video format won't play on %@.", "a 1080p H.264 copy"),
-            (["videorangetypenotsupported"], "Its HDR format won't play on %@.", "an SDR copy"),
-            (["videoprofilenotsupported", "videolevelnotsupported", "videobitdepthnotsupported", "refframesnotsupported"], "Its video encoding is too demanding for %@.", "an 8-bit 1080p H.264 copy"),
-            (["videoresolutionnotsupported"], "Its resolution is too high for %@.", "a 1080p copy"),
-            (["videoframeratenotsupported"], "Its frame rate is too high for %@.", "a 30 fps copy"),
-            (["interlacedvideonotsupported"], "Its interlaced video won't play on %@.", "a deinterlaced copy"),
-            (["anamorphicvideonotsupported"], "Its non-square pixels won't display on %@.", "a square-pixel copy"),
-            (["videorotationnotsupported"], "Its rotation won't display on %@.", "an upright copy")
+            (["videocodecnotsupported"], "Its video format won't play on %@, so the server converts it.", "A 1080p H.264 copy"),
+            (["videorangetypenotsupported"], "Its HDR format won't play on %@, so the server converts it.", "An SDR copy"),
+            (["videoprofilenotsupported", "videolevelnotsupported", "videobitdepthnotsupported", "refframesnotsupported"], "Its encoding is too demanding for %@, so the server converts it.", "An 8-bit 1080p H.264 copy"),
+            (["videoresolutionnotsupported"], "Its resolution is too high for %@, so the server converts it.", "A 1080p copy"),
+            (["videoframeratenotsupported"], "Its frame rate is too high for %@, so the server converts it.", "A 30 fps copy"),
+            (["interlacedvideonotsupported"], "Its interlaced video won't play on %@, so the server converts it.", "A deinterlaced copy"),
+            (["anamorphicvideonotsupported"], "Its non-square pixels won't display on %@, so the server converts it.", "A square-pixel copy"),
+            (["videorotationnotsupported"], "Its rotation won't display on %@, so the server converts it.", "An upright copy")
         ]
         let title = "Converting this video for \(device)"
         if !copied, let category = categories.first(where: { !$0.0.isDisjoint(with: codes) }) {
-            return Self(title: title, reason: category.1.replacingOccurrences(of: "%@", with: device), fix: "It still plays, and \(category.2) on the server plays directly.")
+            return Self(title: title, reason: category.1.replacingOccurrences(of: "%@", with: device), fix: "\(category.2) would play as it is.")
         }
         return burnedIn ? Self(title: title, reason: "The selected subtitles must be burned in for \(device).", fix: subtitleFix) : nil
     }

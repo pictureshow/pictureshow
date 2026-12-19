@@ -36,7 +36,7 @@ internal fun pauseFocusAllowed(rootFocused: Boolean, sheetOpen: Boolean, seeking
 
 /**
  * Direction keys seek only on the playback surface. OK on the surface shows the controls on Play/Pause without
- * changing playback; so do UP/DOWN. A visible Ask segment overrides surface OK to skip once.
+ * changing playback ([showPlayPause]), so OK twice always pauses; UP/DOWN show them where the viewer last was. A visible Ask segment overrides surface OK to skip once.
  * Focused controls keep normal D-pad activation/navigation.
  */
 internal fun Modifier.playerRemoteKeys(
@@ -49,7 +49,8 @@ internal fun Modifier.playerRemoteKeys(
     skip: (() -> Unit)? = null,
     menu: (() -> Unit)? = null,
     durationMs: Long = 0L,
-    heldSeek: HeldSeekTracker = HeldSeekTracker()
+    heldSeek: HeldSeekTracker = HeldSeekTracker(),
+    showPlayPause: () -> Unit = showControls
 ): Modifier = onPreviewKeyEvent { event ->
     val key = event.key
     if (key == Key.Back) {
@@ -80,7 +81,7 @@ internal fun Modifier.playerRemoteKeys(
         true
     } else if (center && rootFocused) {
         if (event.type == KeyEventType.KeyUp) {
-            if (skip != null) skip() else showControls()
+            if (skip != null) skip() else showPlayPause()
             interact()
         }
         true

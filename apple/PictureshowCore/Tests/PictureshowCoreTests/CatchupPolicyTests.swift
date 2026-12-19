@@ -56,8 +56,8 @@ final class CatchupPolicyTests: XCTestCase {
         let source = MediaSource(id: "source")
         XCTAssertNil(ConversionNotice.of(method: "Transcode", url: "https://media.example.test/video?VideoCodec=copy", source: source, reasons: ["VideoCodecNotSupported"]))
         let notice = ConversionNotice.of(method: "Transcode", url: "https://media.example.test/video?VideoCodec=h264", source: source, reasons: ["VideoCodecNotSupported"], device: "this TV")
-        XCTAssertEqual(notice?.fix, "It still plays, and a 1080p H.264 copy on the server plays directly.")
-        XCTAssertEqual(notice?.reason, "Its video format won't play on this TV.")
+        XCTAssertEqual(notice?.fix, "A 1080p H.264 copy would play as it is.")
+        XCTAssertEqual(notice?.reason, "Its video format won't play on this TV, so the server converts it.")
         XCTAssertNil(ConversionNotice.of(method: "Transcode", url: "https://media.example.test/video", source: source, reasons: ["ContainerBitrateExceedsLimit"]))
     }
     func testEveryVideoNoticeExplainsOngoingConversionAndRetainsItsSpecificRemedy() throws {
@@ -78,7 +78,7 @@ final class CatchupPolicyTests: XCTestCase {
             let visibleBody = "\(notice.reason) \(notice.fix) Don’t show again this viewing"
             XCTAssertLessThanOrEqual(visibleBody.split(separator: " ").count, 30, code)
             // Main's copy (spec playback-information vectors): the video still plays; the remedy names the copy.
-            XCTAssertEqual(notice.fix, "It still plays, and \(copy.prefix(1).lowercased())\(copy.dropFirst()) on the server plays directly.")
+            XCTAssertEqual(notice.fix, "\(copy) would play as it is.")
         }
     }
     func testNewOperationsRejectMalformedPolicyInputs() async throws {

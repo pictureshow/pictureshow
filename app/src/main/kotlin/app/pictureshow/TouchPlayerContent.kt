@@ -573,6 +573,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 actionsVisible &&
                 noticeClearsControls,
             modifier = Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(TOUCH_PLAYER_EDGE),
+            memory = host.conversionNotice,
             card = { notice, placement, announce, details ->
                 DisposableEffect(Unit) {
                     conversionCardReleased = false

@@ -686,12 +686,12 @@ internal fun HomeCustomization(
         item("display-heading") { CatalogSection("Display") }
         item("combine") {
             CatalogToggleRow(
-                "Combine Continue watching and Next up",
-                preferences.mergeWatching,
+                "Separate Next up row",
+                !preferences.mergeWatching,
                 Modifier.testTag("home:combine"),
                 enabled = !state.saving && moving == null
             ) { value ->
-                change { it.copy(mergeWatching = value) }
+                change { it.copy(mergeWatching = !value) }
             }
         }
         item("landing") {

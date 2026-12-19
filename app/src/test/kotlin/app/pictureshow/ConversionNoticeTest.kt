@@ -129,7 +129,7 @@ class ConversionNoticeTest {
         assertNull(node.config.getOrNull(SemanticsProperties.Focused), "the notice must not be an input-focus target")
         compose.onNodeWithText("Converting this video for this TV").assertExists()
         compose.onNodeWithText(
-            "Its video format won't play on this TV. It still plays, and a 1080p H.264 copy on the server plays directly. " +
+            "Its video format won't play on this TV, so the server converts it. A 1080p H.264 copy would play as it is. " +
                 "Press Down, then Playback settings, Playback info."
         ).assertExists()
         // The remote still drives the focused control.
@@ -146,6 +146,24 @@ class ConversionNoticeTest {
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(100)
         notice = range
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("player:conversion-notice").assertDoesNotExist()
+    }
+
+    @Test fun comingBackFromTheMiniPlayerDoesNotShowTheNoticeAgain() {
+        val memory = ConversionNoticeMemory()
+        var full by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MaterialTheme { if (full) ConversionNoticeHost(tvNotice("VideoCodecNotSupported"), true, memory = memory) {} }
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithTag("player:conversion-notice").assertExists()
+        full = false
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(500)
+        full = true
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag("player:conversion-notice").assertDoesNotExist()
@@ -309,7 +327,7 @@ class ConversionNoticeTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("an 8-bit 1080p H.264 copy on the server plays directly", substring = true).assertExists()
+        compose.onNodeWithText("An 8-bit 1080p H.264 copy would play as it is", substring = true).assertExists()
         val card = compose.onNodeWithTag("player:conversion-notice").getBoundsInRoot()
         val root = compose.onRoot().getBoundsInRoot()
         assertTrue(card.bottom <= root.bottom / 2, "card $card stays in the top half of $root")

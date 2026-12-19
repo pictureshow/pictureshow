@@ -82,8 +82,8 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
             }
         }
         item {
-            EditorSwitch("Combine Continue watching and Next up", "One row, with Next up titles marked Next.", prefs.mergeWatching, "editor-first", !state.catalog.saving) { on ->
-                c.changeHome { it.copy(mergeWatching = on) }
+            EditorSwitch("Separate Next up row", "Show Next up in its own row instead of inside Continue watching.", !prefs.mergeWatching, "editor-first", !state.catalog.saving) { on ->
+                c.changeHome { it.copy(mergeWatching = !on) }
             }
         }
         item { CatalogHeading("Rows", section = true) }

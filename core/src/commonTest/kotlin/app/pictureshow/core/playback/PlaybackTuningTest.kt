@@ -208,7 +208,7 @@ class PlaybackTuningTest {
             listOf("VideoCodecNotSupported", "VideoRangeTypeNotSupported")
         )
         assertEquals(
-            "Its video format won't play on this device.",
+            "Its video format won't play on this device, so the server converts it.",
             ConversionNotice.of(videoAndRange, 2, tuning = PlaybackTuning(hdr = CapabilityOverride.Disable))?.reason
         )
     }

@@ -204,12 +204,13 @@ class PlayerRemoteKeysTest {
         val root = FocusRequester()
         var focused by mutableStateOf(false)
         var shows = 0
+        var playPause = 0
         var seeks = 0L
         compose.setContent {
             MaterialTheme {
                 Column(
                     Modifier.focusRequester(root).onFocusChanged { focused = it.isFocused }
-                        .playerRemoteKeys(true, focused, { seeks += it }, { shows++ }, {}, back = {})
+                        .playerRemoteKeys(true, focused, { seeks += it }, { shows++ }, {}, back = {}, showPlayPause = { playPause++ })
                         .focusable()
                 ) {
                     Button(onClick = {}) { Text("Control") }
@@ -223,6 +224,13 @@ class PlayerRemoteKeysTest {
         compose.runOnIdle {
             assertEquals(2, shows)
             assertEquals(0L, seeks)
+            assertEquals(0, playPause)
+        }
+        // Up and Down keep the viewer's place; OK goes to Play/Pause, so OK twice always pauses.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.runOnIdle {
+            assertEquals(1, playPause)
+            assertEquals(2, shows)
         }
     }
 

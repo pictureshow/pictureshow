@@ -47,7 +47,7 @@ struct HomeEditor: View {
                     }
                 }
                 Section("Rows") {
-                    Toggle("Separate Next up", isOn: Binding(get: { !app.homeLayout.mergeWatching }, set: { value in
+                    Toggle("Separate Next up row", isOn: Binding(get: { !app.homeLayout.mergeWatching }, set: { value in
                         Task { await app.setSeparateNextUp(value) }
                     }))
                     ForEach(keys, id: \.self) { key in

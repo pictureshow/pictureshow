@@ -151,7 +151,7 @@ export const BROWSER_NOTICE_ACTIONS = {
 export type NoticeInput = keyof typeof BROWSER_NOTICE_ACTIONS;
 
 const copyFix = (copy: string) =>
-    `It still plays, and ${copy} on the server plays directly.`;
+    `${copy} would play as it is.`;
 
 /**
  * Ordered by how useful fixing it is: the first category lets the video play directly.
@@ -161,13 +161,13 @@ const copyFix = (copy: string) =>
 const noticeCategories: Array<[string[], string, string]> = [
     [
         ["videocodecnotsupported"],
-        "Its video format won't play on %s.",
-        copyFix("a 1080p H.264 copy"),
+        "Its video format won't play on %s, so the server converts it.",
+        copyFix("A 1080p H.264 copy"),
     ],
     [
         ["videorangetypenotsupported"],
-        "Its HDR format won't play on %s.",
-        copyFix("an SDR copy"),
+        "Its HDR format won't play on %s, so the server converts it.",
+        copyFix("An SDR copy"),
     ],
     [
         [
@@ -176,33 +176,33 @@ const noticeCategories: Array<[string[], string, string]> = [
             "videobitdepthnotsupported",
             "refframesnotsupported",
         ],
-        "Its video encoding is too demanding for %s.",
-        copyFix("an 8-bit 1080p H.264 copy"),
+        "Its encoding is too demanding for %s, so the server converts it.",
+        copyFix("An 8-bit 1080p H.264 copy"),
     ],
     [
         ["videoresolutionnotsupported"],
-        "Its resolution is too high for %s.",
-        copyFix("a 1080p copy"),
+        "Its resolution is too high for %s, so the server converts it.",
+        copyFix("A 1080p copy"),
     ],
     [
         ["videoframeratenotsupported"],
-        "Its frame rate is too high for %s.",
-        copyFix("a 30 fps copy"),
+        "Its frame rate is too high for %s, so the server converts it.",
+        copyFix("A 30 fps copy"),
     ],
     [
         ["interlacedvideonotsupported"],
-        "Its interlaced video won't play on %s.",
-        copyFix("a deinterlaced copy"),
+        "Its interlaced video won't play on %s, so the server converts it.",
+        copyFix("A deinterlaced copy"),
     ],
     [
         ["anamorphicvideonotsupported"],
-        "Its non-square pixels won't display on %s.",
-        copyFix("a square-pixel copy"),
+        "Its non-square pixels won't display on %s, so the server converts it.",
+        copyFix("A square-pixel copy"),
     ],
     [
         ["videorotationnotsupported"],
-        "Its rotation won't display on %s.",
-        copyFix("an upright copy"),
+        "Its rotation won't display on %s, so the server converts it.",
+        copyFix("An upright copy"),
     ],
 ];
 const burnedInReason = "The selected subtitles must be burned in for %s.";

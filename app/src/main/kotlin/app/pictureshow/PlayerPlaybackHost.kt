@@ -185,6 +185,9 @@ internal class PlaybackHostState(
         private set
     var engineFallbackNotice by mutableStateOf(false)
 
+    /** PLAY-27: the conversion notice appears once per viewing, also across the mini player. */
+    val conversionNotice = ConversionNoticeMemory()
+
     /** The pick the player menu shows: after a fallback this viewing is on the built-in player, so it offers mpv again. */
     val shownEngineChoice get() = if (mpvFailed) app.pictureshow.core.playback.PlaybackEngineChoice.Automatic else engineChoice
 

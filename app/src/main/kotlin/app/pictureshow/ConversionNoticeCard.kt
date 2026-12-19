@@ -49,17 +49,29 @@ internal fun PlayerConversionNotice(
     preferences: PlaybackPreferences,
     allowed: Boolean,
     modifier: Modifier = Modifier,
+    memory: ConversionNoticeMemory = remember { ConversionNoticeMemory() },
     onDetails: () -> Unit
 ) {
     val notice = decision?.takeIf { preferences.conversionNotice }?.let {
         ConversionNotice.of(it, subtitleIndex, CONVERSION_NOTICE_DEVICE, preferences.tuning)
     }
-    ConversionNoticeHost(notice, allowed, modifier, onDetails = onDetails)
+    ConversionNoticeHost(notice, allowed, modifier, memory, onDetails = onDetails)
 }
 
 /**
- * PLAY-27 host: shows the first qualifying notice of a viewing once, for [CONVERSION_NOTICE_MS].
- * Keep this composed for the whole viewing; its memory is what makes the notice once per viewing.
+ * PLAY-27: what one viewing has already shown. The playback host holds it, so a viewer who leaves for the mini player and
+ * comes back isn't told again.
+ */
+internal class ConversionNoticeMemory {
+    /** 0 waiting, 1 showing, 2 done for this viewing. */
+    var phase by mutableIntStateOf(0)
+    var shown by mutableStateOf<ConversionNotice?>(null)
+    var announced by mutableStateOf(false)
+}
+
+/**
+ * PLAY-27 host: shows the first qualifying notice of a viewing once, for [CONVERSION_NOTICE_MS]; [memory] is what makes it
+ * once per viewing.
  * [notice] is the current decision's notice: when a later decision no longer converts (null), a notice
  * that already appeared leaves at once and stays gone for the viewing, so it never states a conversion
  * that has stopped. [allowed] hides it (without restarting it) while playback is not visibly running,
@@ -71,34 +83,33 @@ internal fun ConversionNoticeHost(
     notice: ConversionNotice?,
     allowed: Boolean,
     modifier: Modifier = Modifier,
+    memory: ConversionNoticeMemory = remember { ConversionNoticeMemory() },
     card: @Composable (ConversionNotice, Modifier, Boolean, () -> Unit) -> Unit = { shown, placement, announce, details ->
         ConversionNoticeCard(shown, placement, announce, details)
     },
     onDetails: () -> Unit
 ) {
-    // 0 waiting, 1 showing, 2 done for this viewing.
-    var phase by remember { mutableIntStateOf(0) }
-    var shown by remember { mutableStateOf<ConversionNotice?>(null) }
-    var announced by remember { mutableStateOf(false) }
-    LaunchedEffect(notice, allowed) {
-        if (phase == 0 && notice != null && allowed) {
-            shown = notice
-            phase = 1
-        } else if (phase == 1 && notice == null) {
-            phase = 2
+    LaunchedEffect(memory, notice, allowed) {
+        if (memory.phase == 0 && notice != null && allowed) {
+            memory.shown = notice
+            memory.phase = 1
+        } else if (memory.phase == 1 && notice == null) {
+            memory.phase = 2
         }
     }
-    LaunchedEffect(phase) {
-        if (phase == 1) {
+    LaunchedEffect(memory, memory.phase) {
+        if (memory.phase == 1) {
             delay(CONVERSION_NOTICE_MS)
-            phase = 2
+            memory.phase = 2
         }
     }
-    val current = shown
+    // Leaving the player for the mini player ends it: the viewer has seen it, and the same viewing comes back.
+    DisposableEffect(memory) { onDispose { if (memory.phase == 1) memory.phase = 2 } }
+    val current = memory.shown
     // `notice != null` hides it in the same frame the conversion stops, before the effect retires it.
-    if (phase == 1 && allowed && current != null && notice != null) {
-        card(current, modifier, !announced, onDetails)
-        DisposableEffect(Unit) { onDispose { announced = true } }
+    if (memory.phase == 1 && allowed && current != null && notice != null) {
+        card(current, modifier, !memory.announced, onDetails)
+        DisposableEffect(memory) { onDispose { memory.announced = true } }
     }
 }
 

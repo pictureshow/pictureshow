@@ -21,29 +21,53 @@ data class ConversionNotice(val title: String, val reason: String, val fix: Stri
 
         /**
          * Ordered by how useful fixing it is: the first category is what lets the video play directly. Nothing on the
-         * device fixes a video limit, so its fix says playback goes on and names a copy that would play as it is: every
+         * device fixes a video limit, so the reason says the server converts it and the fix names a copy that needs none: every
          * platform this app runs on decodes 8-bit SDR H.264 at 1080p.
          */
         private val categories: List<Triple<Set<String>, String, String>> = listOf(
-            Triple(setOf("videocodecnotsupported"), "Its video format won't play on %s.", copy("a 1080p H.264 copy")),
-            Triple(setOf("videorangetypenotsupported"), "Its HDR format won't play on %s.", copy("an SDR copy")),
+            Triple(
+                setOf("videocodecnotsupported"),
+                "Its video format won't play on %s, so the server converts it.",
+                copy("A 1080p H.264 copy")
+            ),
+            Triple(setOf("videorangetypenotsupported"), "Its HDR format won't play on %s, so the server converts it.", copy("An SDR copy")),
             Triple(
                 setOf("videoprofilenotsupported", "videolevelnotsupported", "videobitdepthnotsupported", "refframesnotsupported"),
-                "Its video encoding is too demanding for %s.",
-                copy("an 8-bit 1080p H.264 copy")
+                "Its encoding is too demanding for %s, so the server converts it.",
+                copy("An 8-bit 1080p H.264 copy")
             ),
-            Triple(setOf("videoresolutionnotsupported"), "Its resolution is too high for %s.", copy("a 1080p copy")),
-            Triple(setOf("videoframeratenotsupported"), "Its frame rate is too high for %s.", copy("a 30 fps copy")),
-            Triple(setOf("interlacedvideonotsupported"), "Its interlaced video won't play on %s.", copy("a deinterlaced copy")),
-            Triple(setOf("anamorphicvideonotsupported"), "Its non-square pixels won't display on %s.", copy("a square-pixel copy")),
-            Triple(setOf("videorotationnotsupported"), "Its rotation won't display on %s.", copy("an upright copy"))
+            Triple(
+                setOf("videoresolutionnotsupported"),
+                "Its resolution is too high for %s, so the server converts it.",
+                copy("A 1080p copy")
+            ),
+            Triple(
+                setOf("videoframeratenotsupported"),
+                "Its frame rate is too high for %s, so the server converts it.",
+                copy("A 30 fps copy")
+            ),
+            Triple(
+                setOf("interlacedvideonotsupported"),
+                "Its interlaced video won't play on %s, so the server converts it.",
+                copy("A deinterlaced copy")
+            ),
+            Triple(
+                setOf("anamorphicvideonotsupported"),
+                "Its non-square pixels won't display on %s, so the server converts it.",
+                copy("A square-pixel copy")
+            ),
+            Triple(
+                setOf("videorotationnotsupported"),
+                "Its rotation won't display on %s, so the server converts it.",
+                copy("An upright copy")
+            )
         )
         private const val SUBTITLE = "The selected subtitles must be burned in for %s."
 
         /** Text subtitles are sent alongside the picture, so choosing them, or none, stops the burn-in. */
         const val SUBTITLE_FIX = "Choose text subtitles, such as SRT, or turn them off to avoid it."
 
-        private fun copy(what: String) = "It still plays, and $what on the server plays directly."
+        private fun copy(what: String) = "$what would play as it is."
 
         fun title(device: String = DEVICE): String = "Converting this video for $device"
 

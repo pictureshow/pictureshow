@@ -461,12 +461,13 @@ internal fun PlayerItemScreen(
         focusSpeaksControlsHidden = accessibleControls && focusMoves && focused
     }
 
-    fun showRemoteControls() {
+    /** [keepPlace]: Up and Down come back to the action the viewer was on (PLAY-03); OK always lands on Play/Pause. */
+    fun showRemoteControls(keepPlace: Boolean = true) {
         controls = true
         backExitHint = false
         if (rootFocused) {
             focusControls = true
-            preferLastAction = true
+            preferLastAction = keepPlace
         }
     }
 
@@ -757,7 +758,8 @@ internal fun PlayerItemScreen(
                     enabled = !sheetOpen && error == null && !switching,
                     rootFocused = rootFocused,
                     seek = ::keySeek,
-                    showControls = ::showRemoteControls,
+                    showControls = { showRemoteControls() },
+                    showPlayPause = { showRemoteControls(keepPlace = false) },
                     interact = { interaction++ },
                     back = {
                         if (backGate.admit(BackPressPath.Key, android.os.SystemClock.uptimeMillis())) handleBack()
@@ -902,6 +904,7 @@ internal fun PlayerItemScreen(
                 state.decision,
                 state.subtitleIndex,
                 localPreferences,
+                memory = host.conversionNotice,
                 allowed = !topCues &&
                     player != null &&
                     foreground &&
