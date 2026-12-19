@@ -225,6 +225,7 @@ internal fun PlayerItemScreen(
     var subtitleDownloadOpen by remember { mutableStateOf(false) }
     // PLAY-11: Subtitle delay, its own sheet opened from the Subtitles sheet.
     var subtitleDelayOpen by remember { mutableStateOf(false) }
+    var subtitleAppearanceOpen by remember { mutableStateOf(false) }
     val foreground by output.foreground.collectAsState()
     val pauseIntent by output.pauseIntent.collectAsState()
     val setupError by host::setupError
@@ -262,7 +263,13 @@ internal fun PlayerItemScreen(
     var pauseFocusPending by remember { mutableStateOf(false) }
     fun bareSurface() = pauseFocusAllowed(
         rootFocused,
-        chooserRequest != null || extraPanel != null || subtitleDelayOpen || subtitleDownloadOpen || chaptersOpen || seekOpen,
+        chooserRequest != null ||
+            extraPanel != null ||
+            subtitleDelayOpen ||
+            subtitleAppearanceOpen ||
+            subtitleDownloadOpen ||
+            chaptersOpen ||
+            seekOpen,
         heldSeek.active || host.seekPreview != null,
         restoringSeekFocus
     )
@@ -372,10 +379,17 @@ internal fun PlayerItemScreen(
     // The return ends early once its opener cannot be shown (controls hidden, an error, the next item),
     // and nothing is hidden for it while a panel is open again.
     // Any sheet over the video, the subtitle delay sheet included: the controls stand aside while one is open.
-    val sheetOpen = chooser != null || extraPanel != null || subtitleDelayOpen || chaptersOpen || seekOpen
+    val sheetOpen = chooser != null || extraPanel != null || subtitleDelayOpen || subtitleAppearanceOpen || chaptersOpen || seekOpen
     val openerShown = controls && error == null && !switching
     val openerReturnTag = if (
-        !accessibleControls || !openerShown || chooser != null || extraPanel != null || subtitleDelayOpen || chaptersOpen || seekOpen
+        !accessibleControls ||
+        !openerShown ||
+        chooser != null ||
+        extraPanel != null ||
+        subtitleDelayOpen ||
+        subtitleAppearanceOpen ||
+        chaptersOpen ||
+        seekOpen
     ) {
         null
     } else {
@@ -408,6 +422,7 @@ internal fun PlayerItemScreen(
             settingsReturnFrom = null
             chooserRequest = null
             subtitleDelayOpen = false
+            subtitleAppearanceOpen = false
         }
         host.onSeekShown = {
             controls = true
@@ -494,8 +509,9 @@ internal fun PlayerItemScreen(
 
             extraPanel != null -> dismissExtraPanel(extraPanel)
 
-            subtitleDelayOpen -> {
+            subtitleDelayOpen || subtitleAppearanceOpen -> {
                 subtitleDelayOpen = false
+                subtitleAppearanceOpen = false
                 returnFocus = subtitleFocus
             }
 
@@ -684,13 +700,24 @@ internal fun PlayerItemScreen(
             returnFocus = null
         }
     }
-    LaunchedEffect(returnFocus, chooser, chaptersOpen, seekOpen, extraPanel, subtitleDelayOpen, windowFocused, state.preparing) {
+    LaunchedEffect(
+        returnFocus,
+        chooser,
+        chaptersOpen,
+        seekOpen,
+        extraPanel,
+        subtitleDelayOpen,
+        subtitleAppearanceOpen,
+        windowFocused,
+        state.preparing
+    ) {
         val target = returnFocus
         if (target != null &&
             windowFocused &&
             chooser == null &&
             extraPanel == null &&
             !subtitleDelayOpen &&
+            !subtitleAppearanceOpen &&
             !chaptersOpen &&
             !seekOpen &&
             (target != qualityFocus || !state.preparing)
@@ -826,6 +853,21 @@ internal fun PlayerItemScreen(
                     )
                 }
             }
+            // Behind the subtitles, which sit right above the title line, over the fade.
+            if (controlsVisible) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight).background(
+                        // Dark well before the title line, which sits 44 dp down: on a white picture the old
+                        // straight fade left the title and "Ends at" grey on light grey.
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            .12f to Color(0xB80A0D14),
+                            .3f to Color(0xE00A0D14),
+                            1f to Color(0xF20A0D14)
+                        )
+                    )
+                )
+            }
             val overlayTop = listOfNotNull(controlsTop.takeIf { controlsVisible }, actionsTop.takeIf { actionsVisible }).minOrNull()
             PlayerSubtitles(
                 player,
@@ -853,21 +895,6 @@ internal fun PlayerItemScreen(
                         // on the focused node; a sibling live region can be occluded by the video.
                         // Once controls are visible, their surface is not another screen-reader target.
                         // A delayed Done click can trigger TalkBack's focus recovery after the
-            // Behind the subtitles, which sit right above the title line, over the fade.
-            if (controlsVisible) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight).background(
-                        // Dark well before the title line, which sits 44 dp down: on a white picture the old
-                        // straight fade left the title and "Ends at" grey on light grey.
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            .12f to Color(0xB80A0D14),
-                            .3f to Color(0xE00A0D14),
-                            1f to Color(0xF20A0D14)
-                        )
-                    )
-                )
-            }
                         // timeline was restored. Keep the root hidden without hiding its children.
                         if (!restoringSeekFocus && !controls) contentDescription = controlsFeedback ?: "Video player"
                         if (!restoringSeekFocus && !controls) {
@@ -941,6 +968,7 @@ internal fun PlayerItemScreen(
                     chooser == null &&
                     extraPanel == null &&
                     !subtitleDelayOpen &&
+                    !subtitleAppearanceOpen &&
                     !chaptersOpen &&
                     !seekOpen,
                 // 48 dp is the TV overscan-safe side margin.
@@ -1671,6 +1699,12 @@ internal fun PlayerItemScreen(
                                 subtitleDelayOpen = true
                             }
                         }
+                        TvSubtitleAppearanceRow(subtitle, delivery) {
+                            close {
+                                closeChooser()
+                                subtitleAppearanceOpen = true
+                            }
+                        }
                         if (offersDownload) {
                             TvSheetLinkRow(
                                 stringResource(R.string.subtitle_download_open),
@@ -1773,6 +1807,10 @@ internal fun PlayerItemScreen(
                     )
                 }
             }
+            if (subtitleAppearanceOpen && error == null && !switching && !exitRequested) {
+                PlayerSubtitleAppearance(host, touch = false) {
+                    subtitleAppearanceOpen = false
+                    returnFocus = subtitleFocus
                 }
             }
             if (subtitleDownloadOpen && error == null && !switching && !exitRequested) {
@@ -2015,6 +2053,7 @@ internal fun PlayerSubtitles(
             update = {
                 it.visibility = if (hidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 appearance.applyTo(it, context, bounds.height().toFloat() / safe.height().coerceAtLeast(1))
+                it.setBottomPaddingFraction(subtitleBottomPadding(bounds, safe))
                 showSubtitleCues(
                     it,
                     cues,
@@ -2053,7 +2092,6 @@ internal fun PlayerSubtitles(
             }
             override fun onCues(cueGroup: CueGroup) {
                 cues = cueGroup
-                it.setBottomPaddingFraction(subtitleBottomPadding(bounds, safe))
             }
         }
         player?.addListener(listener)

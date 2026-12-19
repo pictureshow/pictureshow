@@ -9,6 +9,7 @@ import android.content.Context
 import android.util.Log
 import android.view.accessibility.CaptioningManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -1117,5 +1118,22 @@ internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0
     companion object {
         const val END_STALL_MS = 3_000L
         const val END_STALL_MARGIN_MS = 500L
+    }
+}
+
+/**
+ * SET-15 from the player. A change shows on the video at once and is kept for this device, as it is from Settings;
+ * the video plays (or stays paused) behind it.
+ */
+@Composable
+internal fun PlayerSubtitleAppearance(host: PlaybackHostState, touch: Boolean, onClose: () -> Unit) {
+    val store: PlaybackPreferencesStore = koinInject()
+    CompositionLocalProvider(LocalSettingsOverVideo provides true) {
+        AdvancedPlaybackSettings(SUBTITLE_APPEARANCE, host.localPreferences, touch, onLocal = { change ->
+            host.localPreferences = change(host.localPreferences)
+            host.output.setSubtitleAppearance(host.localPreferences.appearance)
+            // Outlives the panel: closing it right after a change must not lose the change.
+            host.reportScope.launch { store.update(change) }
+        }, onClose = onClose)
     }
 }

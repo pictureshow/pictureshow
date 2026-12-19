@@ -872,6 +872,12 @@ internal class Media3PlaybackOutput(
     /** SET-15's subtitle look, which mpv draws itself (see [mpvSubtitleOptions]). */
     var mpvSubtitles: SubtitleAppearance = SubtitleAppearance()
 
+    /** A change made while watching. Media3's subtitles are drawn by the screen; mpv has to be told. */
+    fun setSubtitleAppearance(appearance: SubtitleAppearance) {
+        mpvSubtitles = appearance
+        mpv?.subtitleAppearance(appearance)
+    }
+
     override fun reselect(type: MediaStreamType, index: Int) {
         if (type == MediaStreamType.Subtitle) {
             val snapshot = position()

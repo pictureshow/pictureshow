@@ -68,6 +68,12 @@ internal fun TouchPlayerSheetContent(
     onSeek: (Long) -> Unit
 ) {
     LocalOfflinePlayback.current?.reconnect?.let { OfflineReconnectLifetime(it) }
+    // In the sheet's place, over the video alone; Done goes back to the video, where the change shows.
+    var styling by remember(sheet) { mutableStateOf(false) }
+    if (styling) {
+        PlayerSubtitleAppearance(host, touch = true, onClose = onDismiss)
+        return
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("touch:sheet:$sheet")) {
             // Done's own padding would leave its word short of the margin the title starts on.
@@ -81,7 +87,10 @@ internal fun TouchPlayerSheetContent(
             when (sheet) {
                 TouchPlayerSheet.Chapters -> TouchChapterChoices(host, account, onDismiss, onSeek)
                 TouchPlayerSheet.Audio -> TouchTrackChoices(MediaStreamType.Audio, host, trackMenus, onDismiss, account)
-                TouchPlayerSheet.Subtitles -> TouchTrackChoices(MediaStreamType.Subtitle, host, trackMenus, onDismiss, account)
+                TouchPlayerSheet.Subtitles -> TouchTrackChoices(MediaStreamType.Subtitle, host, trackMenus, onDismiss, account) {
+                    styling =
+                        true
+                }
                 TouchPlayerSheet.Speed -> TouchSpeedChoices(host, onDismiss)
                 TouchPlayerSheet.Info -> TouchPlaybackInformation(host)
             }
@@ -134,7 +143,8 @@ private fun TouchTrackChoices(
     host: PlaybackHostState,
     preparation: PlayerTrackMenuPreparation,
     onDismiss: () -> Unit,
-    account: Account? = null
+    account: Account? = null,
+    onAppearance: () -> Unit = {}
 ) {
     val offlinePlayback = LocalOfflinePlayback.current
     val reconnect = offlinePlayback?.reconnect
@@ -236,6 +246,12 @@ private fun TouchTrackChoices(
                             onClick = press
                         ) { Text(label) }
                     }
+                }
+                if (!burnedIn) {
+                    TextButton(
+                        onClick = onAppearance,
+                        modifier = Modifier.heightIn(min = 48.dp).offset(x = (-12).dp).testTag("touch:subtitle-appearance")
+                    ) { Text(SUBTITLE_APPEARANCE) }
                 }
                 downloadButton()
             }
