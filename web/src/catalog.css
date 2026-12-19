@@ -92,6 +92,9 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     box-shadow: 0 0 0 7px rgba(9, 10, 14, 0.6);
 }
 .catalog-art {
+    /* Keep the button as the press target when an image replaces its
+       placeholder between pointerdown and pointerup. */
+    pointer-events: none;
     position: relative;
     width: 100%;
     aspect-ratio: 2/3;

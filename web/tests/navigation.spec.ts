@@ -193,3 +193,31 @@ test("Down from a newly opened library lands on a poster", async ({ page }) => {
         "SortName",
     );
 });
+
+test("a Home tile opens when its artwork arrives during the press", async ({
+    page,
+}) => {
+    await withLibrary(page);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/Images/**", async (route) => {
+        await held;
+        await route.fallback();
+    });
+    try {
+        await signIn(page);
+        const tile = page.locator('[data-focus="libraries:library"]');
+        await tile.scrollIntoViewIfNeeded();
+        await expect(tile.locator(".catalog-placeholder")).toBeVisible();
+        await tile.hover();
+        await page.mouse.down();
+        release();
+        await expect(tile.locator("img")).toBeVisible();
+        await page.mouse.up();
+        await expect(heading(page, "Films")).toBeVisible();
+    } finally {
+        release();
+    }
+});
