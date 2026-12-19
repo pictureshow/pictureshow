@@ -143,7 +143,9 @@ internal fun TouchCatalogHome(
     serverLabel: String = account.server.name,
     onSwitchUser: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
-    onHeaderSettings: (() -> Unit)? = null
+    onHeaderSettings: (() -> Unit)? = null,
+    /** HOME-24: false when the server has nothing to tune, or this viewer has no Live TV access. */
+    liveTv: Boolean = true
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
     // HOME-09: a network arriving, leaving or being swapped may change whether the server answers; read again.
@@ -152,7 +154,18 @@ internal fun TouchCatalogHome(
     val rows = state.rows.filter { it.items.isNotEmpty() && (!librariesOnly || it.library) }
     if (librariesOnly) {
         PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize()) {
-            TouchLibrariesGrid(state, state.libraries, account, onOpen, onRetry, onLiveTv, onWatchDownloads, onHeaderSettings)
+            TouchLibrariesGrid(
+                state,
+                state.libraries,
+                account,
+                onOpen,
+                onRetry,
+                onLiveTv.takeIf {
+                    liveTv
+                },
+                onWatchDownloads,
+                onHeaderSettings
+            )
         }
         return
     }
@@ -234,7 +247,7 @@ private fun TouchLibrariesGrid(
     account: Account,
     onOpen: (MediaItem) -> Unit,
     onRetry: () -> Unit,
-    onLiveTv: () -> Unit,
+    onLiveTv: (() -> Unit)?,
     onWatchDownloads: (() -> Unit)?,
     onHeaderSettings: (() -> Unit)?
 ) {
@@ -260,15 +273,17 @@ private fun TouchLibrariesGrid(
                 }
             }
         }
-        item(key = "destination:live-tv") {
-            TouchCatalogCard(
-                MediaItem("destination:live-tv", "Live TV", type = "CollectionFolder", collectionType = "livetv"),
-                account,
-                true,
-                onLiveTv,
-                Modifier.fillMaxWidth(),
-                reserveLines = false
-            )
+        if (onLiveTv != null) {
+            item(key = "destination:live-tv") {
+                TouchCatalogCard(
+                    MediaItem("destination:live-tv", "Live TV", type = "CollectionFolder", collectionType = "livetv"),
+                    account,
+                    true,
+                    onLiveTv,
+                    Modifier.fillMaxWidth(),
+                    reserveLines = false
+                )
+            }
         }
         items(liveOrdinaryLibraries(libraries), key = MediaItem::id) { library ->
             TouchCatalogCard(library, account, true, { onOpen(library) }, Modifier.fillMaxWidth(), reserveLines = false)

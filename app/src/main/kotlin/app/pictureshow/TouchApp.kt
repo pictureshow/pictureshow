@@ -524,6 +524,7 @@ internal fun TouchPictureshow(
                             onResume = vm::resumed,
                             librariesOnly = destination == "libraries",
                             onLiveTv = { nav.navigate("live-tv") },
+                            liveTv = rememberLiveTvOffered(account),
                             onCustomize = {
                                 if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
                                     vm.customizationOpened()
