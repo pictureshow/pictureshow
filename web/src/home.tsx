@@ -165,7 +165,7 @@ export function Home({
         // A short window shows the whole card first; its words then scroll away.
         const room =
             innerHeight - (card.getBoundingClientRect().bottom - top()) - 24;
-        const fits = walks() && room >= rest - 24;
+        const fits = room >= rest - 24;
         window.scrollBy(0, top() - Math.max(0, Math.min(rest, room)));
         held.current = fits ? { shelf, top: top() } : null;
         setHeldRow(
@@ -177,7 +177,13 @@ export function Home({
     };
     const rehold = useRef(() => {});
     rehold.current = () => {
-        if (held.current?.shelf.isConnected) hold(held.current.shelf);
+        if (!held.current?.shelf.isConnected) return;
+        if (walks()) hold(held.current.shelf);
+        else {
+            // The window left the wide layout: let go without moving the page.
+            held.current = null;
+            setHeldRow(undefined);
+        }
     };
     // Rows that arrive late or a resized window move the held shelf; put it back.
     useLayoutEffect(() => rehold.current(), [data]);
