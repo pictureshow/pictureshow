@@ -128,13 +128,13 @@ test("focused TV card metadata and selected track rows keep WCAG text contrast",
     };
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.keyboard.press("Shift");
-    // Sample the first focus frame: animating only the background briefly puts
-    // dark focused text on the old dark card, even when settled contrast passes.
+    // Sample the first focus frame. A focused Home card has a ring around its picture
+    // and no filled box, so its text keeps the light colors it has on the dark page.
     const card = page.locator('[data-focus="resume:movie"]');
     const firstFrame = await focusedColors(card);
     expect(firstFrame).toMatchObject({
-        background: "rgb(230, 225, 229)",
-        color: "rgb(49, 48, 51)",
+        background: "rgba(0, 0, 0, 0)",
+        color: "rgb(230, 225, 229)",
     });
     expect(firstFrame.secondary).toHaveLength(1);
     for (const line of firstFrame.secondary) {

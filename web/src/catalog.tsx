@@ -435,7 +435,9 @@ export function Cards({
     home?: {
         captions?: Record<string, string>;
         resumeIds: Set<string>;
-        select: (item: CatalogItem, node: HTMLElement) => void;
+        select: (item: CatalogItem) => void;
+        /** Above the shelf the keyboard is on, so hidden behind the hero's words. */
+        passed?: boolean;
         openRow?: () => void;
     };
     photoOrder?: { parentId: string; sort: string; descending: boolean };
@@ -453,7 +455,7 @@ export function Cards({
     useCompletionPresentation(client);
     return (
         <section
-            className={`catalog-shelf${["resume", "next", "watching", "nextup"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}`}
+            className={`catalog-shelf${["resume", "next", "watching", "nextup"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}${home?.passed ? " home-passed" : ""}`}
             aria-labelledby={`catalog-${row.key}`}
         >
             <h2 id={`catalog-${row.key}`}>
@@ -538,15 +540,12 @@ export function Cards({
                                 data-focus={`${family}:${item.Id}`}
                                 onPointerEnter={
                                     home &&
-                                    ((event) => {
+                                    (() => {
                                         if (
                                             document.documentElement.dataset
                                                 .input === "mouse"
                                         )
-                                            home.select(
-                                                item,
-                                                event.currentTarget,
-                                            );
+                                            home.select(item);
                                     })
                                 }
                                 aria-label={[
@@ -560,7 +559,9 @@ export function Cards({
                                 onKeyDown={(event) => {
                                     if (
                                         !grid &&
+                                        // On Home, Left from the first card opens the rail.
                                         ((index === 0 &&
+                                            !home &&
                                             event.key === "ArrowLeft") ||
                                             (index === row.items.length - 1 &&
                                                 event.key === "ArrowRight"))
@@ -583,8 +584,8 @@ export function Cards({
                                             ?.focus();
                                     }
                                 }}
-                                onFocus={(event) => {
-                                    home?.select(item, event.currentTarget);
+                                onFocus={() => {
+                                    home?.select(item);
                                     setLastFocus(item.Id);
                                     onCardFocus?.(item);
                                 }}

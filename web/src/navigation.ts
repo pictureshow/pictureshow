@@ -72,10 +72,17 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
             (e.key === "ArrowLeft" || e.key === "ArrowRight"))
     )
         return;
+    // In a scrolled Home row the rail can sit closer than the card before; only the
+    // first card (handled above) leaves the row to the left.
+    const row =
+        e.key === "ArrowLeft"
+            ? active?.closest<HTMLElement>(".home-page .catalog-cards")
+            : null;
     const nodes = [...scope.querySelectorAll<HTMLElement>(focusable)].filter(
         (n) =>
             n.getClientRects().length &&
             !n.closest("[inert]") &&
+            (!row || row.contains(n)) &&
             (!sideRail ||
                 !["ArrowDown", "ArrowUp"].includes(e.key) ||
                 !!rail.contains(n) === inRail),

@@ -178,6 +178,57 @@ test("Continue watching receives focus while Latest is held; rail Back restores 
     }
 });
 
+test("Left walks a scrolled Home row back to its first card before it opens the rail", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1350, height: 900 });
+    await fixture(page);
+    const headers = { "access-control-allow-origin": "*" };
+    await page.route("https://jellyfin.example/UserViews**", (route) =>
+        route.fulfill({
+            headers,
+            json: {
+                // Enough libraries that rail buttons sit level with the first row.
+                Items: Array.from({ length: 10 }, (_, index) => ({
+                    Id: `library-${index}`,
+                    Name: `Films ${index + 1}`,
+                    Type: "CollectionFolder",
+                    CollectionType: "movies",
+                })),
+            },
+        }),
+    );
+    await page.route("https://jellyfin.example/UserItems/Resume?**", (route) =>
+        route.fulfill({
+            headers,
+            json: {
+                Items: Array.from({ length: 8 }, (_, index) => ({
+                    ...movie,
+                    Id: `movie-${index}`,
+                    Name: `Picture ${index + 1}`,
+                })),
+            },
+        }),
+    );
+    await signIn(page);
+    const cards = page.locator('[data-shelf="watching"] .catalog-card');
+    await expect(cards).toHaveCount(9);
+    await expect(page.locator(".rail-libraries button").last()).toBeVisible();
+    await cards.first().focus();
+    for (let index = 1; index < 9; index++) {
+        await page.keyboard.press("ArrowRight");
+        await expect(cards.nth(index)).toBeFocused();
+    }
+    for (let index = 7; index >= 0; index--) {
+        await page.keyboard.press("ArrowLeft");
+        await expect(cards.nth(index)).toBeFocused();
+    }
+    await page.keyboard.press("ArrowLeft");
+    await expect(
+        page.locator('.root-navigation [data-root="home"]'),
+    ).toBeFocused();
+});
+
 test("wide Home has a full-bleed hero, compact wide cards, and a focus-expanding rail", async ({
     page,
 }) => {

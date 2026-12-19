@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { Jellyfin, encode } from "@pictureshow/core";
 import {
     heroArt,
@@ -21,6 +22,9 @@ import { cachedHome, streamHome, rowDestination } from "./home-data";
 import { HeroBackdrop } from "./home-art";
 import "./home.css";
 
+// The wide layout, whose hero stays on screen; the same query as in home.css.
+const walks = () =>
+    matchMedia("(min-width: 1000px) and (min-height: 481px)").matches;
 const time = (ms: number) =>
     new Date(ms).toLocaleTimeString(undefined, {
         hour: "numeric",
@@ -143,8 +147,67 @@ export function Home({
         return () => clearTimeout(timer);
     }, [focused]);
     const key = JSON.stringify([client.server.url, client.account!.user.Id]);
-    const ref = useScrollMemory("home:" + key, !!data?.rows.length),
-        pivot = useRef<HTMLElement | null>(null);
+    const ref = useScrollMemory("home:" + key, !!data?.rows.length);
+    // Keyboard and remote walk as on TV: the focused shelf is held where the first one
+    // rests, the hero's words stay above it and the shelves already passed are hidden.
+    // Any other scroll lets go, and the words leave with the page like everything else.
+    const held = useRef<{ shelf: HTMLElement; top: number } | null>(null);
+    const [heldRow, setHeldRow] = useState<string>();
+    const hold = (shelf: HTMLElement) => {
+        const page = ref.current,
+            first = page?.querySelector(".catalog-shelf"),
+            card = shelf.querySelector(".catalog-card");
+        if (!page || !first || !card) return;
+        const top = () => shelf.getBoundingClientRect().top;
+        const rest =
+            first.getBoundingClientRect().top -
+            page.getBoundingClientRect().top;
+        // A short window shows the whole card first; its words then scroll away.
+        const room =
+            innerHeight - (card.getBoundingClientRect().bottom - top()) - 24;
+        const fits = walks() && room >= rest - 24;
+        window.scrollBy(0, top() - Math.max(0, Math.min(rest, room)));
+        held.current = fits ? { shelf, top: top() } : null;
+        setHeldRow(
+            fits
+                ? shelf.querySelector<HTMLElement>("[data-shelf]")?.dataset
+                      .shelf
+                : undefined,
+        );
+    };
+    const rehold = useRef(() => {});
+    rehold.current = () => {
+        if (held.current?.shelf.isConnected) hold(held.current.shelf);
+    };
+    // Rows that arrive late or a resized window move the held shelf; put it back.
+    useLayoutEffect(() => rehold.current(), [data]);
+    useEffect(() => {
+        const page = ref.current;
+        // Flushed at once, so no frame shows a shelf over the words.
+        const release = () => {
+            if (!held.current) return;
+            held.current = null;
+            flushSync(() => setHeldRow(undefined));
+        };
+        const wheel = (e: WheelEvent) => {
+            if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX))
+                release();
+        };
+        const scroll = () => {
+            const h = held.current;
+            if (h && Math.abs(h.shelf.getBoundingClientRect().top - h.top) > 2)
+                release();
+        };
+        const resize = () => rehold.current();
+        page?.addEventListener("wheel", wheel, { passive: true });
+        window.addEventListener("scroll", scroll, { passive: true });
+        window.addEventListener("resize", resize);
+        return () => {
+            page?.removeEventListener("wheel", wheel);
+            window.removeEventListener("scroll", scroll);
+            window.removeEventListener("resize", resize);
+        };
+    }, [ref]);
     const [prefs] = useState<HomePrefs>(() => {
         try {
             return (
@@ -183,13 +246,29 @@ export function Home({
     const hero =
         data?.rows.flatMap((r) => r.items).find((i) => i.Id === settledFocus) ??
         data?.rows[0]?.items[0];
+    const heldIndex = data?.rows.findIndex((r) => r.key === heldRow) ?? -1;
     return (
-        <div ref={ref} className="catalog-page home-page">
+        <div
+            ref={ref}
+            className="catalog-page home-page"
+            data-held={heldIndex >= 0 || undefined}
+            onFocus={(e) => {
+                const shelf = e.target.closest<HTMLElement>(".catalog-shelf");
+                if (
+                    shelf &&
+                    shelf !== held.current?.shelf &&
+                    !e.target.closest("dialog") &&
+                    document.documentElement.dataset.input === "keyboard" &&
+                    walks()
+                )
+                    hold(shelf);
+            }}
+        >
             <HomeHero client={client} item={hero} />
             {!data?.rows.length && busy && (
                 <p role="status">Loading your library…</p>
             )}
-            {data?.rows.map((row) => {
+            {data?.rows.map((row, index) => {
                 const destination = rowDestination(row.key);
                 return (
                     <Cards
@@ -201,46 +280,8 @@ export function Home({
                         home={{
                             captions: row.captions,
                             resumeIds: data.resumeIds,
-                            select: (item, node) => {
-                                setFocused(item.Id);
-                                if (
-                                    document.documentElement.dataset.input !==
-                                        "keyboard" ||
-                                    !matchMedia("(min-width:1000px)").matches
-                                )
-                                    return;
-                                const shelf =
-                                    node.closest<HTMLElement>(".catalog-shelf");
-                                if (shelf && shelf !== pivot.current) {
-                                    pivot.current = shelf;
-                                    const hero =
-                                        ref.current?.querySelector(
-                                            ".home-hero",
-                                        );
-                                    // Place each shelf at the same reading position as the first. Clamp to its measured height.
-                                    if (hero && row.key !== data.rows[0].key) {
-                                        const top = Math.min(
-                                            hero.clientHeight -
-                                                Math.min(
-                                                    112,
-                                                    hero.clientHeight * 0.23,
-                                                ),
-                                            Math.max(
-                                                0,
-                                                innerHeight -
-                                                    shelf.getBoundingClientRect()
-                                                        .height -
-                                                    24,
-                                            ),
-                                        );
-                                        window.scrollBy(
-                                            0,
-                                            shelf.getBoundingClientRect().top -
-                                                top,
-                                        );
-                                    }
-                                }
-                            },
+                            passed: index < heldIndex,
+                            select: (item) => setFocused(item.Id),
                             openRow: destination
                                 ? () =>
                                       navigate(
