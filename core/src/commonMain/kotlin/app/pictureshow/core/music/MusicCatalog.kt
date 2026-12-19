@@ -28,7 +28,7 @@ data class MusicRequest(val path: String, val parameters: Map<String, String>)
 const val MUSIC_PAGE = 60
 private const val MUSIC_CARD_FIELDS = "PrimaryImageAspectRatio,ProductionYear,Genres,ChildCount,RecursiveItemCount,SortName"
 private const val MUSIC_TRACK_REQUEST_FIELDS = "$MUSIC_CARD_FIELDS,ParentId,MediaSources"
-private const val TRACK_ORDER = "ParentIndexNumber,IndexNumber,SortName"
+internal const val TRACK_ORDER = "ParentIndexNumber,IndexNumber,SortName"
 
 private fun paged(start: Int, limit: Int) = mapOf(
     "startIndex" to start.coerceAtLeast(0).toString(),

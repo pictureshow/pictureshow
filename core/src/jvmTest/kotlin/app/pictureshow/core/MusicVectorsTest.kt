@@ -7,6 +7,7 @@ import app.pictureshow.core.control.QueueEvent
 import app.pictureshow.core.control.QueueState
 import app.pictureshow.core.control.reduceQueue
 import app.pictureshow.core.music.ArtistRole
+import app.pictureshow.core.music.MusicFilter
 import app.pictureshow.core.music.MusicPageState
 import app.pictureshow.core.music.MusicPlayRequest
 import app.pictureshow.core.music.MusicReportEvent
@@ -14,6 +15,7 @@ import app.pictureshow.core.music.MusicReportState
 import app.pictureshow.core.music.MusicSection
 import app.pictureshow.core.music.MusicSessionEvent
 import app.pictureshow.core.music.MusicSessionState
+import app.pictureshow.core.music.MusicSort
 import app.pictureshow.core.music.PlaylistEditEvent
 import app.pictureshow.core.music.PlaylistEditState
 import app.pictureshow.core.music.albumDiscs
@@ -22,10 +24,14 @@ import app.pictureshow.core.music.createPlaylistBody
 import app.pictureshow.core.music.mergeMusicPage
 import app.pictureshow.core.music.musicArtistAlbumsRequest
 import app.pictureshow.core.music.musicBitrateCeiling
+import app.pictureshow.core.music.musicBrowseRequest
 import app.pictureshow.core.music.musicDeviceProfile
 import app.pictureshow.core.music.musicEntries
 import app.pictureshow.core.music.musicGenreTracksRequest
 import app.pictureshow.core.music.musicIdBatches
+import app.pictureshow.core.music.musicLetterAt
+import app.pictureshow.core.music.musicLetterRequest
+import app.pictureshow.core.music.musicLetterStarts
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.musicOutputFacts
 import app.pictureshow.core.music.musicOutputRepeats
@@ -84,6 +90,8 @@ class MusicVectorsTest {
     @Test fun playlists() = run("music-playlists")
 
     @Test fun photo() = run("music-photo")
+
+    @Test fun browse() = run("music-browse")
 
     private fun run(suite: String) {
         val document = json.parseToJsonElement(
@@ -251,6 +259,28 @@ class MusicVectorsTest {
         "photo-artists" -> json.encodeToJsonElement(
             musicPhotoArtists(json.decodeFromJsonElement<MediaItem>(input.getValue("item")))
         )
+        "browse" -> json.encodeToJsonElement(
+            musicBrowseRequest(
+                MusicSection.valueOf(text(input, "section")!!),
+                "lib",
+                MusicSort.valueOf(text(input, "sort")!!),
+                MusicFilter(input["favorites"] != null, text(input, "genre"), decade = input["decade"]?.jsonPrimitive?.int),
+                input["start"]?.jsonPrimitive?.int ?: 0
+            )
+        )
+        "letter" -> json.encodeToJsonElement(
+            musicLetterRequest(MusicSection.valueOf(text(input, "section")!!), "lib", MusicFilter(), text(input, "letter")!!)
+        )
+        "letter-starts", "letter-at" -> musicLetterStarts(
+            input.getValue("before").jsonArray.map { it.jsonPrimitive.int },
+            input.getValue("total").jsonPrimitive.int
+        ).let { starts ->
+            if (operation == "letter-at") {
+                JsonPrimitive(musicLetterAt(starts, input.getValue("index").jsonPrimitive.int))
+            } else {
+                json.encodeToJsonElement(starts)
+            }
+        }
         "artist-photo" -> artistPhoto(json.decodeFromJsonElement<MediaItem>(input.getValue("item")))?.let { ref ->
             buildJsonObject {
                 put("itemId", ref.itemId)
