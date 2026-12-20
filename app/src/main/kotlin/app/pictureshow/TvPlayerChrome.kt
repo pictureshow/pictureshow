@@ -481,6 +481,14 @@ internal fun TvSubtitleDelayRow(
     }
 }
 
+/** SET-15 from the player: the same choices as Settings, over the video they change. */
+@Composable
+internal fun TvSubtitleAppearanceRow(subtitle: Int?, delivery: app.pictureshow.core.playback.SubtitleDeliveryMethod?, onClick: () -> Unit) {
+    if (subtitle != null && subtitle >= 0 && delivery != app.pictureshow.core.playback.SubtitleDeliveryMethod.Encode) {
+        TvSheetLinkRow(SUBTITLE_APPEARANCE, onClick, Modifier.testTag("player:subtitle-appearance"))
+    }
+}
+
 /** PLAY-32: the Audio & subtitles sheet holds two side-sheet lists side by side. */
 internal val TV_TRACKS_SHEET_WIDTH = 700.dp
 

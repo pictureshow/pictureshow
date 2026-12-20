@@ -28,11 +28,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -42,6 +44,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.createBitmap
 import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
@@ -69,6 +73,18 @@ internal val playbackGroups = listOf(
     "Audio output",
     "Video output"
 )
+
+/** The settings group of SET-15, also opened from the player's subtitle menu. */
+internal const val SUBTITLE_APPEARANCE = "Subtitle appearance"
+
+/** Settings opened over the video they change: the picture keeps its own light, or the change couldn't be judged. */
+internal val LocalSettingsOverVideo = staticCompositionLocalOf { false }
+
+@Composable
+internal fun KeepVideoLight(window: android.view.Window?) {
+    val overVideo = LocalSettingsOverVideo.current
+    SideEffect { if (overVideo) window?.setDimAmount(0f) }
+}
 
 /** The same settings and consequences, presented with each surface's native controls. */
 @Composable
@@ -92,6 +108,7 @@ internal fun AdvancedPlaybackSettings(
             CompositionLocalProvider(LocalTouchChoicePanel provides { picker = it }) { content() }
         }
         Dialog(onDismissRequest = closePanel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            KeepVideoLight((LocalView.current.parent as? DialogWindowProvider)?.window)
             // The covered Activity's window hint can lag live rotation. Measure the dialog's
             // own allocation so a portrait window cannot retain the two-pane landscape layout.
             BoxWithConstraints {

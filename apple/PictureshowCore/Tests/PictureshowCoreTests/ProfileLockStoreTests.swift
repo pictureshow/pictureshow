@@ -39,7 +39,8 @@ import XCTest
         let hasher = PBKDF2ProfilePinHasher(rounds: 1000)
         let a = try hasher.create("1234"), b = try hasher.create("1234")
         XCTAssertNotEqual(a, b, "a fresh salt each time")
-        XCTAssertFalse(a.contains("1234"))
+        // The PIN is never a field of the stored value (the random hex salt and hash may contain its digits by chance).
+        XCTAssertFalse(a.split(separator: ":").contains { $0 == "1234" })
         XCTAssertTrue(a.hasPrefix("pbkdf2-sha256:1000:"))
         XCTAssertEqual(a.split(separator: ":").count, 4)
         XCTAssertEqual(hasher.matches("1234", encoded: a), true)

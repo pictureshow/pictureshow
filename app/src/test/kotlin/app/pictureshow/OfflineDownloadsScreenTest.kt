@@ -45,16 +45,15 @@ import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import app.pictureshow.core.offline.OfflineCollection
 import app.pictureshow.core.offline.OfflineCollectionKind
-import app.pictureshow.core.offline.OfflineConflict
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineJob
 import app.pictureshow.core.offline.OfflineLabels
 import app.pictureshow.core.offline.OfflineManifest
 import app.pictureshow.core.offline.OfflineMediaKind
-import app.pictureshow.core.offline.OfflineOutboxEntry
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.offlineEncodeManifest
 import app.pictureshow.core.offline.offlineEntryId
 import java.io.File
@@ -63,7 +62,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -281,18 +279,18 @@ class OfflineDownloadsScreenTest {
     }
 
     private fun conflictOn(id: String) {
-        val file = OfflineFiles(context.noBackupFilesDir).progress(account.key)
-        file.parentFile!!.mkdirs()
-        val outbox = OfflineOutboxEntry(
-            account.server.id,
-            account.user.id,
-            id,
-            OfflineUserData(10, false, 0),
-            phase = "conflict",
-            conflict = OfflineConflict(20, false, 10, false, emptyList())
-        )
-        file.writeText(Json.encodeToString(OfflineProgressFile.serializer(), OfflineProgressFile(outbox = mapOf(id to outbox))))
-        runBlocking { engine.progressStore(account).watched(listOf(id)) }
+        runBlocking {
+            val store = engine.progressStore(account)
+            store.remember(id, OfflineUserData(positionTicks = 100))
+            store.viewing(id, 1, 500)
+            store.sync(
+                object : OfflineProgressRemote {
+                    override suspend fun sameViewer(account: Account) = true
+                    override suspend fun read(account: Account, itemId: String) = OfflineUserData(positionTicks = 900)
+                    override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? = 204
+                }
+            )
+        }
     }
 
     @Test
@@ -358,18 +356,7 @@ class OfflineDownloadsScreenTest {
         tv()
         settle()
         compose.onNodeWithTag("downloads:play:r0").assertIsFocused()
-        runBlocking {
-            val store = engine.progressStore(account)
-            store.remember("r0", OfflineUserData(positionTicks = 100))
-            store.viewing("r0", 1, 500)
-            store.sync(
-                object : OfflineProgressRemote {
-                    override suspend fun sameViewer(account: Account) = true
-                    override suspend fun read(account: Account, itemId: String) = OfflineUserData(positionTicks = 900)
-                    override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? = 204
-                }
-            )
-        }
+        conflictOn("r0")
         settle()
         compose.onNodeWithTag("downloads:conflict-ok").assertIsFocused()
         val card = compose.onNodeWithTag("downloads:conflict-text").getBoundsInRoot()

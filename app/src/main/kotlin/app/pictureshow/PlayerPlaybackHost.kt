@@ -9,6 +9,7 @@ import android.content.Context
 import android.util.Log
 import android.view.accessibility.CaptioningManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -50,6 +51,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -300,6 +302,25 @@ internal class PlaybackHostState(
         controller?.routeChanged()
     }
     var subtitleDelayMs by mutableIntStateOf(0)
+    private var heldSubtitleDelay: Job? = null
+
+    /**
+     * PLAY-11. A press moves the captions at once. Each change makes the player read them again, so while a button is
+     * [held] they follow when it's let go, and the picture plays on undisturbed.
+     */
+    fun adjustSubtitleDelay(milliseconds: Int, held: Boolean = false) {
+        subtitleDelayMs = milliseconds
+        heldSubtitleDelay?.cancel()
+        heldSubtitleDelay = null
+        if (held) {
+            heldSubtitleDelay = reportScope.launch {
+                delay(app.pictureshow.core.playback.SubtitleTiming.HELD_EVERY_MS * 3)
+                output.setSubtitleDelayMs(milliseconds)
+            }
+        } else {
+            output.setSubtitleDelayMs(milliseconds)
+        }
+    }
     var probe by mutableStateOf<DeviceCapabilityProbe?>(null)
     var controller by mutableStateOf<PlaybackSession?>(null)
     var setupError by mutableStateOf<String?>(null)
@@ -1097,5 +1118,22 @@ internal data class EndStall(val positionMs: Long? = null, val stillMs: Long = 0
     companion object {
         const val END_STALL_MS = 3_000L
         const val END_STALL_MARGIN_MS = 500L
+    }
+}
+
+/**
+ * SET-15 from the player. A change shows on the video at once and is kept for this device, as it is from Settings;
+ * the video plays (or stays paused) behind it.
+ */
+@Composable
+internal fun PlayerSubtitleAppearance(host: PlaybackHostState, touch: Boolean, onClose: () -> Unit) {
+    val store: PlaybackPreferencesStore = koinInject()
+    CompositionLocalProvider(LocalSettingsOverVideo provides true) {
+        AdvancedPlaybackSettings(SUBTITLE_APPEARANCE, host.localPreferences, touch, onLocal = { change ->
+            host.localPreferences = change(host.localPreferences)
+            host.output.setSubtitleAppearance(host.localPreferences.appearance)
+            // Outlives the panel: closing it right after a change must not lose the change.
+            host.reportScope.launch { store.update(change) }
+        }, onClose = onClose)
     }
 }

@@ -51,7 +51,9 @@ internal data class OfflineRow(
     /** On an album or playlist row: every track it still holds is downloaded. */
     val collectionReady: Boolean = false,
     /** On a track row shown under its album or playlist: that collection's id. */
-    val parent: String? = null
+    val parent: String? = null,
+    /** How far into it the viewer is, for the line every card wears. Null when not started or finished. */
+    val watched: Float? = null
 )
 
 internal data class OfflineSections(
@@ -286,12 +288,21 @@ internal fun offlineSubtitle(entry: OfflineEntry): String? {
     return listOfNotNull(labels.seriesName, place, offlinePresetLabel(entry.preset)).joinToString(" · ").ifEmpty { null }
 }
 
+/** A video that's ready and part-watched, as a fraction. A song has no such line anywhere else either. */
+internal fun offlineWatchedFraction(entry: OfflineEntry, placeTicks: Long?): Float? {
+    val runtime = entry.runtimeTicks ?: return null
+    if (entry.kind == OfflineMediaKind.audio || entry.job.phase != OfflinePhase.ready || runtime <= 0) return null
+    return placeTicks?.takeIf { it > 0 }?.let { (it.toFloat() / runtime).coerceAtMost(1f) }
+}
+
 internal fun offlineSections(
     library: OfflineLibrary,
     network: OfflineNetwork,
     tv: Boolean = false,
     /** Albums and playlists whose tracks show below their row. */
-    open: Set<String> = emptySet()
+    open: Set<String> = emptySet(),
+    /** Where the next local viewing of each item starts, in ticks. */
+    places: Map<String, Long> = emptyMap()
 ): OfflineSections {
     val manifest: OfflineManifest = library.manifest
     fun row(entry: OfflineEntry, parent: String? = null): OfflineRow {
@@ -310,7 +321,8 @@ internal fun offlineSections(
             offlineIndeterminate(entry.job, live),
             offlineStatusIsError(entry.job),
             key = if (parent == null) entry.id else "$parent:${entry.id}",
-            parent = parent
+            parent = parent,
+            watched = offlineWatchedFraction(entry, places[entry.itemId])
         )
     }
     val sorted = manifest.entries.sortedBy { it.createdSequence }

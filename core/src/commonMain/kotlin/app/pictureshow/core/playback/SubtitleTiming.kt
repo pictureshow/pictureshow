@@ -29,6 +29,29 @@ object SubtitleTiming {
     /** The delay after one Earlier (negative) or Later (positive) press. */
     fun step(ms: Int, direction: Int): Int = normalize(normalize(ms) + direction.coerceIn(-1, 1) * STEP_MS)
 
+    /** How often a held button steps. */
+    const val HELD_EVERY_MS = 100L
+
+    /**
+     * The delay after one more step of a button held for [heldMs]: 0.1 s at a time for the first second, then 0.2 s,
+     * then 0.5 s from two seconds on. Bigger steps land on their own multiples, so letting go gives a round number.
+     */
+    fun heldStep(ms: Int, direction: Int, heldMs: Long): Int {
+        val size = when {
+            heldMs < 1_000 -> STEP_MS
+            heldMs < 2_000 -> 2 * STEP_MS
+            else -> 5 * STEP_MS
+        }
+        val from = normalize(ms)
+        return normalize(
+            when {
+                direction > 0 -> (from.floorDiv(size) + 1) * size
+                direction < 0 -> -((-from).floorDiv(size) + 1) * size
+                else -> from
+            }
+        )
+    }
+
     /** False at a bound, so the button can say it can't go further. */
     fun canStep(ms: Int, direction: Int): Boolean = direction != 0 && step(ms, direction) != normalize(ms)
 

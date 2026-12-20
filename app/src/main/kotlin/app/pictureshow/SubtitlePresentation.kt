@@ -203,10 +203,17 @@ internal fun subtitleSafeFrame(video: android.graphics.Rect, overlayTop: Int?, g
         if (overlayTop != null) bottom = minOf(bottom, (overlayTop - gap).coerceAtLeast(top + 1))
     }
 
+/** Media3 rests text without a line of its own 8% above the bottom. Under an overlay it moves up only to the overlay's edge. */
+internal fun subtitleBottomPadding(video: android.graphics.Rect, safe: android.graphics.Rect): Float {
+    val resting = video.bottom - video.height() * SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+    return ((safe.bottom - resting) / safe.height().coerceAtLeast(1)).coerceIn(0f, SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+}
+
 /**
- * Text keeps its original size as the cue viewport shortens. Explicit bitmap heights need the same
- * compensation; implicit heights already use the unchanged width. Clamp bitmap anchors as Media3's
- * text painter does for text, so positioned PGS/DVD cues cannot extend beneath the safe viewport.
+ * Text keeps its original size as the cue viewport shortens, and a placed cue its own spot on the picture, unless that
+ * spot is covered. Explicit bitmap heights need the same compensation; implicit heights already use the unchanged
+ * width. Clamp bitmap anchors as Media3's text painter does for text, so positioned PGS/DVD cues cannot extend beneath
+ * the safe viewport.
  */
 internal fun subtitleCuesInFrame(cues: List<Cue>, videoWidth: Int, videoHeight: Int, safeHeight: Int): List<Cue> {
     if (safeHeight <= 0 || videoHeight <= 0 || safeHeight == videoHeight) return cues
@@ -218,6 +225,8 @@ internal fun subtitleCuesInFrame(cues: List<Cue>, videoWidth: Int, videoHeight: 
         ) {
             builder.setTextSize(cue.textSize * scale, cue.textSizeType)
         }
+        val line = if (cue.line != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION) cue.line * scale else cue.line
+        if (cue.bitmap == null && line != cue.line) builder.setLine(line.coerceAtMost(1f), Cue.LINE_TYPE_FRACTION)
         cue.bitmap?.let { bitmap ->
             val height = if (cue.bitmapHeight != Cue.DIMEN_UNSET) {
                 cue.bitmapHeight * scale
@@ -230,7 +239,7 @@ internal fun subtitleCuesInFrame(cues: List<Cue>, videoWidth: Int, videoHeight: 
                 else -> 0f
             }
             builder.setBitmapHeight(height)
-                .setLine(cue.line.coerceIn(height * anchor, 1f - height * (1f - anchor)), Cue.LINE_TYPE_FRACTION)
+                .setLine(line.coerceIn(height * anchor, 1f - height * (1f - anchor)), Cue.LINE_TYPE_FRACTION)
         }
         builder.build()
     }

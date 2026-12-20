@@ -551,6 +551,22 @@ internal class MpvPlayer(
         if (!released) onMpv { api.setPropertyDouble(handle, "sub-delay", milliseconds / 1000.0) }
     }
 
+    private var subtitleOptions = mpvSubtitleOptions(source.subtitles)
+
+    /** SET-15 changed while playing. A choice taken back returns to mpv's own default, which only mpv knows. */
+    fun subtitleAppearance(appearance: SubtitleAppearance) {
+        if (released) return
+        val next = mpvSubtitleOptions(appearance)
+        val dropped = subtitleOptions.keys - next.keys
+        subtitleOptions = next
+        onMpv {
+            dropped.forEach { name ->
+                api.getPropertyString(handle, "option-info/$name/default-value")?.let { api.setPropertyString(handle, name, it) }
+            }
+            next.forEach { (name, value) -> api.setPropertyString(handle, name, value) }
+        }
+    }
+
     /**
      * PLAY-35: dialogue boost as mpv's own lavfi chain. mpv bypasses filters for spdif passthrough, so like Media3 this
      * only shapes decoded audio. Off clears the chain.

@@ -136,6 +136,38 @@ class SubtitlePresentationTest {
         assertSame(cue, subtitleCuesInFrame(listOf(cue), video.width(), video.height(), video.height()).single())
     }
 
+    @Test
+    fun subtitlesRiseOnlyAsFarAsTheControlsReach() {
+        val video = subtitleVideoFrame(1920, 1080, VideoSize(1920, 1080))
+        fun lines(overlayTop: Int?): List<Int> {
+            val safe = subtitleSafeFrame(video, overlayTop, 24)
+            val view = SubtitleView(context)
+            view.layout(0, 0, safe.width(), safe.height())
+            view.getChildAt(0).layout(0, 0, safe.width(), safe.height())
+            SubtitleAppearance().applyTo(view, context, video.height().toFloat() / safe.height())
+            view.setBottomPaddingFraction(subtitleBottomPadding(video, safe))
+            val cues = listOf(
+                Cue.Builder().setText("Dialogue").build(),
+                Cue.Builder().setText("A sign").setLine(0.3f, Cue.LINE_TYPE_FRACTION).build()
+            )
+            view.setCues(subtitleCuesInFrame(cues, video.width(), video.height(), safe.height()))
+            view.draw(Canvas(Bitmap.createBitmap(safe.width(), safe.height(), Bitmap.Config.ARGB_8888)))
+            return (field(view.getChildAt(0), "painters") as List<*>).map { painter ->
+                val top = field(painter!!, "textTop") as Int
+                top + if (top > 540) (field(painter, "textLayout") as android.text.StaticLayout).height else 0
+            }
+        }
+        val (resting, sign) = lines(null)
+        val (raised, samesign) = lines(700)
+        assertEquals(1080 * 0.92f, resting.toFloat(), 2f)
+        // Right on the controls' edge, not 8% of the picture above it.
+        assertEquals(676f, raised.toFloat(), 1f)
+        // A sign the controls don't reach stays over what it names.
+        assertEquals(sign.toFloat(), samesign.toFloat(), 1f)
+        // Something low enough to clear moves nothing.
+        assertEquals(resting.toFloat(), lines(1060)[0].toFloat(), 2f)
+    }
+
     private fun field(instance: Any, name: String): Any? = instance.javaClass.getDeclaredField(name).let {
         it.isAccessible = true
         it.get(instance)

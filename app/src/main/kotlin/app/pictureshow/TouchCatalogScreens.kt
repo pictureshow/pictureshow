@@ -86,6 +86,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -252,10 +253,11 @@ private fun TouchLibrariesGrid(
     onHeaderSettings: (() -> Unit)?
 ) {
     val shortWindow = isShortTouchWindow()
+    val narrowPhone = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 360.dp }
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
     LazyVerticalGrid(
         // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down.
-        columns = GridCells.Adaptive(if (LocalConfiguration.current.screenWidthDp < 360) 128.dp else 148.dp),
+        columns = GridCells.Adaptive(if (narrowPhone) 128.dp else 148.dp),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),

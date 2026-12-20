@@ -39,12 +39,14 @@ import app.pictureshow.core.sync.syncUtcTimestamp
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -294,14 +296,14 @@ class MusicHostTest {
 
     private var locked = false
 
-    private fun host(): MusicHost {
+    private fun host(store: MusicStore = MusicStore(context)): MusicHost {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scopes += scope
         return MusicHost(
             context,
             scope,
             accounts,
-            MusicStore(context),
+            store,
             Gateway(),
             preferences = { PlaybackPreferences() },
             remoteAttached = { remote },
@@ -428,6 +430,43 @@ class MusicHostTest {
         assertEquals(listOf("start a", "stop a", "start b", "stop b", "start c", "stop c"), log)
         assertEquals(1, services)
         assertTrue(music.state.value.queue!!.paused)
+    }
+
+    @Test fun slowQueueWritesDoNotRewindAnAlbumThatAlreadyPlayedThrough() {
+        val pending = ArrayDeque<Runnable>()
+        val writes = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending.addLast(block)
+            }
+        }
+        val music = host(MusicStore(context, writes))
+        music.request(album("a", "b", "c"))
+        // Allow binding and play-now to persist, then hold the save for a -> b until c has ended.
+        until("the album to load") {
+            if (negotiated.isEmpty()) pending.removeFirstOrNull()?.run()
+            negotiated.size == 3
+        }
+        until("the player to finish ahead of the queue") { lastPlayer?.playbackState == Player.STATE_ENDED }
+        assertEquals(listOf("start a", "stop a", "start b", "stop b", "start c"), log)
+        val transitions = mutableListOf<String>()
+        lastPlayer!!.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                mediaItem?.let { transitions += it.mediaId }
+            }
+        })
+        // Acknowledge both transitions together, but hold the terminal save. Playback should stay ended.
+        val last = lastPlayer!!.currentMediaItem!!.mediaId
+        until("the queue to reach c") {
+            while (music.state.value.queue?.current != last && pending.isNotEmpty()) pending.removeFirst().run()
+            music.state.value.queue?.current == last
+        }
+        until("the player to be at rest") { lastPlayer?.playbackState == Player.STATE_ENDED }
+        until("the queue to stop") {
+            pending.removeFirstOrNull()?.run()
+            !music.state.value.outputActive
+        }
+        assertEquals(listOf("start a", "stop a", "start b", "stop b", "start c", "stop c"), log)
+        assertTrue(transitions.isEmpty(), "Reopened entries after the album ended: $transitions")
     }
 
     @Test fun aSelectedTrackStartsThereAndKeepsItsAlbum() {
@@ -609,7 +648,9 @@ class MusicHostTest {
         music.request(album("a"))
         until("the track to play") { music.state.value.isPlaying }
         // The app's own player holds the audio focus; the fixture's doesn't until told to.
+        val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
         lastPlayer!!.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+        until("the player to ask for the sound") { audio.lastAudioFocusRequest != null }
         music.pause()
         until("the pause") { !music.state.value.isPlaying && music.state.value.queue!!.paused }
         var changes = 0
@@ -618,7 +659,6 @@ class MusicHostTest {
                 changes += 1
             }
         })
-        val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
         val before = music.state.value.queue!!.revision
         audio.lastAudioFocusRequest.listener.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_LOSS)
         pump(600)

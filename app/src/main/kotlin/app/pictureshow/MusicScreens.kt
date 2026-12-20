@@ -6,6 +6,7 @@ package app.pictureshow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -261,12 +262,39 @@ private fun TvRetry(message: String?, onRetry: () -> Unit) {
 @Composable
 internal fun MusicTrackArt(item: MediaItem, account: Account, size: Dp) {
     val pixels = with(LocalDensity.current) { size.roundToPx() }
-    AsyncImage(
+    MusicArtwork(
         imageUrl(account.server, item, pixels),
-        null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)).background(Color(0xFF262D3D)).testTag("music:art:${item.id}")
+        Modifier.size(size).clip(RoundedCornerShape(4.dp)).background(Color(0xFF262D3D)).testTag("music:art:${item.id}")
     )
+}
+
+/**
+ * A song's or album's picture on the caller's surface, or the note a music card wears when there is none (or it fails).
+ * The note waits for that answer, so art on its way never flashes one.
+ */
+@Composable
+internal fun MusicArtwork(url: String?, modifier: Modifier = Modifier) {
+    var missing by remember(url) { mutableStateOf(url == null) }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        if (missing) {
+            androidx.compose.material3.Icon(
+                app.pictureshow.ui.CatalogGlyphs.Music,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.58f),
+                modifier = Modifier.size((maxWidth * 0.4f).coerceAtMost(72.dp)).testTag("music:no-art")
+            )
+        }
+        if (url != null) {
+            AsyncImage(
+                url,
+                null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onSuccess = { missing = false },
+                onError = { missing = true }
+            )
+        }
+    }
 }
 
 @Composable

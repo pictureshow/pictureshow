@@ -276,7 +276,8 @@ final class PictureZoomAppTests: XCTestCase {
             }
             let watch = try XCTUnwrap(model.state.watch)
             let copying = Task { await model.sample() }
-            for _ in 0..<200 where !gate.entered { try await Task.sleep(for: .milliseconds(5)) }
+            // A busy CI runner can take over a second to start the copy.
+            for _ in 0..<2000 where !gate.entered { try await Task.sleep(for: .milliseconds(5)) }
             XCTAssertTrue(gate.entered)
             change(model, item)
             gate.open()

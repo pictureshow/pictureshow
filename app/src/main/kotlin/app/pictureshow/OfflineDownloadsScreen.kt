@@ -339,6 +339,7 @@ internal fun OfflineRowTv(
         }
         Box(artSize.background(OfflineCard)) {
             if (art != null) AsyncImage(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            row.watched?.let { CardProgressLine(it, Modifier.align(Alignment.BottomStart).testTag("downloads:watched:${row.key}")) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(row.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold))

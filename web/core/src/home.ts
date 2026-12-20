@@ -305,6 +305,15 @@ export function homeSubtitle(
     );
 }
 
+/** A name nobody chose (a container's id, Jellyfin's own default) reads "your server". */
+export function spokenServerName(name?: string | null) {
+    const trimmed = name?.trim() ?? "";
+    const id = trimmed.replaceAll("-", "");
+    if (!trimmed) return "the server";
+    return /^[0-9a-f]{12,}$/i.test(id) && /\d/.test(id)
+        ? "your server"
+        : trimmed;
+}
 export function homeNotice(
     unreachable: boolean,
     error: string | null,
@@ -317,7 +326,7 @@ export function homeNotice(
             kind: "ShowingEarlier",
             text:
                 "Can't reach " +
-                (serverName?.trim() || "the server") +
+                spokenServerName(serverName) +
                 ". Showing what was loaded earlier.",
             watchDownloads: hasDownloads,
             retry: true,

@@ -8,10 +8,13 @@ import app.pictureshow.core.offline.OfflineConflict
 import app.pictureshow.core.offline.OfflineOutboxEntry
 import app.pictureshow.core.offline.OfflineOutboxEvent
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.offlineResumeTicks
 import app.pictureshow.core.offline.reduceOfflineOutbox
 import java.io.File
 import java.io.IOException
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -33,14 +36,14 @@ internal interface OfflineProgressRemote {
     suspend fun read(account: Account, itemId: String): OfflineUserData
 
     /** The HTTP status, or null when the answer never arrived. */
-    suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int?
+    suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int?
 }
 
 internal class OfflineApiProgressRemote(private val api: OfflineApi) : OfflineProgressRemote {
     override suspend fun sameViewer(account: Account) = api.sameViewer(account)
     override suspend fun read(account: Account, itemId: String) = api.userData(account, itemId)
-    override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? = try {
-        api.writeUserData(account, itemId, app.pictureshow.core.offline.OfflineUserDataWrite(positionTicks, played))
+    override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? = try {
+        api.writeUserData(account, itemId, write)
         200
     } catch (e: OfflineApiException) {
         e.status
@@ -52,7 +55,7 @@ internal class OfflineApiProgressRemote(private val api: OfflineApi) : OfflinePr
 internal enum class OfflineSettleResult { Settled, Conflict, Failed }
 
 /** One viewer's durable outbox (OFF-07, OFF-08): writes commit to disk before anything touches the server. */
-internal class OfflineProgressStore(private val file: File, account: Account) {
+internal class OfflineProgressStore(private val file: File, account: Account, private val now: () -> Instant = Clock.System::now) {
     /** The newest credentials the app has for this viewer: a re-sign-in replaces the token this store was made with. */
     @Volatile
     var account: Account = account
@@ -110,6 +113,12 @@ internal class OfflineProgressStore(private val file: File, account: Account) {
         offlineResumeTicks(saved.outbox[itemId], saved.lastKnown[itemId])
     }
 
+    /** [resumeTicks] for a list of downloads at once. */
+    suspend fun resumeTicks(itemIds: List<String>): Map<String, Long> = mutex.withLock {
+        val saved = load()
+        itemIds.associateWith { offlineResumeTicks(saved.outbox[it], saved.lastKnown[it]) }
+    }
+
     /** The outbox record and last-known server data for [itemId], for a title's own page to work out where its local Play starts. */
     suspend fun place(itemId: String): Pair<OfflineOutboxEntry?, OfflineUserData?> = mutex.withLock {
         val saved = load()
@@ -149,7 +158,9 @@ internal class OfflineProgressStore(private val file: File, account: Account) {
                 itemId = itemId,
                 positionTicks = positionTicks,
                 sequence = sequence,
-                base = base
+                base = base,
+                // Whole milliseconds: what the server keeps and gives back unchanged.
+                watchedAt = Instant.fromEpochMilliseconds(now().toEpochMilliseconds()).toString()
             )
         )
         if (result.ignored == null) save(saved.copy(outbox = saved.outbox.withEntry(itemId, result.entry)))
@@ -236,8 +247,7 @@ internal class OfflineProgressStore(private val file: File, account: Account) {
                 "write" -> {
                     // Durable before the request leaves: a kill between the two is an ambiguous write, read first.
                     persist(itemId, step.entry)
-                    val write = step.write
-                    val status = remote.write(account, itemId, write?.positionTicks, write?.played)
+                    val status = remote.write(account, itemId, requireNotNull(step.write))
                     if (status == null || status !in 200..299) {
                         persist(itemId, step.entry)
                         throw IOException("Write unconfirmed")

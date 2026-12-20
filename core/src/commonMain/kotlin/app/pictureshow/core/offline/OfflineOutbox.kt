@@ -4,6 +4,7 @@
 package app.pictureshow.core.offline
 
 import app.pictureshow.core.control.DecimalLongSerializer
+import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -14,11 +15,12 @@ data class OfflineUserData(
     val lastPlayedDate: String? = null
 )
 
-/** Only dirty, non-conflicting fields. */
+/** Only dirty, non-conflicting fields. [lastPlayedDate] is when they were watched, sent only over an older date or none. */
 @Serializable
 data class OfflineUserDataWrite(
     @Serializable(with = DecimalLongSerializer::class) val positionTicks: Long? = null,
-    val played: Boolean? = null
+    val played: Boolean? = null,
+    val lastPlayedDate: String? = null
 )
 
 /** fields: "position", "played". */
@@ -33,7 +35,8 @@ data class OfflineConflict(
 
 /**
  * positionTicks and played are dirty when non-null. phase: dirty|writing|conflict|synced. writing holds what the POST in flight carries, so a
- * viewing that lands during the write isn't mistaken for a write that didn't hold.
+ * viewing that lands during the write isn't mistaken for a write that didn't hold. watchedAt is when the viewing happened (ISO 8601, UTC):
+ * without it the server has a place but no date, and sorts the title last in Continue watching.
  */
 @Serializable
 data class OfflineOutboxEntry(
@@ -46,7 +49,8 @@ data class OfflineOutboxEntry(
     val played: Boolean? = null,
     val phase: String = "dirty",
     val conflict: OfflineConflict? = null,
-    val writing: OfflineUserDataWrite? = null
+    val writing: OfflineUserDataWrite? = null,
+    val watchedAt: String? = null
 )
 
 data class OfflineOutboxEvent(
@@ -59,7 +63,8 @@ data class OfflineOutboxEvent(
     val sequence: Long? = null,
     val current: OfflineUserData? = null,
     val base: OfflineUserData? = null,
-    val status: Int? = null
+    val status: Int? = null,
+    val watchedAt: String? = null
 )
 
 /** effect: none|read|write|readback|ack|conflict. */
@@ -105,12 +110,27 @@ private fun localChange(
     val restarted = when (record.phase) {
         CONFLICT -> {
             if (event.op != "viewing" || sequence == record.sequence) return record.ignore(CONFLICT)
-            record.copy(base = event.base ?: record.base, phase = DIRTY, conflict = null, positionTicks = null, played = null)
+            record.copy(
+                base = event.base ?: record.base,
+                phase = DIRTY,
+                conflict = null,
+                positionTicks = null,
+                played = null,
+                watchedAt = null
+            )
         }
-        SYNCED -> record.copy(base = event.base ?: record.base, phase = DIRTY, positionTicks = null, played = null)
+        SYNCED -> record.copy(base = event.base ?: record.base, phase = DIRTY, positionTicks = null, played = null, watchedAt = null)
         else -> record
     }
     return OfflineOutboxResult(apply(restarted.copy(sequence = sequence)))
+}
+
+/** This device's viewing time, if the server's date is older or missing. A date that can't be read isn't known to be older. */
+private fun OfflineOutboxEntry.dateOver(current: OfflineUserData): String? {
+    val watched = watchedAt?.let(Instant::parseOrNull) ?: return null
+    val held = current.lastPlayedDate?.trim()?.takeIf(String::isNotEmpty) ?: return watchedAt
+    val server = Instant.parseOrNull(held) ?: return null
+    return watchedAt.takeIf { watched > server }
 }
 
 private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): OfflineOutboxResult {
@@ -136,9 +156,11 @@ private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): Of
         }
     }
     val conflict = if (conflicts.isEmpty()) null else entry.conflictRecord(current, conflicts)
+    val date = entry.dateOver(current)
     return when {
-        writePosition != null || writePlayed != null -> {
-            val write = OfflineUserDataWrite(writePosition, writePlayed)
+        // The place may already match (a title watched again to the same end); the date still says when.
+        writePosition != null || writePlayed != null || conflict == null && date != null -> {
+            val write = OfflineUserDataWrite(writePosition, writePlayed, date)
             OfflineOutboxResult(entry.copy(phase = WRITING, conflict = conflict, writing = write), "write", write)
         }
         conflict != null -> OfflineOutboxResult(entry.copy(phase = CONFLICT, conflict = conflict, writing = null), CONFLICT)
@@ -148,6 +170,9 @@ private fun serverState(entry: OfflineOutboxEntry, current: OfflineUserData): Of
 
 private fun OfflineOutboxEntry.conflictRecord(current: OfflineUserData, fields: List<String>) =
     OfflineConflict(current.positionTicks, current.played, positionTicks, played, fields)
+
+private fun OfflineOutboxEntry.holds(current: OfflineUserData) =
+    (positionTicks == null || positionTicks == current.positionTicks) && (played == null || played == current.played)
 
 private fun readback(entry: OfflineOutboxEntry, current: OfflineUserData): OfflineOutboxResult {
     val held = entry.conflict?.fields.orEmpty()
@@ -166,6 +191,8 @@ private fun readback(entry: OfflineOutboxEntry, current: OfflineUserData): Offli
         )
         entry.conflict != null -> OfflineOutboxResult(entry.copy(phase = CONFLICT, writing = null), "ack")
         written.positionTicks == entry.positionTicks && written.played == entry.played -> OfflineOutboxResult(null, "ack")
+        // Only the date went out, because the rest already matched. It never holds a record back.
+        written.positionTicks == null && written.played == null && entry.holds(current) -> OfflineOutboxResult(null, "ack")
         // A viewing landed during the write: the written part holds, the newer values go through a fresh read.
         else -> OfflineOutboxResult(entry.copy(phase = DIRTY, base = current, writing = null), "read")
     }
@@ -173,14 +200,19 @@ private fun readback(entry: OfflineOutboxEntry, current: OfflineUserData): Offli
 
 /**
  * The durable offline progress record for one server, viewer and item (OFF-07, OFF-08). It writes only fields that still equal their base,
- * never replays Start/Stop, reads back every accepted write and reads before retrying an ambiguous one.
+ * moves the last-watched date forward only, never replays Start/Stop, reads back every accepted write and reads before retrying an ambiguous one.
  */
 fun reduceOfflineOutbox(entry: OfflineOutboxEntry?, event: OfflineOutboxEvent): OfflineOutboxResult = when (event.op) {
-    "viewing" -> localChange(entry, event) { it.copy(positionTicks = event.positionTicks ?: it.positionTicks) }
-    "completed" -> localChange(entry, event) { it.copy(played = true, positionTicks = 0) }
+    "viewing" -> localChange(entry, event) {
+        it.copy(positionTicks = event.positionTicks ?: it.positionTicks, watchedAt = event.watchedAt ?: it.watchedAt)
+    }
+    "completed" -> localChange(entry, event) {
+        it.copy(played = true, positionTicks = 0, watchedAt = event.watchedAt ?: it.watchedAt)
+    }
     "played-intent" -> localChange(entry, event) {
         val played = requireNotNull(event.played) { "played-intent needs played" }
-        it.copy(played = played, positionTicks = if (played) it.positionTicks else 0)
+        // Marked unwatched: there's no viewing left to date.
+        it.copy(played = played, positionTicks = if (played) it.positionTicks else 0, watchedAt = if (played) it.watchedAt else null)
     }
     "reconnect" -> when {
         entry == null -> OfflineOutboxResult(null, ignored = "no-entry")

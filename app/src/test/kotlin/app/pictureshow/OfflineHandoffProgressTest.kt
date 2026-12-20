@@ -12,6 +12,7 @@ import app.pictureshow.core.offline.OfflineLabels
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineUserData
+import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackProgressInfo
@@ -52,10 +53,14 @@ class OfflineHandoffProgressTest {
             if (garbled) throw IllegalArgumentException("not the server's answer")
             return data
         }
-        override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? {
-            writes += positionTicks to played
-            data = data.copy(positionTicks = positionTicks ?: data.positionTicks, played = played ?: data.played)
-            if (played == true) data = data.copy(playCount = data.playCount + 1)
+        override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? {
+            writes += write.positionTicks to write.played
+            data = data.copy(
+                positionTicks = write.positionTicks ?: data.positionTicks,
+                played = write.played ?: data.played,
+                lastPlayedDate = write.lastPlayedDate ?: data.lastPlayedDate
+            )
+            if (write.played == true) data = data.copy(playCount = data.playCount + 1)
             return 204
         }
     }
@@ -116,7 +121,7 @@ class OfflineHandoffProgressTest {
                 requests++
                 return OfflineUserData(positionTicks = 100)
             }
-            override suspend fun write(account: Account, itemId: String, positionTicks: Long?, played: Boolean?): Int? {
+            override suspend fun write(account: Account, itemId: String, write: OfflineUserDataWrite): Int? {
                 requests++
                 return 204
             }

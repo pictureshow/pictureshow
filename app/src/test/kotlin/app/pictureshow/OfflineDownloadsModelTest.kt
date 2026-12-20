@@ -209,6 +209,20 @@ class OfflineDownloadsModelTest {
         assertEquals("Show · $preset", line(2024, 20240115))
     }
 
+    @Test
+    fun `a part-watched download says how far along it is`() {
+        val film = row("film", OfflinePhase.ready).copy(runtimeTicks = 1_000)
+        fun watched(entry: OfflineEntry, ticks: Long?) =
+            offlineSections(library(entry), OfflineNetwork.none, places = ticks?.let { mapOf(entry.itemId to it) }.orEmpty())
+                .ordered.single().second.single().watched
+        assertEquals(0.25f, watched(film, 250))
+        assertEquals(null, watched(film, 0))
+        assertEquals(null, watched(film, null))
+        // Still arriving: the line there is the download's own.
+        assertEquals(null, watched(film.copy(job = job(OfflinePhase.transferring, null)), 250))
+        assertEquals(null, watched(film.copy(kind = OfflineMediaKind.audio), 250))
+    }
+
     private fun library(vararg entries: OfflineEntry, flag: Boolean = false, recoverable: Boolean = false) =
         OfflineLibrary(OfflineManifest(entries = entries.toList()), needsPassword = flag, recoverable = recoverable)
 

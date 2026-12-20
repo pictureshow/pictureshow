@@ -634,6 +634,7 @@ internal fun TvSettingsPanel(
         // Compose chooses ADJUST_NOTHING for edge-to-edge dialogs on31+. Match it on older TV
         // windows so the fixed title/editor are not resized or panned behind a floating keyboard.
         val legacyFixedEditor = edgeToEdge && Build.VERSION.SDK_INT <= 30
+        KeepVideoLight(window)
         DisposableEffect(window, legacyFixedEditor) {
             val original = window?.attributes?.softInputMode
             onDispose { if (legacyFixedEditor && original != null) window?.setSoftInputMode(original) }

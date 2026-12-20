@@ -70,7 +70,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -95,7 +94,6 @@ import app.pictureshow.core.music.albumArtistLine
 import app.pictureshow.core.music.musicListState
 import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -114,11 +112,9 @@ internal fun TouchMusicBar(host: MusicHost, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        AsyncImage(
-            model = row.track.artUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        MusicArtwork(
+            row.track.artUrl,
+            Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest)
         )
         Column(Modifier.weight(1f)) {
             Text(row.track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -775,11 +771,9 @@ internal fun TouchMusicNow(host: MusicHost, onBack: () -> Unit) {
                         )
                     }
                 }
-                AsyncImage(
-                    model = row.track.artUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(artSide).testTag("music:art").clip(MaterialTheme.shapes.large)
+                MusicArtwork(
+                    row.track.artUrl,
+                    Modifier.size(artSide).testTag("music:art").clip(MaterialTheme.shapes.large)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
