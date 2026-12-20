@@ -418,7 +418,7 @@ private fun NextSong(ui: MusicUi, modifier: Modifier) {
 
 /** The film player's seek bar for a song. Presses add up and the song moves once they rest, so scrubbing never stutters it. */
 @Composable
-private fun MusicTimeline(host: MusicHost, row: MusicRow, sounding: Boolean, bar: Modifier, barFocused: Boolean, onDown: () -> Unit) {
+private fun MusicTimeline(host: MusicHost, row: MusicRow, sounding: Boolean, modifier: Modifier, barFocused: Boolean, onDown: () -> Unit) {
     var position by remember(row.entry) { mutableLongStateOf(host.positionMs()) }
     var duration by remember(row.entry) { mutableLongStateOf(host.durationMs() ?: 0L) }
     var target by remember(row.entry) { mutableStateOf<Long?>(null) }
@@ -445,7 +445,7 @@ private fun MusicTimeline(host: MusicHost, row: MusicRow, sounding: Boolean, bar
         durationMs = duration,
         paused = !sounding,
         seeking = target != null,
-        bar = bar.onPreviewKeyEvent { event ->
+        bar = modifier.onPreviewKeyEvent { event ->
             val back = event.key == Key.DirectionLeft
             if (!back && event.key != Key.DirectionRight) return@onPreviewKeyEvent false
             if (event.type == KeyEventType.KeyUp) {
@@ -499,9 +499,10 @@ private class MusicControlMarks {
     private val requesters = mutableMapOf<String, FocusRequester>()
 
     fun of(tag: String) = requesters.getOrPut(tag) { FocusRequester() }
-
-    fun mark(tag: String): Modifier = Modifier.focusRequester(of(tag)).onFocusChanged { if (it.isFocused) last = tag }
 }
+
+private fun Modifier.mark(marks: MusicControlMarks, tag: String): Modifier =
+    focusRequester(marks.of(tag)).onFocusChanged { if (it.isFocused) marks.last = tag }
 
 @Composable
 private fun MusicControls(
@@ -529,7 +530,7 @@ private fun MusicControls(
                     if (heart.on == true) "Remove from favorites" else "Add to favorites",
                     "music:now:favorite",
                     heart.toggle,
-                    modifier = marks.mark("music:now:favorite"),
+                    modifier = Modifier.mark(marks, "music:now:favorite"),
                     filled = false,
                     enabled = heart.on != null
                 )
@@ -540,7 +541,7 @@ private fun MusicControls(
                 "music:shuffle-mode",
                 host::toggleShuffle,
                 on = shuffled,
-                modifier = marks.mark("music:shuffle-mode"),
+                modifier = Modifier.mark(marks, "music:shuffle-mode"),
                 filled = false
             )
         }
@@ -554,13 +555,13 @@ private fun MusicControls(
                 "Previous",
                 "music:previous",
                 host::previous,
-                modifier = marks.mark("music:previous"),
+                modifier = Modifier.mark(marks, "music:previous"),
                 filled = false,
                 caption = false
             )
             Surface(
                 onClick = host::toggle,
-                modifier = Modifier.musicRing().size(56.dp).then(marks.mark("music:toggle")).testTag("music:toggle").semantics {
+                modifier = Modifier.musicRing().size(56.dp).then(Modifier.mark(marks, "music:toggle")).testTag("music:toggle").semantics {
                     contentDescription = if (sounding) "Pause" else "Play"
                 },
                 shape = ClickableSurfaceDefaults.shape(CircleShape),
@@ -584,7 +585,7 @@ private fun MusicControls(
                 "Next",
                 "music:next",
                 host::next,
-                modifier = marks.mark("music:next"),
+                modifier = Modifier.mark(marks, "music:next"),
                 filled = false,
                 // Never disabled: a control that goes dead under the remote's focus strands it.
                 caption = false,
@@ -602,7 +603,7 @@ private fun MusicControls(
                 "music:repeat",
                 host::cycleRepeat,
                 on = repeat != "off",
-                modifier = marks.mark("music:repeat"),
+                modifier = Modifier.mark(marks, "music:repeat"),
                 filled = false
             )
             if (!narrow) {
@@ -611,7 +612,7 @@ private fun MusicControls(
                     "Up next",
                     "music:now:queue",
                     onQueue,
-                    modifier = marks.mark("music:now:queue"),
+                    modifier = Modifier.mark(marks, "music:now:queue"),
                     filled = false
                 )
                 MusicIconButton(
@@ -619,7 +620,7 @@ private fun MusicControls(
                     "More",
                     "music:now:more",
                     onMenu,
-                    modifier = marks.mark("music:now:more"),
+                    modifier = Modifier.mark(marks, "music:now:more"),
                     filled = false
                 )
             }

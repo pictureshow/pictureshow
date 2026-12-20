@@ -459,8 +459,8 @@ class MusicScreensTest {
         assertEquals(true, saved?.putAway, "A restart remembers it")
         host.play()
         until { !host.state.value.putAway }
-        val after = runBlocking { MusicStore(ApplicationProvider.getApplicationContext()).load(account) }
-        assertEquals(false, after?.putAway)
+        // The flag is shown as the output starts and saved with the Play that follows, so wait for the file, not the flag.
+        until { runBlocking { MusicStore(ApplicationProvider.getApplicationContext()).load(account) }?.putAway == false }
     }
 
     /** MUS-14: second in the row of what's unfinished, so the first card and the order of the rest stay. */

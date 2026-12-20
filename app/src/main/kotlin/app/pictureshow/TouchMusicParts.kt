@@ -296,13 +296,13 @@ internal fun TouchMusicSongRow(
     host: MusicHost,
     onPlay: () -> Unit,
     onOpen: (MediaItem, ArtistRole?) -> Unit,
+    modifier: Modifier = Modifier,
     onFavorite: (() -> Unit)? = null,
     /** Empty in a mixed list, where the cover stands in its place and also tells songs apart. */
     number: String = item.indexNumber?.toString().orEmpty(),
     inAlbum: Boolean = false,
     /** Replaces the time and the menu while a playlist is being edited. */
-    edits: List<MusicRowEdit> = emptyList(),
-    modifier: Modifier = Modifier
+    edits: List<MusicRowEdit> = emptyList()
 ) {
     val available = trackIsAvailable(item)
     val ui by host.state.collectAsState()

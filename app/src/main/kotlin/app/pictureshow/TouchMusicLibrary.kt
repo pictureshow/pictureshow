@@ -304,7 +304,7 @@ private fun MusicShelfPage(
                             account.musicPlay(tracks, item, "SONGS:${library.id}:${state.sort}", "Songs")?.let(host::request)
                         }, onOpen = onOpen)
                         state.section == MusicSection.GENRES -> MusicGenreCard(item) { onOpen(item, null) }
-                        else -> MusicCard(item, account, artist = tab == MusicTab.ARTISTS) {
+                        else -> MusicCard(item, account, Modifier.fillMaxWidth(), artist = tab == MusicTab.ARTISTS) {
                             val role = if (state.section == MusicSection.ARTISTS) ArtistRole.ARTIST else ArtistRole.ALBUM_ARTIST
                             onOpen(item, role.takeIf { tab == MusicTab.ARTISTS })
                         }
@@ -533,7 +533,7 @@ private fun MusicFilterSheet(
 internal fun MusicCard(
     item: MediaItem,
     account: Account,
-    modifier: Modifier = Modifier.fillMaxWidth(),
+    modifier: Modifier = Modifier,
     artist: Boolean = item.type == "MusicArtist",
     onClick: () -> Unit
 ) {
