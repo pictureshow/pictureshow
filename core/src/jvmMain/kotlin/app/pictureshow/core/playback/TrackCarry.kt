@@ -16,7 +16,9 @@ import app.pictureshow.core.MediaItem
  * and the walk goes on to the one before it. A subtitle choice, Off included, belongs to the audio it was made with, so
  * it carries only onto audio of the same language. When the audio carries to another language, the target's own
  * subtitle default (worked out by the server for its other audio) is replaced by Jellyfin's rule for the new audio.
- * Same-language differences (codec, channels, commentary) stay with the target's own default. No device store.
+ * In the same language, a stereo or surround pick made where the source offered both carries that layout when the
+ * target has it (jellyfin-web's next-item carry keeps the exact track the same way); other same-language differences
+ * (codec, commentary) stay with the target's own default. No device store.
  */
 object TrackCarry {
     /**
@@ -57,11 +59,14 @@ object TrackCarry {
     ): Choice {
         val audio = if (rememberAudio) (walk(sources) { audioVerdict(it, target, targetAudio) } as? Decided)?.index else null
         val audioLanguage = stream(target, MediaStreamType.Audio, audio ?: targetAudio)?.let { StreamDefaults.language(it.language) }
+        val targetLanguage = stream(target, MediaStreamType.Audio, targetAudio)?.let { StreamDefaults.language(it.language) }
+        // A carried layout in the same language leaves the subtitle default the server worked out as it is.
+        val languageChanged = audio != null && audioLanguage != targetLanguage
         // Jellyfin works out the subtitle default for the item's own audio and ignores a requested audio index there,
         // so once the audio changes language the client applies the server's rule for the new audio itself.
-        val baseline = if (audio != null && subtitleRules != null) serverSubtitle(target, subtitleRules, audioLanguage) else targetSubtitle
+        val baseline = if (languageChanged && subtitleRules != null) serverSubtitle(target, subtitleRules, audioLanguage) else targetSubtitle
         val verdict = if (rememberSubtitles) {
-            walk(sources) { subtitleVerdict(it, target, baseline, audioLanguage, staleTarget = audio != null && subtitleRules == null) }
+            walk(sources) { subtitleVerdict(it, target, baseline, audioLanguage, staleTarget = languageChanged && subtitleRules == null) }
         } else {
             Silent
         }
@@ -102,6 +107,8 @@ object TrackCarry {
 
     private fun audioVerdict(source: MediaSourceInfo, target: MediaSourceInfo, targetAudio: Int): Verdict {
         val picked = source.defaultAudioStreamIndex?.let { stream(source, MediaStreamType.Audio, it) } ?: return Silent
+        // Stereo picked over 5.1 (or the other way) in the same language carries that kind where the target has it.
+        layoutVerdict(source, picked, target, targetAudio)?.let { return it }
         // One language on offer is no choice at all: a Japanese-only episode says nothing about a dub watcher.
         if (source.mediaStreams.filter { it.type == MediaStreamType.Audio }.map(::intent).distinct().size < 2) return Silent
         val wanted = intent(picked)
@@ -112,6 +119,28 @@ object TrackCarry {
         // Without a language nothing says which track the viewer meant.
         if (wanted.language == null) return Decided(null)
         return Decided(match(source, picked, target, MediaStreamType.Audio, wanted))
+    }
+
+    /** Surround (more than two channels) or not; null when the stream doesn't say. */
+    private fun surround(stream: MediaStream): Boolean? = stream.channels?.let { it > 2 }
+
+    /**
+     * The same language with a different channel layout: the source chose stereo over surround (or the reverse) when it
+     * offered both in that language, and the target has the chosen layout there. Null when that isn't the case, so the
+     * language rules decide.
+     */
+    private fun layoutVerdict(source: MediaSourceInfo, picked: MediaStream, target: MediaSourceInfo, targetAudio: Int): Verdict? {
+        val current = stream(target, MediaStreamType.Audio, targetAudio) ?: return null
+        val wanted = intent(picked)
+        if (intent(current) != wanted) return null
+        val pickedLayout = surround(picked) ?: return null
+        val currentLayout = surround(current) ?: return null
+        if (pickedLayout == currentLayout) return null
+        val offeredCurrent = source.mediaStreams.any {
+            it.type == MediaStreamType.Audio && intent(it) == wanted && surround(it) == currentLayout
+        }
+        if (!offeredCurrent) return null
+        return match(source, picked, target, MediaStreamType.Audio, wanted) { surround(it) == pickedLayout }?.let { Decided(it) }
     }
 
     private fun subtitleVerdict(
@@ -150,10 +179,17 @@ object TrackCarry {
         return Decided(match ?: (-1).takeIf { rejectedRole })
     }
 
-    private fun match(source: MediaSourceInfo, picked: MediaStream, target: MediaSourceInfo, type: MediaStreamType, wanted: Track): Int? {
+    private fun match(
+        source: MediaSourceInfo,
+        picked: MediaStream,
+        target: MediaSourceInfo,
+        type: MediaStreamType,
+        wanted: Track,
+        also: (MediaStream) -> Boolean = { true }
+    ): Int? {
         val sourcePosition = source.mediaStreams.filter { it.type == type }.indexOf(picked)
         val ofType = target.mediaStreams.filter { it.type == type }
-        return ofType.filter { intent(it) == wanted }.minWithOrNull(
+        return ofType.filter { intent(it) == wanted && also(it) }.minWithOrNull(
             compareBy<MediaStream>(
                 { !same(it.title, picked.title) },
                 { !same(it.codec, picked.codec) },
