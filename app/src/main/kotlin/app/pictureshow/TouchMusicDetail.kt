@@ -224,9 +224,14 @@ internal fun TouchMusicDetail(
                 songs(state, state.tracks, account, host, onOpen, { ready(false, it) }, vm, editing)
             }
         }
-        // The page's name takes the photo's place once it has scrolled away.
+        // The page's name takes the photo's place as the cover reaches the buttons, so nothing slides under them bare.
         val covered by remember(photoHeight) {
-            derivedStateOf { passed() > with(density) { (photoHeight - clock - 60.dp).toPx() } }
+            derivedStateOf {
+                with(density) {
+                    val block = maxOf((photoHeight - clock).toPx(), 56.dp.toPx() + titleHeight)
+                    passed() > block - titleHeight - 60.dp.toPx()
+                }
+            }
         }
         val bar by animateFloatAsState(if (covered) 1f else 0f, label = "bar")
         Row(
