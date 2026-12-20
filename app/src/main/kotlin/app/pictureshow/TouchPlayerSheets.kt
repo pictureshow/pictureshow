@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,6 +76,7 @@ internal fun TouchPlayerSheetContent(
         return
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SheetKeepsSystemBarsHidden()
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("touch:sheet:$sheet")) {
             // Done's own padding would leave its word short of the margin the title starts on.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -354,5 +356,25 @@ private fun TouchPlaybackInformation(host: PlaybackHostState) {
             section.lines.forEach { Text(it) }
         }
         Text(PLAYBACK_INFORMATION_NOTE, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+/**
+ * The sheet is its own window, and a new window shows the status and navigation bars the player hid: in landscape the
+ * status bar came back over the video while Audio or Subtitles was open (rc66 play-through). Hide them there too.
+ */
+@Composable
+internal fun SheetKeepsSystemBarsHidden() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val window = generateSequence(view.parent) { it.parent }
+            .filterIsInstance<androidx.compose.ui.window.DialogWindowProvider>()
+            .firstOrNull()?.window
+        if (window != null) {
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {}
     }
 }
