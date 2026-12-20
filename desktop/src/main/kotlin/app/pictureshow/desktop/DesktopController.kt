@@ -923,6 +923,7 @@ class DesktopController(
         reportJob = scope.launch {
             try {
                 var elapsed = 0
+                var unreadyPolls = 0
                 while (isActive && viewing === v && !v.closing && !v.stopped) {
                     delay(500)
                     if (v.closing || viewing !== v) break
@@ -930,7 +931,9 @@ class DesktopController(
                     updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = snap.positionSeconds, durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
                         paused = snap.paused, ready = snap.ready, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
-                    if (!snap.ready && elapsed >= 60) { updateState { it.copy(error = "The video did not start. Return to the title and try again.") }; break }
+                    // Reopening an input after an audio underrun also needs time to decode.
+                    unreadyPolls = if (snap.ready) 0 else unreadyPolls + 1
+                    if (unreadyPolls > 60) { updateState { it.copy(error = "The video did not start. Return to the title and try again.") }; break }
                     if (snap.ready && !v.startAttempted) v.reports.withLock {
                         if (!v.closing && !v.startAttempted) {
                             val p = mutable.value.playback
