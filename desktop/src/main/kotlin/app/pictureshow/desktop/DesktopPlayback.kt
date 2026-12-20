@@ -192,6 +192,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     private var listener: ComponentAdapter? = null
     private var linux: LinuxPlayerWindow? = null
     private var savedTitle: String? = null
+    private val audioSwitch = DesktopAudioSwitch()
+    private var reloadingAt: Double? = null
     private var offset = 0.0
     private var sourceDecision: PlayDecision? = null
     private var sourceAccount: Account? = null
@@ -341,7 +343,9 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     }
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
-        val ready = p.get("vo-configured") == "yes" && p.get("time-pos") != null
+        val position = p.get("time-pos")?.toDoubleOrNull()
+        val ready = p.get("vo-configured") == "yes" && position != null
+        if (ready) reloadingAt = null
         // PLAY-63: a placement not yet on screen, or one made for another shape, stored size or subtitle state (an
         // adaptive stream, a subtitle switched on or off), is placed again.
         if (ready && !zoomWrites.pending && zoomPlacedFor != null && runCatching { zoomInputs(p) }.getOrNull() != zoomPlacedFor) zoomWrites.pending = true
@@ -350,8 +354,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             pendingExternalSubtitle = null
             p.command("sub-add", url, "cached")
         }
-        return EngineSnapshot(
-            positionSeconds = (p.get("time-pos")?.toDoubleOrNull() ?: 0.0) + offset,
+        val snapshot = EngineSnapshot(
+            positionSeconds = (reloadingAt ?: position ?: 0.0) + offset,
             durationSeconds = (p.get("duration")?.toDoubleOrNull() ?: 0.0) + offset,
             paused = p.get("pause") == "yes", ready = ready,
             ended = p.get("eof-reached") == "yes", error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true,
@@ -359,6 +363,15 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             received = if (ready) receivedFormats(p::get, currentHdrOutput()) else DesktopReceivedFormats(),
             informationOpen = linux?.informationOpen() == true
         )
+        if (ready && !stopped.get()) audioSwitch.poll(System.nanoTime(), p::get) { frozen, options ->
+            // A seek queues behind a blocked demux read. Replace the input on the
+            // same player and proxy so mpv can abandon that read and reopen at this frame.
+            val url = requireNotNull(proxy).url()
+            selectSubtitle(selectedSubtitleIndex) // requeue external subtitles lost on loadfile
+            p.command("loadfile", url, "replace", "-1", options)
+            reloadingAt = frozen
+        }
+        return snapshot
     }
     private fun currentHdrOutput(): HdrOutput {
         linux?.let { return it.hdrOutput() }
@@ -371,7 +384,12 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if (d.method == PlayMethod.Transcode) return false
         val ordinal = d.mediaSource.mediaStreams.filter { it.type == MediaStreamType.Audio && !it.isExternal }.indexOfFirst { it.index == index }
         if (ordinal < 0) return false
-        mpv?.set("aid", (ordinal + 1).toString()); selectedAudioIndex = index; return true
+        val player = mpv ?: return false
+        if (d.method == PlayMethod.DirectPlay && !d.isLive && proxy != null) {
+            audioSwitch.select(ordinal + 1, player::set)
+        } else player.set("aid", (ordinal + 1).toString())
+        selectedAudioIndex = index
+        return true
     }
     @Synchronized override fun selectSubtitle(index: Int): Boolean {
         val d = sourceDecision ?: return false
@@ -402,7 +420,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
         if (sourceDecision?.isLive == true && snapshot().liveWindow?.canTimeShift != true) return
         mpv?.command("cycle", "pause")
     }
-    override fun seek(seconds: Double) {
+    @Synchronized override fun seek(seconds: Double) {
+        audioSwitch.cancel()
         var target = seconds
         if (sourceDecision?.isLive == true) {
             val w = snapshot().liveWindow ?: return
