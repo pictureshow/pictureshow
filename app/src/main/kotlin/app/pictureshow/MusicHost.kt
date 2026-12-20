@@ -403,6 +403,7 @@ internal class MusicHost(
     private var ticker: Job? = null
     private var syncUpdates: Job? = null
     private var ceiling = 0
+    private var pendingTransitions = 0
     private var endedHandled = false
     private var binding = 0L
     private var restoring: Job? = null
@@ -1225,7 +1226,9 @@ internal class MusicHost(
         val running = player ?: return
         running.repeatMode = if (group() == null && musicOutputRepeats(queue.committed)) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         followQueue(running)
-        preparing = scope.launch { prepareWindow() }
+        // The player may have advanced again while the previous queue edit was on disk.
+        // Persist every end in order, but never replace the playlist with an intermediate window.
+        if (pendingTransitions == 0 || group() != null) preparing = scope.launch { prepareWindow() }
     }
 
     /**
@@ -1576,7 +1579,12 @@ internal class MusicHost(
             }
             lastTicks = 0
             if (natural && group() == null) {
+                preparing?.cancel()
+                pendingTransitions++
+                val output = player
                 enqueue {
+                    if (player !== output) return@enqueue
+                    pendingTransitions--
                     if (group() != null) return@enqueue
                     commit { QueueEvent("end", revision = it.revision, generation = it.generation, completion = it.completion) }
                 }
@@ -1773,6 +1781,7 @@ internal class MusicHost(
     }
 
     private fun teardown() {
+        pendingTransitions = 0
         preparing?.cancel()
         ticker?.cancel()
         syncUpdates?.cancel()
