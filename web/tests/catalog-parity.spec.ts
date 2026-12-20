@@ -1352,7 +1352,8 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
         page.getByRole("button", { name: "Filters, 3 on" }),
     ).toBeFocused();
     await expect.poll(() => pages().at(-1)?.get("genres")).toBe("Drama");
-    let last = pages().at(-1)!;
+    // The filtered list's first request starts at the top; a tall window may already have asked for the next page.
+    let last = pages().find((q) => q.get("genres") === "Drama")!;
     expect(last.get("isPlayed")).toBe("false");
     expect(last.get("personIds")).toBe("ada");
     expect(last.get("startIndex")).toBe("0");
