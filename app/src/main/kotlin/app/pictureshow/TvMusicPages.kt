@@ -75,9 +75,9 @@ import app.pictureshow.core.music.trackArtistLine
 import app.pictureshow.core.music.trackIsAvailable
 import kotlinx.coroutines.delay
 
-/** "54 min", or "1 hr 37 min" for a long one; null when the server gives no lengths. */
+/** "54 min", or "1 hr 37 min" for a long one, to the nearest minute (1:50 is "2 min"); null when the server gives no lengths. */
 internal fun musicLength(ticks: Long): String? {
-    val minutes = (ticks / 600_000_000L).toInt()
+    val minutes = ((ticks + 300_000_000L) / 600_000_000L).toInt()
     return when {
         ticks <= 0 -> null
         minutes < 1 -> "1 min"
