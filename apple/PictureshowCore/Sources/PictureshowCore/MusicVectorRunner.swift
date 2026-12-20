@@ -6,7 +6,7 @@ import Foundation
 /// It computes actual values only; expected projections belong to the independent test harness.
 public enum MusicVectorRunner {
     public static let operations: [String: Set<String>] = [
-        "music-catalog": ["section", "artist-albums", "genre-tracks", "order", "discs", "artist-line", "page", "list-state", "playable", "image"],
+        "music-catalog": ["section", "artist-albums", "genre-tracks", "order", "discs", "artist-line", "page", "list-state", "playable", "image", "recently-played"],
         "music-queue": ["queue", "entries", "permutation", "window", "plan", "decision"],
         "music-session": ["session"], "music-reports": ["report"],
         "music-quality": ["ceiling", "profile", "output"],
@@ -43,6 +43,10 @@ public enum MusicVectorRunner {
             if operation == "order" { return MusicCatalog.order(tracks).map(\.id) }
             if operation == "playable" { return tracks.filter(\.isAvailable).map(\.id) }
             return MusicCatalog.discs(tracks).map(\.json)
+        case "recently-played":
+            try MusicInput.fields(i, ["tracks", "limit"], required: ["tracks"])
+            let played = try MusicInput.decode([MusicTrack].self, i["tracks"]!)
+            return MusicCatalog.recentlyPlayed(played, limit: try MusicInput.int(i, "limit", default: 20)).map { ["id": $0.id, "type": $0.type, "name": $0.name, "image": $0.image] }
         case "artist-line":
             try MusicInput.fields(i, ["track", "albumArtist"], required: ["track"])
             let track = try MusicInput.decode(MusicTrack.self, i["track"]!)

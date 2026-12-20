@@ -15,6 +15,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
     public var location: String?
     public var albumID: String?
     public var albumImageTag: String?
+    public var album: String?
     public var imageTags: [String: String]
     public var type: String
     public var seriesID: String?
@@ -27,7 +28,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id = "Id", name = "Name", sortName = "SortName", disc = "ParentIndexNumber", number = "IndexNumber"
         case artists = "ArtistItems", albumArtist = "AlbumArtist", albumArtists = "AlbumArtists", location = "LocationType"
-        case albumID = "AlbumId", albumImageTag = "AlbumPrimaryImageTag", imageTags = "ImageTags"
+        case albumID = "AlbumId", albumImageTag = "AlbumPrimaryImageTag", album = "Album", imageTags = "ImageTags"
         case type = "Type", seriesID = "SeriesId", seriesImageTag = "SeriesPrimaryImageTag"
         case backdropTags = "BackdropImageTags", parentBackdropID = "ParentBackdropItemId", parentBackdropTags = "ParentBackdropImageTags"
         case parentThumbID = "ParentThumbItemId", parentThumbTag = "ParentThumbImageTag"
@@ -49,6 +50,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
         location = try c.decodeIfPresent(String.self, forKey: .location)
         albumID = try c.decodeIfPresent(String.self, forKey: .albumID)
         albumImageTag = try c.decodeIfPresent(String.self, forKey: .albumImageTag)
+        album = try c.decodeIfPresent(String.self, forKey: .album)
         imageTags = try c.decodeIfPresent([String: String].self, forKey: .imageTags) ?? [:]
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         seriesID = try c.decodeIfPresent(String.self, forKey: .seriesID); seriesImageTag = try c.decodeIfPresent(String.self, forKey: .seriesImageTag)
@@ -120,6 +122,40 @@ public struct MusicDisc: Equatable, Sendable {
     public var json: [String: Any] { ["disc": disc as Any? ?? NSNull(), "tracks": tracks] }
 }
 public enum MusicCatalog {
+    /// One tile on Recently played: an album, or a lone song.
+    public struct ShelfTile: Equatable, Sendable {
+        public var id: String, type: String, name: String, image: String
+    }
+
+    /// MUS (Android core `musicRecentlyPlayedShelf`): one tile per album, newest first. Two or more played songs of one
+    /// album (or the album itself) become the album's tile at the newest's place; a lone song stays the song.
+    public static func recentlyPlayed(_ played: [MusicTrack], limit: Int = 20) -> [ShelfTile] {
+        var order: [String] = [], groups: [String: [MusicTrack]] = [:], seen = Set<String>()
+        for item in played where seen.insert(item.id).inserted {
+            let album: String
+            if item.type == "MusicAlbum" { album = item.id }
+            else if item.type == "Audio" {
+                let id = item.albumID?.trimmingCharacters(in: .whitespaces) ?? ""
+                album = id.isEmpty ? "song:\(item.id)" : id
+            } else { album = "item:\(item.id)" }
+            if groups[album] == nil { order.append(album); groups[album] = [] }
+            groups[album]!.append(item)
+        }
+        return order.prefix(max(limit, 0)).map { key in
+            let group = groups[key]!
+            if let album = group.first(where: { $0.type == "MusicAlbum" }) {
+                return ShelfTile(id: album.id, type: album.type, name: album.name, image: album.imageTags["Primary"] ?? "")
+            }
+            if group.count == 1 {
+                let one = group[0]
+                return ShelfTile(id: one.id, type: one.type, name: one.name, image: one.imageTags["Primary"] ?? "")
+            }
+            let song = group[0], name = song.album.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? song.name
+            let tag = song.albumImageTag.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? ""
+            return ShelfTile(id: song.albumID!.trimmingCharacters(in: .whitespaces), type: "MusicAlbum", name: name, image: tag)
+        }
+    }
+
     public static let pageSize = 60, randomLimit = 200, queueLimit = 2000, idBatchSize = 100
     private static let cardFields = "PrimaryImageAspectRatio,ProductionYear,Genres,ChildCount,RecursiveItemCount,SortName"
     private static var trackFields: String { cardFields + ",ParentId,MediaSources" }

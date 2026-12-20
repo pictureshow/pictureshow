@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isRoot
@@ -179,10 +180,18 @@ class HomeSettingsAndBackTest {
         compose.onNodeWithTag("home:resume:film-1").assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("home:search").assertIsDisplayed()
         compose.onNodeWithTag("home:hero").assertIsDisplayed()
-        // Then the shelf's first card, and only from there out of the app.
+        // Then the shelf's first card, then the rail, and only from there out of the app.
         key(Key.Back)
         assertFalse(compose.activity.isFinishing)
         compose.onNodeWithTag("home:resume:film-0").assertIsFocused().assertIsDisplayed()
+        backOpensTheRailThenLeaves()
+    }
+
+    /** From the first card of the first shelf, Back opens the rail on Home; a Back there leaves the app (HOME rc66 #13). */
+    private fun backOpensTheRailThenLeaves() {
+        key(Key.Back)
+        assertFalse(compose.activity.isFinishing)
+        compose.onNodeWithTag("home:resume:film-0").assertIsNotFocused()
         key(Key.Back)
         assertTrue(compose.activity.isFinishing)
     }
@@ -198,8 +207,8 @@ class HomeSettingsAndBackTest {
         key(Key.DirectionRight)
         compose.onNodeWithTag("home:resume:film-1").assertIsFocused()
         key(Key.Back)
-        key(Key.Back)
-        assertTrue(compose.activity.isFinishing)
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
+        backOpensTheRailThenLeaves()
     }
 
     @Test
@@ -213,15 +222,14 @@ class HomeSettingsAndBackTest {
     }
 
     @Test
-    fun backFromTheRailClosesItThenLeaves() {
+    fun backFromTheHeaderReturnsToTheFirstCardThenTheRailThenLeaves() {
         compose.setContent { Harness() }
         key(Key.DirectionUp)
         compose.onNodeWithTag("home:search").assertIsFocused()
         key(Key.Back)
         assertFalse(compose.activity.isFinishing)
         compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
-        key(Key.Back)
-        assertTrue(compose.activity.isFinishing)
+        backOpensTheRailThenLeaves()
     }
 
     @Test
