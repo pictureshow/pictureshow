@@ -149,6 +149,7 @@ internal fun TouchCatalogHome(
     liveTv: Boolean = true
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
+    HomeRefreshOnWindowFocus(onResume)
     // HOME-09: a network arriving, leaving or being swapped may change whether the server answers; read again.
     TouchNetworkChanges(onRetry)
     val shortWindow = isShortTouchWindow()
@@ -233,6 +234,7 @@ internal fun TouchCatalogHome(
                     !row.library,
                     onTitle,
                     subtitle = { item -> homeRowSubtitle(row, item) },
+                    fromStartOnNewFirst = row.key == "watching" || row.key == "resume",
                     onOpen = onOpen
                 )
             }
@@ -554,8 +556,6 @@ private fun TouchMediaGrid(
     }
 }
 
-/** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */
-internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float): Dp {
 /**
  * A poster's least width in a library grid. Three across on a phone from 360 dp, as the official Jellyfin and Plex phone
  * apps show them, and two on the narrowest (320 dp, with the letter rail); a tablet's cells stay larger; a landscape
@@ -567,6 +567,8 @@ internal fun touchGridCellMinimum(windowWidth: Dp, shortWindow: Boolean): Dp = w
     else -> 120.dp
 }
 
+/** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */
+internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float): Dp {
     val content = gridWidth - 40.dp
     val columns = ((content + 12.dp) / (cellMinimum + 12.dp)).toInt().coerceAtLeast(1)
     val cell = (content - 12.dp * (columns - 1)) / columns
@@ -1330,9 +1332,13 @@ internal fun TouchCatalogShelf(
     announceSubtitle: Boolean = false,
     /** A card's own picture from outside the server (a YouTube trailer's thumbnail); null draws the item's art. */
     artworkUrl: (MediaItem) -> String? = { null },
+    /** HOME-30: Continue watching shows from its start when what it shows first changes. */
+    fromStartOnNewFirst: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
+    val shelf = rememberLazyListState()
+    if (fromStartOnNewFirst) ShowWatchingFromStart(shelf, items.map(MediaItem::id))
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
         if (onTitle == null) {
             TouchCatalogHeading(title, Modifier.padding(horizontal = 20.dp), section = true)
@@ -1357,7 +1363,7 @@ internal fun TouchCatalogShelf(
             }
             val width = touchShelfCardWidth(maxWidth, minimum, items.size)
             LazyRow(
-                state = rememberLazyListState(),
+                state = shelf,
                 contentPadding = PaddingValues(horizontal = TOUCH_SHELF_EDGE),
                 horizontalArrangement = Arrangement.spacedBy(TOUCH_SHELF_GAP)
             ) {

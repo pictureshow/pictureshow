@@ -99,7 +99,7 @@ class CatalogFocusTest {
         compose.runOnIdle { stores.forEach { it.clear() } }
     }
 
-    private fun refreshingHome(service: CatalogModelsTest.FakeCatalog) {
+    private fun refreshingHome(service: CatalogModelsTest.FakeCatalog, merged: Boolean = false): CatalogHomeViewModel {
         val accounts = AccountStore(object : TextPersistence {
             override suspend fun read(): String? = null
             override suspend fun write(value: String) = Unit
@@ -107,7 +107,7 @@ class CatalogFocusTest {
         // These cases move between separate Continue watching and Next up rows (HOME-12's switch on).
         runBlocking {
             accounts.remember(account)
-            accounts.saveHomePreferences(account.key, app.pictureshow.core.HomePreferences(mergeWatching = false), pending = false)
+            accounts.saveHomePreferences(account.key, app.pictureshow.core.HomePreferences(mergeWatching = merged), pending = false)
         }
         lateinit var vm: CatalogHomeViewModel
         compose.runOnIdle {
@@ -120,7 +120,16 @@ class CatalogFocusTest {
                 NavHost(nav, startDestination = "home") {
                     composable("home") {
                         val screen by vm.state.collectAsStateWithLifecycle()
-                        CatalogHome(screen, account, { nav.navigate("detail") }, {}, {}, {}, onResume = vm::reload)
+                        CatalogHome(
+                            screen,
+                            account,
+                            { nav.navigate("detail") },
+                            {},
+                            {},
+                            {},
+                            onResume = vm::reload,
+                            onWatchingInView = vm::watchingInView
+                        )
                     }
                     composable("detail") {
                         CatalogDetail(CatalogDetailState(account, movies.first(), loading = false), {}, {}, {}, {}, {})
@@ -128,6 +137,7 @@ class CatalogFocusTest {
                 }
             }
         }
+        return vm
     }
 
     private fun key(key: Key) {
@@ -459,6 +469,78 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:resume:film-5").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionDown)
         compose.onNodeWithTag("home:nextup:film-20").assertIsFocused().assertIsDisplayed()
+    }
+
+    // HOME-30, rc66 play-through #1: the next episode of what was just watched is first in Continue watching; Back to Home
+    // puts the focus (and the hero) on it, at the row's start, not on whatever took the old card's position.
+    @Test
+    fun returningHomeAfterWatchingFocusesWhatIsNowFirstInContinueWatching() {
+        val service = CatalogModelsTest.FakeCatalog().apply {
+            resumeItems = ClientResult.Success(ItemPage(movies.take(9)))
+            nextItems = ClientResult.Success(ItemPage(listOf(movies[10])))
+        }
+        refreshingHome(service)
+        repeat(5) { key(Key.DirectionRight) }
+        compose.onNodeWithTag("home:resume:film-5").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        compose.runOnIdle {
+            service.resumeItems = ClientResult.Success(ItemPage(listOf(movies[30]) + movies.take(9).filterNot { it.id == "film-5" }))
+        }
+        key(Key.Back)
+        compose.onNodeWithTag("home:resume:film-30").assertIsFocused().assertIsDisplayed()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
+    }
+
+    // HOME-30: the same when Home already read the change while it was behind the player (a server watch-state message), so
+    // the row is new from the first frame back and keeps its old first card in place unless told otherwise.
+    @Test
+    fun returningHomeAfterAChangeReadWhileAwayFocusesWhatIsNowFirst() {
+        val service = CatalogModelsTest.FakeCatalog().apply {
+            resumeItems = ClientResult.Success(ItemPage(movies.take(9)))
+            nextItems = ClientResult.Success(ItemPage(listOf(movies[10])))
+        }
+        val vm = refreshingHome(service)
+        key(Key.DirectionRight)
+        key(Key.DirectionLeft)
+        compose.onNodeWithTag("home:resume:film-0").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("detail:play").assertIsFocused()
+        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(listOf(movies[30]) + movies.take(9))) }
+        compose.runOnIdle { vm.reload() }
+        compose.waitForIdle()
+        key(Key.Back)
+        compose.onNodeWithTag("home:resume:film-30").assertIsFocused().assertIsDisplayed()
+    }
+
+    // HOME-30, rc66 play-through #14: a change found while Home is in front (another device played something) shows at once
+    // unless the viewer is along the row; then it waits until they leave it.
+    @Test
+    fun continueWatchingChangesWhileHomeIsShowingUnlessTheViewerIsAlongIt() {
+        val service = CatalogModelsTest.FakeCatalog().apply {
+            resumeItems = ClientResult.Success(ItemPage(movies.take(9)))
+            nextItems = ClientResult.Success(ItemPage())
+        }
+        val vm = refreshingHome(service, merged = true)
+        compose.onNodeWithTag("home:watching:film-0").assertIsFocused()
+        key(Key.DirectionRight)
+        key(Key.DirectionLeft)
+        compose.onNodeWithTag("home:watching:film-0").assertIsFocused()
+        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(listOf(movies[30]) + movies.take(9))) }
+        compose.runOnIdle { vm.reload() }
+        compose.onNodeWithTag("home:watching:film-30").assertIsFocused().assertIsDisplayed()
+
+        repeat(2) { key(Key.DirectionRight) }
+        compose.onNodeWithTag("home:watching:film-1").assertIsFocused()
+        compose.runOnIdle { service.resumeItems = ClientResult.Success(ItemPage(listOf(movies[31], movies[30]) + movies.take(9))) }
+        compose.runOnIdle { vm.reload() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home:watching:film-31").assertDoesNotExist()
+        compose.onNodeWithTag("home:watching:film-1").assertIsFocused()
+        key(Key.DirectionUp)
+        compose.waitForIdle()
+        compose.onNodeWithTag("home:watching:film-31").assertExists()
     }
 
     @Test

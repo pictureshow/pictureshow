@@ -332,7 +332,7 @@ internal fun CatalogHome(
     onRequests: (() -> Unit)? = null,
     /** View 26: Favorites destination in the navigation rail. */
     onFavorites: (() -> Unit)? = null,
-    /** F1c: whether Continue watching is on screen with Home in front, so a late change to it can wait. */
+    /** F1c, HOME-30: whether the viewer is along Continue watching with Home in front, so a change to it waits. */
     onWatchingInView: (Boolean) -> Unit = {},
     onHeaderSettings: (() -> Unit)? = null,
     onRowsInView: (Set<String>) -> Unit = {},
@@ -360,6 +360,25 @@ internal fun CatalogHome(
     SideEffect { musicShown = homeMusic != null }
     val rows = videoRows.withMusic(homeMusic)
     if (rows.isNotEmpty()) StartupProbe.first("home:compose-rows")
+    // HOME-30: what was just watched is first in Continue watching, and Home shows it there. The viewer is "along" the
+    // row only once they have pressed a key since Home came to the front and their focus is past its first card.
+    var engaged by remember { mutableStateOf(false) }
+    SideEffect { if (homeLifecycle != Lifecycle.State.RESUMED) engaged = false }
+    var seenWatchingFirst by rememberSaveable { mutableStateOf<String?>(null) }
+    val watchingRow = rows.firstOrNull { it.key == "watching" || it.key == "resume" }
+    val watchingIds = watchingRow?.items?.map(MediaItem::id).orEmpty()
+    val alongWatching = homeLifecycle == Lifecycle.State.RESUMED &&
+        engaged &&
+        watchingRow != null &&
+        selectedRow == watchingRow.key &&
+        (rowPositions[watchingRow.key] ?: 0) > 0
+    val watchingPlace = watchingRow?.let {
+        app.pictureshow.core.watchingPlace(seenWatchingFirst, watchingIds, rowSelections[it.key], rowPositions[it.key] ?: 0, alongWatching)
+    }
+    val watchingFromStart = watchingRow != null && watchingPlace?.fromStart == true
+    // The place Home restores and moves to: from the row's start when what it shows first has changed.
+    val placeSelections = if (watchingFromStart) rowSelections + (watchingRow.key to watchingIds.first()) else rowSelections
+    val placePositions = if (watchingFromStart) rowPositions + (watchingRow.key to 0) else rowPositions
     val list = rememberLazyListState()
     val currentRowsInView by rememberUpdatedState(onRowsInView)
     val currentWatchingInView by rememberUpdatedState(onWatchingInView)
@@ -367,7 +386,6 @@ internal fun CatalogHome(
         if (homeLifecycle == Lifecycle.State.RESUMED) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }.collect { keys ->
                 currentRowsInView(keys)
-                currentWatchingInView("watching" in keys)
             }
         }
     }
@@ -395,8 +413,8 @@ internal fun CatalogHome(
         ?: selectedRowIndex.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
     val restoreRow = rows.getOrNull(restoreRowIndex)
     val restoreItem = restoreRow?.items?.let { items ->
-        items.firstOrNull { it.id == rowSelections[restoreRow.key] }
-            ?: items[(rowPositions[restoreRow.key] ?: 0).coerceIn(0, items.lastIndex)]
+        items.firstOrNull { it.id == placeSelections[restoreRow.key] }
+            ?: items[(placePositions[restoreRow.key] ?: 0).coerceIn(0, items.lastIndex)]
     }
     var firstLiveTv by remember { mutableStateOf<Boolean?>(null) }
     var firstRequests by remember { mutableStateOf<Boolean?>(null) }
@@ -487,10 +505,10 @@ internal fun CatalogHome(
     }
     // Capture the intended selection before applying row changes. Automatic focus fallback can update the
     // saveable state while a removed card detaches, before the restoration coroutine reaches its next frame.
-    val savedRowSelections = rowSelections
-    val savedRowPositions = rowPositions
+    val savedRowSelections = placeSelections
+    val savedRowPositions = placePositions
     val savedRow = selectedRow
-    val savedItem = selectedItem
+    val savedItem = if (watchingFromStart && selectedRow == watchingRow.key) watchingIds.first() else selectedItem
     val savedRowIndex = selectedRowIndex
     // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
     var firstCardFocused by remember { mutableStateOf(false) }
@@ -519,7 +537,11 @@ internal fun CatalogHome(
         }
         val focused = withTimeoutOrNull(1_500) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == row.key } }.first { it }
-            if (horizontal.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) horizontal.jumpTo(itemIndex)
+            // A card before the row's first whole one can show as a sliver in the start padding: that isn't in view either
+            // (HOME-30: a row that kept its old first card when a new one came in front of it).
+            if (horizontal.firstVisibleItemIndex > itemIndex || horizontal.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) {
+                horizontal.jumpTo(itemIndex)
+            }
             snapshotFlow { horizontal.layoutInfo.visibleItemsInfo.any { it.index == itemIndex } }.first { it }
             while (true) {
                 withFrameNanos { }
@@ -811,6 +833,7 @@ internal fun CatalogHome(
                             // The Back that reveals this destination is not a new catalog selection.
                             if (it.key != Key.Back && it.key != Key.Escape) {
                                 initialNavigation = true
+                                engaged = true
                                 if (returning) restored = true
                             }
                         }
@@ -900,7 +923,6 @@ internal fun CatalogHome(
                                                                         it.key as? String
                                                                     }.toSet()
                                                                     currentRowsInView(visible)
-                                                                    currentWatchingInView("watching" in visible)
                                                                     if (!returning) firstHeaderShown = headerShown
                                                                     firstRailLibraries = railLibraryItems
                                                                     firstLiveTv = railLiveTv
@@ -1107,6 +1129,32 @@ internal fun CatalogHome(
         puttingAway = null
         movement?.cancel()
         movement = scope.launch { focusRow(rows.indexOfFirst { it.key == from }.coerceAtLeast(0), emptyMap(), mapOf(from to 1)) }
+    }
+    LaunchedEffect(alongWatching) { currentWatchingInView(alongWatching) }
+    HomeRefreshOnWindowFocus(onResume)
+    // HOME-30: once Home is in front, a Continue watching that now starts with something else shows from its start, and
+    // a viewer at its start (or returning to it) is put on that first title. The restore below already aims there.
+    val watchingFirst = watchingIds.firstOrNull()
+    LaunchedEffect(homeLifecycle, watchingRow?.key, watchingFirst, alongWatching) {
+        if (homeLifecycle != Lifecycle.State.RESUMED || watchingRow == null || watchingFirst == null) return@LaunchedEffect
+        if (watchingFromStart) {
+            rowSelections = rowSelections + (watchingRow.key to watchingFirst)
+            rowPositions = rowPositions + (watchingRow.key to 0)
+            val rowIndex = rows.indexOf(watchingRow)
+            // Asked for before the row's next layout, which would otherwise keep its old first card in place.
+            rowStates[watchingRow.key]?.requestScrollToItem(0)
+            if (selectedRow == watchingRow.key) {
+                selectedItem = watchingFirst
+                if (restored) {
+                    movement?.cancel()
+                    movement = scope.launch {
+                        withFrameNanos { }
+                        focusRow(rowIndex, rowSelections, rowPositions)
+                    }
+                }
+            }
+        }
+        if (!alongWatching) seenWatchingFirst = watchingFirst
     }
     // The first stable key owns the request. Slower shelves can append while its layout attaches.
     val firstRow = rows.firstOrNull()
