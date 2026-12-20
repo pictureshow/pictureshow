@@ -197,10 +197,14 @@ internal fun subtitleVideoFrame(width: Int, height: Int, videoSize: androidx.med
     return android.graphics.Rect(left, top, left + frameWidth, top + frameHeight)
 }
 
-/** Keep the fitted video's origin and width, reserving only the area actually covered by our UI. */
-internal fun subtitleSafeFrame(video: android.graphics.Rect, overlayTop: Int?, gap: Int): android.graphics.Rect =
+/**
+ * Keep the fitted video's origin and width, reserving only the area actually covered by our UI: controls from
+ * [overlayTop] down, and a side sheet from [overlayLeft] rightwards.
+ */
+internal fun subtitleSafeFrame(video: android.graphics.Rect, overlayTop: Int?, gap: Int, overlayLeft: Int? = null): android.graphics.Rect =
     android.graphics.Rect(video).apply {
         if (overlayTop != null) bottom = minOf(bottom, (overlayTop - gap).coerceAtLeast(top + 1))
+        if (overlayLeft != null) right = minOf(right, (overlayLeft - gap).coerceAtLeast(left + 1))
     }
 
 /** Media3 rests text without a line of its own 8% above the bottom. Under an overlay it moves up only to the overlay's edge. */

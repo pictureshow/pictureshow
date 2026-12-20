@@ -434,11 +434,13 @@ internal fun PlayerItemScreen(
 
     // One remote press seeks once even when it arrives both as a key and as the reader's scroll action.
     val onePressSeek = remember { OnePressSeek() }
+    val seekRun = remember { SurfaceSeekRun() }
     fun keySeek(delta: Long) {
         if (!onePressSeek.admit(OnePressSeek.Path.Key, delta)) {
             PlaybackDiagnostics.write("player-seek source=key deltaMs=$delta dropped=paired")
             return
         }
+        seekRun.seeked(android.os.SystemClock.uptimeMillis())
         PlaybackDiagnostics.write("player-seek source=key deltaMs=$delta")
         seek(delta)
     }
@@ -799,6 +801,9 @@ internal fun PlayerItemScreen(
                     showControls = { showRemoteControls() },
                     showPlayPause = { showRemoteControls(keepPlace = false) },
                     barFocused = barFocused,
+                    arrowsFocusControls = {
+                        !accessibleControls && seekRun.arrowsFocusControls(controls, android.os.SystemClock.uptimeMillis())
+                    },
                     interact = { interaction++ },
                     back = {
                         if (backGate.admit(BackPressPath.Key, android.os.SystemClock.uptimeMillis())) handleBack()
@@ -876,7 +881,13 @@ internal fun PlayerItemScreen(
                 output.subtitleDiagnostics,
                 onTopCues = { topCues = it },
                 hidden = controlsVisible && seekPreview != null && !host.isLive,
-                zoom = pictureZoom
+                zoom = pictureZoom,
+                // The track sheets cover the right of the picture: the line being checked stays beside them (rc66 #10).
+                coveredRight = when {
+                    chooserRequest?.combined == true -> TV_TRACKS_SHEET_WIDTH
+                    chooserRequest != null -> TV_SHEET_WIDTH
+                    else -> 0.dp
+                }
             )
             // The surface's reader node is a leaf beside the chrome, not its parent: hiding it while the
             // controls show must not take the chrome with it (uiautomator's dump skips every child of a node
@@ -2023,7 +2034,9 @@ internal fun PlayerSubtitles(
     diagnostics: SubtitleCueDiagnostics? = null,
     onTopCues: (Boolean) -> Unit = {},
     hidden: Boolean = false,
-    zoom: PictureZoomState? = null
+    zoom: PictureZoomState? = null,
+    /** How much of the player's right edge a side sheet covers; the cues keep to the rest. */
+    coveredRight: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val context = LocalContext.current
     val subtitles = remember { SubtitleView(context).apply { isFocusable = false } }
@@ -2042,7 +2055,12 @@ internal fun PlayerSubtitles(
                 pictureZoomSubtitleFrame(maxWidth.roundToPx(), maxHeight.roundToPx(), videoSize.width * pixels / videoSize.height, zoomBand)
             }
         }
-        val safe = subtitleSafeFrame(bounds, overlayTop, with(density) { 12.dp.roundToPx() })
+        val safe = subtitleSafeFrame(
+            bounds,
+            overlayTop,
+            with(density) { 12.dp.roundToPx() },
+            overlayLeft = with(density) { (maxWidth - coveredRight).roundToPx() }.takeIf { coveredRight > 0.dp }
+        )
         val width = with(density) { safe.width().toDp() }
         val height = with(density) { safe.height().toDp() }
         val styledCues = remember(cues, appearance) { appearance.cues(cues.cues) }

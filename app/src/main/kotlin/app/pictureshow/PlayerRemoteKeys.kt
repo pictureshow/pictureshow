@@ -57,7 +57,12 @@ internal fun Modifier.playerRemoteKeys(
     durationMs: Long = 0L,
     heldSeek: HeldSeekTracker = HeldSeekTracker(),
     showPlayPause: () -> Unit = showControls,
-    barFocused: Boolean = false
+    barFocused: Boolean = false,
+    /**
+     * True when the controls are up on the surface outside a seek run ([SurfaceSeekRun]): Left and Right then put focus
+     * on Play/Pause instead of seeking, as on a row the viewer can see (rc66 play-through: Right seeked +10 s).
+     */
+    arrowsFocusControls: () -> Boolean = { false }
 ): Modifier = onPreviewKeyEvent { event ->
     val key = event.key
     if (key == Key.Back) {
@@ -78,7 +83,12 @@ internal fun Modifier.playerRemoteKeys(
         return@onPreviewKeyEvent true
     }
     val center = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
-    if ((rootFocused || barFocused) && horizontal) {
+    if (rootFocused && horizontal && event.type == KeyEventType.KeyDown && !heldSeek.active && arrowsFocusControls()) {
+        // Play/Pause, not the last action: that can be the seek bar, where the next Right would seek after all.
+        showPlayPause()
+        interact()
+        true
+    } else if ((rootFocused || barFocused) && horizontal) {
         if (event.type == KeyEventType.KeyDown) {
             val native = event.nativeKeyEvent
             val step = heldSeek.stepMs(native.repeatCount, native.downTime, native.eventTime, durationMs)
@@ -166,3 +176,20 @@ internal class OnePressSeek(private val windowMs: Long = 250L, private val now: 
         return true
     }
 }
+
+/**
+ * A surface seek shows the controls with focus left on the surface, so the next presses keep seeking. The run ends
+ * [quietMs] after the last seek; from then on, while the controls are still up, Left and Right move into them.
+ */
+internal class SurfaceSeekRun(private val quietMs: Long = SURFACE_SEEK_RUN_MS) {
+    private var lastSeekAt = Long.MIN_VALUE
+
+    fun seeked(nowMs: Long) {
+        lastSeekAt = nowMs
+    }
+
+    fun arrowsFocusControls(controlsVisible: Boolean, nowMs: Long): Boolean =
+        controlsVisible && (lastSeekAt == Long.MIN_VALUE || nowMs - lastSeekAt >= quietMs)
+}
+
+internal const val SURFACE_SEEK_RUN_MS = 2_000L

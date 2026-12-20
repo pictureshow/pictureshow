@@ -435,69 +435,72 @@ internal fun TrackChoices(
             )
         }
         val sheetColor = tvSheetColor()
-        LazyColumn(
-            state = list,
-            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().drawWithContent {
-                drawContent()
-                val fade = 24.dp.toPx().coerceAtMost(size.height / 2)
-                val surface = sheetColor
-                if (list.canScrollBackward) {
-                    drawRect(
-                        Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade),
-                        size = Size(size.width, fade)
-                    )
-                }
-                if (list.canScrollForward) {
-                    drawRect(
-                        Brush.verticalGradient(listOf(Color.Transparent, surface), startY = size.height - fade, endY = size.height),
-                        topLeft = Offset(0f, size.height - fade),
-                        size = Size(size.width, fade)
-                    )
-                }
-            }.semantics {
-                isTraversalGroup = true
-                traversalIndex = 0f
-            },
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            itemsIndexed(choices, key = { _, choice -> choice.first }) { _, (index, label) ->
-                Button(
-                    scale = ButtonDefaults.scale(focusedScale = 1f),
-                    shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = tvSheetRowColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    onClick = { onSelect(index) },
-                    modifier = Modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT).then(
-                        if (touchEnabled) Modifier.playerTouchClick { onSelect(index) } else Modifier
-                    ).testTag("track:$index").semantics {
-                        selected = index == selectedIndex
-                        traversalIndex = if (index == initialIndex) -1f else 0f
-                        // A row may be the panel's only focus stop; it then carries what the footer explains.
-                        rowDescription(index, label)?.let { contentDescription = it }
-                    }.then(with(entry) { Modifier.row(index) })
-                        .then(
-                            if (!initialFocusReady && index != initialIndex) {
-                                Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                            } else {
-                                Modifier
-                            }
+        val nameFit = remember { TrackNameFit() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalTrackNameFit provides nameFit.takeIf { tracks }) {
+            LazyColumn(
+                state = list,
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().drawWithContent {
+                    drawContent()
+                    val fade = 24.dp.toPx().coerceAtMost(size.height / 2)
+                    val surface = sheetColor
+                    if (list.canScrollBackward) {
+                        drawRect(
+                            Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade),
+                            size = Size(size.width, fade)
                         )
-                ) {
-                    TvSheetRowContent(
-                        label,
-                        selected = index == selectedIndex,
-                        textSemantics = touchEnabled,
-                        track = tracks
-                    )
+                    }
+                    if (list.canScrollForward) {
+                        drawRect(
+                            Brush.verticalGradient(listOf(Color.Transparent, surface), startY = size.height - fade, endY = size.height),
+                            topLeft = Offset(0f, size.height - fade),
+                            size = Size(size.width, fade)
+                        )
+                    }
+                }.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = 0f
+                },
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                itemsIndexed(choices, key = { _, choice -> choice.first }) { _, (index, label) ->
+                    Button(
+                        scale = ButtonDefaults.scale(focusedScale = 1f),
+                        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
+                        colors = tvSheetRowColors(),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        onClick = { onSelect(index) },
+                        modifier = Modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT).then(
+                            if (touchEnabled) Modifier.playerTouchClick { onSelect(index) } else Modifier
+                        ).testTag("track:$index").semantics {
+                            selected = index == selectedIndex
+                            traversalIndex = if (index == initialIndex) -1f else 0f
+                            // A row may be the panel's only focus stop; it then carries what the footer explains.
+                            rowDescription(index, label)?.let { contentDescription = it }
+                        }.then(with(entry) { Modifier.row(index) })
+                            .then(
+                                if (!initialFocusReady && index != initialIndex) {
+                                    Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        TvSheetRowContent(
+                            label,
+                            selected = index == selectedIndex,
+                            textSemantics = touchEnabled,
+                            track = tracks
+                        )
+                    }
                 }
-            }
-            if (footer != null && !pinnedFooter) {
-                item {
-                    Column(
-                        modifier = (if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
-                            .padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) { footer() }
+                if (footer != null && !pinnedFooter) {
+                    item {
+                        Column(
+                            modifier = (if (!initialFocusReady) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+                                .padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) { footer() }
+                    }
                 }
             }
         }

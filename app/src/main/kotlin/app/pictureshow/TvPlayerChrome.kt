@@ -26,7 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +47,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -121,16 +125,30 @@ internal fun sheetRowLines(label: String): Pair<String, String?> {
 
 /**
  * A track's row. Its label runs language, format, then a descriptive title the server gave it, then badges (core
- * trackLabelPolicy), so two English tracks both read "English" over small details; a descriptive title ("Commentary with
- * filmmakers…") takes the name line, where it tells the tracks apart, over the language and format.
+ * trackLabelPolicy, the order the phone shows on one line). The name line is the language and format, which is what a
+ * viewer looks for and always fits ("English · E-AC-3 stereo"); the title and badges go on the quieter line under it,
+ * where only the title gives way (rc66 play-through: "English / Dolby Digital Pl…" and "parakeet-ultra" led the rows).
  */
-internal fun trackRowLines(label: String): Pair<String, String?> {
+internal fun trackRowLines(label: String, formatOnNameLine: Boolean = true): Pair<String, String?> {
     val parts = label.split(" · ")
-    val title = parts.getOrNull(2)?.takeUnless {
-        it in TRACK_BADGES || it.startsWith("Track ") || it.startsWith("Unknown format")
-    } ?: return sheetRowLines(label)
-    // The language moves under it: in a narrow sheet "English · Commentary wi…" left the title cut to a word.
-    return title to parts.filterIndexed { index, _ -> index != 2 }.joinToString(" · ")
+    // Where "Portuguese · E-AC-3 stereo" is wider than the column, the format starts the line under the language instead.
+    val named = if (formatOnNameLine && parts.size > 1 && parts[1] !in TRACK_BADGES) 2 else 1
+    return parts.take(named).joinToString(" · ") to parts.drop(named).joinToString(" · ").takeIf(String::isNotBlank)
+}
+
+/** Whether every track row of one list keeps its format on the name line (see [trackRowLines]). */
+internal class TrackNameFit {
+    var wide by mutableStateOf(true)
+}
+
+internal val LocalTrackNameFit = compositionLocalOf<TrackNameFit?> { null }
+
+/** A detail line split into the part that may shorten (a title) and the badges after it, which stay whole. */
+internal fun trackDetailParts(detail: String): Pair<String?, String?> {
+    val parts = detail.split(" · ")
+    val badges = parts.takeLastWhile { it in TRACK_BADGES }
+    val title = parts.dropLast(badges.size).joinToString(" · ").takeIf(String::isNotBlank)
+    return title to badges.joinToString(" · ").takeIf(String::isNotBlank)
 }
 
 private val TRACK_BADGES = setOf("Default", "Forced", "SDH", "External")
@@ -143,7 +161,22 @@ internal fun TvSheetRowContent(
     trailing: String? = null,
     track: Boolean = false
 ) {
-    val (name, detail) = if (track) trackRowLines(label) else sheetRowLines(label)
+    val nameStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (selected == true) FontWeight.SemiBold else FontWeight.Normal)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    var nameWidth by remember { mutableIntStateOf(0) }
+    val column = LocalTrackNameFit.current
+    val (name, detail) = if (track) {
+        val wide = trackRowLines(label)
+        val fits = nameWidth == 0 ||
+            remember(wide.first, nameStyle, nameWidth) {
+                !measurer.measure(wide.first, nameStyle, maxLines = 1, constraints = Constraints(maxWidth = nameWidth)).hasVisualOverflow
+            }
+        // One row that doesn't fit moves the format down in every row of its list, so the rows read alike.
+        if (!fits) SideEffect { column?.wide = false }
+        if (fits && column?.wide != false) wide else trackRowLines(label, formatOnNameLine = false)
+    } else {
+        sheetRowLines(label)
+    }
     Row(
         // The button lays its content out from the top; filling the row's height centres the text on the radio and the row.
         Modifier.fillMaxWidth().fillMaxHeight()
@@ -151,22 +184,41 @@ internal fun TvSheetRowContent(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).onSizeChanged { nameWidth = it.width }) {
             Text(
                 name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected == true) FontWeight.SemiBold else FontWeight.Normal,
+                style = nameStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             detail?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LocalContentColor.current.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val quiet = LocalContentColor.current.copy(alpha = 0.7f)
+                if (track) {
+                    // The title gives way; a badge after it (Default, Forced, SDH, External) stays whole.
+                    val (title, badges) = trackDetailParts(it)
+                    Row {
+                        title?.let { text ->
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = quiet,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+                        badges?.let { text ->
+                            Text(
+                                if (title == null) text else " · $text",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = quiet,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         trailing?.let {

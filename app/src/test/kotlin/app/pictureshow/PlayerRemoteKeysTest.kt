@@ -124,6 +124,70 @@ class PlayerRemoteKeysTest {
     }
 
     @Test
+    fun rightWithTheControlsUpAfterASeekRunMovesFocusInsteadOfSeeking() {
+        val root = FocusRequester()
+        var focused by mutableStateOf(false)
+        var controls by mutableStateOf(false)
+        var seeks = 0L
+        var shows = 0
+        var nowMs = 10_000L
+        val run = SurfaceSeekRun()
+        compose.setContent {
+            MaterialTheme {
+                Column(
+                    Modifier.focusRequester(root).onFocusChanged { focused = it.isFocused }
+                        .playerRemoteKeys(
+                            true,
+                            focused,
+                            seek = {
+                                // As the player does: a surface seek shows the controls and leaves focus on the surface.
+                                run.seeked(nowMs)
+                                controls = true
+                                seeks += it
+                            },
+                            showControls = {},
+                            interact = {},
+                            back = {},
+                            showPlayPause = { shows++ },
+                            arrowsFocusControls = { run.arrowsFocusControls(controls, nowMs) }
+                        )
+                        .focusable()
+                ) { Text("Playback surface") }
+            }
+        }
+        compose.runOnIdle { root.requestFocus() }
+        // Hidden controls: Right seeks; a quick second press is the same run and seeks again.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.runOnIdle { nowMs += 1_000 }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.runOnIdle {
+            assertEquals(20_000L, seeks)
+            assertEquals(0, shows)
+            nowMs += SURFACE_SEEK_RUN_MS
+        }
+        // The run is over and the row is on screen: Right goes to the controls and the position stays.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.runOnIdle {
+            assertEquals(20_000L, seeks)
+            assertEquals(1, shows)
+            controls = false
+        }
+        // Hidden again: Right seeks.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.runOnIdle { assertEquals(30_000L, seeks) }
+    }
+
+    @Test
+    fun controlsShownWithoutASeekTakeArrowsAtOnce() {
+        val run = SurfaceSeekRun()
+        assertEquals(true, run.arrowsFocusControls(controlsVisible = true, nowMs = 5_000L))
+        assertEquals(false, run.arrowsFocusControls(controlsVisible = false, nowMs = 5_000L))
+        run.seeked(5_000L)
+        assertEquals(false, run.arrowsFocusControls(controlsVisible = true, nowMs = 6_999L))
+        assertEquals(true, run.arrowsFocusControls(controlsVisible = true, nowMs = 7_000L))
+    }
+
+    @Test
     fun aPhonesPressTakesTheActivityRouteAndSeeksOnceEachWithoutPairingAgainstItself() {
         val root = FocusRequester()
         var focused by mutableStateOf(false)
