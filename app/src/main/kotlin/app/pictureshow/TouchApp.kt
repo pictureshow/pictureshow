@@ -37,6 +37,7 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.JellyfinService
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
+import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.serverLabel
 import app.pictureshow.core.withoutConstraint
 import kotlinx.coroutines.awaitCancellation
@@ -465,7 +466,8 @@ internal fun TouchPictureshow(
                     vm::signIn,
                     { nav.navigate(serverRoute("quick", server)) },
                     { leaveLogin(nav) },
-                    state.snapshot.serverLabel(server),
+                    // The same heading as TV: the server's name, or "Jellyfin" for one named like a machine, never its address.
+                    state.snapshot.serverDisplayName(server) ?: "Jellyfin",
                     onRetryHeaders = vm::loadOptions
                 )
             }
