@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -111,12 +112,29 @@ private val RailExpandedWidth = 248.dp
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TvNavRail(
+    entries: List<RailEntry>,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+    /**
+     * Home has nothing left for Back to do (the first card of the first row): Back opens the rail on Home, and a Back
+     * there leaves the app, as a TV navigation drawer does. A first Back never closes the app from a card (rc66 #13).
+     */
+    openOnBack: Boolean = false
+) {
     var expanded by remember { mutableStateOf(false) }
+    var openedByBack by remember { mutableStateOf(false) }
+    val homeEntry = remember { FocusRequester() }
+    LaunchedEffect(expanded) { if (!expanded) openedByBack = false }
     val width by animateDpAsState(if (expanded) RailExpandedWidth else RailCollapsedWidth, tween(180), label = "rail-width")
     val labelAlpha by animateFloatAsState(if (expanded) 1f else 0f, tween(if (expanded) 200 else 90), label = "rail-labels")
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
-    BackHandler(enabled = expanded) { onExit() }
+    // Opened by Back, the rail lets the next Back through to the system, which closes the app.
+    BackHandler(enabled = expanded && !openedByBack) { onExit() }
+    BackHandler(enabled = !expanded && openOnBack) {
+        openedByBack = true
+        homeEntry.requestFocus()
+    }
     val pinned = entries.takeWhile { it.avatar != null }
     val scrolled = entries.drop(pinned.size)
     Box(modifier.fillMaxSize()) {
@@ -219,7 +237,7 @@ internal fun TvNavRail(entries: List<RailEntry>, onExit: () -> Unit, modifier: M
                                 if (entry.groupStart) Spacer(Modifier.height(14.dp))
                                 DisposableEffect(Unit) { onDispose { placed.remove(entry.key) } }
                                 Box(
-                                    Modifier.onPlaced {
+                                    Modifier.then(if (entry.key == "home") Modifier.focusRequester(homeEntry) else Modifier).onPlaced {
                                         val top = it.positionInParent().y.toInt()
                                         placed[entry.key] = top until top + it.size.height
                                     }.onFocusChanged {
