@@ -9,7 +9,6 @@ import app.pictureshow.core.control.reduceQueue
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MusicFilter
 import app.pictureshow.core.music.MusicPageState
-import app.pictureshow.core.music.musicRecentlyPlayedShelf
 import app.pictureshow.core.music.MusicPlayRequest
 import app.pictureshow.core.music.MusicReportEvent
 import app.pictureshow.core.music.MusicReportState
@@ -39,6 +38,7 @@ import app.pictureshow.core.music.musicOutputRepeats
 import app.pictureshow.core.music.musicPermutation
 import app.pictureshow.core.music.musicPhotoArtists
 import app.pictureshow.core.music.musicPlayDecision
+import app.pictureshow.core.music.musicRecentlyPlayedShelf
 import app.pictureshow.core.music.musicSectionRequest
 import app.pictureshow.core.music.musicWindow
 import app.pictureshow.core.music.orderTracks

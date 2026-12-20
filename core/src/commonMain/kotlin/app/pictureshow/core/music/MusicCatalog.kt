@@ -86,8 +86,9 @@ fun musicRecentlyAddedRequest(library: String, limit: Int = 20) = MusicRequest(
 )
 
 /**
- * Music Recommended landing: recently played albums/tracks in this library. Read three times the shelf's length, since
- * several songs of one album become one tile ([musicRecentlyPlayedShelf]).
+ * Music Recommended landing: recently played albums/tracks in this library. Several songs of one album become one tile
+ * ([musicRecentlyPlayedShelf]), so the read covers about ten songs per tile: whole albums played through don't crowd the
+ * shelf down to two or three covers.
  */
 fun musicRecentlyPlayedRequest(library: String, limit: Int = MUSIC_RECENTLY_PLAYED_READ) = MusicRequest(
     "Items",
@@ -285,7 +286,7 @@ fun playableTracks(tracks: List<MediaItem>): List<MediaItem> = tracks.filter(::t
 
 /** How many tiles the Recently played shelf shows, and how many played items are read to fill it. */
 const val MUSIC_RECENTLY_PLAYED_SHELF = 20
-const val MUSIC_RECENTLY_PLAYED_READ = 60
+const val MUSIC_RECENTLY_PLAYED_READ = 200
 
 /**
  * MUS (rc66 play-through #5): Recently played shows one tile per album, newest first. Two or more played songs of one

@@ -64,7 +64,13 @@ object TrackCarry {
         val languageChanged = audio != null && audioLanguage != targetLanguage
         // Jellyfin works out the subtitle default for the item's own audio and ignores a requested audio index there,
         // so once the audio changes language the client applies the server's rule for the new audio itself.
-        val baseline = if (languageChanged && subtitleRules != null) serverSubtitle(target, subtitleRules, audioLanguage) else targetSubtitle
+        val baseline = if (languageChanged &&
+            subtitleRules != null
+        ) {
+            serverSubtitle(target, subtitleRules, audioLanguage)
+        } else {
+            targetSubtitle
+        }
         val verdict = if (rememberSubtitles) {
             walk(sources) { subtitleVerdict(it, target, baseline, audioLanguage, staleTarget = languageChanged && subtitleRules == null) }
         } else {
