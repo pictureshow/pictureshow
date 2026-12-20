@@ -73,7 +73,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
@@ -92,6 +95,7 @@ import org.koin.compose.koinInject
 
 /** How long the controls stay over the photo once the remote is still and the music plays. */
 internal const val MUSIC_CONTROLS_MILLIS = 5_000L
+private const val FOCUS_RETRY_MILLIS = 100L
 
 /** How far the song's name sinks into the room the controls leave. */
 private val MusicControlsRoom = 118.dp
@@ -148,6 +152,8 @@ internal fun TvMusicNow(
     val marks = remember { MusicControlMarks() }
     var barFocused by remember { mutableStateOf(false) }
     var swallow by remember { mutableStateOf<Key?>(null) }
+    var inside by remember { mutableStateOf(false) }
+    var backDown by remember { mutableStateOf(false) }
 
     LaunchedEffect(shown, queueOpen) {
         if (queueOpen) return@LaunchedEffect
@@ -155,6 +161,19 @@ internal fun TvMusicNow(
         repeat(8) {
             withFrameNanos { }
             if ((if (shown) marks.of("music:toggle") else root).requestIfAttached()) return@LaunchedEffect
+        }
+    }
+    // Opened from Home, Home put the remote back on its card as it faded out, and then nothing on screen had it: every
+    // press went nowhere. While it is the page on screen and holds nothing, the player takes the remote back. A player
+    // on its way out never does, or it would take the remote from the page it leaves for.
+    val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val onScreen = life.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(inside, onScreen, shown, queueOpen, menu, picking) {
+        if (inside || !onScreen || queueOpen || menu || picking) return@LaunchedEffect
+        while (!inside) {
+            withFrameNanos { }
+            (if (shown) marks.of(marks.last) else root).requestIfAttached()
+            delay(FOCUS_RETRY_MILLIS)
         }
     }
     LaunchedEffect(shown, touched, sounding, queueOpen, menu, picking, reader) {
@@ -181,31 +200,42 @@ internal fun TvMusicNow(
         }
     }
     BackHandler(enabled = queueOpen) { queueOpen = false }
-
     val presence by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 180 else 600), label = "controls")
     val aside by animateDpAsState(if (queueOpen) (-190).dp else 0.dp, tween(260), label = "aside")
     Box(
-        Modifier.fillMaxSize().background(MusicInk).testTag("music:now").focusRequester(root).onPreviewKeyEvent { event ->
-            val key = event.key
-            when {
-                // The rest of the press that brought the controls back, or opened the queue. A new press is never eaten.
-                swallow == key && (event.type == KeyEventType.KeyUp || event.nativeKeyEvent.repeatCount > 0) -> {
-                    if (event.type == KeyEventType.KeyUp) swallow = null
-                    true
-                }
-                !shown && isDpad(key) -> {
-                    if (event.type == KeyEventType.KeyDown) {
-                        shown = true
-                        swallow = key
+        Modifier.fillMaxSize().background(MusicInk).testTag("music:now").onFocusChanged { inside = it.hasFocus }
+            .focusRequester(root).onPreviewKeyEvent { event ->
+                val key = event.key
+                when {
+                    // Back leaves the player on its own release. Left to the app, a Back pressed with a control focused had its
+                    // press taken inside the page and its release ignored, so the player stayed (seen on a TV emulator).
+                    key == Key.Back && !queueOpen -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            backDown = true
+                        } else if (event.type == KeyEventType.KeyUp && backDown) {
+                            backDown = false
+                            onBack()
+                        }
+                        true
                     }
-                    true
+                    // The rest of the press that brought the controls back, or opened the queue. A new press is never eaten.
+                    swallow == key && (event.type == KeyEventType.KeyUp || event.nativeKeyEvent.repeatCount > 0) -> {
+                        if (event.type == KeyEventType.KeyUp) swallow = null
+                        true
+                    }
+                    !shown && isDpad(key) -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            shown = true
+                            swallow = key
+                        }
+                        true
+                    }
+                    else -> {
+                        if (event.type == KeyEventType.KeyDown) touched++
+                        false
+                    }
                 }
-                else -> {
-                    if (event.type == KeyEventType.KeyDown) touched++
-                    false
-                }
-            }
-        }.focusable(!shown)
+            }.focusable(!shown)
     ) {
         MusicPhotoImage(
             photo,
