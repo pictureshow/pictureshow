@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
@@ -313,18 +315,29 @@ internal fun TouchHeroIconRow(captions: List<String>, cells: Int, content: @Comp
         val density = LocalDensity.current
         val room = with(density) { (maxWidth / cells - 8.dp).toPx() }
         val widest = remember(captions, style, density) { captions.maxOf { measurer.measure(it, style, maxLines = 1).size.width } }
-        // Never under 0.8 of its size at 1x text.
-        val scale = (room / widest).coerceIn((0.8f / density.fontScale).coerceAtMost(1f), 1f)
+        // Never under 0.8 of its size at 1x text. A caption that still doesn't fit (five cells on a 320 dp phone) goes
+        // onto two lines at a word break, and then every caption takes two lines so the icons stay level; a single word
+        // too long for a cell ends in an ellipsis rather than being cut mid-letter.
+        val least = (0.8f / density.fontScale).coerceAtMost(1f)
+        val twoLines = room < widest * least
+        val widestWord = remember(captions, style, density) {
+            captions.flatMap { it.split(' ') }.maxOf { measurer.measure(it, style, maxLines = 1).size.width }
+        }
+        val scale = (room / if (twoLines) widestWord else widest).coerceIn(least, 1f)
         CompositionLocalProvider(
-            LocalTextStyle provides style.copy(fontSize = style.fontSize * scale, letterSpacing = style.letterSpacing * scale)
+            LocalTextStyle provides style.copy(fontSize = style.fontSize * scale, letterSpacing = style.letterSpacing * scale),
+            LocalHeroCaptionLines provides if (twoLines) 2 else 1
         ) {
             Row(Modifier.fillMaxWidth(), content = content)
         }
     }
 }
 
+/** How many lines each caption in a [TouchHeroIconRow] takes: one, or two on a row too narrow for them on one. */
+internal val LocalHeroCaptionLines = compositionLocalOf { 1 }
+
 /**
- * A short caption that never wraps; the row's text size is set by the widest of every caption a cell can show, so no
+ * A short caption, on one line where the row has room; the row's text size is set by the widest of every caption a cell can show, so no
  * state moves the row. The icon, the dimming and the spoken label say the rest.
  */
 private fun touchHeroCaption(name: String, label: String) = if (label.endsWith("requested")) "Requested" else name
@@ -351,7 +364,16 @@ internal fun TouchHeroIcon(
         val dim = if (enabled) 1f else 0.5f
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = strong.copy(alpha = dim))
         Box(Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }) {
-            Text(caption, color = quiet.copy(alpha = dim), maxLines = 1, softWrap = false)
+            val lines = LocalHeroCaptionLines.current
+            Text(
+                caption,
+                color = quiet.copy(alpha = dim),
+                maxLines = lines,
+                minLines = lines,
+                softWrap = lines > 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
