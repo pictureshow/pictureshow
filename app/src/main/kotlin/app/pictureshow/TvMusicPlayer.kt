@@ -93,8 +93,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 
-/** How long the controls stay over the photo once the remote is still and the music plays. */
-internal const val MUSIC_CONTROLS_MILLIS = 5_000L
+/**
+ * How long the controls stay over the photo once the remote is still and the music plays: as long as the film
+ * player's (MUS-13). At 5 s they had faded before a viewer's first press on the TV emulator, so that press only
+ * brought them back (rc66 play-through t42).
+ */
+internal const val MUSIC_CONTROLS_MILLIS = CONTROLS_TIMEOUT_MS
 private const val FOCUS_RETRY_MILLIS = 100L
 
 /** How far the song's name sinks into the room the controls leave. */
@@ -169,6 +173,10 @@ internal fun TvMusicNow(
     val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val onScreen = life.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(inside, onScreen, shown, queueOpen, menu, picking) {
+        android.util.Log.d(
+            "MusicFocusDbg",
+            "effect inside=$inside onScreen=$onScreen life=$life shown=$shown q=$queueOpen m=$menu p=$picking"
+        )
         if (inside || !onScreen || queueOpen || menu || picking) return@LaunchedEffect
         while (!inside) {
             withFrameNanos { }
