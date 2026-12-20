@@ -365,7 +365,8 @@ private fun TouchMediaGrid(
     val railLetters = remember(state.railIds, state.railNames, state.sortBy) { state.railLetters }
     var awaitedLetter by remember { mutableStateOf<String?>(null) }
     val currentNearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
-    val cellMinimum = if (shortWindow) 160.dp else 132.dp
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val cellMinimum = touchGridCellMinimum(windowWidth, shortWindow)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // One artwork height per grid: columns round to different pixels, and an aspect ratio would inherit that wobble.
         val railWidth = if (railRoom) TOUCH_LETTER_RAIL_WIDTH - 12.dp else 0.dp
@@ -555,6 +556,17 @@ private fun TouchMediaGrid(
 
 /** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */
 internal fun touchGridArtHeight(gridWidth: Dp, cellMinimum: Dp, heightPerWidth: Float): Dp {
+/**
+ * A poster's least width in a library grid. Three across on a phone from 360 dp, as the official Jellyfin and Plex phone
+ * apps show them, and two on the narrowest (320 dp, with the letter rail); a tablet's cells stay larger; a landscape
+ * phone (short window) shows wide art.
+ */
+internal fun touchGridCellMinimum(windowWidth: Dp, shortWindow: Boolean): Dp = when {
+    shortWindow -> 160.dp
+    windowWidth < TOUCH_SHELF_ADAPTIVE -> 92.dp
+    else -> 120.dp
+}
+
     val content = gridWidth - 40.dp
     val columns = ((content + 12.dp) / (cellMinimum + 12.dp)).toInt().coerceAtLeast(1)
     val cell = (content - 12.dp * (columns - 1)) / columns
