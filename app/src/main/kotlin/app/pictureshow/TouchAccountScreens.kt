@@ -102,9 +102,9 @@ internal fun TouchServers(
         TouchSecondaryAction("Search again", enabled = !state.scanning, onClick = onScan)
         if (onCustomHeaders != null) {
             val label = if (state.draftHeaderNames.isEmpty()) {
-                "Custom HTTP headers"
+                "Custom headers"
             } else {
-                "Custom HTTP headers (${state.draftHeaderNames.size})"
+                "Custom headers (${state.draftHeaderNames.size})"
             }
             TouchSecondaryAction(label, enabled = !state.connecting, onClick = onCustomHeaders)
         }

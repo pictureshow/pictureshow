@@ -20,7 +20,19 @@ internal fun communityRatingLabel(rating: Double, locale: Locale = Locale.getDef
     return "★ ${formatter.format(rating)}"
 }
 
-internal fun itemCountLabel(total: Int): String = if (total == 1) "1 item" else "$total items"
+/**
+ * A grid's count, the same on TV and touch: "titles" for a library or collection of films and shows, "items" only where
+ * the list mixes kinds (folders, playlists, photos and home videos).
+ */
+internal fun itemCountLabel(total: Int, parent: MediaItem? = null, shown: String = total.toString()): String {
+    val mixed = parent != null &&
+        (
+            parent.collectionType in setOf("photos", "homevideos", "folders", "playlists") ||
+                parent.type in setOf("Folder", "Playlist", "PhotoAlbum")
+            )
+    val noun = if (mixed) "item" else "title"
+    return if (total == 1) "1 $noun" else "$shown ${noun}s"
+}
 
 internal fun emptyGridLabel(parent: MediaItem, filters: LibraryFilters = LibraryFilters()): String = if (filters.active) {
     filteredEmptyLabel(parent.collectionType)

@@ -379,7 +379,7 @@ private fun TouchMediaGrid(
                         Text(
                             count,
                             Modifier.alignByBaseline().testTag("touch:count")
-                                .semantics { contentDescription = if (state.total == 1) "1 title" else "$count titles" },
+                                .semantics { contentDescription = itemCountLabel(state.total, state.parent, count) },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

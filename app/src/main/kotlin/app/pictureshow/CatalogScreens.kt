@@ -1576,7 +1576,7 @@ fun CatalogGrid(
                         ) {
                             CatalogHeading(headerTitle, large = tabs == null)
                             Text(
-                                itemCountLabel(state.total),
+                                itemCountLabel(state.total, state.parent),
                                 color = CatalogMuted,
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(bottom = 4.dp).testTag("grid:count")
