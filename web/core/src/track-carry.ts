@@ -40,7 +40,12 @@ function byPriority(a: number[], b: number[]) {
     for (let n = 0; n < a.length; n++) if (a[n] !== b[n]) return a[n] - b[n];
     return 0;
 }
-function match(old: Stream[], picked: Stream, target: Stream[]) {
+function match(
+    old: Stream[],
+    picked: Stream,
+    target: Stream[],
+    eligible: (s: Stream) => boolean = () => true,
+) {
     const same = (a?: string, b?: string) =>
         !!a?.trim() && a.toLowerCase() === b?.toLowerCase();
     const priority = (s: Stream) => [
@@ -54,10 +59,29 @@ function match(old: Stream[], picked: Stream, target: Stream[]) {
     ];
     return (
         target
-            .filter((s) => intent(s) === intent(picked))
+            .filter((s) => intent(s) === intent(picked) && eligible(s))
             .sort((a, b) => byPriority(priority(a), priority(b)))[0]?.Index ??
         null
     );
+}
+function surround(s: Stream) {
+    return s.Channels == null ? null : s.Channels > 2;
+}
+function matchLayout(
+    old: Stream[],
+    picked: Stream,
+    target: Stream[],
+    current: Stream,
+) {
+    const wanted = intent(picked);
+    if (intent(current) !== wanted) return null;
+    const from = surround(current),
+        to = surround(picked);
+    if (from === null || to === null || from === to) return null;
+    // A layout was a choice only if both were offered in this language.
+    if (!old.some((s) => intent(s) === wanted && surround(s) === from))
+        return null;
+    return match(old, picked, target, (s) => surround(s) === to);
 }
 function subtitleDefault(
     target: Stream[],
@@ -141,7 +165,12 @@ export function carryTracks(input: {
                 picked = old.find(
                     (s) => s.Index === source.DefaultAudioStreamIndex,
                 );
-            if (!picked || new Set(old.map(intent)).size < 2) continue;
+            if (!picked) continue;
+            if (current) {
+                audio = matchLayout(old, picked, audios, current);
+                if (audio !== null) break;
+            }
+            if (new Set(old.map(intent)).size < 2) continue;
             if (current && intent(picked) === intent(current)) break;
             if (current && !old.some((s) => intent(s) === intent(current)))
                 continue;
@@ -152,8 +181,10 @@ export function carryTracks(input: {
     const audioLang = languageKey(
         audios.find((s) => s.Index === (audio ?? targetAudio))?.Language,
     );
+    const languageChanged =
+        audio !== null && audioLang !== languageKey(current?.Language);
     const baseline =
-        audio !== null && subtitleRules
+        languageChanged && subtitleRules
             ? subtitleDefault(subtitles, subtitleRules, audioLang)
             : targetSubtitle;
     const playing = subtitles.find((s) => s.Index === baseline);
@@ -186,7 +217,7 @@ export function carryTracks(input: {
             }
             const offered =
                 playing && old.some((s) => intent(s) === intent(playing));
-            if (playing && !offered && !(audio !== null && !subtitleRules))
+            if (playing && !offered && !(languageChanged && !subtitleRules))
                 continue;
             if (!languageKey(picked.Language)) break;
             const found = match(old, picked, subtitles);
