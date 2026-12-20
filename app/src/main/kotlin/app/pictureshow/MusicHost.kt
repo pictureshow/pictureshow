@@ -926,7 +926,9 @@ internal class MusicHost(
         enqueue {
             if (groupTransport("seek", positionMs.coerceAtLeast(0))) return@enqueue
             val target = positionMs.coerceAtLeast(0)
-            val running = player
+            // A player still empty while a paused song carried on waits for the server would drop the seek: the saved
+            // position is what the song starts from once it's filled.
+            val running = player?.takeIf { it.currentMediaItem != null }
             if (running != null) {
                 running.seekTo(target)
             } else {

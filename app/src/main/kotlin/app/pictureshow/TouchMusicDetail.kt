@@ -171,6 +171,7 @@ internal fun TouchMusicDetail(
                         state,
                         Modifier.padding(horizontal = edge).widthIn(max = 560.dp),
                         playing = here && ui.isPlaying,
+                        paused = here && !ui.isPlaying,
                         canPlay = canPlay,
                         download = download,
                         onPlay = { if (here) host.toggle() else ready(false) },
@@ -424,6 +425,7 @@ private fun MusicDetailActions(
     state: MusicDetailState,
     modifier: Modifier,
     playing: Boolean,
+    paused: Boolean,
     canPlay: Boolean,
     download: MusicDownload?,
     onPlay: () -> Unit,
@@ -440,7 +442,12 @@ private fun MusicDetailActions(
         ) {
             Icon(remember(playing) { musicIcon(if (playing) "pause" else "play") }, null, Modifier.size(22.dp))
             Text(
-                if (playing) "Pause" else "Play",
+                // This album's song is paused: the button carries on from there, as on TV (MUS-13).
+                when {
+                    playing -> "Pause"
+                    paused -> "Continue"
+                    else -> "Play"
+                },
                 Modifier.padding(start = 10.dp),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold

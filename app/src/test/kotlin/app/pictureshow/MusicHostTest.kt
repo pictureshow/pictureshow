@@ -32,6 +32,7 @@ import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackPreferences
 import app.pictureshow.core.playback.PlaybackProgressInfo
 import app.pictureshow.core.playback.PlaybackStopInfo
+import app.pictureshow.core.playback.Ticks
 import app.pictureshow.core.sync.SyncGroup
 import app.pictureshow.core.sync.SyncRequest
 import app.pictureshow.core.sync.SyncUtcTime
@@ -109,6 +110,7 @@ class MusicHostTest {
 
     private val tokens = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val reportedTo = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val startedAt = java.util.Collections.synchronizedList(mutableListOf<Long?>())
     private var checks = 0
     private var checkFails = false
     private var itemsGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -193,6 +195,7 @@ class MusicHostTest {
         override suspend fun start(account: Account, info: PlaybackProgressInfo) {
             log += "start ${info.itemId}"
             reportedTo += "${account.user.id} start ${info.itemId}"
+            startedAt += info.positionTicks?.div(Ticks.PER_MILLISECOND)
         }
 
         override suspend fun progress(account: Account, info: PlaybackProgressInfo) = Unit
@@ -764,6 +767,34 @@ class MusicHostTest {
         pump(100)
         assertEquals(60L, second.positionMs(), "The empty player isn't where the song is")
         held.complete(Unit)
+    }
+
+    /** A seek made while a paused song carried on is still waiting for the server is where the song then starts. */
+    @Test fun aSeekWhileThePausedSongIsStillLoadingIsWhereItStarts() {
+        val first = host()
+        ready(first)
+        first.setRepeat("one")
+        first.request(album("a", "b"))
+        until("the first track") { "start a" in log }
+        first.stop()
+        until("the stop") { !first.state.value.outputActive }
+        scopes.first().cancel()
+        val second = host()
+        until("the restore") { second.state.value.current != null }
+        ready(second)
+        second.seekTo(60)
+        until("the saved position") { second.positionMs() == 60L }
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { negotiateGate = it }
+        second.play()
+        until("the player") { second.state.value.outputActive }
+        pump(100)
+        startedAt.clear()
+        second.seekTo(80)
+        until("the seek is kept") { second.positionMs() == 80L }
+        held.complete(Unit)
+        until("the song starts again") { startedAt.isNotEmpty() }
+        val at = startedAt.first() ?: 0
+        assertTrue(at >= 80L, "The song started at $at ms, not where the viewer moved it")
     }
 
     /** MUS-10: a paused queue isn't moved by a failure the viewer didn't start; it stays on the track and says why. */
