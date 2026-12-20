@@ -9,6 +9,7 @@ import app.pictureshow.core.control.reduceQueue
 import app.pictureshow.core.music.ArtistRole
 import app.pictureshow.core.music.MusicFilter
 import app.pictureshow.core.music.MusicPageState
+import app.pictureshow.core.music.musicRecentlyPlayedShelf
 import app.pictureshow.core.music.MusicPlayRequest
 import app.pictureshow.core.music.MusicReportEvent
 import app.pictureshow.core.music.MusicReportState
@@ -188,6 +189,11 @@ class MusicVectorsTest {
             ).name
         )
         "playable" -> json.encodeToJsonElement(playableTracks(tracks(input)).map { it.id })
+        "recently-played" -> json.encodeToJsonElement(
+            musicRecentlyPlayedShelf(tracks(input), input.getValue("limit").jsonPrimitive.content.toInt()).map {
+                mapOf("id" to it.id, "type" to it.type, "name" to it.name, "image" to it.imageTags["Primary"].orEmpty())
+            }
+        )
         "image" -> JsonPrimitive(
             imageUrl(Server("s", "s", "http://s", "12"), json.decodeFromJsonElement<MediaItem>(input.getValue("item")), 100)
         )

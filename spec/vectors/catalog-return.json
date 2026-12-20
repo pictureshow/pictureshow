@@ -111,6 +111,133 @@
         "PlaybackPositionTicks": 0,
         "Played": false
       }
+    },
+    {
+      "id": "watching-just-watched-moves-first",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": "a",
+        "ids": [
+          "c",
+          "a",
+          "b"
+        ],
+        "savedId": "c",
+        "savedIndex": 2,
+        "along": false
+      },
+      "expected": {
+        "index": 0,
+        "fromStart": true
+      }
+    },
+    {
+      "id": "watching-next-episode-replaces-left",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": "a",
+        "ids": [
+          "e5",
+          "a",
+          "b"
+        ],
+        "savedId": "e4",
+        "savedIndex": 2,
+        "along": false
+      },
+      "expected": {
+        "index": 0,
+        "fromStart": true
+      }
+    },
+    {
+      "id": "watching-held-while-viewer-along-row",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": "a",
+        "ids": [
+          "c",
+          "a",
+          "b"
+        ],
+        "savedId": "b",
+        "savedIndex": 2,
+        "along": true
+      },
+      "expected": {
+        "index": 2,
+        "fromStart": false
+      }
+    },
+    {
+      "id": "watching-same-first-keeps-card",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": "a",
+        "ids": [
+          "a",
+          "b",
+          "c"
+        ],
+        "savedId": "b",
+        "savedIndex": 1,
+        "along": false
+      },
+      "expected": {
+        "index": 1,
+        "fromStart": false
+      }
+    },
+    {
+      "id": "watching-left-card-gone-same-position",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": "a",
+        "ids": [
+          "a",
+          "c"
+        ],
+        "savedId": "b",
+        "savedIndex": 1,
+        "along": false
+      },
+      "expected": {
+        "index": 1,
+        "fromStart": false
+      }
+    },
+    {
+      "id": "watching-first-showing-keeps-card",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": null,
+        "ids": [
+          "a",
+          "b"
+        ],
+        "savedId": "b",
+        "savedIndex": 1,
+        "along": false
+      },
+      "expected": {
+        "index": 1,
+        "fromStart": false
+      }
+    },
+    {
+      "id": "watching-empty",
+      "operation": "watching-place",
+      "input": {
+        "seenFirst": "a",
+        "ids": [],
+        "savedId": "a",
+        "savedIndex": 0,
+        "along": false
+      },
+      "expected": {
+        "index": -1,
+        "fromStart": false
+      }
     }
   ]
 }

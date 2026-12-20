@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -20,8 +21,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -69,6 +72,29 @@ class TouchPhoneHomeTest {
     private val movie = MediaItem("movie", "A Film", "Movie")
     private val movies = MediaItem("movies", "Movies", "CollectionFolder", collectionType = "movies")
     private val unreachable = "Could not reach the server. Check your connection and try again."
+
+    // HOME-30, rc66 play-through #1: what was just watched moves first in Continue watching; the row shows it, rather than
+    // keeping its old first card where it was and leaving the new one just off the left edge.
+    @Test fun continueWatchingShowsWhatIsNowFirst() {
+        val films = (0..8).map { MediaItem("film-$it", "Invented Film $it", "Movie") }
+        val just = MediaItem("film-30", "Invented Film 30", "Movie")
+        var state by androidx.compose.runtime.mutableStateOf(
+            CatalogHomeState(rows = listOf(HomeRow("watching", "Continue watching", films, wide = true)), loading = false)
+        )
+        compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, {}) } }
+        val width = compose.onRoot().fetchSemanticsNode().size.width
+
+        // Whole on screen: a card the row keeps just off its left edge is still composed, at a negative x.
+        fun onScreen(title: String) = compose.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().any {
+            it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
+        }
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 0")) }
+        compose.runOnIdle {
+            state = state.copy(rows = listOf(HomeRow("watching", "Continue watching", listOf(just) + films, wide = true)))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 30"), "What was just watched is in view at the row's start") }
+    }
 
     @Test fun pullingHomeDownReadsAgain() {
         var refreshes = 0

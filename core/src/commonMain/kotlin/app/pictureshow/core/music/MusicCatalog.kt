@@ -85,8 +85,11 @@ fun musicRecentlyAddedRequest(library: String, limit: Int = 20) = MusicRequest(
     )
 )
 
-/** Music Recommended landing: recently played albums/tracks in this library. */
-fun musicRecentlyPlayedRequest(library: String, limit: Int = 20) = MusicRequest(
+/**
+ * Music Recommended landing: recently played albums/tracks in this library. Read three times the shelf's length, since
+ * several songs of one album become one tile ([musicRecentlyPlayedShelf]).
+ */
+fun musicRecentlyPlayedRequest(library: String, limit: Int = MUSIC_RECENTLY_PLAYED_READ) = MusicRequest(
     "Items",
     paged(0, limit) + sorted("DatePlayed", true) + mapOf(
         "parentId" to library,
@@ -279,3 +282,36 @@ fun musicListState(loading: Boolean, items: Int, error: ClientError?): MusicList
 
 /** Nothing to play has no Play: an album whose tracks are all missing isn't a playable container (MUS-02). */
 fun playableTracks(tracks: List<MediaItem>): List<MediaItem> = tracks.filter(::trackIsAvailable)
+
+/** How many tiles the Recently played shelf shows, and how many played items are read to fill it. */
+const val MUSIC_RECENTLY_PLAYED_SHELF = 20
+const val MUSIC_RECENTLY_PLAYED_READ = 60
+
+/**
+ * MUS (rc66 play-through #5): Recently played shows one tile per album, newest first. Two or more played songs of one
+ * album (or the album itself) become the album's tile, at the place of the newest; a lone song from an album stays the
+ * song. A song with no album is its own tile.
+ */
+fun musicRecentlyPlayedShelf(played: List<MediaItem>, limit: Int = MUSIC_RECENTLY_PLAYED_SHELF): List<MediaItem> {
+    val groups = LinkedHashMap<String, MutableList<MediaItem>>()
+    played.distinctBy(MediaItem::id).forEach { item ->
+        val album = when {
+            item.type == "MusicAlbum" -> item.id
+            item.type == "Audio" -> item.albumId?.trim()?.takeIf(String::isNotEmpty) ?: "song:${item.id}"
+            else -> "item:${item.id}"
+        }
+        groups.getOrPut(album) { mutableListOf() } += item
+    }
+    return groups.values.take(limit.coerceAtLeast(0)).map { group ->
+        group.firstOrNull { it.type == "MusicAlbum" } ?: group.singleOrNull() ?: group.first().let { song ->
+            MediaItem(
+                id = requireNotNull(song.albumId).trim(),
+                name = song.album?.takeIf(String::isNotBlank) ?: song.name,
+                type = "MusicAlbum",
+                imageTags = song.albumPrimaryImageTag?.takeIf(String::isNotBlank)?.let { mapOf("Primary" to it) }.orEmpty(),
+                albumArtist = song.albumArtist,
+                albumArtists = song.albumArtists
+            )
+        }
+    }
+}

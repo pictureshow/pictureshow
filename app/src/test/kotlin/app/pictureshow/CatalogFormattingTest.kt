@@ -3,6 +3,7 @@
  */
 package app.pictureshow
 
+import app.pictureshow.core.MediaItem
 import java.util.Locale
 import kotlin.test.assertEquals
 import org.junit.Test
@@ -18,8 +19,12 @@ class CatalogFormattingTest {
 
     @Test
     fun itemCountUsesTheSingularForOneItem() {
-        assertEquals("1 item", itemCountLabel(1))
-        assertEquals("0 items", itemCountLabel(0))
-        assertEquals("9 items", itemCountLabel(9))
+        // rc66 play-through #15: one wording on TV and touch, "titles" unless the list mixes kinds.
+        assertEquals("1 title", itemCountLabel(1))
+        assertEquals("0 titles", itemCountLabel(0))
+        assertEquals("9 titles", itemCountLabel(9, MediaItem("m", "Movies", type = "CollectionFolder", collectionType = "movies")))
+        assertEquals("1,352 titles", itemCountLabel(1352, null, "1,352"))
+        assertEquals("9 items", itemCountLabel(9, MediaItem("p", "Photos", type = "CollectionFolder", collectionType = "photos")))
+        assertEquals("9 items", itemCountLabel(9, MediaItem("f", "Stuff", type = "Folder")))
     }
 }

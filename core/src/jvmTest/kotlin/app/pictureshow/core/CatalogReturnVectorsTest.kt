@@ -7,6 +7,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -35,6 +37,21 @@ class CatalogReturnVectorsTest {
                             i.getValue("ended").jsonPrimitive.boolean
                         )
                     assertEquals(Json.decodeFromJsonElement<ItemUserData>(expected), result)
+                }
+                "watching-place" -> {
+                    val place = watchingPlace(
+                        i["seenFirst"]?.jsonPrimitive?.contentOrNull,
+                        i.getValue("ids").jsonArray.map { it.jsonPrimitive.content },
+                        i["savedId"]?.jsonPrimitive?.contentOrNull,
+                        i.getValue("savedIndex").jsonPrimitive.int,
+                        i.getValue("along").jsonPrimitive.boolean
+                    )
+                    val e = expected.jsonObject
+                    assertEquals(
+                        WatchingPlace(e.getValue("index").jsonPrimitive.int, e.getValue("fromStart").jsonPrimitive.boolean),
+                        place,
+                        c.getValue("id").jsonPrimitive.content
+                    )
                 }
                 else -> error("Unknown catalog return operation")
             }

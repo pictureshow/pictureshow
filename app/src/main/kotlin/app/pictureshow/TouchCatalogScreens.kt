@@ -149,6 +149,7 @@ internal fun TouchCatalogHome(
     liveTv: Boolean = true
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
+    HomeRefreshOnWindowFocus(onResume)
     // HOME-09: a network arriving, leaving or being swapped may change whether the server answers; read again.
     TouchNetworkChanges(onRetry)
     val shortWindow = isShortTouchWindow()
@@ -233,6 +234,7 @@ internal fun TouchCatalogHome(
                     !row.library,
                     onTitle,
                     subtitle = { item -> homeRowSubtitle(row, item) },
+                    fromStartOnNewFirst = row.key == "watching" || row.key == "resume",
                     onOpen = onOpen
                 )
             }
@@ -365,7 +367,8 @@ private fun TouchMediaGrid(
     val railLetters = remember(state.railIds, state.railNames, state.sortBy) { state.railLetters }
     var awaitedLetter by remember { mutableStateOf<String?>(null) }
     val currentNearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
-    val cellMinimum = if (shortWindow) 160.dp else 132.dp
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val cellMinimum = touchGridCellMinimum(windowWidth, shortWindow)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // One artwork height per grid: columns round to different pixels, and an aspect ratio would inherit that wobble.
         val railWidth = if (railRoom) TOUCH_LETTER_RAIL_WIDTH - 12.dp else 0.dp
@@ -379,7 +382,7 @@ private fun TouchMediaGrid(
                         Text(
                             count,
                             Modifier.alignByBaseline().testTag("touch:count")
-                                .semantics { contentDescription = if (state.total == 1) "1 title" else "$count titles" },
+                                .semantics { contentDescription = itemCountLabel(state.total, state.parent, count) },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -551,6 +554,17 @@ private fun TouchMediaGrid(
             if (index != null && state.items.isNotEmpty()) currentNearEnd((index - 1).coerceAtLeast(0))
         }
     }
+}
+
+/**
+ * A poster's least width in a library grid. Three across on a phone from 360 dp, as the official Jellyfin and Plex phone
+ * apps show them, and two on the narrowest (320 dp, with the letter rail); a tablet's cells stay larger; a landscape
+ * phone (short window) shows wide art.
+ */
+internal fun touchGridCellMinimum(windowWidth: Dp, shortWindow: Boolean): Dp = when {
+    shortWindow -> 160.dp
+    windowWidth < TOUCH_SHELF_ADAPTIVE -> 92.dp
+    else -> 120.dp
 }
 
 /** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */
@@ -1318,9 +1332,13 @@ internal fun TouchCatalogShelf(
     announceSubtitle: Boolean = false,
     /** A card's own picture from outside the server (a YouTube trailer's thumbnail); null draws the item's art. */
     artworkUrl: (MediaItem) -> String? = { null },
+    /** HOME-30: Continue watching shows from its start when what it shows first changes. */
+    fromStartOnNewFirst: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
+    val shelf = rememberLazyListState()
+    if (fromStartOnNewFirst) ShowWatchingFromStart(shelf, items.map(MediaItem::id))
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
         if (onTitle == null) {
             TouchCatalogHeading(title, Modifier.padding(horizontal = 20.dp), section = true)
@@ -1345,7 +1363,7 @@ internal fun TouchCatalogShelf(
             }
             val width = touchShelfCardWidth(maxWidth, minimum, items.size)
             LazyRow(
-                state = rememberLazyListState(),
+                state = shelf,
                 contentPadding = PaddingValues(horizontal = TOUCH_SHELF_EDGE),
                 horizontalArrangement = Arrangement.spacedBy(TOUCH_SHELF_GAP)
             ) {
