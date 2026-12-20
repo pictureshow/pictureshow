@@ -404,6 +404,7 @@ internal class MusicHost(
     private var syncUpdates: Job? = null
     private var ceiling = 0
     private var pendingTransitions = 0
+    private var windowHeldBack = false
     private var endedHandled = false
     private var binding = 0L
     private var restoring: Job? = null
@@ -1228,7 +1229,12 @@ internal class MusicHost(
         followQueue(running)
         // The player may have advanced again while the previous queue edit was on disk.
         // Persist every end in order, but never replace the playlist with an intermediate window.
-        if (pendingTransitions == 0 || group() != null) preparing = scope.launch { prepareWindow() }
+        if (pendingTransitions == 0 || group() != null) {
+            windowHeldBack = false
+            preparing = scope.launch { prepareWindow() }
+        } else {
+            windowHeldBack = true
+        }
     }
 
     /**
@@ -1585,8 +1591,12 @@ internal class MusicHost(
                 enqueue {
                     if (player !== output) return@enqueue
                     pendingTransitions--
-                    if (group() != null) return@enqueue
-                    commit { QueueEvent("end", revision = it.revision, generation = it.generation, completion = it.completion) }
+                    if (group() == null) {
+                        commit { QueueEvent("end", revision = it.revision, generation = it.generation, completion = it.completion) }
+                    }
+                    // A window held back while the player ran ahead is applied once its ends have caught up, even when
+                    // this end changed nothing (so a viewer's edit made meanwhile still reaches the player).
+                    if (pendingTransitions == 0 && windowHeldBack) sync()
                 }
             }
             updateOutputLabel()
@@ -1782,6 +1792,7 @@ internal class MusicHost(
 
     private fun teardown() {
         pendingTransitions = 0
+        windowHeldBack = false
         preparing?.cancel()
         ticker?.cancel()
         syncUpdates?.cancel()
