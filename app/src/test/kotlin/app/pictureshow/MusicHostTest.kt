@@ -740,6 +740,32 @@ class MusicHostTest {
         assertTrue(music.state.value.queue!!.paused.not())
     }
 
+    /**
+     * Carrying on a paused song starts an empty player and fills it once the server answers. Until then the saved
+     * position is the truth: the player read 0:00 for that wait, and a Cast hand-off in it would start the song over.
+     */
+    @Test fun carryingOnAPausedSongKeepsItsPositionWhileTheServerAnswers() {
+        val first = host()
+        ready(first)
+        first.setRepeat("one")
+        first.request(album("a", "b"))
+        until("the first track") { "start a" in log }
+        first.stop()
+        until("the stop") { !first.state.value.outputActive }
+        scopes.first().cancel()
+        val second = host()
+        until("the restore") { second.state.value.current != null }
+        ready(second)
+        second.seekTo(60)
+        until("the saved position") { second.positionMs() == 60L }
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { negotiateGate = it }
+        second.play()
+        until("the player") { second.state.value.outputActive }
+        pump(100)
+        assertEquals(60L, second.positionMs(), "The empty player isn't where the song is")
+        held.complete(Unit)
+    }
+
     /** MUS-10: a paused queue isn't moved by a failure the viewer didn't start; it stays on the track and says why. */
     @Test fun aPausedQueueStaysOnAnOnlineOnlyTrackItCantReach() {
         unreachable = true

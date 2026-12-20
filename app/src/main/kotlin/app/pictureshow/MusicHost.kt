@@ -1075,9 +1075,13 @@ internal class MusicHost(
         return session.effect == "accept"
     }
 
-    fun positionMs(): Long =
-        remoteMusic()?.state?.value?.cast?.let { (it.observed?.ticks ?: it.owner.intent.ticks) / MS_TO_TICKS } ?: player?.currentPosition
-            ?: (queue.committed.positionTicks / Ticks.PER_MILLISECOND)
+    /**
+     * Carrying on a paused song starts an empty player and fills it once the server answers; until it holds a song,
+     * its 0 isn't where the song is, so the saved position stands.
+     */
+    fun positionMs(): Long = remoteMusic()?.state?.value?.cast?.let { (it.observed?.ticks ?: it.owner.intent.ticks) / MS_TO_TICKS }
+        ?: player?.takeIf { it.currentMediaItem != null }?.currentPosition
+        ?: (queue.committed.positionTicks / Ticks.PER_MILLISECOND)
 
     fun durationMs(): Long? {
         remoteMusic()?.let { return it.state.value.cast?.observed?.durationTicks?.div(MS_TO_TICKS) }
