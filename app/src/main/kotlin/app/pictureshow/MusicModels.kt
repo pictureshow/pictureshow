@@ -175,7 +175,7 @@ internal class MusicLibraryViewModel(
                 val p = played.await()
                 val a = added.await()
                 val r = released.await()
-                val playedItems = (p as? ClientResult.Success)?.value?.items.orEmpty()
+                val playedItems = app.pictureshow.core.music.musicRecentlyPlayedShelf((p as? ClientResult.Success)?.value?.items.orEmpty())
                 val addedItems = (a as? ClientResult.Success)?.value?.items.orEmpty()
                 val releasedItems = (r as? ClientResult.Success)?.value?.items.orEmpty()
                 val baseFailure = listOf(p, a, r).filterIsInstance<ClientResult.Failure>().firstOrNull()?.error

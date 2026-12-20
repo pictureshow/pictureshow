@@ -612,6 +612,206 @@
           "sortOrder": "Ascending"
         }
       }
+    },
+    {
+      "id": "music-catalog.recently-played-one-tile-per-album",
+      "operation": "recently-played",
+      "input": {
+        "tracks": [
+          {
+            "Id": "s1",
+            "Name": "s1",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s2",
+            "Name": "s2",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s3",
+            "Name": "s3",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s4",
+            "Name": "s4",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s5",
+            "Name": "s5",
+            "Type": "Audio",
+            "AlbumId": "B",
+            "Album": "Album B",
+            "AlbumPrimaryImageTag": "tag-B",
+            "AlbumArtist": "Artist"
+          }
+        ],
+        "limit": 20
+      },
+      "expected": [
+        {
+          "id": "A",
+          "type": "MusicAlbum",
+          "name": "Album A",
+          "image": "tag-A"
+        },
+        {
+          "id": "s5",
+          "type": "Audio",
+          "name": "s5",
+          "image": ""
+        }
+      ]
+    },
+    {
+      "id": "music-catalog.recently-played-songs-from-different-albums-stay-songs",
+      "operation": "recently-played",
+      "input": {
+        "tracks": [
+          {
+            "Id": "s1",
+            "Name": "s1",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s2",
+            "Name": "s2",
+            "Type": "Audio",
+            "AlbumId": "B",
+            "Album": "Album B",
+            "AlbumPrimaryImageTag": "tag-B",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s3",
+            "Name": "s3",
+            "Type": "Audio"
+          }
+        ],
+        "limit": 20
+      },
+      "expected": [
+        {
+          "id": "s1",
+          "type": "Audio",
+          "name": "s1",
+          "image": ""
+        },
+        {
+          "id": "s2",
+          "type": "Audio",
+          "name": "s2",
+          "image": ""
+        },
+        {
+          "id": "s3",
+          "type": "Audio",
+          "name": "s3",
+          "image": ""
+        }
+      ]
+    },
+    {
+      "id": "music-catalog.recently-played-album-takes-the-newest-place",
+      "operation": "recently-played",
+      "input": {
+        "tracks": [
+          {
+            "Id": "s1",
+            "Name": "s1",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s2",
+            "Name": "s2",
+            "Type": "Audio",
+            "AlbumId": "B",
+            "Album": "Album B",
+            "AlbumPrimaryImageTag": "tag-B",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "s3",
+            "Name": "s3",
+            "Type": "Audio",
+            "AlbumId": "A",
+            "Album": "Album A",
+            "AlbumPrimaryImageTag": "tag-A",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "B",
+            "Name": "Played album",
+            "Type": "MusicAlbum"
+          }
+        ],
+        "limit": 1
+      },
+      "expected": [
+        {
+          "id": "A",
+          "type": "MusicAlbum",
+          "name": "Album A",
+          "image": "tag-A"
+        }
+      ]
+    },
+    {
+      "id": "music-catalog.recently-played-played-album-is-its-own-tile",
+      "operation": "recently-played",
+      "input": {
+        "tracks": [
+          {
+            "Id": "s2",
+            "Name": "s2",
+            "Type": "Audio",
+            "AlbumId": "B",
+            "Album": "Album B",
+            "AlbumPrimaryImageTag": "tag-B",
+            "AlbumArtist": "Artist"
+          },
+          {
+            "Id": "B",
+            "Name": "Played album",
+            "Type": "MusicAlbum"
+          }
+        ],
+        "limit": 20
+      },
+      "expected": [
+        {
+          "id": "B",
+          "type": "MusicAlbum",
+          "name": "Played album",
+          "image": ""
+        }
+      ]
     }
   ]
 }
