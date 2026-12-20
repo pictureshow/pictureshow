@@ -306,7 +306,7 @@ internal fun TouchDetailHeroActions(
 
 /** Every caption in the row at the one size that fits them all: a row of labels in several sizes looks broken. */
 @Composable
-private fun TouchHeroIconRow(captions: List<String>, cells: Int, content: @Composable RowScope.() -> Unit) {
+internal fun TouchHeroIconRow(captions: List<String>, cells: Int, content: @Composable RowScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val style = MaterialTheme.typography.labelSmall
         val measurer = rememberTextMeasurer()
@@ -330,7 +330,7 @@ private fun TouchHeroIconRow(captions: List<String>, cells: Int, content: @Compo
 private fun touchHeroCaption(name: String, label: String) = if (label.endsWith("requested")) "Requested" else name
 
 @Composable
-private fun TouchHeroIcon(
+internal fun TouchHeroIcon(
     icon: ImageVector,
     caption: String,
     /** The whole wording, for a reader. */

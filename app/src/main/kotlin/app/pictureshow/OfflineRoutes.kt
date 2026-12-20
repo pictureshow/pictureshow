@@ -364,7 +364,8 @@ internal fun NavGraphBuilder.offlineTouchScreens(
     nav: NavController,
     account: () -> Account?,
     catalog: () -> CatalogSession,
-    beforeVideo: () -> Unit
+    beforeVideo: () -> Unit,
+    openMusic: () -> Unit
 ) {
     composable(OFFLINE_DOWNLOADS_ROUTE) {
         val current = account() ?: return@composable
@@ -376,7 +377,7 @@ internal fun NavGraphBuilder.offlineTouchScreens(
             root,
             // A track plays in the music player with its album or playlist around it; a film or episode in the video player.
             onPlay = { entry, collection ->
-                if (playMusic(entry, collection)) nav.navigate(MUSIC_NOW_ROUTE) else nav.navigate(offlinePlayerRoute(entry))
+                if (playMusic(entry, collection)) openMusic() else nav.navigate(offlinePlayerRoute(entry))
             },
             onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
             onOnline = nav::openLibrary,

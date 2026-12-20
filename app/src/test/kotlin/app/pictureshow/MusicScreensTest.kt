@@ -166,7 +166,7 @@ class MusicScreensTest {
 
     private fun captureCastEntry(name: String) {
         queueOf("a", "b", "c")
-        compose.setContent { TouchTheme { TouchMusicNow(host) {} } }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
         compose.onNodeWithTag("music:play-on").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("music:toggle").assertIsDisplayed()
         assertTrue(compose.onNodeWithTag("music:art").getUnclippedBoundsInRoot().width <= 420.dp)
@@ -285,11 +285,14 @@ class MusicScreensTest {
         until { host.state.value.current?.track?.id == "c" }
     }
 
-    @Test fun touchQueueOffersTheSameEditsAsNamedActions() {
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchQueueOffersTheSameEditsAsNamedActions() {
         queueOf("a", "b", "c", "d")
-        compose.setContent { TouchTheme { TouchMusicNow(host) {} } }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        compose.onNodeWithTag("music:foot").performSemanticsAction(SemanticsActions.OnClick)
         val row = host.state.value.upNext[1]
-        compose.onNodeWithTag("music:now").performScrollToNode(hasTestTag("music:queue:${row.entry}"))
+        compose.onNodeWithTag("music:queue").performScrollToNode(hasTestTag("music:queue:${row.entry}"))
         val node = compose.onNodeWithTag("music:queue:${row.entry}")
         val actions = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertEquals(listOf("Move up", "Move down", "Remove"), actions.map { it.label })
@@ -346,13 +349,15 @@ class MusicScreensTest {
         runBlocking { store.remember(account) }
         return MusicLibraryViewModel(account, MediaItem(id = "lib", name = "Music"), music, store).also {
             it.select(app.pictureshow.core.music.MusicSection.SONGS)
+            // The phone keeps its tab in the browse state, which also outlives a rotation.
+            it.browse.tab = MusicTab.SONGS
         }
     }
 
     /** A song's number belongs to its album, and the Songs list mixes albums. */
     @Test fun touchSongsListShowsNoAlbumNumbers() {
         val vm = songsTab()
-        compose.setContent { TouchTheme { TouchMusicLibrary(vm, host, { _, _ -> }, {}) } }
+        compose.setContent { TouchTheme { TouchMusicLibrary(vm, host) { _, _ -> } } }
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Title s").assertExists() }.isSuccess }
         compose.onNodeWithText("7").assertDoesNotExist()
     }
@@ -368,11 +373,25 @@ class MusicScreensTest {
         assertTrue(asked.any { it.parameters["includeItemTypes"] == "Audio" && it.parameters["sortBy"] == "Name" }, "$asked")
     }
 
+    /** On a phone the changes are icons in the row itself, each with its words, where the time and the menu were. */
     @Test fun touchPlaylistEditShowsEachRowsChanges() {
         val music = MusicModelsTest.FakeMusic()
         val vm = editablePlaylist(music)
         compose.setContent { TouchTheme { TouchMusicDetail(vm, host, { _, _ -> }, {}) } }
-        editShowsTheRowsChanges(music, vm)
+        until { vm.state.value.tracks.size == 2 && vm.state.value.canEdit }
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:more").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:edit-songs").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:detail:list").performScrollToNode(hasTestTag("music:track:e1"))
+        compose.onNodeWithTag("music:edit:Move up:e1", useUnmergedTree = true).assertIsNotEnabled()
+        compose.onNodeWithText("7").assertDoesNotExist()
+        compose.onNodeWithTag("music:edit:Move down:e1", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        until { music.writes == listOf("move e1 1") }
+        compose.onNodeWithTag("music:edit").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("music:edit:Move down:e1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** On TV a playlist is played until the viewer asks to change it; then a song is carried and the server told once. */
@@ -463,12 +482,12 @@ class MusicScreensTest {
 
     @Test fun touchSongsRowsShowArtInsteadOfAnEmptyNumber() {
         val vm = songsTab()
-        compose.setContent { TouchTheme { TouchMusicLibrary(vm, host, { _, _ -> }, {}) } }
+        compose.setContent { TouchTheme { TouchMusicLibrary(vm, host) { _, _ -> } } }
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Title s").assertExists() }.isSuccess }
         val art = compose.onNodeWithTag("music:art:s", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(40.dp, art.width)
+        assertEquals(44.dp, art.width)
         val title = compose.onNodeWithText("Title s", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(art.right + 12.dp, title.left, "The title follows the art, with no blank column")
+        assertEquals(art.right + 14.dp, title.left, "The title follows the art, with no blank column")
     }
 
     /** A page's row is Play, Shuffle, Favorite and More; More holds the rest, and Edit sits in the header. */
@@ -508,7 +527,17 @@ class MusicScreensTest {
         val vm = editablePlaylist(music)
         compose.setContent { TouchTheme { TouchMusicDetail(vm, host, { _, _ -> }, {}) } }
         until { vm.state.value.tracks.size == 2 && vm.state.value.canEdit }
-        pageActionsHoldTheRestBehindMore { compose.onNodeWithContentDescription("Add to favorites").assertExists() }
+        compose.waitForIdle()
+        listOf("music:play", "music:shuffle", "music:favorite", "music:elsewhere").forEach {
+            compose.onNode(hasTestTag(it) and hasAnyAncestor(hasTestTag("music:actions"))).assertExists()
+        }
+        compose.onNodeWithText("Add to favorites").assertExists()
+        compose.onNodeWithTag("music:play-next").assertDoesNotExist()
+        compose.onNodeWithTag("music:more").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        listOf("music:play-next", "music:add-queue", "music:add-playlist", "music:mix", "music:rename").forEach {
+            compose.onNodeWithTag(it).assertExists()
+        }
         // An action behind More still runs. (The TV's text field blinks forever, so Robolectric never idles on its rename dialog.)
         compose.onNodeWithTag("music:rename").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -521,16 +550,23 @@ class MusicScreensTest {
     }
 
     /** The drag handle is an icon in a 48 dp target, not the word "Move"; the row's named actions speak for it. */
-    @Test fun touchQueueHandleIsAnIconNotAWord() {
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchQueueHandleIsAnIconNotAWord() {
         queueOf("a", "b", "c")
-        compose.setContent { TouchTheme { TouchMusicNow(host) {} } }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        // The foot names what comes next; pressing it brings the queue.
+        compose.onNodeWithText("Title b").assertExists()
+        compose.onNodeWithTag("music:foot").performSemanticsAction(SemanticsActions.OnClick)
         val row = host.state.value.upNext[0]
-        compose.onNodeWithTag("music:now").performScrollToNode(hasTestTag("music:queue:${row.entry}"))
+        compose.onNodeWithTag("music:queue").performScrollToNode(hasTestTag("music:queue:${row.entry}"))
         val handle = compose.onNodeWithTag("music:queue:handle:${row.entry}", useUnmergedTree = true)
         handle.assert(hasText("Move", substring = true).not())
         assertEquals(48.dp, handle.getUnclippedBoundsInRoot().width)
         assertEquals(48.dp, handle.getUnclippedBoundsInRoot().height)
-        compose.onNodeWithText("Clear up next").assertExists()
+        compose.onNodeWithContentDescription("Clear up next").assertExists()
+        compose.onNodeWithTag("music:now:more").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         compose.onNodeWithText("Stop and clear").assertExists()
     }
 }
