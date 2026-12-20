@@ -933,7 +933,12 @@ class DesktopController(
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
                     // Reopening an input after an audio underrun also needs time to decode.
                     unreadyPolls = if (snap.ready) 0 else unreadyPolls + 1
-                    if (unreadyPolls > 60) { updateState { it.copy(error = "The video did not start. Return to the title and try again.") }; break }
+                    if (unreadyPolls > 60) {
+                        // After it has played, 30 s without a picture is a stall, not a start that failed.
+                        val message = if (v.startAttempted) "The video stopped loading. Return to the title and try again."
+                        else "The video did not start. Return to the title and try again."
+                        updateState { it.copy(error = message) }; break
+                    }
                     if (snap.ready && !v.startAttempted) v.reports.withLock {
                         if (!v.closing && !v.startAttempted) {
                             val p = mutable.value.playback
