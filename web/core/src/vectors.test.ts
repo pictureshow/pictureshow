@@ -158,6 +158,9 @@ const pendingPortSuites = new Set([
     "music-reports",
     "music-quality",
     "music-playlists",
+    // MUS-12 artist photo and the long-list sort, filter and letter rules (Android music design A, 12-19): web port owed.
+    "music-browse",
+    "music-photo",
     // MUS-10 offline music (Android leg 169): web has no in-app offline library at launch (OFF-PD04).
     "music-offline",
     "remote-targets",
