@@ -665,6 +665,11 @@ for (const file of files) {
                 it.todo(c.id + " (web application policy port owed)");
                 continue;
             }
+            // HOME-30 where Continue watching stands after a return (Android 12-19): web Home port owed.
+            if (suite.suite === "catalog-return" && c.operation === "watching-place") {
+                it.todo(c.id + " (web home port owed)");
+                continue;
+            }
             if (
                 suite.suite === "reference" &&
                 pendingReferenceHttpCases.has(c.id)
