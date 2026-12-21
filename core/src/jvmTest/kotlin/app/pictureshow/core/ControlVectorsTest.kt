@@ -86,6 +86,7 @@ class ControlVectorsTest {
             "music-quality",
             "music-playlists",
             "music-photo",
+            "music-lyrics",
             "music-browse",
             // Run by MusicOfflineVectorsTest.
             "music-offline"

@@ -81,6 +81,7 @@ data class MediaItem(
     @SerialName("AlbumArtists") val albumArtists: List<NamedItem> = emptyList(),
     @SerialName("ArtistItems") val artistItems: List<NamedItem> = emptyList(),
     @SerialName("PlaylistItemId") val playlistItemId: String? = null,
+    @SerialName("HasLyrics") val hasLyrics: Boolean? = null,
     @SerialName("CanDownload") val canDownload: Boolean? = null,
     @SerialName("CanDelete") val canDelete: Boolean? = null,
     @SerialName("IsInProgress") val isInProgress: Boolean = false,

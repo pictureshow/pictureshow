@@ -40,6 +40,8 @@ interface MusicService {
 
     suspend fun instantMix(account: Account, item: String): ClientResult<ItemPage>
 
+    suspend fun lyrics(account: Account, song: String): ClientResult<Lyrics?>
+
     suspend fun playlistCanEdit(account: Account, playlist: String): Boolean
 
     suspend fun createPlaylist(account: Account, name: String, items: List<String>, isPublic: Boolean = false): PlaylistWrite
@@ -103,6 +105,27 @@ internal class MusicClient(private val client: HttpClient, private val identity:
 
     override suspend fun instantMix(account: Account, item: String): ClientResult<ItemPage> =
         music(account, musicInstantMixRequest(item.encodeURLPathPart()))
+
+    /** MUS-16: a song without lyrics answers 404, which is a normal absence rather than a failure. */
+    override suspend fun lyrics(account: Account, song: String): ClientResult<Lyrics?> = try {
+        val answer = send(account, "Audio/${song.encodeURLPathPart()}/Lyrics", emptyMap())
+        when {
+            answer == null -> failure(ErrorKind.NETWORK, "The server took too long to respond. Try again.")
+            answer.first == 404 -> ClientResult.Success(null)
+            answer.first in 200..299 -> ClientResult.Success(parseLyrics(json.decodeFromString<LyricsResponse>(answer.second)))
+            answer.first == 401 -> failure(ErrorKind.EXPIRED, "Your session has expired. Sign in again.", 401)
+            answer.first == 403 -> failure(ErrorKind.SERVER, "This account can't open this music.", 403)
+            else -> failure(ErrorKind.SERVER, "The server could not complete the request (${answer.first}).", answer.first)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: SerializationException) {
+        failure(ErrorKind.INVALID_RESPONSE, "The server returned an unreadable response.")
+    } catch (_: IllegalArgumentException) {
+        failure(ErrorKind.INVALID_RESPONSE, "The server returned an incomplete response.")
+    } catch (_: Exception) {
+        failure(ErrorKind.NETWORK, "Could not reach the server. Check your connection and try again.")
+    }
 
     /** A playlist the server doesn't name this user on (or any failure) is read-only: edits are refused here, not after. */
     override suspend fun playlistCanEdit(account: Account, playlist: String): Boolean = try {

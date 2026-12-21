@@ -67,6 +67,9 @@ class MusicModelsTest {
 
         override suspend fun instantMix(account: Account, item: String) = ClientResult.Success(ItemPage(emptyList()))
 
+        override suspend fun lyrics(account: Account, song: String): ClientResult<app.pictureshow.core.music.Lyrics?> =
+            ClientResult.Success(null)
+
         override suspend fun playlistCanEdit(account: Account, playlist: String) = canEdit
 
         override suspend fun createPlaylist(account: Account, name: String, items: List<String>, isPublic: Boolean): PlaylistWrite {

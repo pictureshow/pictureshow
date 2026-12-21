@@ -3,7 +3,14 @@ import { decodeCatalog } from "./server-text";
 import {subtitlePolicy,type SubtitleBurnIn} from "./playback-tuning";
 import { audioTrackIndex } from "./audio-track-selection";
 import type { PlaybackHttpOutcome } from "./rc26";
+import {
+    lyricsPath,
+    parseLyrics,
+    type Lyrics,
+    type LyricsResponse,
+} from "./music-lyrics";
 export * from "./picture-band";
+export * from "./music-lyrics";
 export type Server = { id: string; name: string; url: string; version: string };
 export type Account = {
     server: Server;
@@ -76,6 +83,7 @@ export type Item = {
     ChildCount?: number;
     RecursiveItemCount?: number;
     LockData?: boolean;
+    HasLyrics?: boolean | null;
     MediaSources?: Source[];
 };
 export type Page = { Items: Item[] };
@@ -1097,6 +1105,18 @@ export class Jellyfin {
                   "DELETE",
               )
             : Promise.resolve();
+    }
+    /** MUS-16: fetch a song's lyrics. A 404 is a normal absence (null); every other failure throws. */
+    async lyrics(song: string): Promise<Lyrics | null> {
+        try {
+            return parseLyrics(
+                await this.request<LyricsResponse>(lyricsPath(song)),
+            );
+        } catch (error) {
+            if (error instanceof ClientError && error.kind === "NOT_FOUND")
+                return null;
+            throw error;
+        }
     }
 }
 

@@ -393,6 +393,8 @@ internal class PersistentIdentityService(
 
     override suspend fun instantMix(account: Account, item: String) = call(account.deviceId) { it.instantMix(account, item) }
 
+    override suspend fun lyrics(account: Account, song: String) = call(account.deviceId) { it.lyrics(account, song) }
+
     override suspend fun playlistCanEdit(account: Account, playlist: String) =
         runCatching { client(account.deviceId) }.getOrNull()?.playlistCanEdit(account, playlist) ?: false
 

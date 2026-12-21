@@ -7,6 +7,7 @@ import app.pictureshow.core.control.QueueEvent
 import app.pictureshow.core.control.QueueState
 import app.pictureshow.core.control.reduceQueue
 import app.pictureshow.core.music.ArtistRole
+import app.pictureshow.core.music.LyricsResponse
 import app.pictureshow.core.music.MusicFilter
 import app.pictureshow.core.music.MusicPageState
 import app.pictureshow.core.music.MusicPlayRequest
@@ -21,6 +22,7 @@ import app.pictureshow.core.music.PlaylistEditState
 import app.pictureshow.core.music.albumDiscs
 import app.pictureshow.core.music.artistPhoto
 import app.pictureshow.core.music.createPlaylistBody
+import app.pictureshow.core.music.lyricLineAt
 import app.pictureshow.core.music.mergeMusicPage
 import app.pictureshow.core.music.musicArtistAlbumsRequest
 import app.pictureshow.core.music.musicBitrateCeiling
@@ -42,6 +44,7 @@ import app.pictureshow.core.music.musicRecentlyPlayedShelf
 import app.pictureshow.core.music.musicSectionRequest
 import app.pictureshow.core.music.musicWindow
 import app.pictureshow.core.music.orderTracks
+import app.pictureshow.core.music.parseLyrics
 import app.pictureshow.core.music.planWindow
 import app.pictureshow.core.music.playableTracks
 import app.pictureshow.core.music.reduceMusicReport
@@ -69,6 +72,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /** Frozen traces for MUS-01 to MUS-09: exact values at explicit projections, no record mode. */
@@ -91,6 +95,8 @@ class MusicVectorsTest {
     @Test fun playlists() = run("music-playlists")
 
     @Test fun photo() = run("music-photo")
+
+    @Test fun lyrics() = run("music-lyrics")
 
     @Test fun browse() = run("music-browse")
 
@@ -294,6 +300,15 @@ class MusicVectorsTest {
                 put("tag", ref.tag)
             }
         } ?: JsonNull
+        "lyrics" -> parseLyrics(json.decodeFromJsonElement<LyricsResponse>(input.getValue("body")))?.let {
+            json.encodeToJsonElement(it)
+        } ?: JsonNull
+        "lyric-line-at" -> JsonPrimitive(
+            lyricLineAt(
+                input.getValue("starts").jsonArray.map { if (it is JsonNull) null else it.jsonPrimitive.long },
+                input.getValue("positionMs").jsonPrimitive.long
+            )
+        )
         else -> error("Unknown music operation: $operation")
     }
 }

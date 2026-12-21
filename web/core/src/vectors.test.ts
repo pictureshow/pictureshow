@@ -86,6 +86,7 @@ import {discoveryRequest,photoRequest} from "./discovery";
 import * as family from "./detail-family";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
+import { lyricLineAt, parseLyrics } from "./music-lyrics";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -427,6 +428,7 @@ for (const file of files) {
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites, "playback-settings",
+            "music-lyrics",
             "sync-stay",
         ].includes(suite.suite) ||
         !Array.isArray(suite.cases)
@@ -443,6 +445,24 @@ for (const file of files) {
                 it(c.id, () =>
                     expect(runSyncStayVector(c)).toEqual(c.expected),
                 );
+        });
+        continue;
+    }
+    if (suite.suite === "music-lyrics") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases)
+                it(c.id, () => {
+                    if (c.operation === "lyrics")
+                        expect(parseLyrics(c.input.body)).toEqual(c.expected);
+                    else if (c.operation === "lyric-line-at")
+                        expect(
+                            lyricLineAt(c.input.starts, c.input.positionMs),
+                        ).toEqual(c.expected);
+                    else
+                        throw new Error(
+                            "Unknown music-lyrics operation: " + c.operation,
+                        );
+                });
         });
         continue;
     }

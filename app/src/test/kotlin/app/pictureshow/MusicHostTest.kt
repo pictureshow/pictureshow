@@ -1320,6 +1320,7 @@ class MusicHostTest {
                     }
                 }
             override suspend fun instantMix(account: Account, item: String) = error("unused")
+            override suspend fun lyrics(account: Account, song: String) = error("unused")
             override suspend fun playlistCanEdit(account: Account, playlist: String) = error("unused")
             override suspend fun createPlaylist(account: Account, name: String, items: List<String>, isPublic: Boolean) = error("unused")
             override suspend fun renamePlaylist(account: Account, playlist: String, name: String) = error("unused")

@@ -553,3 +553,39 @@ it("a stale negative default remains playable directly after fallback negotiatio
         AudioStreamIndex: 1,
     });
 });
+
+describe("Jellyfin.lyrics (MUS-16)", () => {
+    it("parses timed lyrics on 200, returns null on 404, and throws on 500", async () => {
+        const urls: string[] = [];
+        const make = (status: number, body: string) =>
+            new Jellyfin(server, "device", account, (async (url: string) => {
+                urls.push(url);
+                return new Response(body, { status });
+            }) as typeof fetch);
+
+        const ok = await make(
+            200,
+            JSON.stringify({
+                Metadata: {},
+                Lyrics: [
+                    { Text: "First line", Start: 120000000 },
+                    { Text: "Second line", Start: 155000000 },
+                ],
+            }),
+        ).lyrics("song-1");
+        expect(urls[0]).toBe(server.url + "/Audio/song-1/Lyrics");
+        expect(ok).toEqual({
+            synced: true,
+            lines: [
+                { startMs: 12000, text: "First line" },
+                { startMs: 15500, text: "Second line" },
+            ],
+        });
+
+        await expect(make(404, "").lyrics("song-1")).resolves.toBeNull();
+        await expect(make(500, "").lyrics("song-1")).rejects.toMatchObject({
+            kind: "SERVER",
+            status: 500,
+        });
+    });
+});

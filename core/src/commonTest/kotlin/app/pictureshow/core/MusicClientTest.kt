@@ -3,6 +3,8 @@
  */
 package app.pictureshow.core
 
+import app.pictureshow.core.music.LyricLine
+import app.pictureshow.core.music.Lyrics
 import app.pictureshow.core.music.MusicClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -17,6 +19,7 @@ import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -95,5 +98,49 @@ class MusicClientTest {
         failAt = 1
         assertEquals("denied", client().addToPlaylist(account, "p", ids).outcome)
         assertEquals(1, lines.size)
+    }
+
+    private fun TestScope.lyricsClient(status: HttpStatusCode, body: String) = MusicClient(
+        HttpClient(
+            MockEngine(
+                MockEngineConfig().apply {
+                    dispatcher = StandardTestDispatcher(testScheduler)
+                    addHandler { request ->
+                        lines += "${request.method.value} ${request.url.encodedPath}"
+                        respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                }
+            )
+        ),
+        ClientIdentity("TV", "test-device")
+    )
+
+    @Test fun lyricsReturnsParsedLinesOn200() = runTest {
+        val body = """{"Metadata":{},"Lyrics":[{"Text":"First line","Start":120000000},{"Text":"Second line","Start":155000000}]}"""
+        val result = lyricsClient(HttpStatusCode.OK, body).lyrics(account, "song-1")
+        assertEquals(listOf("GET /Audio/song-1/Lyrics"), lines)
+        assertEquals(
+            ClientResult.Success(
+                Lyrics(
+                    synced = true,
+                    lines = listOf(LyricLine(12_000L, "First line"), LyricLine(15_500L, "Second line"))
+                )
+            ),
+            result
+        )
+    }
+
+    @Test fun lyricsReturnsNullOn404() = runTest {
+        val result = lyricsClient(HttpStatusCode.NotFound, "").lyrics(account, "song-1")
+        assertEquals(listOf("GET /Audio/song-1/Lyrics"), lines)
+        val success = result as ClientResult.Success
+        assertNull(success.value)
+    }
+
+    @Test fun lyricsReturnsFailureOn500() = runTest {
+        val result = lyricsClient(HttpStatusCode.InternalServerError, "").lyrics(account, "song-1")
+        val failure = result as ClientResult.Failure
+        assertEquals(ErrorKind.SERVER, failure.error.kind)
+        assertEquals(500, failure.error.status)
     }
 }
