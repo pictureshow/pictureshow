@@ -177,7 +177,7 @@ function audioLayout(s: Stream) {
               s.Channels + " channels");
 }
 const formatNoise =
-    /\b(?:\d+(?:\.\d+)?\s*(?:k?hz|kbps|kbs|kb\/s|kibs|kib\/s|mbps|mb\/s)|(?:16|24|32)[\s-]?bit|(?:dts|ddp?|aac)\+?[1257]\.[01]|master\s+audio|dolby\s+(?:digital(?:\s+plus)?|atmos|truehd)|dts-hd(?:\s*ma)?|e-?ac-?3|ac-?3|ddp|dd\+?|dts|truehd|aac|flac|opus|mp[23]|l?pcm|vorbis|alac|subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|mono|stereo|surround|[1257]\.[01]|[1-8]ch|audio|subtitles?|track)\b/gi;
+    /\b(?:\d+(?:\.\d+)?\s*(?:k?hz|kbps|kbs|kb\/s|kibs|kib\/s|mbps|mb\/s)|(?:16|24|32)[\s-]?bit|(?:dts|ddp?|aac)\+?[1257]\.[01]|dts(?:-hd)?\s+master\s+audio|dolby\s+(?:digital(?:\s+plus)?|atmos|truehd)|dts-hd(?:\s*ma)?|e-?ac-?3|ac-?3|ddp|dd\+?|dts|truehd|aac|flac|opus|mp[23]|l?pcm|vorbis|alac|subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|mono|stereo|surround|[1257]\.[01]|[1-8]ch|audio|subtitles?|track)\b/gi;
 function redundant(title: string, words: string[]) {
     let rest = title;
     for (const word of words.filter(Boolean)) {

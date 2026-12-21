@@ -1337,6 +1337,7 @@ internal fun TouchCatalogShelf(
             }
             val width = touchShelfCardWidth(maxWidth, minimum, items.size)
             LazyRow(
+                modifier = Modifier.testTag("touch:shelf-row:$title"),
                 state = shelf,
                 contentPadding = PaddingValues(horizontal = TOUCH_SHELF_EDGE),
                 horizontalArrangement = Arrangement.spacedBy(TOUCH_SHELF_GAP)

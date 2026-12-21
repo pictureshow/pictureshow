@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.navigation.compose.NavHost
@@ -152,6 +153,19 @@ class TouchPhoneHomeTest {
         }
         compose.waitForIdle()
         assertEquals(before, compose.runOnIdle { shown() }, "Nothing moves under a viewer browsing the row")
+
+        // Back at the start by hand, the row follows what is first again.
+        repeat(6) { compose.onNodeWithTag("touch:shelf-row:Continue watching").performTouchInput { swipeRight() } }
+        compose.waitForIdle()
+        assertTrue("film-30" in compose.runOnIdle { shown() }, "The row is at its start")
+        val newest = films[7]
+        compose.runOnIdle {
+            state = state.copy(
+                rows = listOf(HomeRow("watching", "Continue watching", listOf(newest, other) + (films - newest), wide = true))
+            )
+        }
+        compose.waitForIdle()
+        assertTrue("film-7" in compose.runOnIdle { shown() }, "What is now first is in view")
     }
 
     @Test fun pullingHomeDownReadsAgain() {

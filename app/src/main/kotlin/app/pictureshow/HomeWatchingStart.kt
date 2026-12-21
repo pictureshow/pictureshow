@@ -56,11 +56,20 @@ internal fun ShowWatchingFromStart(state: LazyListState, ids: List<String>) {
     // just watched, also when the row's news arrives a moment after Home does (rc67 use pass).
     var moved by remember { mutableStateOf(false) }
     val first = ids.firstOrNull()
+    val currentFirst by rememberUpdatedState(first)
     LaunchedEffect(lifecycle, state) {
         if (lifecycle != Lifecycle.State.RESUMED) {
             moved = false
         } else {
-            snapshotFlow { state.isScrollInProgress }.collect { if (it) moved = true }
+            snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
+                if (scrolling) {
+                    moved = true
+                } else if (moved && state.firstVisibleItemIndex == 0) {
+                    // Back at the start by their own hand: what the row begins with now is what they have seen.
+                    moved = false
+                    currentFirst?.let { seenFirst = it }
+                }
+            }
         }
     }
     LaunchedEffect(lifecycle, first) {

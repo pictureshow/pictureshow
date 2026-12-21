@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -423,8 +424,8 @@ private const val TOUCH_SUMMARY_LINES = 4
 
 /** Four lines, then More: the shelves below stay within reach. A short one has nothing to open. */
 @Composable
-internal fun TouchDetailSummary(summary: String) {
-    var open by remember(summary) { mutableStateOf(false) }
+internal fun TouchDetailSummary(summary: String, opened: MutableState<Boolean> = remember(summary) { mutableStateOf(false) }) {
+    var open by opened
     var cut by remember(summary) { mutableStateOf(false) }
     val toggle = if (cut || open) {
         Modifier.clickable(onClickLabel = if (open) "Show less" else "Show more", role = Role.Button) { open = !open }

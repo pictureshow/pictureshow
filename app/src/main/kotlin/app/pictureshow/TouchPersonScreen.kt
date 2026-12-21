@@ -27,11 +27,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -67,8 +70,9 @@ internal fun TouchPersonScreen(
     val rows = remember(titles) { filmographyRows(titles) }
     val failure = state.grid.error ?: state.grid.refreshError
     val list = rememberLazyListState()
-    // The name in the head sits halfway down the headshot; past that the bar carries it.
-    val nameHeight = with(LocalDensity.current) { 120.dp.roundToPx() }
+    // The name sits at the top of the head beside the biography, halfway down the headshot without; past it the bar has it.
+    val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { PERSON_BESIDE.roundToPx() }
+    val nameHeight = with(LocalDensity.current) { (if (wide) 44.dp else 120.dp).roundToPx() }
     val headGone by remember(nameHeight) {
         derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > nameHeight }
     }
@@ -121,6 +125,8 @@ internal fun TouchPersonScreen(
 private fun TouchPersonHead(state: PersonState) {
     val person = state.person
     val biography = person.overview?.let(::summaryWithoutLinks)?.takeIf(String::isNotBlank)
+    // Held here: turning the phone moves the biography beside the photo, and it stays open there.
+    val opened = rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         val beside = maxWidth >= PERSON_BESIDE
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -149,10 +155,10 @@ private fun TouchPersonHead(state: PersonState) {
                             modifier = Modifier.testTag("touch:person:facts")
                         )
                     }
-                    if (beside && biography != null) TouchDetailSummary(biography)
+                    if (beside && biography != null) TouchDetailSummary(biography, opened)
                 }
             }
-            if (!beside && biography != null) TouchDetailSummary(biography)
+            if (!beside && biography != null) TouchDetailSummary(biography, opened)
         }
     }
 }
