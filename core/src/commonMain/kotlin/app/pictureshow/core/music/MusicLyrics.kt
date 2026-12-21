@@ -24,15 +24,19 @@ data class LyricsResponse(@SerialName("Lyrics") val lyrics: List<ServerLyricLine
 
 private const val TICKS_PER_MS = 10_000L
 
+/** What a lyrics file says about itself, as in `[ar:Artist]`. `[Chorus: Both]` is part of the words and isn't one of these. */
+private val FILE_TAG = Regex("""\[(ti|ar|al|au|lr|by|offset|re|ve|tool|length|la|id|lrclib)\s*:.*]""", RegexOption.IGNORE_CASE)
+
 /**
  * MUS-16: turn the server's lyrics answer into timed or plain lines, or null when there are no words.
  * Every non-blank line needs a start time for the song to be synced; an untimed blank does not spoil timed lyrics
  * and is dropped, while a timed blank is kept as a pause. Plain lyrics trim outer blanks and collapse runs to one.
+ * The file's own tags are never words: an instrumental's lyrics are often nothing else.
  */
 fun parseLyrics(response: LyricsResponse): Lyrics? {
     val raw = response.lyrics?.map { line ->
         LyricLine(line.start?.let { it / TICKS_PER_MS }, line.text.orEmpty().trim())
-    } ?: return null
+    }?.filterNot { FILE_TAG.matches(it.text) } ?: return null
     if (raw.none { it.text.isNotEmpty() }) return null
     val synced = raw.all { it.text.isEmpty() || it.startMs != null }
     if (synced) {

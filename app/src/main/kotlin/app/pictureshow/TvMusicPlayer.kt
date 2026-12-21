@@ -418,10 +418,10 @@ private const val MUSIC_NOTE_MILLIS = 8_000L
 
 /** Dark enough on the right for resting lines over a white photo, and gone before the photo's left half. */
 private val LyricsSide = Brush.horizontalGradient(
-    .3f to Color.Transparent,
-    .5f to MusicInk.copy(alpha = .62f),
-    .66f to MusicInk.copy(alpha = .8f),
-    1f to MusicInk.copy(alpha = .84f)
+    .28f to Color.Transparent,
+    .48f to MusicInk.copy(alpha = .72f),
+    .64f to MusicInk.copy(alpha = .84f),
+    1f to MusicInk.copy(alpha = .86f)
 )
 
 private val PlayerFoot = Brush.verticalGradient(

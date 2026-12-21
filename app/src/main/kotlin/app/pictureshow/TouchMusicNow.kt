@@ -531,7 +531,7 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
 }
 
 /** How far the photo steps back behind the words: resting lines stay readable over a white one. */
-private const val LYRICS_DIM = 0.72f
+private const val LYRICS_DIM = 0.8f
 
 /** The player's foot, naming the next song, and the same panel drawn up as the queue. */
 @Composable

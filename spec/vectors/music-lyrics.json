@@ -368,6 +368,102 @@
       "expected": null
     },
     {
+      "id": "music-lyrics.file-tags-alone-are-no-lyrics",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "[ti:Song Name]"
+            },
+            {
+              "Text": "[ar:Artist Name]"
+            },
+            {
+              "Text": "[al:Album Name]"
+            },
+            {
+              "Text": "[lrclib:instrumental]"
+            }
+          ]
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "music-lyrics.a-file-tag-does-not-spoil-timed-lyrics",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "[by:Someone]"
+            },
+            {
+              "Text": "[Offset: +120]",
+              "Start": 0
+            },
+            {
+              "Text": "First line",
+              "Start": 120000000
+            },
+            {
+              "Text": "Second line",
+              "Start": 155000000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 12000,
+            "text": "First line"
+          },
+          {
+            "startMs": 15500,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.a-bracketed-part-name-stays",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "[ar:Artist Name]"
+            },
+            {
+              "Text": ""
+            },
+            {
+              "Text": "[Chorus: Both]"
+            },
+            {
+              "Text": "First line"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": false,
+        "lines": [
+          {
+            "startMs": null,
+            "text": "[Chorus: Both]"
+          },
+          {
+            "startMs": null,
+            "text": "First line"
+          }
+        ]
+      }
+    },
+    {
       "id": "music-lyrics.at.before-the-first-line",
       "operation": "lyric-line-at",
       "input": {
