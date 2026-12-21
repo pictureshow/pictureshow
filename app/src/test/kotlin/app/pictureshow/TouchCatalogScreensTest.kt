@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
@@ -263,6 +265,38 @@ class TouchCatalogScreensTest {
         compose.onNodeWithText("Titles unavailable").assertExists()
         compose.onNodeWithText("Retry").performClick()
         assertEquals(1, retries)
+    }
+
+    // CAT-17a on touch (rc67 use pass): the page was the biography beside a floating photo, then loose cards.
+    @Test fun personScreenLeadsWithNameAndLifeThenRowsByKind() {
+        val person = MediaItem(
+            "person",
+            "A Performer",
+            "Person",
+            overview = "An original biography.",
+            premiereDate = "1931-03-02T00:00:00.0000000Z",
+            recordingEndDate = "2004-06-10T00:00:00.0000000Z"
+        )
+        val film = MediaItem("film", "Invented Film", "Movie", productionYear = 1999)
+        val episodes = (1..3).map {
+            MediaItem("episode-$it", "Invented Episode $it", "Episode", seriesId = "show", seriesName = "Invented Show")
+        }
+        var opened: String? = null
+        compose.setContent {
+            MaterialTheme {
+                val grid = CatalogGridState(account, person, items = listOf(film) + episodes, total = 4)
+                TouchPersonScreen(PersonState(grid, person), { opened = it.id }, {}, {}, {})
+            }
+        }
+        compose.onNodeWithTag("touch:person:name").assertTextEquals("A Performer")
+        compose.onNodeWithTag("touch:person:facts").assertTextEquals("March 2, 1931 – June 10, 2004 (aged 73)")
+        compose.onNodeWithText("An original biography.").assertExists()
+        compose.onNodeWithText("Movies").assertExists()
+        compose.onNodeWithTag("touch:person-page").performScrollToNode(hasText("Shows"))
+        compose.onNodeWithText("3 episodes", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Invented Episode 1").assertDoesNotExist()
+        compose.onNodeWithTag("touch:card:show").performClick()
+        assertEquals("show", opened)
     }
 
     @Test fun searchKeyboardSubmitsAndRecentSearchCanBeReusedAndCleared() {

@@ -332,17 +332,6 @@ internal fun TouchCatalogGrid(
 }
 
 @Composable
-internal fun TouchPersonScreen(
-    state: PersonState,
-    onOpen: (MediaItem) -> Unit,
-    onNearEnd: (Int) -> Unit,
-    onRetry: () -> Unit,
-    onBack: () -> Unit
-) {
-    TouchMediaGrid(state.grid.copy(parent = state.person), onOpen, onNearEnd, onRetry, onBack, person = state.person)
-}
-
-@Composable
 private fun TouchMediaGrid(
     state: CatalogGridState,
     onOpen: (MediaItem) -> Unit,
@@ -350,7 +339,6 @@ private fun TouchMediaGrid(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     onSort: ((String, Boolean) -> Unit)? = null,
-    person: MediaItem? = null,
     onFilters: (() -> Unit)? = null,
     onDisplayList: ((Boolean) -> Unit)? = null,
     onClearFilters: (() -> Unit)? = null,
@@ -377,7 +365,7 @@ private fun TouchMediaGrid(
             TopAppBar(modifier = Modifier.testTag("touch:library-appbar"), title = {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline(), section = true)
-                    if (person == null && state.total > 0) {
+                    if (state.total > 0) {
                         val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
                         Text(
                             count,
@@ -415,20 +403,6 @@ private fun TouchMediaGrid(
                 ) {
                     item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
-                            if (person != null) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TouchCatalogArtwork(
-                                        person,
-                                        state.account,
-                                        false,
-                                        Modifier.width(if (shortWindow) 48.dp else 112.dp).aspectRatio(if (shortWindow) 1f else 2f / 3f)
-                                    )
-                                    Text(
-                                        person.overview?.takeIf(String::isNotBlank) ?: "Titles featuring ${person.name}",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
