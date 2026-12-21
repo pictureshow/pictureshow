@@ -67,8 +67,13 @@ class MusicModelsTest {
 
         override suspend fun instantMix(account: Account, item: String) = ClientResult.Success(ItemPage(emptyList()))
 
-        override suspend fun lyrics(account: Account, song: String): ClientResult<app.pictureshow.core.music.Lyrics?> =
-            ClientResult.Success(null)
+        var words: suspend (String) -> ClientResult<app.pictureshow.core.music.Lyrics?> = { ClientResult.Success(null) }
+        val wordsAsked = mutableListOf<String>()
+
+        override suspend fun lyrics(account: Account, song: String): ClientResult<app.pictureshow.core.music.Lyrics?> {
+            wordsAsked += song
+            return words(song)
+        }
 
         override suspend fun playlistCanEdit(account: Account, playlist: String) = canEdit
 

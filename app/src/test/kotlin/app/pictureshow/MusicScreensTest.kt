@@ -16,12 +16,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,9 +33,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -50,6 +54,8 @@ import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
 import app.pictureshow.core.music.ArtistRole
+import app.pictureshow.core.music.LyricLine
+import app.pictureshow.core.music.Lyrics
 import app.pictureshow.core.playback.PlaybackPreferences
 import app.pictureshow.core.playback.PlaybackProgressInfo
 import app.pictureshow.core.playback.PlaybackStopInfo
@@ -57,6 +63,7 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,6 +74,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -568,5 +576,275 @@ class MusicScreensTest {
         compose.onNodeWithTag("music:now:more").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onNodeWithText("Stop and clear").assertExists()
+    }
+
+    // MUS-16: the words of the playing song.
+
+    private val sung = Lyrics(
+        true,
+        listOf(LyricLine(0, "One"), LyricLine(200_000, "Two"), LyricLine(400_000, ""), LyricLine(600_000, "Four"))
+    )
+    private val long = Lyrics(false, (1..80).map { LyricLine(null, "Plain $it") })
+    private val songs = MusicModelsTest.FakeMusic()
+
+    /** The songs are ten minutes long, so every line can be reached. */
+    private fun lyricsQueue(vararg ids: String, words: suspend (String) -> ClientResult<Lyrics?>) {
+        songs.words = words
+        loadKoinModules(module { single { MusicLyricsFinder(songs) } })
+        host.append(account, tracks(*ids).map { it.copy(durationTicks = 6_000_000_000) })
+        until { host.state.value.queue?.entries?.size == ids.size }
+    }
+
+    private fun tvLyrics(onBack: () -> Unit = {}) {
+        compose.setContent { TvTheme { TvMusicNow(host, onBack = onBack) } }
+        compose.waitForIdle()
+        openLyrics()
+    }
+
+    private fun openLyrics() {
+        compose.onNodeWithTag("music:now:lyrics").performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+    }
+
+    /** The view reads the song's place on the main looper's clock. */
+    private fun settle() {
+        compose.waitForIdle()
+        ShadowLooper.idleMainLooper(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+        compose.waitForIdle()
+    }
+
+    private fun lit(index: Int) =
+        compose.onNodeWithTag("music:lyrics:$index").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected) == true
+
+    private fun key(key: Key) {
+        compose.onRoot().performKeyInput { pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    /** Up from the control to the seek bar, and Up again. */
+    private fun upIntoTheWords() {
+        compose.onNodeWithTag("music:toggle").requestFocus()
+        compose.waitForIdle()
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("player:seek-bar").assertIsFocused()
+        key(Key.DirectionUp)
+    }
+
+    private fun opensAndCloses() {
+        compose.onNodeWithTag("music:lyrics").assertDoesNotExist()
+        openLyrics()
+        compose.onNodeWithText("One").assertIsDisplayed()
+        compose.onNodeWithText("\u266a").assertExists()
+        assertTrue(lit(0) && !lit(1))
+        openLyrics()
+        compose.onNodeWithTag("music:lyrics").assertDoesNotExist()
+        openLyrics()
+        compose.onNodeWithText("One").assertIsDisplayed()
+        assertEquals(listOf("a"), songs.wordsAsked, "Opening it again asks nothing")
+    }
+
+    @Test fun tvLyricsButtonOpensAndClosesTheWords() {
+        lyricsQueue("a", "b") { ClientResult.Success(sung) }
+        compose.setContent { TvTheme { TvMusicNow(host) {} } }
+        opensAndCloses()
+        compose.onNodeWithTag("music:next-song").assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchLyricsButtonOpensAndClosesTheWords() {
+        lyricsQueue("a", "b") { ClientResult.Success(sung) }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        assertEquals(48.dp, bounds("music:now:lyrics").height)
+        opensAndCloses()
+        assertTrue(bounds("music:lyrics").bottom <= bounds("music:art").top, "The words end above the cover and title")
+    }
+
+    /** Beside the open queue the player has no foot, and the button is at the top instead. */
+    @Config(qualifiers = "w1000dp-h800dp-land-hdpi")
+    @Test
+    fun tabletLyricsKeepClearOfTheQueue() {
+        lyricsQueue("a", "b") { ClientResult.Success(sung) }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        opensAndCloses()
+        assertTrue(bounds("music:lyrics").right <= bounds("music:queue").left)
+    }
+
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    @Test
+    fun landscapeLyricsStandBesideTheTitle() {
+        lyricsQueue("a", "b") { ClientResult.Success(sung) }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        opensAndCloses()
+        assertTrue(bounds("music:lyrics").right <= bounds("music:art").left)
+        assertTrue(bounds("music:lyrics").bottom <= bounds("music:foot").top)
+    }
+
+    /** The new title never stands over the last song's words, even while the server is slow. */
+    @Test fun aSongChangeDropsTheOldWords() {
+        val slow = CompletableDeferred<ClientResult<Lyrics?>>()
+        lyricsQueue("a", "b") { if (it == "a") ClientResult.Success(sung) else slow.await() }
+        tvLyrics()
+        compose.onNodeWithText("One").assertIsDisplayed()
+        host.next()
+        until { host.state.value.current?.track?.id == "b" }
+        compose.waitForIdle()
+        compose.onNodeWithText("One").assertDoesNotExist()
+        settle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Finding the lyrics\u2026").assertIsDisplayed()
+        slow.complete(ClientResult.Success(long))
+        settle()
+        compose.onNodeWithText("Plain 1").assertIsDisplayed()
+    }
+
+    @Test fun tvSaysWhenThereAreNoLyrics() {
+        lyricsQueue("a") { ClientResult.Success(null) }
+        tvLyrics()
+        compose.onNodeWithTag("music:lyrics:notice").assertTextEquals("No lyrics for this song.")
+        upIntoTheWords()
+        compose.onNodeWithTag("player:seek-bar").assertIsFocused()
+    }
+
+    @Test fun tvSaysWhenTheLyricsCannotLoadAndAsksAgain() {
+        var down = true
+        lyricsQueue("a") { if (down) ClientResult.Failure(ClientError(ErrorKind.NETWORK, "down")) else ClientResult.Success(sung) }
+        tvLyrics()
+        compose.onNodeWithTag("music:lyrics:notice").assertTextEquals("Couldn't load the lyrics.")
+        down = false
+        openLyrics()
+        openLyrics()
+        compose.onNodeWithText("One").assertIsDisplayed()
+    }
+
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchLyricsTryAgain() {
+        var down = true
+        lyricsQueue("a") { if (down) ClientResult.Failure(ClientError(ErrorKind.NETWORK, "down")) else ClientResult.Success(sung) }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        openLyrics()
+        compose.onNodeWithTag("music:lyrics:notice").assertTextEquals("Couldn't load the lyrics.")
+        down = false
+        compose.onNodeWithTag("music:lyrics:retry").performClick()
+        settle()
+        compose.onNodeWithText("One").assertIsDisplayed()
+    }
+
+    /** Up from the seek bar is in the words; OK goes to the marked line, and Back is only the way out of them. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
+    fun tvRemoteGoesToALineAndBackToTheControls() {
+        var left = 0
+        lyricsQueue("a", "b") { ClientResult.Success(sung) }
+        tvLyrics { left++ }
+        upIntoTheWords()
+        compose.onNodeWithTag("music:lyrics:words").assertIsFocused()
+        key(Key.DirectionDown)
+        assertEquals(0L, host.positionMs(), "Moving the mark leaves the song alone")
+        key(Key.DirectionCenter)
+        until { host.positionMs() == 200_000L }
+        settle()
+        assertTrue(lit(1) && !lit(0))
+        key(Key.Back)
+        compose.onNodeWithTag("music:toggle").assertIsFocused()
+        assertEquals(0, left, "Back left the words, not the player")
+        upIntoTheWords()
+        key(Key.DirectionLeft)
+        compose.onNodeWithTag("music:toggle").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("music:queue").assertExists()
+        compose.onNodeWithTag("music:lyrics").assertDoesNotExist()
+        key(Key.DirectionLeft)
+        settle()
+        compose.onNodeWithTag("music:lyrics").assertExists()
+        key(Key.Back)
+        assertEquals(1, left, "From the controls Back leaves the player")
+    }
+
+    /** Down from the seek bar used to leave no control lit, and OK then did nothing. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
+    fun tvDownFromTheSeekBarLandsOnTheControlLeft() {
+        lyricsQueue("a", "b") { ClientResult.Success(sung) }
+        tvLyrics()
+        upIntoTheWords()
+        key(Key.Back)
+        key(Key.DirectionUp)
+        compose.onNodeWithTag("music:toggle").assertIsNotFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("music:toggle").assertIsFocused()
+        compose.onNodeWithTag("music:queue").assertDoesNotExist()
+    }
+
+    /** A song that ends while the remote is in its words doesn't strand it: the seek bar or a control has it. */
+    @Test fun tvSongChangeInTheWordsReturnsTheRemote() {
+        lyricsQueue("a", "b") { ClientResult.Success(if (it == "a") sung else null) }
+        tvLyrics()
+        upIntoTheWords()
+        host.next()
+        until { host.state.value.current?.track?.id == "b" }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNode(isFocused().and(hasTestTag("player:seek-bar").or(hasTestTag("music:toggle")))).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
+    fun tvPlainLyricsScrollAndOkDoesNothing() {
+        lyricsQueue("a") { ClientResult.Success(long) }
+        tvLyrics()
+        upIntoTheWords()
+        repeat(8) { key(Key.DirectionDown) }
+        compose.onNodeWithText("Plain 1").assertDoesNotExist()
+        key(Key.DirectionCenter)
+        settle()
+        assertEquals(0L, host.positionMs())
+        compose.onNodeWithTag("music:lyrics:words").assertIsFocused()
+    }
+
+    /** Four lines that all fit give the arrows nothing to do, so the remote stays where it can be seen. */
+    @Test fun tvShortPlainLyricsKeepTheRemoteOnTheBar() {
+        lyricsQueue("a") { ClientResult.Success(Lyrics(false, long.lines.take(4))) }
+        tvLyrics()
+        upIntoTheWords()
+        compose.onNodeWithTag("player:seek-bar").assertIsFocused()
+    }
+
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchTapOnALineGoesThere() {
+        lyricsQueue("a") { ClientResult.Success(sung) }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        openLyrics()
+        compose.onNodeWithTag("music:lyrics:1").performClick()
+        until { host.positionMs() == 200_000L }
+        settle()
+        assertTrue(lit(1))
+    }
+
+    /** The drag holds the list where the finger left it for four seconds, then the sung line comes back. */
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchDragStopsTheFollowingUntilItRests() {
+        val many = Lyrics(true, (0..60).map { LyricLine(it * 10_000L, "Line $it") })
+        lyricsQueue("a") { ClientResult.Success(many) }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        openLyrics()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("music:lyrics").performTouchInput { swipeUp(durationMillis = 100) }
+        compose.mainClock.advanceTimeBy(LYRICS_REST_MILLIS - 1_000)
+        compose.onNodeWithText("Line 0").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.onNodeWithText("Line 0").assertIsDisplayed()
+    }
+
+    /** A song that takes its time to start opens on a pause instead of an all-dim page. */
+    @Test fun aLongOpeningIsAPause() {
+        val late = Lyrics(true, listOf(LyricLine(30_000, "Late")))
+        assertEquals(listOf(LyricLine(0, ""), LyricLine(30_000, "Late")), late.withOpening().lines)
+        assertEquals(sung, sung.withOpening())
+        assertEquals(long, long.withOpening())
     }
 }

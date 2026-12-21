@@ -210,6 +210,7 @@ class PictureshowApplication :
                     single<CatalogService> { get<JellyfinService>() as CatalogService }
                     single<app.pictureshow.core.music.MusicService> { get<JellyfinService>() as app.pictureshow.core.music.MusicService }
                     single { MusicPhotoFinder(get()) }
+                    single { MusicLyricsFinder(get()) }
                     single {
                         val application = this@PictureshowApplication
                         val name = deviceDisplayName(application)

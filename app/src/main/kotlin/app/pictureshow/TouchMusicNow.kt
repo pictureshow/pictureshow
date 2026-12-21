@@ -3,7 +3,12 @@
  */
 package app.pictureshow
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -126,6 +131,7 @@ internal fun TouchMusicNow(
     onCover: (Rect) -> Unit = {}
 ) {
     val ui by host.state.collectAsStateWithLifecycle()
+    var lyrics by rememberSaveable { mutableStateOf(false) }
     val row = ui.current ?: return
     val account = ui.account
     val source = remember(row.track) { row.track.photoSource() }
@@ -135,6 +141,7 @@ internal fun TouchMusicNow(
     var root by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var wordsHeight by remember { mutableIntStateOf(0) }
     var footHeight by remember { mutableIntStateOf(0) }
+    val dim by animateFloatAsState(if (lyrics) LYRICS_DIM else 0f, tween(240), label = "dim")
     BoxWithConstraints(
         Modifier.fillMaxSize().testTag("music:now").onGloballyPositioned { root = it }
             .draggable(
@@ -157,6 +164,7 @@ internal fun TouchMusicNow(
                 else -> Modifier.fillMaxWidth().height(maxHeight * 0.66f)
             }.drawWithContent {
                 drawContent()
+                if (dim > 0f) drawRect(ground.copy(alpha = dim))
                 drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.2f to Color.Transparent))
                 if (short) {
                     drawRect(Brush.horizontalGradient(0.35f to Color.Transparent, 0.8f to ground.copy(alpha = 0.82f), 1f to ground))
@@ -179,7 +187,36 @@ internal fun TouchMusicNow(
         )
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.6f * sheet.queue }.background(ground))
         Box(Modifier.fillMaxSize().padding(end = panelWidth).graphicsLayer { alpha = 1f - 0.55f * sheet.queue }) {
-            MusicNowTop(host, ui, row, catalog, onBack, onOpen)
+            // Over the photo, from under the top buttons down to the cover and title, which stay where they are.
+            AnimatedVisibility(
+                lyrics && running,
+                if (short) {
+                    Modifier.align(Alignment.TopStart).width(this@BoxWithConstraints.maxWidth * 0.48f)
+                        .padding(bottom = with(density) { footHeight.toDp() })
+                } else {
+                    Modifier.align(Alignment.TopCenter).widthIn(max = 620.dp).fillMaxWidth()
+                        .padding(bottom = with(density) { (footHeight + wordsHeight).toDp() })
+                },
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(200))
+            ) {
+                TouchLyrics(
+                    host,
+                    account,
+                    row.track.id,
+                    Modifier.fillMaxSize().windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            if (short) {
+                                WindowInsetsSides.Top + WindowInsetsSides.Start
+                            } else {
+                                WindowInsetsSides.Top +
+                                    WindowInsetsSides.Horizontal
+                            }
+                        )
+                    ).padding(top = 56.dp)
+                )
+            }
+            MusicNowTop(host, ui, row, catalog, onBack, onOpen, lyrics = lyrics.takeIf { beside }, onLyrics = { lyrics = !lyrics })
             Column(
                 Modifier.align(if (short) Alignment.BottomEnd else Alignment.BottomCenter)
                     .then(
@@ -214,7 +251,7 @@ internal fun TouchMusicNow(
             }
             LaunchedEffect(Unit) { footHeight = with(density) { 24.dp.roundToPx() } }
         } else {
-            MusicQueuePanel(host, ui, sheet, full, short) { footHeight = it }
+            MusicQueuePanel(host, ui, sheet, full, short, lyrics, onLyrics = { lyrics = !lyrics }) { footHeight = it }
         }
     }
 }
@@ -226,7 +263,10 @@ private fun BoxScope.MusicNowTop(
     row: MusicRow,
     catalog: CatalogSession?,
     onBack: () -> Unit,
-    onOpen: (MediaItem, ArtistRole?) -> Unit
+    onOpen: (MediaItem, ArtistRole?) -> Unit,
+    /** Whether the words are open, where the button is here: beside the open queue there is no foot to hold it. */
+    lyrics: Boolean?,
+    onLyrics: () -> Unit
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val destination = host.castDestination()
@@ -238,6 +278,15 @@ private fun BoxScope.MusicNowTop(
     ) {
         MusicDiscButton("chevron-down", "Close the player", Modifier.testTag("touch:back"), onClick = onBack)
         Box(Modifier.weight(1f))
+        if (lyrics != null) {
+            MusicDiscButton(
+                "lyrics",
+                "Lyrics",
+                Modifier.testTag("music:now:lyrics").semantics { stateDescription = if (lyrics) "On" else "Off" },
+                on = lyrics,
+                onClick = onLyrics
+            )
+        }
         MusicDiscButton(
             if (destination == null) "cast" else "casting",
             destination?.let { androidx.compose.ui.res.stringResource(R.string.cast_change_destination, it) }
@@ -481,6 +530,9 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
     }
 }
 
+/** How far the photo steps back behind the words: resting lines stay readable over a white one. */
+private const val LYRICS_DIM = 0.72f
+
 /** The player's foot, naming the next song, and the same panel drawn up as the queue. */
 @Composable
 private fun BoxScope.MusicQueuePanel(
@@ -489,6 +541,8 @@ private fun BoxScope.MusicQueuePanel(
     sheet: MusicPlayerSheet,
     full: Dp,
     short: Boolean,
+    lyrics: Boolean,
+    onLyrics: () -> Unit,
     onFoot: (Int) -> Unit
 ) {
     var foot by remember { mutableIntStateOf(0) }
@@ -517,28 +571,42 @@ private fun BoxScope.MusicQueuePanel(
                     .clickable(onClickLabel = "Show up next", onClick = { sheet.showQueue() })
                     .testTag("music:foot")
                     .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .heightIn(min = if (short) 48.dp else 64.dp).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                    .heightIn(min = if (short) 48.dp else 64.dp).padding(start = 20.dp, end = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (next == null) {
                     Text(
                         "Nothing after this one",
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).padding(top = 12.dp, bottom = 4.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {
-                    Text("Next", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Next",
+                        Modifier.padding(top = 12.dp, bottom = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Text(
                         next.track.title,
-                        Modifier.weight(1f).padding(horizontal = 10.dp),
+                        Modifier.weight(1f).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(remember { musicIcon("queue") }, null, Modifier.size(24.dp))
+                // Both sit a little low, clear of the handle, as the words do.
+                MusicIconButton(
+                    "lyrics",
+                    "Lyrics",
+                    Modifier.offset(y = 4.dp).testTag("music:now:lyrics"),
+                    on = lyrics,
+                    state = if (lyrics) "On" else "Off",
+                    onClick = onLyrics
+                )
+                Icon(remember { musicIcon("queue") }, null, Modifier.offset(y = 4.dp).padding(start = 4.dp).size(24.dp))
             }
         }
         Box(

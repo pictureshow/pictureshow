@@ -111,6 +111,7 @@ internal object MusicType {
     val heading = style(25.sp, FontWeight.SemiBold)
     val button = style(18.sp, FontWeight.SemiBold)
     val caption = style(15.sp, FontWeight.Medium)
+    val lyric = style(26.sp, FontWeight.Medium, 1.35f)
 
     /** A short name is the biggest thing on the page; one of 149 letters still shows whole. */
     fun title(text: String, largest: TextUnit = 42.sp): TextStyle = when {

@@ -73,7 +73,7 @@ import coil3.compose.AsyncImage
 internal fun musicIcon(kind: String): ImageVector {
     if (kind !in setOf("repeat", "repeat-one", "queue", "filter", "more", "drag", "note", "chevron-up")) {
         return when (kind) {
-            "shuffle", "person" -> tvIcon(kind)
+            "shuffle", "person", "lyrics" -> tvIcon(kind)
             "search" -> touchNavIcon(kind)
             else -> touchActionIcon(kind)
         }

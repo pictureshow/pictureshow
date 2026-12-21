@@ -61,6 +61,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,6 +71,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +107,7 @@ private const val FOCUS_RETRY_MILLIS = 100L
 /** How far the song's name sinks into the room the controls leave. */
 private val MusicControlsRoom = 118.dp
 private val MusicQueueWidth = 400.dp
+private val MusicLyricsWidth = 440.dp
 
 private fun isDpad(key: Key) = key == Key.DirectionUp ||
     key == Key.DirectionDown ||
@@ -127,6 +131,7 @@ internal fun TvMusicNow(
     onBack: () -> Unit
 ) {
     val ui by host.state.collectAsStateWithLifecycle()
+    var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ui.queue?.current, ui.queue == null) {
         if (ui.queue != null && ui.queue?.current == null) onBack()
     }
@@ -152,12 +157,13 @@ internal fun TvMusicNow(
     var note by remember { mutableStateOf<String?>(null) }
     val root = remember { FocusRequester() }
     val bar = remember { FocusRequester() }
-    val controls = remember { FocusRequester() }
     val marks = remember { MusicControlMarks() }
     var barFocused by remember { mutableStateOf(false) }
     var swallow by remember { mutableStateOf<Key?>(null) }
     var inside by remember { mutableStateOf(false) }
     var backDown by remember { mutableStateOf(false) }
+    val words = remember { TvLyricsKeys() }
+    var controlsHeight by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(shown, queueOpen) {
         if (queueOpen) return@LaunchedEffect
@@ -173,10 +179,6 @@ internal fun TvMusicNow(
     val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val onScreen = life.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(inside, onScreen, shown, queueOpen, menu, picking) {
-        android.util.Log.d(
-            "MusicFocusDbg",
-            "effect inside=$inside onScreen=$onScreen life=$life shown=$shown q=$queueOpen m=$menu p=$picking"
-        )
         if (inside || !onScreen || queueOpen || menu || picking) return@LaunchedEffect
         while (!inside) {
             withFrameNanos { }
@@ -184,10 +186,10 @@ internal fun TvMusicNow(
             delay(FOCUS_RETRY_MILLIS)
         }
     }
-    LaunchedEffect(shown, touched, sounding, queueOpen, menu, picking, reader) {
+    LaunchedEffect(shown, touched, sounding, queueOpen, menu, picking, reader, words.focused) {
         if (!sounding) {
             shown = true
-        } else if (shown && !queueOpen && !menu && !picking && !reader) {
+        } else if (shown && !queueOpen && !menu && !picking && !reader && !words.focused) {
             delay(MUSIC_CONTROLS_MILLIS)
             shown = false
         }
@@ -208,6 +210,11 @@ internal fun TvMusicNow(
         }
     }
     BackHandler(enabled = queueOpen) { queueOpen = false }
+
+    /** Out of the words or off the seek bar, onto the control the viewer left. Asked for by name: the row itself would take focus and show none. */
+    fun toControls() {
+        if (!marks.of(marks.last).requestIfAttached()) marks.of("music:toggle").requestIfAttached()
+    }
     val presence by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 180 else 600), label = "controls")
     val aside by animateDpAsState(if (queueOpen) (-190).dp else 0.dp, tween(260), label = "aside")
     Box(
@@ -222,7 +229,8 @@ internal fun TvMusicNow(
                             backDown = true
                         } else if (event.type == KeyEventType.KeyUp && backDown) {
                             backDown = false
-                            onBack()
+                            // In the words it is the way back to the controls, as Left is.
+                            if (words.focused) toControls() else onBack()
                         }
                         true
                     }
@@ -254,16 +262,40 @@ internal fun TvMusicNow(
         Box(
             Modifier.fillMaxSize().graphicsLayer { translationY = (1f - presence) * MusicControlsRoom.toPx() }.background(PlayerFoot)
         )
+        AnimatedVisibility(lyricsOpen && !queueOpen, Modifier.fillMaxSize(), enter = fadeIn(tween(240)), exit = fadeOut(tween(200))) {
+            Box(Modifier.fillMaxSize().background(LyricsSide)) {
+                TvLyrics(
+                    host,
+                    account,
+                    track.id,
+                    words,
+                    controls = shown,
+                    room = with(LocalDensity.current) { controlsHeight.toDp() } + 12.dp,
+                    presence = { presence },
+                    reader = reader,
+                    onLeave = {
+                        swallow = Key.DirectionLeft
+                        toControls()
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 48.dp, bottom = 26.dp)
+                        .width(MusicLyricsWidth).fillMaxHeight()
+                )
+            }
+        }
         if (!queueOpen) BrowseClockOverlay()
+        // Beside the words the song's name has the width the queue leaves it, and as many lines as it needs.
+        val beside = lyricsOpen && !queueOpen
+        val small = queueOpen || beside
         Column(
             Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 26.dp)
                 .width(if (queueOpen) 480.dp else 864.dp)
         ) {
             Row(
-                Modifier.fillMaxWidth().graphicsLayer { translationY = (1f - presence) * MusicControlsRoom.toPx() },
+                (if (beside) Modifier.width(400.dp) else Modifier.fillMaxWidth())
+                    .graphicsLayer { translationY = (1f - presence) * MusicControlsRoom.toPx() },
                 verticalAlignment = Alignment.Bottom
             ) {
-                MusicCover(track.artUrl, track.album ?: track.title, if (queueOpen) 112.dp else 128.dp, seed = track.albumId ?: track.title)
+                MusicCover(track.artUrl, track.album ?: track.title, if (small) 112.dp else 128.dp, seed = track.albumId ?: track.title)
                 Spacer(Modifier.width(20.dp))
                 Column(
                     Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -272,9 +304,15 @@ internal fun TvMusicNow(
                     Text(
                         track.title,
                         Modifier.testTag("music:now:title").semantics { heading() },
-                        style = MusicType.title(track.title, if (queueOpen) 30.sp else 36.sp),
+                        style = MusicType.title(track.title, if (small) 30.sp else 36.sp),
                         color = Color.White,
-                        maxLines = if (track.title.length > 52) 4 else 2,
+                        maxLines = if (beside) {
+                            8
+                        } else if (track.title.length > 52) {
+                            4
+                        } else {
+                            2
+                        },
                         overflow = TextOverflow.Ellipsis
                     )
                     track.artist?.takeIf(String::isNotBlank)?.let {
@@ -284,11 +322,11 @@ internal fun TvMusicNow(
                         Text(it, style = MusicType.facts, color = MusicSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (!queueOpen) NextSong(ui, Modifier.graphicsLayer { alpha = presence })
+                if (!small) NextSong(ui, Modifier.graphicsLayer { alpha = presence })
             }
             Spacer(Modifier.height(12.dp))
             Column(
-                Modifier.fillMaxWidth().graphicsLayer { alpha = presence }
+                Modifier.fillMaxWidth().onSizeChanged { controlsHeight = it.height }.graphicsLayer { alpha = presence }
                     .focusProperties { canFocus = shown && !queueOpen }
             ) {
                 MusicTimeline(
@@ -299,7 +337,12 @@ internal fun TvMusicNow(
                         barFocused = it.isFocused
                     },
                     barFocused,
-                    onDown = { controls.requestIfAttached() }
+                    onDown = {
+                        // The rest of a held press must not run on into the queue.
+                        swallow = Key.DirectionDown
+                        toControls()
+                    },
+                    onUp = { if (words.enter()) swallow = Key.DirectionUp }
                 )
                 Spacer(Modifier.height(6.dp))
                 MusicControls(
@@ -309,7 +352,7 @@ internal fun TvMusicNow(
                     narrow = queueOpen,
                     heart = rememberSongHeart(account, track.id, catalog) { note = it },
                     marks = marks,
-                    modifier = Modifier.focusRequester(controls).focusProperties { canFocus = shown && !queueOpen }
+                    modifier = Modifier.focusProperties { canFocus = shown && !queueOpen }
                         .onPreviewKeyEvent {
                             when {
                                 it.type != KeyEventType.KeyDown -> false
@@ -324,12 +367,17 @@ internal fun TvMusicNow(
                                 else -> false
                             }
                         },
+                    lyrics = lyricsOpen,
+                    onLyrics = { lyricsOpen = !lyricsOpen },
                     onQueue = { queueOpen = true },
                     onMenu = { menu = true }
                 )
             }
         }
-        MusicNote(note, Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 24.dp))
+        MusicNote(
+            note,
+            Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 24.dp).widthIn(max = if (beside) 400.dp else 560.dp)
+        )
         AnimatedVisibility(
             queueOpen,
             Modifier.align(Alignment.CenterEnd),
@@ -367,6 +415,14 @@ internal fun TvMusicNow(
 }
 
 private const val MUSIC_NOTE_MILLIS = 8_000L
+
+/** Dark enough on the right for resting lines over a white photo, and gone before the photo's left half. */
+private val LyricsSide = Brush.horizontalGradient(
+    .3f to Color.Transparent,
+    .5f to MusicInk.copy(alpha = .62f),
+    .66f to MusicInk.copy(alpha = .8f),
+    1f to MusicInk.copy(alpha = .84f)
+)
 
 private val PlayerFoot = Brush.verticalGradient(
     .3f to Color.Transparent,
@@ -426,7 +482,15 @@ private fun NextSong(ui: MusicUi, modifier: Modifier) {
 
 /** The film player's seek bar for a song. Presses add up and the song moves once they rest, so scrubbing never stutters it. */
 @Composable
-private fun MusicTimeline(host: MusicHost, row: MusicRow, sounding: Boolean, modifier: Modifier, barFocused: Boolean, onDown: () -> Unit) {
+private fun MusicTimeline(
+    host: MusicHost,
+    row: MusicRow,
+    sounding: Boolean,
+    modifier: Modifier,
+    barFocused: Boolean,
+    onDown: () -> Unit,
+    onUp: () -> Unit
+) {
     var position by remember(row.entry) { mutableLongStateOf(host.positionMs()) }
     var duration by remember(row.entry) { mutableLongStateOf(host.durationMs() ?: 0L) }
     var target by remember(row.entry) { mutableStateOf<Long?>(null) }
@@ -465,7 +529,7 @@ private fun MusicTimeline(host: MusicHost, row: MusicRow, sounding: Boolean, mod
                 }
             }
             true
-        }.playerSeekBarKeys(playPause = host::toggle, down = onDown, up = {}),
+        }.playerSeekBarKeys(playPause = host::toggle, down = onDown, up = onUp),
         barFocused = barFocused,
         timeStyle = MusicType.time,
         // A screen reader works the position as a button: each press goes on by one step.
@@ -521,6 +585,8 @@ private fun MusicControls(
     heart: SongHeart?,
     marks: MusicControlMarks,
     modifier: Modifier,
+    lyrics: Boolean,
+    onLyrics: () -> Unit,
     onQueue: () -> Unit,
     onMenu: () -> Unit
 ) {
@@ -615,6 +681,15 @@ private fun MusicControls(
                 filled = false
             )
             if (!narrow) {
+                MusicIconButton(
+                    tvIcon("lyrics"),
+                    "Lyrics",
+                    "music:now:lyrics",
+                    onLyrics,
+                    on = lyrics,
+                    modifier = Modifier.mark(marks, "music:now:lyrics").semantics { stateDescription = if (lyrics) "On" else "Off" },
+                    filled = false
+                )
                 MusicIconButton(
                     tvIcon("queue"),
                     "Up next",

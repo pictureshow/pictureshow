@@ -217,6 +217,26 @@ internal fun tvIcon(kind: String): ImageVector {
                     lineTo(21f, 6f)
                     circle(15.2f, 16.8f, 2.3f)
                 }
+                "lyrics" -> {
+                    // Quoted words: a speech bubble with its quotation marks.
+                    moveTo(6.5f, 4.5f)
+                    lineTo(17.5f, 4.5f)
+                    arcTo(3f, 3f, 0f, false, true, 20.5f, 7.5f)
+                    lineTo(20.5f, 13.5f)
+                    arcTo(3f, 3f, 0f, false, true, 17.5f, 16.5f)
+                    lineTo(11.5f, 16.5f)
+                    lineTo(7.5f, 20f)
+                    lineTo(7.5f, 16.5f)
+                    lineTo(6.5f, 16.5f)
+                    arcTo(3f, 3f, 0f, false, true, 3.5f, 13.5f)
+                    lineTo(3.5f, 7.5f)
+                    arcTo(3f, 3f, 0f, false, true, 6.5f, 4.5f)
+                    close()
+                    moveTo(10f, 8.8f)
+                    lineTo(9f, 12f)
+                    moveTo(15f, 8.8f)
+                    lineTo(14f, 12f)
+                }
                 "move" -> {
                     moveTo(8f, 19f)
                     lineTo(8f, 5f)
