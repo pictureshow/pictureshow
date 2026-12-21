@@ -26,8 +26,9 @@ private val MUSIC_SEARCH_TYPES = setOf("MusicAlbum", "MusicArtist", "Audio", "Pl
  * CAT-14b: the kinds of search results, in the order their rows show. Video and people groups (Movies, Shows, Episodes,
  * People, Collections) always precede music groups (Albums, Artists, Songs, Playlists), so an album or song sharing a
  * short query word (e.g. "blue") never crowds films and shows off the screen. Within each half, a kind holding a title
- * that is the query (tier 0) comes first, then one holding a title that begins with it (tier 1), then the rest; ties
- * keep the fixed CAT-14 order. Titles and query compare in lower case with punctuation as spaces, and a leading "the",
+ * that is the query (tier 0) comes first, then one holding a title that begins with it (tier 1), then the rest. Episodes
+ * count one tier lower: a library holds so many that one nearly always begins with the words typed, and "dragon" put a
+ * page of episodes above "How to Train Your Dragon" (rc67 use pass). Ties keep the fixed CAT-14 order. Titles and query compare in lower case with punctuation as spaces, and a leading "the",
  * "a" or "an" may be dropped from either. Only what the groups hold decides, never which answer arrived first. Types
  * outside the fixed order go last.
  */
@@ -48,7 +49,7 @@ fun searchGroupOrder(query: String, groups: List<SearchGroup>): List<String> {
                 titles.any { title -> forms.any { title.startsWith(it) } } -> 1
                 else -> 2
             }
-        } ?: 2
+        }?.let { if (group.type == SearchKind.EPISODES.itemType) minOf(it + 1, 2) else it } ?: 2
     }
     fun fixed(type: String): Int = SearchKind.entries.indexOfFirst { it.itemType == type }.let { if (it < 0) Int.MAX_VALUE else it }
     return groups.distinctBy { it.type }

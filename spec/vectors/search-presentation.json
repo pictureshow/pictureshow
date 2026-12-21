@@ -591,6 +591,89 @@
       ]
     },
     {
+      "id": "search-presentation.group-order-episodes-never-bury-films",
+      "operation": "search-group-order",
+      "input": {
+        "query": "dragon",
+        "groups": [
+          {
+            "type": "Episode",
+            "names": [
+              "Dragon Flower",
+              "Red Dragon I"
+            ]
+          },
+          {
+            "type": "Movie",
+            "names": [
+              "How to Train Your Dragon"
+            ]
+          },
+          {
+            "type": "Series",
+            "names": [
+              "Dragons"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "Series",
+        "Movie",
+        "Episode"
+      ]
+    },
+    {
+      "id": "search-presentation.group-order-exact-episode-after-films-that-begin",
+      "operation": "search-group-order",
+      "input": {
+        "query": "home",
+        "groups": [
+          {
+            "type": "Episode",
+            "names": [
+              "Home"
+            ]
+          },
+          {
+            "type": "Movie",
+            "names": [
+              "Home Alone"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "Movie",
+        "Episode"
+      ]
+    },
+    {
+      "id": "search-presentation.group-order-exact-episode-before-films-that-contain",
+      "operation": "search-group-order",
+      "input": {
+        "query": "volleyball",
+        "groups": [
+          {
+            "type": "Movie",
+            "names": [
+              "Beach Volleyball Summer"
+            ]
+          },
+          {
+            "type": "Episode",
+            "names": [
+              "Volleyball"
+            ]
+          }
+        ]
+      },
+      "expected": [
+        "Episode",
+        "Movie"
+      ]
+    },
+    {
       "id": "search-presentation.group-order-unknown-type-goes-last",
       "operation": "search-group-order",
       "input": {

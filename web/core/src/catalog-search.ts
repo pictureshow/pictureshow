@@ -59,7 +59,13 @@ export function searchGroupOrder(
             : names.some((n) => terms.some((t) => n.startsWith(t)))
               ? 1
               : 2;
-        ranks.set(group.type, [fixed < 0 ? 2 : fixed < 5 ? 0 : 1, tier, fixed]);
+        // An episode counts one tier lower: one nearly always begins with the
+        // words typed, and "dragon" buried "How to Train Your Dragon" under them.
+        ranks.set(group.type, [
+            fixed < 0 ? 2 : fixed < 5 ? 0 : 1,
+            group.type === "Episode" ? Math.min(tier + 1, 2) : tier,
+            fixed,
+        ]);
     }
     return [...ranks]
         .sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
