@@ -35,6 +35,9 @@ public enum CatalogPresentationVectorRunner {
             return userData(CatalogRules.playbackReturnData(previous: previous, positionTicks: try decode(Int64.self, i["positionTicks"]), ended: try decode(Bool.self, i["ended"])))
         case ("search-presentation", "search-duplicate-ids"):
             return CatalogRules.searchDuplicateIds(try decode([MediaItem].self, i["items"])).sorted()
+        case ("search-presentation", "search-group-order"):
+            struct Group: Decodable { let type: String; let names: [String] }
+            return SearchGroupOrder.order(query: try decode(String.self, i["query"]), groups: try decode([Group].self, i["groups"]).map { (type: $0.type, names: $0.names) })
         case ("search-presentation", "search-library-name"):
             return CatalogRules.searchLibraryName(ancestors: try decode([MediaItem].self, i["ancestors"]), libraries: try decode([MediaItem].self, i["libraries"])) as Any? ?? NSNull()
         case ("search-presentation", "search-correction"):

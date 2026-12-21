@@ -1591,6 +1591,9 @@ enum SpecCaseManifest {
         track-label-lavf-identifiers|application/track-labels
         track-label-handlers-case-insensitive-with-language|application/track-labels
         track-label-real-titles-and-near-matches|application/track-labels
+        track-label-handler-fallback-uses-format-or-subtitle-roles|application/track-labels
+        track-label-server-display-title-ignored|application/track-labels
+        track-label-title-of-codec-and-rates|application/track-labels
         offline-plan.recording-completed|offline-plan/presets
         offline-plan.recording-growing-completed-status|offline-plan/presets
         offline-plan.recording-growing-without-status|offline-plan/presets
@@ -3097,6 +3100,23 @@ enum SpecCaseManifest {
         local-stop|catalog-return/progress
         local-rewatch|catalog-return/progress
         local-negative|catalog-return/progress
+        search-presentation.group-order-fixed-when-nothing-matches|search-presentation/search-group-order
+        search-presentation.group-order-arrival-order-never-decides|search-presentation/search-group-order
+        search-presentation.group-order-exact-title-leads|search-presentation/search-group-order
+        search-presentation.group-order-prefix-beats-contains|search-presentation/search-group-order
+        search-presentation.group-order-person-exact-name-leads|search-presentation/search-group-order
+        search-presentation.group-order-tie-keeps-fixed-order|search-presentation/search-group-order
+        search-presentation.group-order-leading-article-dropped-either-side|search-presentation/search-group-order
+        search-presentation.group-order-case-and-punctuation-ignored|search-presentation/search-group-order
+        search-presentation.group-order-article-alone-is-a-prefix|search-presentation/search-group-order
+        search-presentation.group-order-music-artist-exact-leads|search-presentation/search-group-order
+        search-presentation.group-order-blue-video-leads-music|search-presentation/search-group-order
+        search-presentation.group-order-people-before-collections|search-presentation/search-group-order
+        search-presentation.group-order-episodes-never-bury-films|search-presentation/search-group-order
+        search-presentation.group-order-exact-episode-after-films-that-begin|search-presentation/search-group-order
+        search-presentation.group-order-exact-episode-before-films-that-contain|search-presentation/search-group-order
+        search-presentation.group-order-unknown-type-goes-last|search-presentation/search-group-order
+        search-presentation.group-order-empty|search-presentation/search-group-order
         search-presentation.same-title-year|search-presentation/search-duplicate-ids
         search-presentation.same-title-different-year|search-presentation/search-duplicate-ids
         search-presentation.normalized-title|search-presentation/search-duplicate-ids

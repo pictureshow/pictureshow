@@ -49,7 +49,7 @@ struct SearchView: View {
                             Text("No results for “\(query)”. Showing “\(meant)”.")
                                 .padding(.horizontal, Theme.gutter)
                         }
-                        ForEach(SearchKind.allCases, id: \.self) { kind in
+                        ForEach(current.order, id: \.self) { kind in
                             if let items = current.rows[kind], !items.isEmpty {
                                 if kind == .people {
                                     CastShelf(people: items.map { PersonCredit(id: $0.id, name: $0.name) }).environmentObject(app)

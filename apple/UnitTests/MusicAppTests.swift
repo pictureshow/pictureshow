@@ -385,7 +385,7 @@ final class MusicAppTests: XCTestCase {
 
     /// MUS-01: search shows music after every video group, and each music result opens a music screen.
     func testSearchAddsMusicGroupsAfterTheVideoGroups() throws {
-        XCTAssertEqual(SearchKind.allCases, [.movies, .shows, .episodes, .collections, .people, .albums, .artists, .songs, .playlists])
+        XCTAssertEqual(SearchKind.allCases, [.movies, .shows, .episodes, .people, .collections, .albums, .artists, .songs, .playlists])
         XCTAssertEqual(SearchKind.allCases.filter(\.isMusic).map(\.title), ["Albums", "Artists", "Songs", "Playlists"])
         func item(_ json: String) throws -> MediaItem { try JSONDecoder().decode(MediaItem.self, from: Data(json.utf8)) }
         XCTAssertEqual(try item(#"{"Id":"r","Name":"Ensemble","Type":"MusicArtist"}"#).musicRoute?.kind, "MusicArtist")

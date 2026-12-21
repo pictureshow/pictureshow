@@ -10,6 +10,49 @@ public struct CatalogSearchResult: Sendable {
     public var failed: String? { rows.isEmpty ? lastError : nil }
     public var isEmpty: Bool { rows.values.allSatisfy(\.isEmpty) }
     public var recentQuery: String { showingFor ?? query }
+    /// The kinds that found something, in the order their rows show (CAT-14b).
+    public var order: [SearchKind] {
+        let groups = SearchKind.allCases.compactMap { kind in rows[kind].flatMap { $0.isEmpty ? nil : (type: kind.rawValue, names: $0.map(\.name)) } }
+        return SearchGroupOrder.order(query: recentQuery, groups: groups).compactMap(SearchKind.init(rawValue:))
+    }
+}
+
+/// CAT-14b, as Kotlin's `searchGroupOrder`: video and people groups before music groups; within each half, a kind holding a
+/// title that is the query comes first, then one holding a title that begins with it, then the rest. Episodes count one tier
+/// lower, since a library holds so many that one nearly always begins with the words typed. Ties keep the fixed order.
+public enum SearchGroupOrder {
+    public static func order(query: String, groups: [(type: String, names: [String])]) -> [String] {
+        let forms = matchForms(query)
+        func bucket(_ type: String) -> Int { SearchKind(rawValue: type).map { $0.isMusic ? 1 : 0 } ?? 2 }
+        func tier(_ group: (type: String, names: [String])) -> Int {
+            guard !forms.isEmpty else { return 2 }
+            let best = group.names.map { name -> Int in
+                let titles = matchForms(name)
+                if !titles.isDisjoint(with: forms) { return 0 }
+                return titles.contains { title in forms.contains { title.hasPrefix($0) } } ? 1 : 2
+            }.min() ?? 2
+            return group.type == SearchKind.episodes.rawValue ? min(best + 1, 2) : best
+        }
+        func fixed(_ type: String) -> Int { SearchKind.allCases.firstIndex { $0.rawValue == type } ?? Int.max }
+        var seen = Set<String>()
+        return groups.filter { seen.insert($0.type).inserted }.enumerated()
+            .map { (key: [bucket($0.element.type), tier($0.element), fixed($0.element.type), $0.offset], type: $0.element.type) }
+            .sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.type)
+    }
+
+    /// Lower case, punctuation as spaces, with and without a leading article.
+    private static func matchForms(_ text: String) -> Set<String> {
+        let kept = String(String.UnicodeScalarView(text.lowercased().unicodeScalars.map { scalar in
+            switch scalar.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber: return scalar
+            default: return " "
+            }
+        }))
+        let plain = kept.split(separator: " ").joined(separator: " ")
+        guard !plain.isEmpty else { return [] }
+        let article = ["the ", "a ", "an "].first { plain.hasPrefix($0) && plain.count > $0.count }
+        return Set([plain] + (article.map { [String(plain.dropFirst($0.count))] } ?? []))
+    }
 }
 
 actor SearchTitleCache {

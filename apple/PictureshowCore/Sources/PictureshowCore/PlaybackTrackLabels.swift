@@ -42,29 +42,91 @@ public enum PlaybackTrackLabels {
         return lavfVersion.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)) != nil
     }
 
+    private static func expression(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) }
+    private static func blank(_ text: String, _ expression: NSRegularExpression, with template: String = " ") -> String {
+        expression.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
+    }
+
+    /// What a server title repeats from the file: codecs, layouts, sample and bit rates. Kept the same as Kotlin's and web's.
+    private static let redundantTitleNoise = expression(
+        #"\b(?:"#
+            + #"\d+(?:\.\d+)?\s*(?:k?hz|kbps|kbs|kb/s|kibs|kib/s|mbps|mb/s)|(?:16|24|32)[\s-]?bit|"#
+            + #"(?:dts|ddp?|aac)\+?[1257]\.[01]|dts(?:-hd)?\s+master\s+audio|"#
+            + #"dolby\s+digital\s+plus|dolby\s+digital|dolby\s+atmos|dolby\s+truehd|dts-hd\s*ma|dts-hd|"#
+            + #"e-?ac-?3|ac-?3|ddp|dd\+|dd|dts|truehd|aac|flac|opus|mp3|mp2|pcm|lpcm|vorbis|alac|"#
+            + #"subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|"#
+            + #"mono|stereo|surround|7\.1|5\.1|2\.1|2\.0|1\.0|[1-8]ch|"#
+            + #"audio|subtitle|subtitles|track"#
+            + #")\b"#)
+    private static let titleSeparators = expression(#"[\s\-·•()\[\]{}/,:|+@]+"#)
+    private static let negatedSubtitleRoles = expression(#"\b(?:non|not)[\s\p{Pd}]+(?:forced|sdh|external)\b"#)
+    private static let numericChannelLayout = expression(#"\A[1-9][0-9]*\.[0-9]+(?:\([^()]+\))?\z"#)
+    private static let namedChannelLayouts: Set<String> = ["quad", "quad(side)", "hexagonal", "octagonal", "cube", "hexadecagonal", "binaural"]
+
+    private static func strip(_ text: String, _ token: String, unlessNegated: Bool = false) -> String {
+        let before = #"(?<![\p{L}\p{N}])"# + (unlessNegated ? #"(?<!\bnon\p{Pd})"# : "")
+        return blank(text, expression(before + NSRegularExpression.escapedPattern(for: token) + #"(?![\p{L}\p{N}])"#))
+    }
+
+    /// True when nothing is left of a title once the language, the format and the badges the row already shows are taken out.
+    private static func isRedundant(_ title: String, repeating tokens: [String], badges: [String]) -> Bool {
+        var rest = title
+        for token in tokens where !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { rest = strip(rest, token) }
+        rest = blank(rest, redundantTitleNoise)
+        for badge in badges { rest = strip(rest, badge, unlessNegated: true) }
+        return blank(rest, titleSeparators, with: "").isEmpty
+    }
+
+    private static func channelLabel(_ stream: MediaStream) -> String {
+        guard stream.type == "Audio" else { return "" }
+        // PlaybackInfo can rewrite the channel count while leaving the source layout intact.
+        let layout = stream.channelLayout?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        switch layout {
+        case "stereo", "2.0": return " stereo"
+        case "mono", "1.0": return " mono"
+        case "downmix": return " stereo downmix"
+        default: break
+        }
+        if namedChannelLayouts.contains(layout) { return " " + layout }
+        if numericChannelLayout.firstMatch(in: layout, range: NSRange(layout.startIndex..., in: layout)) != nil {
+            return " " + layout.prefix { $0 != "(" }
+        }
+        guard let count = stream.channels else { return "" }
+        return [1: " mono", 2: " stereo", 6: " 5.1", 8: " 7.1"][count] ?? " \(count) channels"
+    }
+
+    /// PLAY-08, as Kotlin's `trackLabelPolicy`: the language leads every row that has one, then codec and channels, then a
+    /// server title only when it says something more (commentary, audio description), then the badges.
     public static func label(_ stream: MediaStream, trackNumber: Int? = nil, showDefault: Bool = true) -> String {
         let codecs = ["eac3":"E-AC-3", "ac3":"AC-3", "truehd":"TrueHD", "dts":"DTS", "subrip":"SRT", "srt":"SRT", "hdmv_pgs_subtitle":"PGS", "pgssub":"PGS", "pgs":"PGS", "dvd_subtitle":"VobSub", "dvdsub":"VobSub", "vobsub":"VobSub", "mov_text":"mov_text", "opus":"Opus"]
-        let codec = stream.codec.map { codecs[$0.lowercased()] ?? $0.uppercased() } ?? "Unknown format"
-        var channels = ""
-        if stream.type == "Audio", let count = stream.channels {
-            channels = [1:" mono", 2:" stereo", 6:" 5.1", 8:" 7.1"][count] ?? " \(count) channels"
-        }
-        let format = codec + channels
+        let tag = stream.codec?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let format = tag.isEmpty ? nil : (codecs[tag] ?? tag.uppercased()) + channelLabel(stream)
+        let subtitle = stream.type == "Subtitle"
         let lang = language(stream.language)
         let title = stream.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isHandlerName($0) ? nil : $0 }
-        let name: String?
-        if let lang, let title, names(title, lang) { name = title } else { name = lang ?? title }
-        var parts: [String] = []
-        if let name {
-            parts.append(name)
-            let titleCarriesFormat = title.map { !same($0, name) && !same($0, format) && names($0, format) } ?? false
-            if !names(name, format) && !titleCarriesFormat { parts.append(format) }
-        } else { parts.append(format) }
-        if lang != nil, let title, !same(title, name ?? ""), !same(title, format) { parts.append(title) }
-        if lang == nil, let trackNumber { parts.append("Track \(trackNumber)") }
-        for (word, enabled) in [("Default", showDefault && stream.isDefault), ("Forced", stream.isForced), ("SDH", stream.isHearingImpaired), ("External", stream.isExternal || stream.isExternalURL)] {
-            if enabled && !(title.map { names($0, word) } ?? false) { parts.append(word) }
+        // A subtitle's title can carry a role the server's flags miss ("English (Forced)"), but "Non-Forced" is not one.
+        let roles = subtitle ? title.map { blank($0, negatedSubtitleRoles) } ?? "" : ""
+        let forced = stream.isForced || names(roles, "Forced")
+        let hearingImpaired = stream.isHearingImpaired || names(roles, "SDH")
+        let external = stream.isExternal || stream.isExternalURL || names(roles, "External")
+        var descriptive = title
+        if let lang, let candidate = title {
+            let badges = [("default", stream.isDefault), ("forced", forced), ("sdh", hearingImpaired), ("external", external)].filter(\.1).map(\.0)
+            if same(candidate, lang) || format.map({ same(candidate, $0) }) == true
+                || isRedundant(candidate, repeating: [lang, stream.language ?? "", format ?? ""], badges: badges) { descriptive = nil }
         }
+        var parts: [String] = []
+        if let lang { parts.append(lang) } else if let title { parts.append(title) }
+        if let format, lang != nil || title == nil || !names(title ?? "", format) { parts.append(format) }
+        if lang != nil, let descriptive { parts.append(descriptive) }
+        if !subtitle {
+            if format == nil { parts.append("Unknown format" + channelLabel(stream)) }
+            if lang == nil, let trackNumber { parts.append("Track \(trackNumber)") }
+        }
+        for (word, enabled) in [("Default", showDefault && stream.isDefault), ("Forced", forced), ("SDH", hearingImpaired), ("External", external)] {
+            if enabled && !(descriptive.map { names($0, word) } ?? false) { parts.append(word) }
+        }
+        if parts.isEmpty { parts.append(trackNumber.map { "Track \($0)" } ?? "Unknown format") }
         return parts.joined(separator: " · ")
     }
 
