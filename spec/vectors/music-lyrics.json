@@ -374,7 +374,7 @@
         "body": {
           "Lyrics": [
             {
-              "Text": "[ti:Song Name]"
+              "Text": "\ufeff[ti:Song Name]"
             },
             {
               "Text": "[ar:Artist Name]"

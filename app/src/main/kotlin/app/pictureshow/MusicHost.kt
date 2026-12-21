@@ -1082,10 +1082,10 @@ internal class MusicHost(
 
     /**
      * Carrying on a paused song starts an empty player and fills it once the server answers; until it holds a song,
-     * its 0 isn't where the song is, so the saved position stands.
+     * its 0 isn't where the song is, so the saved position stands. The same goes while it still holds the song before.
      */
     fun positionMs(): Long = remoteMusic()?.state?.value?.cast?.let { (it.observed?.ticks ?: it.owner.intent.ticks) / MS_TO_TICKS }
-        ?: player?.takeIf { it.currentMediaItem != null }?.currentPosition
+        ?: player?.takeIf { it.currentMediaItem?.mediaId.let { held -> held != null && held == queue.committed.current } }?.currentPosition
         ?: (queue.committed.positionTicks / Ticks.PER_MILLISECOND)
 
     fun durationMs(): Long? {

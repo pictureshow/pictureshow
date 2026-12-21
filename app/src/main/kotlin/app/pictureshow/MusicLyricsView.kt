@@ -138,6 +138,7 @@ internal class LyricsFollow(val lyrics: Lyrics, private val host: MusicHost) {
     private var picked: Long? = null
     private var pickedAt = 0L
     private var lastLook = -1L
+    private var lastMovedAt = 0L
 
     /** The line being sung, or -1 before the first and in plain lyrics. */
     var sung by mutableIntStateOf(lyricLineAt(starts, host.positionMs()))
@@ -145,17 +146,21 @@ internal class LyricsFollow(val lyrics: Lyrics, private val host: MusicHost) {
 
     /** Reads the song's place and says how long until the next look: sooner when a line is about to start. */
     fun look(): Long {
-        val position = host.positionMs()
+        val now = android.os.SystemClock.uptimeMillis()
+        val told = host.positionMs()
+        if (told != lastLook) lastMovedAt = now
+        lastLook = told
+        // A cast device says where it is once a second; the time since then is added, or every line would light late.
+        val position = if (host.state.value.isPlaying) told + (now - lastMovedAt).coerceAtMost(CAST_STEP_MILLIS) else told
         picked?.let { to ->
-            if (position !in to..to + PICK_LANDED_MILLIS && android.os.SystemClock.uptimeMillis() - pickedAt < PICK_HELD_MILLIS) {
-                return LOOK_SOON_MILLIS
-            }
+            // A seek can land a moment short of the line. That is still the line the viewer asked for.
+            if (position in to - PICK_SHORT_MILLIS until to) return LOOK_MILLIS
+            if (position !in to..to + PICK_LANDED_MILLIS && now - pickedAt < PICK_HELD_MILLIS) return LOOK_SOON_MILLIS
             picked = null
         }
         sung = lyricLineAt(starts, position)
         // A paused song isn't about to reach anything.
-        val still = position == lastLook
-        lastLook = position
+        val still = !host.state.value.isPlaying
         val next = starts.firstOrNull { it != null && it > position }
         if (still || next == null) return LOOK_MILLIS
         return (next - position).coerceIn(LOOK_SOON_MILLIS, LOOK_MILLIS)
@@ -309,8 +314,10 @@ private fun Modifier.lyricsEdges(covered: () -> Float = { 0f }): Modifier =
 private const val OPENING_MILLIS = 3_000L
 private const val LOOK_MILLIS = 250L
 private const val LOOK_SOON_MILLIS = 40L
-private const val PICK_LANDED_MILLIS = 400L
-private const val PICK_HELD_MILLIS = 1_500L
+private const val PICK_SHORT_MILLIS = 250L
+private const val PICK_LANDED_MILLIS = 1_500L
+private const val PICK_HELD_MILLIS = 3_000L
+private const val CAST_STEP_MILLIS = 1_100L
 private const val SLOW_MILLIS = 400L
 private const val ARRIVE_MILLIS = 240
 private const val LINE_MILLIS = 200
@@ -452,7 +459,7 @@ internal fun TvLyrics(
                         room,
                         PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         0.dp,
-                        marked = { keys.focused && it == at() }
+                        marked = { synced && keys.focused && it == at() }
                     ) { index ->
                         // For a screen reader, which reads line by line and never uses the arrows above.
                         Modifier.semantics {

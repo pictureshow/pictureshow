@@ -182,7 +182,8 @@ internal fun TvMusicNow(
         if (inside || !onScreen || queueOpen || menu || picking) return@LaunchedEffect
         while (!inside) {
             withFrameNanos { }
-            (if (shown) marks.of(marks.last) else root).requestIfAttached()
+            // The control the viewer left can be off for now: the heart is, until the next song's own is known.
+            if (!(if (shown) marks.of(marks.last) else root).requestIfAttached() && shown) marks.of("music:toggle").requestIfAttached()
             delay(FOCUS_RETRY_MILLIS)
         }
     }
@@ -342,7 +343,7 @@ internal fun TvMusicNow(
                         swallow = Key.DirectionDown
                         toControls()
                     },
-                    onUp = { if (words.enter()) swallow = Key.DirectionUp }
+                    onUp = { if (lyricsOpen && words.enter()) swallow = Key.DirectionUp }
                 )
                 Spacer(Modifier.height(6.dp))
                 MusicControls(

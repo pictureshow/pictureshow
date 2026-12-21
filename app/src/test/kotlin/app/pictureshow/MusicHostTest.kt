@@ -797,6 +797,23 @@ class MusicHostTest {
         assertTrue(at >= 80L, "The song started at $at ms, not where the viewer moved it")
     }
 
+    /** The seek bar and the lyrics of the song picked opened where the song before it was, until the server answered. */
+    @Test fun aSongJustPickedIsAtItsStartWhileTheServerAnswers() {
+        paceNetworkClock = true
+        longStreams += listOf("a", "b", "c", "d", "e")
+        val music = host()
+        ready(music)
+        music.request(album("a", "b", "c", "d", "e"))
+        until("the first track to be under way") { music.state.value.isPlaying && music.positionMs() > 150 }
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>().also { negotiateGate = it }
+        music.jump(music.state.value.queue!!.entries.last().id)
+        until("the last track") { music.state.value.current?.track?.id == "e" }
+        assertTrue(lastPlayer!!.currentPosition > 150, "The player still holds the first track")
+        assertEquals(0L, music.positionMs())
+        held.complete(Unit)
+        until("the last track to play") { music.state.value.isPlaying && "start e" in log }
+    }
+
     /** MUS-10: a paused queue isn't moved by a failure the viewer didn't start; it stays on the track and says why. */
     @Test fun aPausedQueueStaysOnAnOnlineOnlyTrackItCantReach() {
         unreachable = true

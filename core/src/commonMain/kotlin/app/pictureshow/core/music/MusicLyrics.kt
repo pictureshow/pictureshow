@@ -24,6 +24,9 @@ data class LyricsResponse(@SerialName("Lyrics") val lyrics: List<ServerLyricLine
 
 private const val TICKS_PER_MS = 10_000L
 
+/** Some files begin with one, which would hide the tag it stands before. */
+private const val BYTE_ORDER_MARK = '\uFEFF'
+
 /** What a lyrics file says about itself, as in `[ar:Artist]`. `[Chorus: Both]` is part of the words and isn't one of these. */
 private val FILE_TAG = Regex("""\[(ti|ar|al|au|lr|by|offset|re|ve|tool|length|la|id|lrclib)\s*:.*]""", RegexOption.IGNORE_CASE)
 
@@ -35,7 +38,7 @@ private val FILE_TAG = Regex("""\[(ti|ar|al|au|lr|by|offset|re|ve|tool|length|la
  */
 fun parseLyrics(response: LyricsResponse): Lyrics? {
     val raw = response.lyrics?.map { line ->
-        LyricLine(line.start?.let { it / TICKS_PER_MS }, line.text.orEmpty().trim())
+        LyricLine(line.start?.let { it / TICKS_PER_MS }, line.text.orEmpty().trim { it.isWhitespace() || it == BYTE_ORDER_MARK })
     }?.filterNot { FILE_TAG.matches(it.text) } ?: return null
     if (raw.none { it.text.isNotEmpty() }) return null
     val synced = raw.all { it.text.isEmpty() || it.startMs != null }
