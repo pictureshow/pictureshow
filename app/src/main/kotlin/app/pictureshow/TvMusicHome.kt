@@ -89,7 +89,7 @@ internal fun rememberHomeMusic(host: MusicHost, onNow: () -> Unit): HomeMusic? {
     val row = ui.current?.takeIf { !ui.putAway } ?: return null
     val track = row.track
     val photo = rememberMusicPhoto(ui.account, remember(track) { track.photoSource() })
-    val playing = ui.outputActive && ui.queue?.paused == false
+    val playing = ui.sounding
     return remember(row, photo, playing, ui.queue?.positionTicks, ui.outputActive) {
         val backdrop = (photo as? MusicPhoto.Artist)?.ref
         HomeMusic(

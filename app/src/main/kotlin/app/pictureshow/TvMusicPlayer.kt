@@ -144,7 +144,7 @@ internal fun TvMusicNow(
     }
     val track = row.track
     val account = ui.account
-    val sounding = ui.outputActive && ui.queue?.paused == false
+    val sounding = ui.sounding
     val photo = rememberMusicPhoto(account, remember(track) { track.photoSource() })
     val reader = rememberAssistiveServiceInUse()
     val preferences by koinInject<PlaybackPreferencesStore>().values.collectAsState(null)

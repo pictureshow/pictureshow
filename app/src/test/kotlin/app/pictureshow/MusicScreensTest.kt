@@ -67,6 +67,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -95,10 +96,13 @@ class MusicScreensTest {
     private val account = Account(Server("s", "Test", "http://server", "12"), User("v", "Viewer"), "token")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var host: MusicHost
+    private val server = Silent()
 
-    private object Silent : MusicGateway {
+    private class Silent : MusicGateway {
+        var slow = false
+
         override suspend fun negotiate(account: Account, media: String, ceiling: Int) =
-            ClientResult.Failure(ClientError(ErrorKind.NETWORK, "No server here"))
+            if (slow) awaitCancellation() else ClientResult.Failure(ClientError(ErrorKind.NETWORK, "No server here"))
 
         override suspend fun start(account: Account, info: PlaybackProgressInfo) = Unit
 
@@ -132,7 +136,7 @@ class MusicScreensTest {
             scope,
             accounts,
             MusicStore(context),
-            Silent,
+            server,
             preferences = { PlaybackPreferences() },
             remoteAttached = { null },
             remoteTarget = { null },
@@ -205,6 +209,22 @@ class MusicScreensTest {
     private val skipped = "Skipped Tone B1: it isn't downloaded, and the server can't be reached."
 
     /** MUS-10, found on the TV: a skip with no server said nothing there. The reason now shows once and is cleared. */
+    /** The button said Play until there was sound, and a second tap then stopped the song that was about to start. */
+    @Config(qualifiers = "w400dp-h800dp-port-xhdpi")
+    @Test
+    fun touchButtonOffersPauseWhileASongLoads() {
+        server.slow = true
+        queueOf("a", "b")
+        host.play()
+        until { host.state.value.outputActive && host.state.value.queue?.paused == false }
+        compose.setContent { TouchTheme { TouchMusicNow(host, {}) } }
+        kotlin.test.assertFalse(host.state.value.isPlaying)
+        compose.onNodeWithContentDescription("Pause").assertExists()
+        compose.onNodeWithTag("music:toggle").performClick()
+        until { host.state.value.queue?.paused == true }
+        compose.onNodeWithContentDescription("Play").assertExists()
+    }
+
     @Test fun tvSaysWhyTheQueueSkippedATrackOnce() {
         var cleared = 0
         compose.mainClock.autoAdvance = false

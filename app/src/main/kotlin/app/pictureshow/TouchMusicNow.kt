@@ -500,8 +500,8 @@ private fun MusicNowControls(host: MusicHost, ui: MusicUi, short: Boolean) {
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                remember(ui.isPlaying) { musicIcon(if (ui.isPlaying) "pause" else "play") },
-                if (ui.isPlaying) "Pause" else "Play",
+                remember(ui.sounding) { musicIcon(if (ui.sounding) "pause" else "play") },
+                if (ui.sounding) "Pause" else "Play",
                 Modifier.size(if (short) 32.dp else 40.dp),
                 tint = Color(0xFF10131C)
             )

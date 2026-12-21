@@ -85,7 +85,7 @@ private fun TvHeading(title: String, modifier: Modifier = Modifier, large: Boole
 internal fun TvMusicBar(host: MusicHost, onOpen: () -> Unit) {
     val ui by host.state.collectAsStateWithLifecycle()
     val track = ui.current?.track ?: return
-    val sounding = ui.outputActive && ui.queue?.paused == false
+    val sounding = ui.sounding
     Row(
         Modifier.fillMaxWidth().background(MusicPanel).padding(start = 40.dp, end = 48.dp, top = 6.dp, bottom = 8.dp).testTag("music:bar"),
         verticalAlignment = Alignment.CenterVertically,

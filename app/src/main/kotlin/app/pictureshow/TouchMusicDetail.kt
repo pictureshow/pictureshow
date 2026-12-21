@@ -170,8 +170,8 @@ internal fun TouchMusicDetail(
                     MusicDetailActions(
                         state,
                         Modifier.padding(horizontal = edge).widthIn(max = 560.dp),
-                        playing = here && ui.isPlaying,
-                        paused = here && !ui.isPlaying,
+                        playing = here && ui.sounding,
+                        paused = here && !ui.sounding,
                         canPlay = canPlay,
                         download = download,
                         onPlay = { if (here) host.toggle() else ready(false) },

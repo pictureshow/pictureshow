@@ -135,6 +135,9 @@ internal data class MusicUi(
 ) {
     val current: MusicRow? get() = queue?.current?.let(::row)
     val paused: Boolean get() = !isPlaying
+
+    /** Playing or about to be, while a song still loads: the button then stops it. [isPlaying] is only true once there is sound. */
+    val sounding: Boolean get() = outputActive && queue?.paused == false
     val upNext: List<MusicRow> get() = queue?.let { musicUpcoming(it).mapNotNull(::row) }.orEmpty()
     val played: List<MusicRow> get() = queue?.let { q ->
         q.order.take(q.order.indexOf(q.current).coerceAtLeast(0)).mapNotNull(::row)
@@ -883,7 +886,7 @@ internal class MusicHost(
             return
         }
         // A group Leave pauses the actual renderer before its local paused-resume save finishes.
-        val intendsPlay = player?.playWhenReady ?: (mutable.value.outputActive && mutable.value.queue?.paused == false)
+        val intendsPlay = player?.playWhenReady ?: (mutable.value.sounding)
         if (mutable.value.isPlaying || intendsPlay) pause() else play()
     }
 
@@ -1192,7 +1195,7 @@ internal class MusicHost(
                 current =
                 observed?.entry ?: cast.cast?.owner?.intent?.entry,
                 positionTicks = observed?.ticks ?: 0,
-                paused = observed?.playerState != "playing",
+                paused = observed?.playerState !in listOf("playing", "loading", "buffering"),
                 repeat = cast.repeat,
                 shuffled = cast.shuffled
             )

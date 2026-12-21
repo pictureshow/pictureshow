@@ -154,7 +154,7 @@ internal fun TvMusicLibrary(vm: MusicLibraryViewModel, host: MusicHost, onNow: (
                     }
                 }
                 if (ui.visible) {
-                    val sounding = ui.outputActive && ui.queue?.paused == false
+                    val sounding = ui.sounding
                     HeaderPill(
                         if (sounding) "Now playing" else "Paused",
                         null,
@@ -416,7 +416,7 @@ private fun MusicShelfGrid(
 @Composable
 private fun MusicLibrarySong(song: MediaItem?, account: Account, ui: MusicUi, modifier: Modifier, onPlay: () -> Unit, onMenu: () -> Unit) {
     val lit = song != null && ui.current?.track?.id == song.id
-    val sounding = lit && ui.outputActive && ui.queue?.paused == false
+    val sounding = lit && ui.sounding
     val open = song == null || trackIsAvailable(song)
     MusicSongRow(
         title = song?.name.orEmpty(),

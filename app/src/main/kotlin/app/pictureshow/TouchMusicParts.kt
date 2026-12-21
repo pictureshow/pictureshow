@@ -334,7 +334,7 @@ internal fun TouchMusicSongRow(
                     }
                 }
                 if (!available) stateDescription = "Not available"
-                if (current) stateDescription = if (ui.isPlaying) "Playing" else "Paused"
+                if (current) stateDescription = if (ui.sounding) "Playing" else "Paused"
             }
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -344,13 +344,13 @@ internal fun TouchMusicSongRow(
                 MusicItemCover(item, account, Modifier.size(44.dp).testTag("music:art:${item.id}"))
                 if (current) {
                     Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.6f)))
-                    MusicPlayingBars(ui.isPlaying)
+                    MusicPlayingBars(ui.sounding)
                 }
             }
         } else {
             Box(Modifier.widthIn(min = 26.dp).padding(end = 12.dp), contentAlignment = Alignment.Center) {
                 if (current) {
-                    MusicPlayingBars(ui.isPlaying)
+                    MusicPlayingBars(ui.sounding)
                 } else {
                     Text(number, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }

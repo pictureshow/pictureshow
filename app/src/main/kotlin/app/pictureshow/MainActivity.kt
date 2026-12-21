@@ -556,7 +556,7 @@ internal fun Pictureshow(
     val accessibleNavigation = rememberAssistiveServiceInUse()
     val musicState by music.state.collectAsStateWithLifecycle()
     val tvRoute = backStackEntry?.destination?.route
-    val musicBarShown = tvShowsMusicBar(musicState.visible, musicState.outputActive && musicState.queue?.paused == false, tvRoute)
+    val musicBarShown = tvShowsMusicBar(musicState.visible, musicState.sounding, tvRoute)
     val syncStayShown = tvShowsSyncStay(tvRoute)
     var musicBarHeight by remember { mutableIntStateOf(0) }
     val cardFrameHttp = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<io.ktor.client.HttpClient>()

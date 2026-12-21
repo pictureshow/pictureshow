@@ -250,8 +250,8 @@ internal fun TouchMusicBar(host: MusicHost, sheet: MusicPlayerSheet? = null, onO
             onClick = host::openCastChooser
         )
         MusicIconButton(
-            if (ui.isPlaying) "pause" else "play",
-            if (ui.isPlaying) "Pause" else "Play",
+            if (ui.sounding) "pause" else "play",
+            if (ui.sounding) "Pause" else "Play",
             Modifier.testTag("music:bar:toggle"),
             size = 28.dp,
             onClick = host::toggle

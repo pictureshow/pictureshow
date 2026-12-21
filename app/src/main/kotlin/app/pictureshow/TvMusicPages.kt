@@ -132,7 +132,7 @@ internal fun TvMusicDetail(
     val play = remember { FocusRequester() }
     val songs = remember { FocusRequester() }
     val here = ui.current != null && ui.context == state.context
-    val sounding = here && ui.outputActive && ui.queue?.paused == false
+    val sounding = here && ui.sounding
     val canPlay = state.isGenre || state.tracks.any(::trackIsAvailable)
 
     var landed by remember { mutableStateOf(false) }
@@ -547,7 +547,7 @@ private fun MusicSongList(
                         onDispose { if (focus[index] === requester) focus.remove(index) }
                     }
                     val lit = song.id == playing && !ui.putAway
-                    val sounding = lit && ui.outputActive && ui.queue?.paused == false
+                    val sounding = lit && ui.sounding
                     val open = trackIsAvailable(song)
                     val number = musicRowNumber(state.item, song, line.index)
                     val edits = editing && entry != null
