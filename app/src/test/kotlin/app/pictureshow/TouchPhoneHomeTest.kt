@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.navigation.compose.NavHost
@@ -94,6 +95,63 @@ class TouchPhoneHomeTest {
         }
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(onScreen("Invented Film 30"), "What was just watched is in view at the row's start") }
+    }
+
+    // rc67 use pass: the viewer had scrolled along the row to find their show, opened its page, watched, and came back.
+    @Test fun continueWatchingShowsWhatIsNowFirstAfterAScrolledRowOpenedATitle() {
+        val films = (0..8).map { MediaItem("film-$it", "Invented Film $it", "Movie") }
+        val just = films[5]
+        var state by androidx.compose.runtime.mutableStateOf(
+            CatalogHomeState(rows = listOf(HomeRow("watching", "Continue watching", films, wide = true)), loading = false)
+        )
+        var home by androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            MaterialTheme { if (home) pages.SaveableStateProvider("home") { TouchCatalogHome(state, account, {}, {}) } }
+        }
+        val width = compose.onRoot().fetchSemanticsNode().size.width
+        fun onScreen(title: String) = compose.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().any {
+            it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
+        }
+        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2}").performTouchInput { swipeLeft() } }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(!onScreen("Invented Film 0"), "The row was scrolled along") }
+
+        compose.runOnIdle { home = false }
+        compose.waitForIdle()
+        compose.runOnIdle { home = true }
+        compose.waitForIdle()
+        // Home shows what it had, then the server's new order arrives.
+        compose.runOnIdle {
+            state = state.copy(rows = listOf(HomeRow("watching", "Continue watching", listOf(just) + (films - just), wide = true)))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(onScreen("Invented Film 5"), "What was just watched is in view at the row's start") }
+    }
+
+    @Test fun aViewerScrollingAlongContinueWatchingKeepsTheirPlace() {
+        val films = (0..8).map { MediaItem("film-$it", "Invented Film $it", "Movie") }
+        val other = MediaItem("film-30", "Invented Film 30", "Movie")
+        var state by androidx.compose.runtime.mutableStateOf(
+            CatalogHomeState(rows = listOf(HomeRow("watching", "Continue watching", films, wide = true)), loading = false)
+        )
+        compose.setContent { MaterialTheme { TouchCatalogHome(state, account, {}, {}) } }
+        val width = compose.onRoot().fetchSemanticsNode().size.width
+        fun shown() = (films + other).filter { film ->
+            compose.onAllNodesWithText(film.name, useUnmergedTree = true).fetchSemanticsNodes().any {
+                it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= width && it.boundsInRoot.width > 0f
+            }
+        }.map { it.id }
+        repeat(2) { compose.onNodeWithTag("touch:card:film-${it * 2}").performTouchInput { swipeLeft() } }
+        compose.waitForIdle()
+        val before = compose.runOnIdle { shown() }
+        assertTrue("film-0" !in before, "The row was scrolled along")
+        // Something watched on another device arrives while they browse the row.
+        compose.runOnIdle {
+            state = state.copy(rows = listOf(HomeRow("watching", "Continue watching", listOf(other) + films, wide = true)))
+        }
+        compose.waitForIdle()
+        assertEquals(before, compose.runOnIdle { shown() }, "Nothing moves under a viewer browsing the row")
     }
 
     @Test fun pullingHomeDownReadsAgain() {

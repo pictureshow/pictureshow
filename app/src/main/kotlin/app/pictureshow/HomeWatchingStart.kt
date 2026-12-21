@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -44,29 +45,33 @@ internal fun HomeRefreshOnWindowFocus(refresh: () -> Unit) {
 /**
  * HOME-30 on touch: when Continue watching starts with a different title than it last showed, the row scrolls back to
  * its start so that title is in view. A keyed lazy row otherwise keeps its old first card where it was, which left the
- * new first title just off the left edge. A viewer scrolled along the row with Home in front keeps their place.
+ * new first title just off the left edge. A viewer who has moved the row since Home came to the front keeps their place.
  */
 @Composable
 internal fun ShowWatchingFromStart(state: LazyListState, ids: List<String>) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var seenFirst by rememberSaveable { mutableStateOf<String?>(null) }
-    // Home left the front since the row was last seen; a viewer coming back is never "along" it.
-    var away by rememberSaveable { mutableStateOf(false) }
+    // The viewer moved the row since Home came to the front. Not saved: Home coming back from a title's page (a new
+    // composition) or from the player starts over, and what they had scrolled to before is no reason to hide what they
+    // just watched, also when the row's news arrives a moment after Home does (rc67 use pass).
+    var moved by remember { mutableStateOf(false) }
     val first = ids.firstOrNull()
-    LaunchedEffect(lifecycle, first) {
+    LaunchedEffect(lifecycle, state) {
         if (lifecycle != Lifecycle.State.RESUMED) {
-            away = true
-            return@LaunchedEffect
+            moved = false
+        } else {
+            snapshotFlow { state.isScrollInProgress }.collect { if (it) moved = true }
         }
-        if (first == null) return@LaunchedEffect
+    }
+    LaunchedEffect(lifecycle, first) {
+        if (lifecycle != Lifecycle.State.RESUMED || first == null) return@LaunchedEffect
         // The card the row starts with, not the sliver of the one before it showing in the start padding.
         val shown = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }?.key
         // The row keeps its first card by key: still the old first card means the viewer was at the start.
-        val along = !away && (state.isScrollInProgress || state.firstVisibleItemIndex > 0 && shown != seenFirst)
+        val along = moved && (state.isScrollInProgress || state.firstVisibleItemIndex > 0 && shown != seenFirst)
         val place = app.pictureshow.core.watchingPlace(seenFirst, ids, null, 0, along)
         // Asked for unconditionally: this can run before the row's next layout, which would keep the old first card.
         if (place.fromStart) state.requestScrollToItem(0)
         if (!along) seenFirst = first
-        away = false
     }
 }
