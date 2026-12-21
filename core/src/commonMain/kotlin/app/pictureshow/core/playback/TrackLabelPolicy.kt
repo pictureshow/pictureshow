@@ -51,6 +51,9 @@ private fun isMuxerHandlerName(title: String): Boolean {
 
 private val redundantTitleNoise = Regex(
     "(?i)\\b(?:" +
+        // "48.000 kHz", "125 KiBs", "@ 640 Kbps", "24-bit": the file's numbers, not a name for the track.
+        "\\d+(?:\\.\\d+)?\\s*(?:k?hz|kbps|kbs|kb/s|kibs|kib/s|mbps|mb/s)|(?:16|24|32)[\\s-]?bit|" +
+        "(?:dts|ddp?|aac)\\+?[1257]\\.[01]|master\\s+audio|" +
         "dolby\\s+digital\\s+plus|dolby\\s+digital|dolby\\s+atmos|dolby\\s+truehd|dts-hd\\s*ma|dts-hd|" +
         "e-?ac-?3|ac-?3|ddp|dd\\+|dd|dts|truehd|aac|flac|opus|mp3|mp2|pcm|lpcm|vorbis|alac|" +
         "subrip|srt|pgssub|pgs|hdmv_pgs_subtitle|vobsub|dvdsub|dvd_subtitle|mov_text|ass|ssa|webvtt|vtt|" +
@@ -59,7 +62,7 @@ private val redundantTitleNoise = Regex(
         ")\\b"
 )
 
-private val titleSeparators = Regex("[\\s\\-·•()\\[\\]{}/,:|+]+")
+private val titleSeparators = Regex("[\\s\\-·•()\\[\\]{}/,:|+@]+")
 
 private fun stripWord(text: String, word: String): String =
     text.replace(Regex("(?i)(?<![\\p{L}\\p{N}])(?<!\\bnon\\p{Pd})${Regex.escape(word)}(?![\\p{L}\\p{N}])"), " ")

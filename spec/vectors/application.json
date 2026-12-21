@@ -8837,6 +8837,90 @@
         ]
       },
     {
+      "id": "track-label-title-of-codec-and-rates",
+      "operation": "track-labels",
+      "source": "PLAY-08; core/playback/TrackLabelPolicy.kt",
+      "input": {
+        "streams": [
+          {
+            "Type": "Audio",
+            "Index": 1,
+            "Language": "eng",
+            "Codec": "eac3",
+            "Channels": 2,
+            "Title": "English / Dolby Digital Plus / 2.0 / 48.000 kHz / 125 KiBs",
+            "IsDefault": true
+          },
+          {
+            "Type": "Audio",
+            "Index": 2,
+            "Language": "spa",
+            "Codec": "eac3",
+            "Channels": 2,
+            "Title": "Spanish / Dolby Digital Plus / 2.0 / 48.000 kHz / 125 KiBs"
+          },
+          {
+            "Type": "Audio",
+            "Index": 3,
+            "Language": "eng",
+            "Codec": "ac3",
+            "Channels": 6,
+            "Title": "English AC3 5.1 @ 640 Kbps"
+          },
+          {
+            "Type": "Audio",
+            "Index": 4,
+            "Language": "eng",
+            "Codec": "dts",
+            "Channels": 6,
+            "Title": "English DTS-HD Master Audio 5.1 @ 3124 kbps"
+          },
+          {
+            "Type": "Audio",
+            "Index": 5,
+            "Language": "fre",
+            "Codec": "eac3",
+            "Channels": 6,
+            "Title": "E-AC3 DD+5.1 1024kbs"
+          },
+          {
+            "Type": "Audio",
+            "Index": 6,
+            "Language": "ger",
+            "Codec": "dts",
+            "Channels": 6,
+            "Title": "DTS5.1 24-bit"
+          },
+          {
+            "Type": "Audio",
+            "Index": 7,
+            "Language": "eng",
+            "Codec": "aac",
+            "Channels": 2,
+            "Title": "Commentary 192 kbps"
+          },
+          {
+            "Type": "Audio",
+            "Index": 8,
+            "Language": "ita",
+            "Codec": "ac3",
+            "Channels": 6,
+            "Title": "Take 48"
+          }
+        ]
+      },
+      "expected": [
+        "English · E-AC-3 stereo · Default",
+        "Spanish · E-AC-3 stereo",
+        "English · AC-3 5.1",
+        "English · DTS 5.1",
+        "French · E-AC-3 5.1",
+        "German · DTS 5.1",
+        "English · AAC stereo · Commentary 192 kbps",
+        "Italian · AC-3 5.1 · Take 48"
+      ]
+    },
+    {
         "id": "catalog-announcement-episode",
         "operation": "catalog-announcement",
         "input": {
