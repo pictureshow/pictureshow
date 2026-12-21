@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "suite": "music-lyrics",
+  "cases": [
+    {
+      "id": "music-lyrics.timed-lines-in-ms",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "First line",
+              "Start": 120000000
+            },
+            {
+              "Text": "Second line",
+              "Start": 155000000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 12000,
+            "text": "First line"
+          },
+          {
+            "startMs": 15500,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.plain-lines-have-no-times",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "First line"
+            },
+            {
+              "Text": "Second line"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": false,
+        "lines": [
+          {
+            "startMs": null,
+            "text": "First line"
+          },
+          {
+            "startMs": null,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.one-untimed-line-makes-the-song-plain",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "First line",
+              "Start": 120000000
+            },
+            {
+              "Text": "Second line"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": false,
+        "lines": [
+          {
+            "startMs": null,
+            "text": "First line"
+          },
+          {
+            "startMs": null,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.a-blank-line-without-a-time-does-not",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "First line",
+              "Start": 120000000
+            },
+            {
+              "Text": ""
+            },
+            {
+              "Text": "Second line",
+              "Start": 155000000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 12000,
+            "text": "First line"
+          },
+          {
+            "startMs": 15500,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.timed-lines-sort-by-time",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "Second line",
+              "Start": 155000000
+            },
+            {
+              "Text": "First line",
+              "Start": 120000000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 12000,
+            "text": "First line"
+          },
+          {
+            "startMs": 15500,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.same-time-keeps-the-order-given",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "Bonjour",
+              "Start": 120000000
+            },
+            {
+              "Text": "Hello",
+              "Start": 120000000
+            },
+            {
+              "Text": "Fin",
+              "Start": 200000000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 12000,
+            "text": "Bonjour"
+          },
+          {
+            "startMs": 12000,
+            "text": "Hello"
+          },
+          {
+            "startMs": 20000,
+            "text": "Fin"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.a-timed-blank-is-a-pause",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "First line",
+              "Start": 120000000
+            },
+            {
+              "Text": "  ",
+              "Start": 200000000
+            },
+            {
+              "Text": "Second line",
+              "Start": 400000000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 12000,
+            "text": "First line"
+          },
+          {
+            "startMs": 20000,
+            "text": ""
+          },
+          {
+            "startMs": 40000,
+            "text": "Second line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.blank-runs-become-one-and-ends-go",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": ""
+            },
+            {
+              "Text": "Verse"
+            },
+            {
+              "Text": ""
+            },
+            {
+              "Text": " "
+            },
+            {
+              "Text": "Chorus"
+            },
+            {
+              "Text": ""
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": false,
+        "lines": [
+          {
+            "startMs": null,
+            "text": "Verse"
+          },
+          {
+            "startMs": null,
+            "text": ""
+          },
+          {
+            "startMs": null,
+            "text": "Chorus"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.text-is-trimmed",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "  First line \r",
+              "Start": 0
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": true,
+        "lines": [
+          {
+            "startMs": 0,
+            "text": "First line"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.missing-text-is-blank",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": "Verse"
+            },
+            {
+              "Text": null
+            },
+            {},
+            {
+              "Text": "Chorus"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "synced": false,
+        "lines": [
+          {
+            "startMs": null,
+            "text": "Verse"
+          },
+          {
+            "startMs": null,
+            "text": ""
+          },
+          {
+            "startMs": null,
+            "text": "Chorus"
+          }
+        ]
+      }
+    },
+    {
+      "id": "music-lyrics.nothing-but-blanks-is-no-lyrics",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Lyrics": [
+            {
+              "Text": ""
+            },
+            {
+              "Text": " "
+            }
+          ]
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "music-lyrics.an-empty-answer-is-no-lyrics",
+      "operation": "lyrics",
+      "input": {
+        "body": {
+          "Metadata": {}
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "music-lyrics.at.before-the-first-line",
+      "operation": "lyric-line-at",
+      "input": {
+        "starts": [
+          12000,
+          15500,
+          15500,
+          20000
+        ],
+        "positionMs": 11999
+      },
+      "expected": -1
+    },
+    {
+      "id": "music-lyrics.at.on-the-first-line",
+      "operation": "lyric-line-at",
+      "input": {
+        "starts": [
+          12000,
+          15500,
+          15500,
+          20000
+        ],
+        "positionMs": 12000
+      },
+      "expected": 0
+    },
+    {
+      "id": "music-lyrics.at.between-lines-the-last-one-sung",
+      "operation": "lyric-line-at",
+      "input": {
+        "starts": [
+          12000,
+          15500,
+          15500,
+          20000
+        ],
+        "positionMs": 15499
+      },
+      "expected": 0
+    },
+    {
+      "id": "music-lyrics.at.lines-that-share-a-time-lead-with-the-first",
+      "operation": "lyric-line-at",
+      "input": {
+        "starts": [
+          12000,
+          15500,
+          15500,
+          20000
+        ],
+        "positionMs": 16000
+      },
+      "expected": 1
+    },
+    {
+      "id": "music-lyrics.at.after-the-last-line",
+      "operation": "lyric-line-at",
+      "input": {
+        "starts": [
+          12000,
+          15500,
+          15500,
+          20000
+        ],
+        "positionMs": 999999
+      },
+      "expected": 3
+    },
+    {
+      "id": "music-lyrics.at.plain-lyrics-have-no-line",
+      "operation": "lyric-line-at",
+      "input": {
+        "starts": [
+          null,
+          null
+        ],
+        "positionMs": 5000
+      },
+      "expected": -1
+    }
+  ]
+}
