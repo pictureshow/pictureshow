@@ -854,3 +854,95 @@ button.library-filter-row > span {
 .catalog-list .catalog-card:focus-visible {
     background: var(--surface);
 }
+
+/* One row of types over the results (CAT-38), and the recent searches before typing (CAT-15). */
+.search-types,
+.catalog-search .catalog-season-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0.75rem calc(-1 * var(--main-inset, 0px)) 0;
+    padding: 8px var(--main-inset, 0px);
+    scroll-padding-inline: var(--main-inset, 0px);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.catalog-search .catalog-season-chips {
+    flex-wrap: wrap;
+    margin-top: 0;
+}
+.search-types button,
+.catalog-search .catalog-season-chips button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 0 1.1rem;
+    border: 0;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 8%);
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+.catalog-search .catalog-season-chips .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+}
+.search-types [aria-pressed="true"],
+html:not([data-input="keyboard"]) .search-types [aria-pressed="true"]:hover {
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+}
+.catalog-search .recent-clear.recent-clear {
+    background: transparent;
+    color: var(--accent);
+}
+.catalog-search .catalog-recent h2 {
+    margin-bottom: 0.4rem;
+}
+.catalog-search .catalog-resume-shelf .catalog-cards > li {
+    flex-basis: clamp(200px, 19vw, 280px);
+}
+@media (max-width: 599px) {
+    .catalog-search {
+        --main-inset: 20px;
+    }
+    .catalog-search .catalog-recent h2 {
+        font-size: 1.2rem;
+    }
+}
+@media (min-width: 1500px) {
+    .catalog-search .catalog-search-entry input[type="search"] {
+        min-height: 72px;
+        font-size: 28px;
+    }
+    .catalog-search-entry > .icon,
+    .catalog-search-entry button .icon {
+        width: 30px;
+        height: 30px;
+    }
+    .catalog-search .catalog-empty,
+    .search-types button,
+    .catalog-search .catalog-season-chips button {
+        font-size: 24px;
+    }
+    .search-types button,
+    .catalog-search .catalog-season-chips button {
+        min-height: 60px;
+        padding: 0 1.6rem;
+    }
+    .catalog-search .catalog-season-chips .icon {
+        width: 26px;
+        height: 26px;
+    }
+    .catalog-search .catalog-recent h2 {
+        font-size: 1.75rem;
+    }
+    .catalog-search .catalog-resume-shelf .catalog-cards > li {
+        flex-basis: 360px;
+    }
+}

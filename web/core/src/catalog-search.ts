@@ -71,6 +71,41 @@ export function searchGroupOrder(
         .sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
         .map(([k]) => k);
 }
+/** CAT-38: what a viewer narrows results to. Collections stay under All. */
+const typeKinds = {
+    All: null,
+    Movies: ["MOVIES"],
+    Shows: ["SHOWS"],
+    Episodes: ["EPISODES"],
+    People: ["PEOPLE"],
+    Music: ["ALBUMS", "ARTISTS", "SONGS", "PLAYLISTS"],
+} as const;
+export type SearchType = keyof typeof typeKinds;
+const holds = (type: SearchType, kind: string) =>
+    !typeKinds[type] || (typeKinds[type] as readonly string[]).includes(kind);
+/** The types these results hold, after All; none when there is nothing to choose between. */
+export function searchTypes(kinds: string[]): SearchType[] {
+    const held = (Object.keys(typeKinds) as SearchType[]).filter(
+        (type) => type !== "All" && kinds.some((kind) => holds(type, kind)),
+    );
+    return held.length > 1 ? ["All", ...held] : [];
+}
+/** A type the results no longer hold (a newer query) shows everything again. */
+export const narrowedType = (kinds: string[], chosen: SearchType) =>
+    searchTypes(kinds).includes(chosen) ? chosen : "All";
+export const narrowedSearch = (kinds: string[], chosen: SearchType) =>
+    kinds.filter((kind) => holds(narrowedType(kinds, chosen), kind));
+
+/** CAT-15: the newest first, each once however it was typed, eight at most. */
+export function rememberedSearches(before: string[], typed: string) {
+    const term = normalizeSearch(typed);
+    if (term.length < 2) return before;
+    const same = term.toLowerCase();
+    return [term, ...before.filter((v) => v.toLowerCase() !== same)].slice(
+        0,
+        8,
+    );
+}
 export function searchDuplicateIds(items: Item[]) {
     const groups = new Map<string, Set<string>>();
     for (const item of items) {

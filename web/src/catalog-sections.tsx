@@ -81,26 +81,28 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
                 }),
             ),
             client.catalog<Page>(
-                "Items?recursive=true&includeItemTypes=Movie,Series&isPlayed=false&sortBy=CommunityRating&sortOrder=Descending&limit=16",
+                "Items?recursive=true&includeItemTypes=Movie,Series&isPlayed=false&sortBy=CommunityRating,DateCreated&sortOrder=Descending&limit=16",
             ),
-            client.catalog<Page>("Shows/NextUp?limit=16"),
+            client.catalog<Page>("Shows/NextUp?limit=24"),
         ]).then((rs) => {
             if (!live) return;
             const [a, b, c] = rs.map((r) =>
                 r.status === "fulfilled" ? (r.value.Items ?? []) : [],
             );
-            const suggested = suggestionItems(a, b, c);
-            const unique = c.filter(
-                (i) => !missing(i) && !suggested.some((j) => j.Id === i.Id),
-            );
+            const next = c
+                .filter(
+                    (i, at) =>
+                        !missing(i) && c.findIndex((j) => j.Id === i.Id) === at,
+                )
+                .slice(0, 12);
             setRows(
                 [
+                    { key: "search:upnext", title: "Up next", items: next },
                     {
                         key: "search:suggested",
                         title: "Suggested for you",
-                        items: suggested,
+                        items: suggestionItems(a, b, []),
                     },
-                    { key: "search:upnext", title: "Up next", items: unique },
                 ].filter((r) => r.items.length),
             );
             setFailed(rs.every((r) => r.status === "rejected"));

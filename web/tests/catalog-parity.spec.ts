@@ -482,6 +482,8 @@ test("search bounds and generation guard preserve ordered partial results, accou
     await page.keyboard.press("Escape");
     await expect(person).toBeFocused();
     await expect(field).toHaveValue("new");
+    await scan(page);
+    await field.fill("");
     await expect(
         page.getByRole("button", { name: "new", exact: true }),
     ).toBeVisible();
@@ -546,6 +548,7 @@ test("CAT-37 retries a successful empty search and remembers the title that answ
     );
     await expect(result).toBeFocused();
     await expect(field).toHaveValue("advnture time");
+    await field.fill("");
     const recent = search.getByRole("region", { name: "Recent searches" });
     await expect(
         recent.getByRole("button", { name: title, exact: true }),

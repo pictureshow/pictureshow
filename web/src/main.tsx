@@ -1,3 +1,4 @@
+import { forgetSearches } from "./recent-searches";
 import { Icon } from "./icons";
 import { Pin, proof, needsPin, useRelock, forgetPin } from "./profile";
 import { RemoteHost } from "./devices";
@@ -658,6 +659,7 @@ function App() {
             });
             forgetPin(account!);
             forgetHomePreferences(account!);
+            forgetSearches(account!);
             forgetMusic(account!);
             void forgetRequests(account!).catch(() =>
                 setError("Could not clear saved request settings."),
@@ -757,6 +759,7 @@ function App() {
             for (const a of doomed) {
                 forgetPin(a);
                 forgetHomePreferences(a);
+                forgetSearches(a);
                 forgetMusic(a);
                 void forgetRequests(a).catch(() =>
                     setError("Could not clear saved request settings."),

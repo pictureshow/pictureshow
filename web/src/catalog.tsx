@@ -52,12 +52,24 @@ import {
 } from "../core/src/detail-family";
 import {
     correctedSearch,
-    searchKinds as kinds,
+    searchKinds as allKinds,
+    narrowedSearch,
+    narrowedType,
+    searchTypes,
+    type SearchType,
     searchGroupOrder,
     searchRequest,
     normalizeSearch,
     searchLibraryName,
 } from "../core/src/catalog-search";
+import {
+    clearSearches,
+    readDraft,
+    readSearches,
+    recordSearch,
+    saveDraft,
+    searchResults,
+} from "./recent-searches";
 import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
 import {
     ActionFace,
@@ -472,7 +484,7 @@ export function Cards({
     useCompletionPresentation(client);
     return (
         <section
-            className={`catalog-shelf${["resume", "next", "watching", "nextup"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}${home?.passed ? " home-passed" : ""}`}
+            className={`catalog-shelf${["resume", "next", "watching", "nextup", "search:upnext", "search:EPISODES"].includes(row.key) ? " catalog-resume-shelf" : ""}${row.key === "libraries" ? " catalog-library-shelf" : ""}${home?.passed ? " home-passed" : ""}`}
             aria-labelledby={`catalog-${row.key}`}
         >
             <h2 id={`catalog-${row.key}`}>
@@ -496,9 +508,12 @@ export function Cards({
                     const item = projectCompletion(client, raw);
                     // A library's own art is wide; its name says what it holds.
                     const view = isLibraryView(item),
-                        resumeRow = ["resume", "watching", "nextup"].includes(
-                            row.key,
-                        );
+                        resumeRow = [
+                            "resume",
+                            "watching",
+                            "nextup",
+                            "search:upnext",
+                        ].includes(row.key);
                     const art = imagePath(
                             item,
                             resumeRow ? 640 : 480,
@@ -587,18 +602,37 @@ export function Cards({
                                         event.stopPropagation();
                                         return;
                                     }
+                                    const search =
+                                        event.key === "ArrowUp" &&
+                                        event.currentTarget.closest(
+                                            ".catalog-search",
+                                        );
+                                    // Up from the first shelf: the types, the recent searches, then the field.
                                     if (
-                                        row.key.startsWith("search:") &&
-                                        index === 0 &&
-                                        event.key === "ArrowUp"
+                                        search &&
+                                        search.querySelector(
+                                            ".catalog-shelf",
+                                        ) ===
+                                            event.currentTarget.closest(
+                                                ".catalog-shelf",
+                                            )
                                     ) {
                                         event.preventDefault();
                                         event.stopPropagation();
-                                        document
-                                            .getElementById(
-                                                "catalog-search-field",
+                                        search
+                                            .querySelector<HTMLElement>(
+                                                ".search-types [aria-pressed='true'], .catalog-recent button",
                                             )
                                             ?.focus();
+                                        if (
+                                            document.activeElement ===
+                                            event.currentTarget
+                                        )
+                                            document
+                                                .getElementById(
+                                                    "catalog-search-field",
+                                                )
+                                                ?.focus();
                                     }
                                 }}
                                 onFocus={() => {
@@ -3655,7 +3689,7 @@ type SearchState = {
     rows: Row[];
     errors: string[];
 };
-const searchCache = new Map<string, SearchState>();
+const searchChoice = new Map<string, SearchType>();
 const searchTitles = new WeakMap<Account, Promise<string[]>>();
 
 function libraryTitles(client: Jellyfin) {
@@ -3715,30 +3749,22 @@ async function nameLibraries(client: Jellyfin, rows: Row[]) {
 }
 export function Search({ client, navigate, onError }: Props) {
     const key = accountKey(client),
-        saved = searchCache.get(key),
-        [text, setText] = useState(() => {
-            if (saved) return saved.query;
-            try {
-                return (
-                    sessionStorage.getItem(`pictureshow.search-draft:${key}`) ??
-                    ""
-                );
-            } catch {
-                return "";
-            }
-        }),
+        saved = searchResults.get(key) as SearchState | undefined,
+        [text, setText] = useState(() => saved?.query ?? readDraft(key)),
         [data, setData] = useState<SearchState | undefined>(saved),
+        [type, setType] = useState<SearchType>(
+            () => searchChoice.get(key) ?? "All",
+        ),
         [busy, setBusy] = useState(false),
         [attempt, setAttempt] = useState(0),
         [recents, setRecents] = useState<string[]>([]),
         [storageError, setStorageError] = useState("");
     const generation = useRef(0),
         field = useRef<HTMLInputElement>(null),
-        queryText = normalizeSearch(text),
-        recentKey = `pictureshow.search:${key}`;
+        queryText = normalizeSearch(text);
     useEffect(() => {
         try {
-            sessionStorage.setItem(`pictureshow.search-draft:${key}`, text);
+            saveDraft(key, text);
         } catch {
             setStorageError(
                 "The search query could not be restored after reload. Search still works.",
@@ -3747,28 +3773,17 @@ export function Search({ client, navigate, onError }: Props) {
     }, [key, text]);
     useEffect(() => {
         try {
-            const value = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
-            setRecents(
-                Array.isArray(value)
-                    ? value.filter((x) => typeof x === "string").slice(0, 12)
-                    : [],
-            );
+            setRecents(readSearches(key));
         } catch {
             setStorageError(
                 "Recent searches could not be loaded. Search still works.",
             );
         }
-    }, [recentKey]);
+    }, [key]);
     function saveRecent(value: string) {
-        const term = normalizeSearch(value);
-        if (term.length < 2) return;
-        const next = [term, ...recents.filter((item) => item !== term)].slice(
-            0,
-            12,
-        );
-        setRecents(next);
+        if (normalizeSearch(value).length < 2) return;
         try {
-            localStorage.setItem(recentKey, JSON.stringify(next));
+            setRecents(recordSearch(key, value));
             setStorageError("");
         } catch {
             setStorageError(
@@ -3780,6 +3795,7 @@ export function Search({ client, navigate, onError }: Props) {
         const gen = ++generation.current;
         let live = true;
         if (queryText.length < 2) {
+            searchResults.delete(key);
             setData(undefined);
             setBusy(false);
             return;
@@ -3788,7 +3804,7 @@ export function Search({ client, navigate, onError }: Props) {
         const current = () => live && gen === generation.current;
         async function searchAll(term: string) {
             const results = await Promise.allSettled(
-                kinds.map(async (kind) => {
+                allKinds.map(async (kind) => {
                     const request = searchRequest(kind.kind, term);
                     const path = request.path + "?" + query(request.query);
                     return {
@@ -3808,7 +3824,7 @@ export function Search({ client, navigate, onError }: Props) {
                     if (result.value.items.length) rows.push(result.value);
                 } else {
                     errors.push(
-                        `${kinds[index].title}: ${errorText(result.reason)}`,
+                        `${allKinds[index].title}: ${errorText(result.reason)}`,
                     );
                     notifyExpired(client, result.reason, onError);
                 }
@@ -3816,17 +3832,20 @@ export function Search({ client, navigate, onError }: Props) {
             const order = searchGroupOrder(
                 term,
                 rows.map((r) => ({
-                    type: kinds.find((k) => "search:" + k.kind === r.key)!.type,
+                    type: allKinds.find((k) => "search:" + k.kind === r.key)!
+                        .type,
                     names: r.items.map((i) => i.Name),
                 })),
             );
             rows.sort(
                 (a, b) =>
                     order.indexOf(
-                        kinds.find((k) => "search:" + k.kind === a.key)!.type,
+                        allKinds.find((k) => "search:" + k.kind === a.key)!
+                            .type,
                     ) -
                     order.indexOf(
-                        kinds.find((k) => "search:" + k.kind === b.key)!.type,
+                        allKinds.find((k) => "search:" + k.kind === b.key)!
+                            .type,
                     ),
             );
             return { rows, errors };
@@ -3851,7 +3870,7 @@ export function Search({ client, navigate, onError }: Props) {
             await nameLibraries(client, answer.rows);
             if (!current()) return;
             const value = { query: queryText, showingFor, ...answer };
-            searchCache.set(key, value);
+            searchResults.set(key, value);
             setData(value);
             setBusy(false);
         }, 300);
@@ -3872,6 +3891,25 @@ export function Search({ client, navigate, onError }: Props) {
         pendingSubmit.current = null;
         setText(value);
     }
+    /** A remote or keyboard keeps its place in the field; a tap doesn't call the on-screen keyboard back up. */
+    function holdField() {
+        if (document.documentElement.dataset.input === "keyboard")
+            field.current?.focus();
+        else field.current?.blur();
+    }
+    /** A recent search, or words just spoken, are searched at once and lead to what they found. */
+    function searchFor(value: string) {
+        changeQuery(value);
+        pendingSubmit.current = normalizeSearch(value);
+        holdField();
+    }
+    const found = data?.query === queryText ? data.rows : [],
+        kinds = found.map((row) => row.key.slice("search:".length)),
+        types = searchTypes(kinds),
+        shown = narrowedType(kinds, type),
+        rows = found.filter((_, i) =>
+            narrowedSearch(kinds, type).includes(kinds[i]),
+        );
     useEffect(() => {
         const pending = pendingSubmit.current;
         if (busy || pending === null || data?.query !== pending) return;
@@ -3881,7 +3919,13 @@ export function Search({ client, navigate, onError }: Props) {
             const card = document.querySelector<HTMLElement>(
                 ".catalog-search .catalog-card",
             );
-            if (card && document.activeElement === field.current) card.focus();
+            const at = document.activeElement;
+            if (
+                card &&
+                (at === field.current || at === document.body) &&
+                document.documentElement.dataset.input !== "touch"
+            )
+                card.focus();
         });
         return () => cancelAnimationFrame(frame);
     }, [data, busy]);
@@ -3936,9 +3980,10 @@ export function Search({ client, navigate, onError }: Props) {
                                 event.stopPropagation();
                                 if (firstDown.current) {
                                     firstDown.current = false;
+                                    // What is right under the field: the recent searches, the types, or the cards.
                                     document
                                         .querySelector<HTMLElement>(
-                                            ".catalog-search .catalog-card, .catalog-search .catalog-recent button",
+                                            ".catalog-search :is(.catalog-recent button, .search-types [aria-pressed='true'], .catalog-card)",
                                         )
                                         ?.focus();
                                 }
@@ -3958,61 +4003,79 @@ export function Search({ client, navigate, onError }: Props) {
                             <Icon name="close" />
                         </button>
                     )}
-                    <SearchMicrophone
-                        onQuery={(v) => {
-                            changeQuery(v);
-                            field.current?.focus();
-                        }}
-                    />
+                    {!text && <SearchMicrophone onQuery={searchFor} />}
                 </div>
             </form>
             {storageError && <p role="alert">{storageError}</p>}
-            {!!recents.length && (
-                <section
-                    className="catalog-recent"
-                    aria-label="Recent searches"
-                >
-                    <h2>Recent searches</h2>
-                    <div className="catalog-season-chips">
-                        {recents.map((term) => (
-                            <button
-                                key={term}
-                                onClick={() => {
-                                    changeQuery(term);
-                                    field.current?.focus();
-                                }}
-                            >
-                                {term}
-                            </button>
-                        ))}
+            {!!types.length && (
+                <div className="search-types" role="group" aria-label="Show">
+                    {types.map((entry) => (
                         <button
+                            key={entry}
+                            type="button"
+                            data-focus={"search-type:" + entry}
+                            aria-pressed={entry === shown}
                             onClick={() => {
-                                try {
-                                    localStorage.removeItem(recentKey);
-                                    setRecents([]);
-                                    setStorageError("");
-                                } catch {
-                                    setStorageError(
-                                        "Recent searches could not be cleared. Try again.",
-                                    );
-                                }
+                                searchChoice.set(key, entry);
+                                setType(entry);
                             }}
                         >
-                            Clear recent searches
+                            {entry}
                         </button>
-                    </div>
-                </section>
+                    ))}
+                </div>
             )}
             {queryText.length < 2 ? (
                 <>
                     <p className="catalog-empty">
-                        Enter at least two characters to search your library.
+                        Search by title, artist or person. Enter at least 2
+                        characters.
                     </p>
-                    <SearchSuggestions
-                        client={client}
-                        navigate={navigate}
-                        onError={onError}
-                    />
+                    {!!recents.length && (
+                        <section
+                            className="catalog-recent"
+                            aria-label="Recent searches"
+                        >
+                            <h2>Recent searches</h2>
+                            <div className="catalog-season-chips">
+                                {recents.map((term) => (
+                                    <button
+                                        key={term}
+                                        data-focus={"recent:" + term}
+                                        onClick={() => searchFor(term)}
+                                    >
+                                        <Icon name="history" />
+                                        {term}
+                                    </button>
+                                ))}
+                                <button
+                                    className="recent-clear"
+                                    aria-label="Clear recent searches"
+                                    onClick={() => {
+                                        try {
+                                            clearSearches(key);
+                                            setRecents([]);
+                                            setStorageError("");
+                                            holdField();
+                                        } catch {
+                                            setStorageError(
+                                                "Recent searches could not be cleared. Try again.",
+                                            );
+                                        }
+                                    }}
+                                >
+                                    Clear
+                                </button>
+                            </div>
+                        </section>
+                    )}
+                    {!queryText && (
+                        <SearchSuggestions
+                            client={client}
+                            navigate={navigate}
+                            onError={onError}
+                        />
+                    )}
                 </>
             ) : (
                 <>
@@ -4024,7 +4087,7 @@ export function Search({ client, navigate, onError }: Props) {
                         </p>
                     )}
                     {data?.query === queryText &&
-                        data.rows.map((row) => (
+                        rows.map((row) => (
                             <Cards
                                 key={row.key}
                                 row={row}
@@ -4036,7 +4099,7 @@ export function Search({ client, navigate, onError }: Props) {
                                 }
                             />
                         ))}
-                    {!busy && data?.query === queryText && (
+                    {!busy && data?.query === queryText && shown === "All" && (
                         <MissingTitles
                             client={client}
                             query={queryText}
@@ -4054,7 +4117,7 @@ export function Search({ client, navigate, onError }: Props) {
                         )}
                     {data?.query === queryText && !!data.errors.length && (
                         <RetryNotice
-                            error={`${data.errors.length === kinds.length ? "Search could not finish." : "Some search groups could not load."} ${data.errors.join(" ")}`}
+                            error={`${data.errors.length === allKinds.length ? "Search could not finish." : "Some search groups could not load."} ${data.errors.join(" ")}`}
                             retry={() => setAttempt((value) => value + 1)}
                             busy={busy}
                         />
