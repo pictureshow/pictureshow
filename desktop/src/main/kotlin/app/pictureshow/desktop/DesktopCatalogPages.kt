@@ -116,7 +116,7 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     val card = row?.items?.firstOrNull { it.id == cardId } ?: row?.items?.firstOrNull()
     val hero = card?.let { row?.heroItems?.get(it.id) ?: it }
     LaunchedEffect(account.key, listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.filter { it != "watching" || along }.toSet() }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.filter { along || (it != "watching" && it != "resume") }.toSet() }
             .collect { c.homeViewport(account.key, it) }
     }
     DisposableEffect(account.key) { onDispose { c.homeViewport(account.key, emptySet()) } }
@@ -165,10 +165,13 @@ private fun DesktopHomeShelf(
             var first by rememberSaveable { mutableStateOf<String?>(null) }
             var focused by remember { mutableStateOf(false) }
             var pastFirst by remember { mutableStateOf(false) }
-            var hover by remember { mutableStateOf(false) }
+            // On return the old card can receive focus before the fresh row arrives.
+            // Only actual navigation on this visit should defer that update.
+            var navigated by remember { mutableStateOf(false) }
+            var scrolled by remember { mutableStateOf(false) }
             if (watching) {
-                LaunchedEffect(focused, pastFirst, hover, list.canScrollBackward) {
-                    onAlong((focused && pastFirst) || (hover && list.canScrollBackward))
+                LaunchedEffect(focused, pastFirst, navigated, scrolled, list.canScrollBackward) {
+                    onAlong((navigated && focused && pastFirst) || (scrolled && list.canScrollBackward))
                 }
                 DisposableEffect(Unit) { onDispose { onAlong(false) } }
                 LaunchedEffect(row.items.firstOrNull()?.id) {
@@ -183,9 +186,16 @@ private fun DesktopHomeShelf(
                     first = ids.firstOrNull()
                 }
             }
-            LazyRow(Modifier.onFocusChanged { focused = it.hasFocus }
-                .onPointerEvent(PointerEventType.Enter) { hover = true }
-                .onPointerEvent(PointerEventType.Exit) { hover = false },
+            LazyRow(Modifier.onFocusChanged {
+                focused = it.hasFocus
+                if (!focused) navigated = false
+            }.onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
+                    navigated = true
+                }
+                false
+            }.onPointerEvent(PointerEventType.Scroll) { scrolled = true }
+                .onPointerEvent(PointerEventType.Exit) { scrolled = false },
                 state = list, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(row.items, key = { it.id }) { item ->
                     val subtitle = homeSubtitle(row, item)
