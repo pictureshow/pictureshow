@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -394,10 +395,17 @@ internal fun TouchCastChooser(
                     Text(if (extras.here == null) "Cancel" else "Done")
                 }
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            // Devices come and go while this is open. A sheet stands on the bottom edge, so one that grew with its list moved every
+            // row up from under a finger: "From the start" became "This device".
+            val body = (if (extras.ways != null) 400.dp else 340.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Column(Modifier.height(body).verticalScroll(rememberScrollState())) {
                 extras.ways?.let { ways ->
                     if (ways.resume != null) {
-                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            Modifier.selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             listOf(ways.resume to false, "From the start" to true).forEach { (name, start) ->
                                 FilterChip(
                                     selected = ways.fromStart == start,
