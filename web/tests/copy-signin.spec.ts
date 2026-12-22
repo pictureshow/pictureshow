@@ -196,7 +196,7 @@ test("Settings: groups, read-only passthrough, Accessibility switch writes scree
     await expect(ask).toHaveAccessibleDescription(
         "Useful with a screen reader: the next episode waits until you press Play now.",
     );
-    await expect(ask).toBeChecked();
+    await expect(ask).not.toBeChecked();
     await ask.click();
     expect(
         await page.evaluate(
@@ -204,7 +204,7 @@ test("Settings: groups, read-only passthrough, Accessibility switch writes scree
                 JSON.parse(localStorage.getItem("pictureshow.preferences")!)
                     .screenReader,
         ),
-    ).toBe(false);
+    ).toBe(true);
     await expect(
         page.getByText(/Browsers do not report|screen reader is enabled/),
     ).toHaveCount(0);
@@ -214,7 +214,9 @@ test("Settings: groups, read-only passthrough, Accessibility switch writes scree
     await expect(
         page.getByRole("heading", { name: "Account", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: /Switch user or sign out/ }).click();
+    await page
+        .getByRole("button", { name: "Switch user", exact: true })
+        .click();
     await expect(
         page.getByRole("heading", { name: "Evening Cinema", exact: true }),
     ).toBeVisible();

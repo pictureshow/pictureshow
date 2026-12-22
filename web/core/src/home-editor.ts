@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { filterParameters, type LibraryFilters } from "../../src/library-browse";
+import { nextUpRule, type NextUpRule } from "./viewer-settings";
 import { homeRowSlot, type HomePrefs, type HomeRow } from "./home";
 
 export type HomePinKind = "COLLECTION" | "PLAYLIST" | "FAVORITES" | "GENRE" | "STUDIO";
@@ -13,12 +14,17 @@ export type LibraryDisplay = {
     sortBy?: string;
     descending?: boolean;
     list?: boolean;
+    /** Wide pictures instead of posters, and how large they are: chosen on other devices, kept here. */
+    wide?: boolean;
+    size?: string;
 };
 
 export type HomePreferences = HomePrefs & {
     pins?: HomePin[];
     landing?: string;
     libraries?: Record<string, LibraryDisplay>;
+    /** SET-29: which episodes Next up offers. */
+    nextUp?: NextUpRule;
 };
 
 export type HomePinQuery = {
@@ -77,10 +83,13 @@ export function normalizeHomePreferences(p: HomePreferences = {}): Required<Home
                     sortBy: v.sortBy ?? "SortName",
                     descending: v.descending ?? false,
                     list: v.list ?? false,
+                    ...(v.wide ? { wide: true } : {}),
+                    ...(v.size && v.size !== "Medium" ? { size: v.size } : {}),
                 },
             ]),
         ),
         optionalRows: [...(p.optionalRows ?? [])],
+        nextUp: nextUpRule(p.nextUp),
     };
 }
 

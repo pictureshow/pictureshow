@@ -16,6 +16,8 @@ export function Sheet({
     useLayoutEffect(() => {
         const el = ref.current!;
         el.showModal();
+        // React's autoFocus runs while the sheet is still closed, so the browser would pick the close button.
+        el.querySelector<HTMLElement>("[data-first]")?.focus();
         return () => el.close();
     }, []);
     return (

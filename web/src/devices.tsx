@@ -7,7 +7,8 @@ import {
     type RemoteCommand,
 } from "../core/src/remote-wire";
 import { remoteTrackSelected } from "../core/src/remote-targets";
-import { useRemoteEngine } from "./remote-engine";
+import { useRemoteEngine, type RemotePolicy } from "./remote-engine";
+import { ChoiceRow } from "./settings-rows";
 import { Sheet } from "./sheet";
 
 const remote = createContext<ReturnType<typeof useRemoteEngine>>(null!);
@@ -62,23 +63,24 @@ export function Devices({
     return (
         <>
             {settings && (
-                <button
-                    className="ps-choice"
-                    aria-pressed={engine.enabled}
-                    onClick={() => engine.setEnabled(!engine.enabled)}
-                >
-                    <span className="choice-copy">
-                        This device can be controlled
-                        <small>
-                            {engine.enabled && !engine.connected
-                                ? "Reconnecting…"
-                                : "From Pictureshow or Jellyfin on another device."}
-                        </small>
-                    </span>
-                    <span className="switch-face">
-                        {engine.enabled ? "On" : "Off"}
-                    </span>
-                </button>
+                <ChoiceRow
+                    label="Who can control this browser"
+                    help={
+                        engine.enabled && !engine.connected
+                            ? "Reconnecting…"
+                            : engine.policy === "server-allowed"
+                              ? "People your server lets control other devices."
+                              : "From Pictureshow or Jellyfin on another device."
+                    }
+                    focus="setting:phone-remote"
+                    value={engine.policy}
+                    options={[
+                        ["same-viewer", "Only me"],
+                        ["server-allowed", "Anyone on the server"],
+                        ["off", "Nobody"],
+                    ]}
+                    onChange={(v) => engine.setPolicy(v as RemotePolicy)}
+                />
             )}
             {!settings && (
                 <button

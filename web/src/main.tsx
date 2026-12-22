@@ -1,3 +1,4 @@
+import { forgetLibraryTabs, openedAfresh } from "./catalog-sections";
 import { PersonFace } from "./person";
 import { forgetSearches } from "./recent-searches";
 import { Icon } from "./icons";
@@ -434,6 +435,7 @@ function App() {
         }
         setReturnBarrier(undefined);
         setReturnReportRetry(undefined);
+        if (next.kind === "detail") openedAfresh(next.id);
         const current = document.activeElement as HTMLElement;
         const nextStack = [
             ...stack.slice(0, -1),
@@ -661,6 +663,7 @@ function App() {
             forgetPin(account!);
             forgetHomePreferences(account!);
             forgetSearches(account!);
+            forgetLibraryTabs(account!);
             forgetMusic(account!);
             void forgetRequests(account!).catch(() =>
                 setError("Could not clear saved request settings."),
@@ -761,6 +764,7 @@ function App() {
                 forgetPin(a);
                 forgetHomePreferences(a);
                 forgetSearches(a);
+                forgetLibraryTabs(a);
                 forgetMusic(a);
                 void forgetRequests(a).catch(() =>
                     setError("Could not clear saved request settings."),
@@ -1231,6 +1235,7 @@ function App() {
                             client={client}
                             value={preferences}
                             onChange={setPreferences}
+                            onSignOut={() => void logout()}
                             navigate={navigate}
                             onError={fail}
                             group={route.group}

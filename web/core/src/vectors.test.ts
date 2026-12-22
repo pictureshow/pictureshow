@@ -39,6 +39,7 @@ import {
     progressReport,
     stopReport,
     assembleHome,
+    browserProfile,
 } from "./index";
 import {
     decodeSettings,
@@ -87,6 +88,9 @@ import { discoveryRequest, photoRequest } from "./discovery";
 import * as family from "./detail-family";
 import { HeroSwitch } from "./hero-switch";
 import { normalizeHomePreferences } from "./home-editor";
+import * as choices from "./viewer-settings";
+import { heldSeekStep } from "./player-input";
+import { narrowedSearch, searchTypes } from "./catalog-search";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 import { lyricLineAt, parseLyrics } from "./music-lyrics";
@@ -267,6 +271,79 @@ const homeBrowse: Record<string, (i: any) => unknown> = {
     "missing-item-label": i=>family.missingLabel(i.item,i.today),
     "detail-play-item":i=>family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null,
 };
+const viewerSettingsExcluded: Record<string, string> = {
+    "downloads-starting-limit": "no in-app offline downloads in the browser",
+    "discovered-server-label":
+        "a browser cannot look for servers on the network",
+    "louder-sample": "the browser mixes the sound down itself",
+};
+const viewerSettings: Record<string, (i: any) => unknown> = {
+    "player-choices": (i) => choices.playerChoices(JSON.parse(i.raw)),
+    "held-step": (i) => heldSeekStep(i.heldMs, i.durationMs, i.baseMs),
+    "controls-timeout": (i) =>
+        choices.controlsTimeout(i.controlsSeconds, i.automaticMs),
+    "settings-groups": (i) => choices.settingsGroupTitles(i.downloads),
+    "next-up-query": (i) => choices.nextUpParameters(i, new Date(i.now)),
+    "search-types": (i) => {
+        const names: Record<string, string> = {
+                Movies: "MOVIES",
+                "TV Shows": "SHOWS",
+                Episodes: "EPISODES",
+                People: "PEOPLE",
+                Collections: "COLLECTIONS",
+                Albums: "ALBUMS",
+                Songs: "SONGS",
+                Artists: "ARTISTS",
+            },
+            kinds = i.titles.map((title: string) => names[title] ?? title),
+            shown = narrowedSearch(kinds, i.chosen);
+        return {
+            types: searchTypes(kinds),
+            rows: i.titles.filter((_: string, at: number) =>
+                shown.includes(kinds[at]),
+            ),
+        };
+    },
+    "library-filter-query": (i) => browse.filterParameters(i.filters, i.shows),
+    "watch-state": (i) =>
+        Object.fromEntries(
+            Object.entries(
+                browse.withWatchState(i.filters, i.key, i.on),
+            ).filter(([, value]) => value !== false),
+        ),
+    "filter-languages": (i) => browse.filterLanguages(i.facets),
+    conversion: (i) => conversionRequest(i),
+};
+/** A browser that decodes H.264, HEVC and AV1, asked for a 4K file it could play as it is. */
+function conversionRequest(i: any) {
+    const tuning = choices.conversionChoices(i);
+    // Music, and a repair that needs the picture copied, are never touched by these choices.
+    const applied = i.audio || i.requireVideoStreamCopy ? undefined : tuning;
+    const probe = (type: string) => /avc1|hvc1|hev1|av01|mp4a/.test(type);
+    const profile: any = browserProfile(
+        probe,
+        undefined,
+        undefined,
+        undefined,
+        applied ?? { ...tuning, convert: "WhenNeeded" },
+    );
+    const width = profile.CodecProfiles?.[0].Conditions.find(
+        (c: any) => c.Property === "Width",
+    );
+    const videos = profile.TranscodingProfiles.flatMap((t: any) =>
+        t.VideoCodec.split(","),
+    );
+    return {
+        directPlay:
+            !applied ||
+            (applied.playOriginals && applied.convert !== "Everything"),
+        directStream: false,
+        copyVideo: applied?.convert !== "Everything",
+        playsAv1: videos.includes("av1"),
+        widest: width ? Number(width.Value) : 3840,
+        firstConverted: profile.TranscodingProfiles[0].VideoCodec.split(",")[0],
+    };
+}
 const files = readdirSync(spec + "/vectors", { recursive: true })
     .filter((p) => String(p).endsWith(".json"))
     .map((p) => String(p));
@@ -319,6 +396,7 @@ for (const file of files) {
             "live-dvr",
             "live-presentation",
             "hero-switch",
+            "viewer-settings",
             ...catalogSuites,
             ...musicSuites,
             ...remoteSuites,
@@ -3201,6 +3279,38 @@ for (const file of files) {
         const reason = browserExcludedSuites[suite.suite];
         describe(`excluded (${reason}) ${file}`, () => {
             for (const c of suite.cases) it.todo(c.id);
+        });
+        continue;
+    }
+    if (suite.suite === "viewer-settings") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                const owed = viewerSettingsExcluded[c.operation];
+                if (owed) {
+                    it.todo(`${c.id} (${owed})`);
+                    continue;
+                }
+                const run = viewerSettings[c.operation];
+                if (!run)
+                    throw new Error(
+                        `Missing viewer-settings operation: ${c.operation} (${c.id})`,
+                    );
+                it(c.id, () =>
+                    // A browser never asks for a direct stream, and leads with H.264 until told otherwise.
+                    expect(run(c.input)).toEqual(
+                        c.operation === "conversion"
+                            ? {
+                                  ...c.expected,
+                                  directStream: false,
+                                  firstConverted:
+                                      c.input.convertedFormat === "Hevc"
+                                          ? "hevc"
+                                          : "h264",
+                              }
+                            : c.expected,
+                    ),
+                );
+            }
         });
         continue;
     }

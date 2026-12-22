@@ -14,7 +14,15 @@ const lit = (page: Page) =>
 const heading = (page: Page, name: string) =>
     page.getByRole("heading", { level: 1, name, exact: true });
 // The shared fixture has no library item; serve the Films library itself.
-async function withLibrary(page: Page) {
+async function withLibrary(page: Page, opens = "All") {
+    await page.addInitScript(
+        (libraryOpens) =>
+            localStorage.setItem(
+                "pictureshow.preferences",
+                JSON.stringify({ libraryOpens }),
+            ),
+        opens,
+    );
     await fixture(page);
     const library = {
         Id: "library",
@@ -170,6 +178,36 @@ for (const zoom of [1, 2])
         await expect(page.getByRole("button", { name: "Back" })).toBeFocused();
         await context.close();
     });
+// Its rows answer in any order: the keys still start on the first, and Back returns to the card that was opened.
+test("a library opened on Recommended starts on its first row, however late that answers", async ({
+    page,
+}) => {
+    await withLibrary(page, "Recommended");
+    await signIn(page);
+    await page.route("https://jellyfin.example/UserItems/Resume**", (route) =>
+        setTimeout(() => void route.fallback(), 1200),
+    );
+    await page.locator('[data-focus="libraries:library"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "Films")).toBeVisible();
+    const focused = page.locator(":focus");
+    await expect(focused).toHaveAttribute(
+        "data-focus",
+        /^lib:library:Continue watching:/,
+    );
+    await page.keyboard.press("ArrowDown");
+    await expect(focused).toHaveAttribute(
+        "data-focus",
+        /^lib:library:Recently added:/,
+    );
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "The Test Picture")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(focused).toHaveAttribute(
+        "data-focus",
+        /^lib:library:Recently added:/,
+    );
+});
 // Down from a newly opened library reaches its posters; it never changes the sort.
 // Passes once the library page stops autofocusing the Sort select (catalog.tsx).
 test("Down from a newly opened library lands on a poster", async ({ page }) => {

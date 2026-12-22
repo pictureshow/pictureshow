@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { nextUpParameters, nextUpRule } from "../core/src/viewer-settings";
 import { ClientError, Jellyfin, encode } from "@pictureshow/core";
 import {
     aliasesFor,
@@ -367,7 +368,12 @@ export async function streamHome(
     );
     const next = read("nextup", "Next up", async () => {
         const { Items } = await client.catalog<Page>(
-            "Shows/NextUp?limit=24&fields=" + encode(fields + ",Trickplay"),
+            "Shows/NextUp?" +
+                new URLSearchParams({
+                    limit: "24",
+                    fields: fields + ",Trickplay",
+                    ...nextUpParameters(nextUpRule(prefs.nextUp)),
+                }),
         );
         if (live() && Array.isArray(Items))
             await dateNextEpisodes(client, Items, showWatched);

@@ -99,9 +99,10 @@ const probes: [MusicAudioCodec, string][] = [
     ["PCM", 'audio/wav; codecs="1"'],
 ];
 
-async function negotiate(
+/** Where one song plays from: the file itself, or a stream the server converts for this browser. */
+export async function openSong(
     client: Jellyfin,
-    item: MusicItem,
+    item: Pick<MusicItem, "Id">,
     audio: HTMLAudioElement,
     quality: string,
     convert = false,
@@ -172,7 +173,7 @@ async function negotiate(
     );
     return { decision, output, quality };
 }
-type Opened = Awaited<ReturnType<typeof negotiate>>;
+type Opened = Awaited<ReturnType<typeof openSong>>;
 type Scheduled = Opened & {
     entry: string;
     node: AudioBufferSourceNode;
@@ -518,7 +519,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const controller = (preload = new AbortController());
         const { signal } = controller;
         try {
-            const opened = await negotiate(client, item, audio, state.quality);
+            const opened = await openSong(client, item, audio, state.quality);
             if (signal.aborted || opened.decision.method !== "DirectPlay")
                 return;
             const response = await fetchMedia(account!, opened.decision.url, {
@@ -553,7 +554,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         const { signal } = (opening = new AbortController());
         session = reduceMusicSession(session, { op: "viewer-play" });
         try {
-            const opened = await negotiate(
+            const opened = await openSong(
                 client,
                 item,
                 audio,

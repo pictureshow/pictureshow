@@ -312,9 +312,7 @@ test("About, all bundled license text, device JSON and unavailable support are r
     await fixture(page);
     await signIn(page);
     await openSettings(page, "Help & about");
-    await page
-        .getByRole("button", { name: "About Pictureshow", exact: true })
-        .click();
+    await page.getByRole("button", { name: /^About Pictureshow/ }).click();
     await expect(
         page.getByText("Web 0.1.0 · MPL-2.0 · Legitimate LLC"),
     ).toBeVisible();

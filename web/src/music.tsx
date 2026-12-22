@@ -604,6 +604,8 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
     );
 }
 // A TV has a keyboard-reachable card instead of a floating bar on Home.
+/** Whether music the viewer started is playing now. */
+export const useMusicPlaying = () => !!useContext(context)?.m.playing;
 const listening = createContext(false);
 export const useListeningCard = () => useContext(listening);
 export function ListeningHero() {

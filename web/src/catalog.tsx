@@ -1,3 +1,4 @@
+import { ThemeMusic } from "./theme-music";
 import { Devices } from "./devices";
 import { MissingTitles } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
@@ -2665,6 +2666,7 @@ export function Detail({
                         Episode details
                     </button>
                 )}
+                {current && <ThemeMusic client={client} item={current} />}
                 {view && (
                     <Chapters
                         client={client}

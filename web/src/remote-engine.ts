@@ -55,8 +55,11 @@ type Player = {
         duration: number;
     };
 };
+export type RemotePolicy = "same-viewer" | "server-allowed" | "off";
 type RemoteState = {
     enabled: boolean;
+    /** Who may control this browser (SET-12's neighbour, "Who can control this device"). */
+    policy: RemotePolicy;
     connected: boolean;
     notice: string;
     targets: RemoteTarget[];
@@ -192,12 +195,20 @@ function createRemote(client: Jellyfin, open: Open) {
     const subscribers = new Set<() => void>();
     let state: RemoteState = {
         enabled: true,
+        policy: "same-viewer",
         connected: false,
         targets: [],
         notice: "",
     };
     try {
-        state.enabled = localStorage.getItem(storageKey) !== "off";
+        const kept = localStorage.getItem(storageKey);
+        state.policy =
+            kept === "off"
+                ? "off"
+                : kept === "server-allowed"
+                  ? kept
+                  : "same-viewer";
+        state.enabled = state.policy !== "off";
     } catch {
         /* Session only. */
     }
@@ -412,26 +423,31 @@ function createRemote(client: Jellyfin, open: Open) {
         receive({ op: "field", field: searchField() ? "search" : "none" });
         receive({ op: "message", message: inbound });
     }
-    function setEnabled(enabled: boolean) {
-        if (!live || !account || state.enabled === enabled) return;
-        update({ enabled, notice: "" });
+    function setPolicy(policy: RemotePolicy) {
+        if (!live || !account || state.policy === policy) return;
+        const enabled = policy !== "off",
+            was = state.enabled;
+        update({ enabled, policy, notice: "" });
         if (!enabled) {
             cancelOpening();
             edit({ op: "clear" });
         }
         receive({
             op: "policy",
-            policy: enabled ? "same-viewer" : "off",
+            policy,
             advertised,
         });
         try {
-            localStorage.setItem(storageKey, enabled ? "on" : "off");
+            localStorage.setItem(
+                storageKey,
+                policy === "same-viewer" ? "on" : policy,
+            );
         } catch {
             update({
                 notice: "This setting will last until you close the page.",
             });
         }
-        if (state.connected || !enabled)
+        if (was !== enabled && (state.connected || !enabled))
             registration(enabled && state.connected && !document.hidden);
     }
     function reset() {
@@ -463,7 +479,7 @@ function createRemote(client: Jellyfin, open: Open) {
         live = true;
         receive({
             op: "policy",
-            policy: state.enabled ? "same-viewer" : "off",
+            policy: state.policy,
             advertised,
         });
         receivers.set(client, { next, observe });
@@ -678,7 +694,7 @@ function createRemote(client: Jellyfin, open: Open) {
     }
     return {
         connect,
-        setEnabled,
+        setPolicy,
         send,
         refresh,
         snapshot: () => state,
@@ -704,7 +720,7 @@ export function useRemoteEngine(client: Jellyfin, open: Open) {
     return useMemo(
         () => ({
             ...state,
-            setEnabled: engine.setEnabled,
+            setPolicy: engine.setPolicy,
             refresh: engine.refresh,
             send: engine.send,
         }),

@@ -1,3 +1,4 @@
+import type { DialogueMode } from "../core/src/dialogue-boost";
 import {
     SyncPlaybackApplication,
     SyncPlaybackOutput,
@@ -61,6 +62,13 @@ import {
     StartWait,
     STILL_WAITING,
 } from "./start-wait";
+import {
+    controlsTimeout,
+    conversionChoices,
+    playbackSpeeds,
+    type ConversionChoices,
+    type PlayerChoices,
+} from "../core/src/viewer-settings";
 import { decoderArrived, nextCardDue, PlaybackEnd } from "./player-end";
 import { PlayerOrientationLock } from "./player-orientation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -177,7 +185,8 @@ import {
     normalizeSubtitleStyle,
     type SubtitleStyle,
 } from "../core/src/playback-settings";
-export type PlayerPreferences = {
+export type PlayerPreferences = Partial<PlayerChoices & ConversionChoices> & {
+    dialogueBoost?: DialogueMode;
     subtitleStyle?: SubtitleStyle;
     bitrateMbps?: number | null;
     subtitleSize?: "System" | "Small" | "Normal" | "Large" | "ExtraLarge";
@@ -186,6 +195,7 @@ export type PlayerPreferences = {
         Record<SegmentType, "Ask" | "Auto" | "Automatic" | "Off">
     >;
     screenReader?: boolean;
+    keepControls?: boolean;
     countdownSeconds?: number;
     rewindSeconds?: number;
     subtitleBurnIn?: tuning.SubtitleBurnIn;
@@ -197,7 +207,7 @@ export type PlayerPreferences = {
     /** SET-11; missing means On. Read once when the player opens. */
     conversionNotice?: boolean;
 };
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+const SPEEDS = playbackSpeeds;
 const CONTROLS_HIDDEN = "Controls hidden. Press Enter to show them.";
 const rateLabel = (rate: number) => `${rate}×`;
 /** Friendly name for a codec string the decoder actually received. */
@@ -453,6 +463,7 @@ export function Player({
     // Settings' "Ask before playing the next episode" (key screenReader) alone
     // decides manual continuation; the player has no control of its own for it.
     const countdownSeconds = preferences.countdownSeconds ?? 10;
+    const conversions = conversionChoices(preferences);
     const [chain] = useState<Continuation>(() => {
         const prior = handoffs.get(client);
         return prior?.id === item.Id
@@ -765,7 +776,12 @@ export function Player({
             desired.current.hls,
         );
     }
-    const [speed, setSpeed] = useState(1),
+    const together = useTogether();
+    // SET-27: every new viewing starts at the usual speed, except one that others share.
+    const usualSpeed = together.host.participating
+        ? 1
+        : (preferences.defaultSpeed ?? 1);
+    const [speed, setSpeed] = useState(usualSpeed),
         [speedMessage, setSpeedMessage] = useState(""),
         // A speed reset the viewer did not ask for, shown in the status line too.
         [speedNote, setSpeedNote] = useState(""),
@@ -789,7 +805,7 @@ export function Player({
     const lastInput = useRef(viewerInput);
     lastInput.current = noticeInput;
     const keyboardHints = useRef(0);
-    const speedRef = useRef(1),
+    const speedRef = useRef(usualSpeed),
         speedNoteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
             undefined,
         ),
@@ -1106,6 +1122,12 @@ export function Player({
         start: number;
         last: number | null;
     }>({ key: "", start: 0, last: null });
+    const skips = {
+        back: preferences.skipBackSeconds ?? 10,
+        forward: preferences.skipForwardSeconds ?? 10,
+    };
+    const skipLength = (sign: number) =>
+        sign < 0 ? skips.back : skips.forward;
     function keySeek(key: string, repeat: boolean, sign: number) {
         const now = performance.now();
         if (!repeat || heldSeek.current.key !== key)
@@ -1114,7 +1136,13 @@ export function Player({
         if (!allowRepeat(+repeat, held.last, now)) return;
         held.last = now;
         seekStep(
-            (sign * heldSeekStep(now - held.start, duration * 1000)) / 1000,
+            (sign *
+                heldSeekStep(
+                    now - held.start,
+                    duration * 1000,
+                    skipLength(sign) * 1000,
+                )) /
+                1000,
         );
     }
     function hide() {
@@ -1254,7 +1282,6 @@ export function Player({
         pauseDecoder();
         setRequest({ ...desired.current });
     }
-    const together = useTogether();
     const local = useRef(false);
     function seek(to: number) {
         if (!local.current && together.command("Seek", Math.max(0, to))) return;
@@ -1341,6 +1368,7 @@ export function Player({
                             heldSeekStep(
                                 performance.now() - start,
                                 duration * 1000,
+                                skipLength(sign) * 1000,
                             )) /
                             1000,
                     );
@@ -1350,7 +1378,8 @@ export function Player({
             onPointerUp: stopHold,
             onPointerCancel: stopHold,
             onClick: (e: React.MouseEvent) => {
-                if (!e.detail || !repeated.current) seekStep(sign * 10);
+                if (!e.detail || !repeated.current)
+                    seekStep(sign * skipLength(sign));
                 repeated.current = false;
             },
         };
@@ -1523,12 +1552,19 @@ export function Player({
                 controls &&
                 !pauseIntent.current &&
                 !panel &&
-                !reader &&
+                !preferences.keepControls &&
+                !watchingPrompt &&
                 !buffering &&
-                Date.now() - lastActivity.current >= 10000
+                Date.now() - lastActivity.current >=
+                    controlsTimeout(preferences.controlsSeconds ?? null, 10000)
             ) {
                 const active = document.activeElement;
-                if (active === video.current || active === document.body) {
+                // Someone on a button with the keys is choosing; a button that was only clicked holds nothing.
+                if (
+                    active === video.current ||
+                    active === document.body ||
+                    lastInput.current !== "keyboard"
+                ) {
                     controlsHiddenAt.current = performance.now();
                     setControls(false);
                     video.current?.focus();
@@ -1545,7 +1581,7 @@ export function Player({
             }
         }, 500);
         return () => clearInterval(t);
-    }, [controls, panel, reader, buffering]);
+    }, [controls, panel, watchingPrompt, buffering]);
     const [fullscreen, setFullscreen] = useState(
         () => !!document.fullscreenElement,
     );
@@ -1804,8 +1840,8 @@ export function Player({
             stop: () => {
                 void leave();
             },
-            seekbackward: () => seekStep(-10),
-            seekforward: () => seekStep(10),
+            seekbackward: () => seekStep(-skipLength(-1)),
+            seekforward: () => seekStep(skipLength(1)),
             seekto: (d) => {
                 if (d.seekTime !== undefined) seek(d.seekTime);
             },
@@ -2668,6 +2704,7 @@ export function Player({
                 activeCap.current,
                 source?.Id,
                 preferences.subtitleBurnIn,
+                conversions,
             );
             if (disposed || leaving.current) {
                 await client.stopEncoding(d);
@@ -2707,6 +2744,7 @@ export function Player({
                                 activeCap.current,
                                 d.source.Id,
                                 preferences.subtitleBurnIn,
+                                conversions,
                             )
                             .catch(() => undefined);
                         if (
@@ -3309,7 +3347,8 @@ export function Player({
     // Only the current decision counts: while a new negotiation is pending there is
     // nothing settled to describe, and the previous stream's decision would be stale.
     const conversion = (() => {
-        if (!decision) return null;
+        // Asked for in Settings: nothing is wrong, and nothing needs saying.
+        if (!decision || decision.chosen) return null;
         const found = conversionNotice(
             {
                 method: decision.method,
@@ -3438,6 +3477,10 @@ export function Player({
             e.preventDefault();
             e.stopPropagation();
             lastActivity.current = Date.now();
+            if (preferences.arrows === "ShowControls" && !controls) {
+                if (!e.repeat) reveal();
+                return;
+            }
             keySeek(e.key, e.repeat, e.key === "ArrowRight" ? 1 : -1);
         } else if (e.key === " " || e.key === "MediaPlayPause") {
             e.preventDefault();
@@ -3777,7 +3820,10 @@ export function Player({
             );
         const source = d.source;
         const sourceStreams = source.MediaStreams ?? [];
-        const codes = d.method === "Transcode" ? transcodeReasons(d.url) : [];
+        const codes =
+            d.method === "Transcode" && !d.chosen
+                ? transcodeReasons(d.url)
+                : [];
         const reasons = [
             ...new Set(
                 codes.map((code) =>
@@ -3826,19 +3872,27 @@ export function Player({
                 ?.VideoRangeType === "DOVI"
                 ? "Dolby Vision"
                 : codecName(videoStream?.Codec).replace(/ \(.*\)$/, "");
-        const summary = conversionSummary(kind, codes, {
-            videoFormat: format === "Not reported" ? undefined : format,
-            qualityMbps: activeCap.current,
-            url: d.url,
-        });
+        const summary = d.chosen
+            ? "Your server converts this video because you asked for it in Settings, Help & about, Playback troubleshooting. This browser could play the file as it is."
+            : conversionSummary(kind, codes, {
+                  videoFormat: format === "Not reported" ? undefined : format,
+                  qualityMbps: activeCap.current,
+                  url: d.url,
+              });
         const viewer = viewerBrowser();
-        const remedies = conversionRemedies(
-            kind,
-            viewer.browser,
-            viewer.os,
-            playableOtherAudioTracks({ MediaStreams: sourceStreams }, d.url),
-        );
+        const remedies = d.chosen
+            ? []
+            : conversionRemedies(
+                  kind,
+                  viewer.browser,
+                  viewer.os,
+                  playableOtherAudioTracks(
+                      { MediaStreams: sourceStreams },
+                      d.url,
+                  ),
+              );
         const browserSteps =
+            !d.chosen &&
             kind === "video" &&
             (viewer.browser === "chrome" || viewer.browser === "edge")
                 ? chromiumDecodeSteps(viewer.browser)
@@ -3874,7 +3928,7 @@ export function Player({
                 <details className="technical-details">
                     <summary>Technical details</summary>
                     {rows([["Method", method]])}
-                    {heading && (
+                    {heading && !d.chosen && (
                         <section aria-label={heading}>
                             <h3>{heading}</h3>
                             {reasons.length ? (
@@ -4184,7 +4238,11 @@ export function Player({
             }),
         [together, item.Id],
     );
-    const dialogue = useDialogue(video, playbackReady && !error);
+    const dialogue = useDialogue(
+        video,
+        playbackReady && !error,
+        preferences.dialogueBoost,
+    );
     const trackList = (type: "Audio" | "Subtitles") => {
         const list = type === "Audio" ? audio : subtitles;
         const labels =
@@ -4703,11 +4761,11 @@ export function Player({
                             className="skip-button"
                             disabled={noStream}
                             {...skipButton(-1)}
-                            aria-label="Back 10 seconds"
+                            aria-label={`Back ${skips.back} seconds`}
                             aria-keyshortcuts="J ArrowLeft"
-                            title="Back 10 seconds (J)"
+                            title={`Back ${skips.back} seconds (J)`}
                         >
-                            <Icon name="back10" />
+                            <Icon name="back10" seconds={skips.back} />
                         </button>
                         <button
                             ref={playButton}
@@ -4724,11 +4782,11 @@ export function Player({
                             className="skip-button"
                             disabled={noStream}
                             {...skipButton(1)}
-                            aria-label="Forward 10 seconds"
+                            aria-label={`Forward ${skips.forward} seconds`}
                             aria-keyshortcuts="L ArrowRight"
-                            title="Forward 10 seconds (L)"
+                            title={`Forward ${skips.forward} seconds (L)`}
                         >
-                            <Icon name="forward10" />
+                            <Icon name="forward10" seconds={skips.forward} />
                         </button>
                         {next && !together.host.participating && (
                             <button
@@ -5306,12 +5364,12 @@ export function Player({
                             <div className="transport">
                                 <button
                                     data-panel-first
-                                    onClick={() => seekStep(-10)}
+                                    onClick={() => seekStep(-skips.back)}
                                 >
-                                    Back 10 seconds
+                                    Back {skips.back} seconds
                                 </button>
-                                <button onClick={() => seekStep(10)}>
-                                    Forward 10 seconds
+                                <button onClick={() => seekStep(skips.forward)}>
+                                    Forward {skips.forward} seconds
                                 </button>
                             </div>
                         </div>

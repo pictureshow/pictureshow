@@ -886,6 +886,9 @@ test("the notice follows the current decision: a renegotiation that stops conver
         1,
     );
     await expect.poll(() => f.negotiations.length).toBeGreaterThan(before);
+    // The controls have hidden by now; a moving mouse brings them back.
+    await page.mouse.move(300, 300);
+    await page.mouse.move(340, 320);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 

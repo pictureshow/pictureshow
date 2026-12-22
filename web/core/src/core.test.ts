@@ -1,6 +1,7 @@
 /* Ports of AddressCandidatesTest, AuthorizationHeaderTest, RuntimeDisplayTest,
  * CatalogClientTest, DetailResumeHttpTest, PlayDecisionTest, PlaybackClientTest.
  * SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { conversionChoices } from "./viewer-settings";
 import { describe, it, expect } from "vitest";
 import {
     canDecodeVideo,
@@ -318,6 +319,43 @@ it("direct original stream is offered only after independent codec verification"
     expect(d.method).toBe("DirectPlay");
     expect(new URL(d.url).searchParams.get("static")).toBe("true");
     expect(JSON.parse(String(calls[0].init.body)).EnableDirectPlay).toBe(true);
+});
+
+it("a file converted only because Settings asked for it says so, so the browser isn't blamed", async () => {
+    const converted = {
+        MediaSources: [
+            {
+                ...source,
+                TranscodingUrl: "/Videos/movie/master.m3u8?VideoCodec=h264",
+            },
+        ],
+        PlaySessionId: "play",
+    };
+    const choices = conversionChoices({ playOriginals: false });
+    const prepare = async (plays: boolean) => {
+        const { client, calls } = fake([converted]);
+        const decision = await client.prepare(
+            { ...movie, MediaSources: [source] },
+            () => plays,
+            0,
+            undefined,
+            undefined,
+            false,
+            null,
+            undefined,
+            undefined,
+            choices,
+        );
+        expect(JSON.parse(String(calls[0].init.body)).EnableDirectPlay).toBe(
+            false,
+        );
+        return decision;
+    };
+    expect(await prepare(true)).toMatchObject({
+        method: "Transcode",
+        chosen: true,
+    });
+    expect((await prepare(false)).chosen).toBeUndefined();
 });
 
 it("MSE HLS retains byte ranges supplied in a Headers instance", () => {

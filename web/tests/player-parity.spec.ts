@@ -1137,11 +1137,11 @@ test("a narrow desktop window, as at 200% zoom, has no orientation toggle", asyn
 test("PLAY-29: controls that hide on their own tell a keyboard viewer how to bring them back (web-kofi F3)", async ({
     page,
 }) => {
-    // Controls hide on their own only with "Ask before playing the next episode" off.
+    // As shipped, and for someone who asked to be asked before the next episode: that is another choice.
     await page.addInitScript(() =>
         localStorage.setItem(
             "pictureshow.preferences",
-            JSON.stringify({ screenReader: false }),
+            JSON.stringify({ screenReader: true }),
         ),
     );
     await fixture(page);

@@ -170,6 +170,12 @@ async function scan(page: Page) {
 test("catalog partial rows survive, library labels are friendly, paging deduplicates, and sort resets results", async ({
     page,
 }) => {
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "pictureshow.preferences",
+            JSON.stringify({ libraryOpens: "All" }),
+        ),
+    );
     let failedResume = true;
     const browseQueries: URLSearchParams[] = [];
     await start(page, async (url) => {
@@ -1299,6 +1305,12 @@ const films = {
 test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and clear one at a time, the rail jumps, Play queues", async ({
     page,
 }) => {
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "pictureshow.preferences",
+            JSON.stringify({ libraryOpens: "All" }),
+        ),
+    );
     const queries: URLSearchParams[] = [];
     // 70 titles: Apple 0–64 then Zebra 65–69, so Z sits past the first page.
     const all = Array.from({ length: 70 }, (_, i) => ({

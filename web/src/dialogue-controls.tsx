@@ -18,6 +18,8 @@ type Graph = {
 export function useDialogue(
     media: RefObject<HTMLVideoElement | null>,
     ready: boolean,
+    /** SET-33: what every viewing starts with. */
+    usual: DialogueMode = "Off",
 ) {
     const graph = useRef<Graph | null>(null),
         live = useRef(true),
@@ -153,6 +155,15 @@ export function useDialogue(
             if (live.current && operation.current === ticket) setBusy(false);
         }
     }
+    // The press that opened the player lets the sound graph start; without one, sound stays as it is.
+    const started = useRef(false);
+    useEffect(() => {
+        if (!available || started.current || usual === "Off") return;
+        if (navigator.userActivation && !navigator.userActivation.hasBeenActive)
+            return;
+        started.current = true;
+        void choose(usual);
+    }, [available, usual]);
     const label = mode === "Night" ? "Night mode" : mode;
     const view = (
         <section>

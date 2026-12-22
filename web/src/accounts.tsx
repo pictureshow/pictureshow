@@ -197,12 +197,17 @@ export function AccountChooser({
 }
 export function Confirmation({
     question,
+    note = "The server library and other browser installations are unchanged.",
+    action,
     busy,
     error,
     onCancel,
     onConfirm,
 }: {
     question: string;
+    note?: string;
+    /** What the confirming button says, when it isn't Remove. */
+    action?: string;
     busy: boolean;
     error: string;
     onCancel: () => void;
@@ -233,10 +238,7 @@ export function Confirmation({
             }}
         >
             <h2 id="confirm-title">{question}</h2>
-            <p>
-                The server library and other browser installations are
-                unchanged.
-            </p>
+            <p>{note}</p>
             {error && <p role="alert">{error}</p>}
             <div className="actions">
                 <button aria-disabled={busy} onClick={cancel}>
@@ -248,7 +250,7 @@ export function Confirmation({
                         if (!busy) onConfirm();
                     }}
                 >
-                    {busy ? "Removing…" : "Remove"}
+                    {busy ? "Removing…" : (action ?? "Remove")}
                 </button>
             </div>
         </dialog>

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { nextUpParameters, nextUpRule } from "../core/src/viewer-settings";
 import { ClientError, encode, type Jellyfin } from "@pictureshow/core";
 import type { HomeItem, HomeRow } from "../core/src/home";
 import type { HomePreferences } from "../core/src/home-editor";
@@ -51,7 +52,15 @@ export function personalRows(
     }
     const resume = () =>
         page("UserItems/Resume?mediaTypes=Video&limit=24" + parent);
-    const next = () => page("Shows/NextUp?limit=24" + parent);
+    const next = () =>
+        page(
+            "Shows/NextUp?" +
+                new URLSearchParams({
+                    limit: "24",
+                    ...nextUpParameters(nextUpRule(prefs.nextUp)),
+                }) +
+                parent,
+        );
     const history = (type: string, limit: number, favorites = false) =>
         page(
             "Items?recursive=true&includeItemTypes=" +

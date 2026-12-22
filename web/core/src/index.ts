@@ -2,6 +2,7 @@
 import { decodeCatalog } from "./server-text";
 import {subtitlePolicy,type SubtitleBurnIn} from "./playback-tuning";
 import { audioTrackIndex } from "./audio-track-selection";
+import { conversionRules, type ConversionChoices } from "./viewer-settings";
 import type { PlaybackHttpOutcome } from "./rc26";
 import {
     lyricsPath,
@@ -184,17 +185,39 @@ export function supportedVersion(v: string) {
     }
     return !v.includes("-");
 }
+export const WEB_DEVICE_NAME = "Web browser";
+const deviceNameKey = "pictureshow.device-name";
+/** SET-32: this browser as the server lists it; asked for with each request, so a new name needs no reload. */
+export function deviceName() {
+    try {
+        return localStorage.getItem(deviceNameKey) ?? WEB_DEVICE_NAME;
+    } catch {
+        return WEB_DEVICE_NAME;
+    }
+}
+export function renameDevice(typed: string) {
+    const name = typed
+        .replace(/["\\\p{Cc}]/gu, "")
+        .trim()
+        .slice(0, 40)
+        .trim();
+    try {
+        if (name && name !== WEB_DEVICE_NAME)
+            localStorage.setItem(deviceNameKey, name);
+        else localStorage.removeItem(deviceNameKey);
+    } catch {}
+}
 export function authorization(
     deviceId: string,
     token?: string,
-    deviceName = "Web browser",
+    device = deviceName(),
     version = "0.1.0",
 ) {
     return (
         "MediaBrowser " +
         Object.entries({
             Client: "Pictureshow",
-            Device: deviceName,
+            Device: device,
             DeviceId: deviceId,
             Version: version,
             ...(token ? { Token: token } : {}),
@@ -406,6 +429,8 @@ export type Decision = {
     method: "DirectPlay" | "DirectStream" | "Transcode";
     url: string;
     playSessionId?: string;
+    /** This browser plays the file as it is; a choice in Settings had the server convert it (SET-34). */
+    chosen?: true;
 };
 export type Probe = (mime: string) => boolean;
 /**
@@ -519,12 +544,30 @@ export function hlsCopyVideoCodecs(probe: Probe, source?: Source) {
 export function hlsAudioCodec(probe: Probe) {
     return probe(`audio/mp4; codecs="${audioCodecs.aac}"`) ? "aac" : "mp3";
 }
+/** SET-34: whether a choice in Settings sends this file to the server for converting. */
+function convertedByChoice(
+    source: Source | undefined,
+    choices?: ConversionChoices,
+) {
+    if (!choices) return false;
+    const rules = conversionRules(choices),
+        v = source?.MediaStreams?.find((s) => s.Type === "Video");
+    return (
+        !choices.playOriginals ||
+        rules.everything ||
+        (rules.av1 && v?.Codec === "av1") ||
+        // Wide films keep their full 1920 across.
+        (rules.fourK && ((v?.Width ?? 0) > 1920 || (v?.Height ?? 0) > 1080))
+    );
+}
 export function browserProfile(
     probe: Probe,
     bitrate = 200_000_000,
     source?: Source,
     burnIn:SubtitleBurnIn="Automatic",
+    choices?: ConversionChoices,
 ) {
+    const rules = choices && conversionRules(choices);
     const video = Object.entries(videoCodecs)
         .filter(([, v]) => probe(`video/mp4; codecs="${v}"`))
         .map(([k]) => k);
@@ -533,7 +576,23 @@ export function browserProfile(
         : video.includes("vp9")
           ? "vp9"
           : "h264";
-    const copy = hlsCopyVideoCodecs(probe, source).filter((c) => c !== target);
+    const copy = hlsCopyVideoCodecs(probe, source).filter(
+        (c) => c !== target && !(c === "av1" && rules?.av1),
+    );
+    const size = rules?.fourK
+        ? [
+              ["Width", "1920"],
+              ["Height", "1080"],
+          ].map(([Property, Value]) => ({
+              Condition: "LessThanEqual",
+              Property,
+              Value,
+              IsRequired: false,
+          }))
+        : [];
+    // HEVC goes only into fMP4, and the server passes over it when it may not make it.
+    const hevcFirst =
+        choices?.convertedFormat === "Hevc" && copy.includes("hevc");
     const ts = {
         Container: "ts",
         Type: "Video",
@@ -546,6 +605,15 @@ export function browserProfile(
         MaxAudioChannels: String(BROWSER_AUDIO_CHANNELS),
         MinSegments: 2,
         BreakOnNonKeyFrames: true,
+        ...(size.length ? { Conditions: size } : {}),
+    };
+    const mp4 = {
+        ...ts,
+        Container: "mp4",
+        VideoCodec: (hevcFirst
+            ? ["hevc", target, ...copy.filter((c) => c !== "hevc")]
+            : [target, ...copy]
+        ).join(","),
     };
     return {
         Name: "Pictureshow Web",
@@ -554,18 +622,12 @@ export function browserProfile(
         // The server ranks profiles by what each lets it copy and keeps list order
         // on a tie, so H.264 files stay on TS and only a copyable AV1, HEVC or VP9
         // video takes fMP4. The first codec is the conversion target in both.
-        TranscodingProfiles: [
-            ts,
-            ...(copy.length
-                ? [
-                      {
-                          ...ts,
-                          Container: "mp4",
-                          VideoCodec: [target, ...copy].join(","),
-                      },
-                  ]
-                : []),
-        ],
+        TranscodingProfiles: hevcFirst
+            ? [mp4, ts]
+            : [ts, ...(copy.length ? [mp4] : [])],
+        ...(size.length
+            ? { CodecProfiles: [{ Type: "Video", Conditions: size }] }
+            : {}),
         // The web player loads text as WebVTT and asks the server to render image tracks.
         SubtitleProfiles: [
             ...["vtt","srt"].map(Format=>({Format,Method:subtitlePolicy(burnIn).textMethods.includes("External")?"External":"Encode"})),
@@ -859,6 +921,7 @@ export class Jellyfin {
         bitrateMbps: number | null = null,
         mediaSourceId?: string,
         burnIn:SubtitleBurnIn="Automatic",
+        choices?: ConversionChoices,
     ): Promise<Decision> {
         audio = audio != null && audio >= 0 ? audio : undefined;
         const bitrate = [4, 10, 20, 40, 80, 120].includes(bitrateMbps ?? 0)
@@ -888,11 +951,13 @@ export class Jellyfin {
             );
         };
         const encodedSubtitle = requiresEncodedSubtitle(metadata);
-        const direct =
-            !forceHls &&
-            !encodedSubtitle &&
-            !!metadata &&
-            canDirect(metadata, probe, audio);
+        const plays =
+                !forceHls &&
+                !encodedSubtitle &&
+                !!metadata &&
+                canDirect(metadata, probe, audio),
+            chosen = plays && convertedByChoice(metadata, choices),
+            direct = plays && !chosen;
         const body = {
             UserId: this.account!.user.Id,
             MediaSourceId:
@@ -906,10 +971,10 @@ export class Jellyfin {
             EnableDirectPlay: direct,
             EnableDirectStream: false,
             EnableTranscoding: true,
-            AllowVideoStreamCopy: true,
+            AllowVideoStreamCopy: choices?.convert !== "Everything",
             AllowAudioStreamCopy: true,
             DeviceProfile: {
-                ...browserProfile(probe, bitrate, metadata,burnIn),
+                ...browserProfile(probe, bitrate, metadata, burnIn, choices),
                 DirectPlayProfiles: direct
                     ? [
                           {
@@ -989,6 +1054,7 @@ export class Jellyfin {
                     bitrateMbps,
                     source.Id,
                     burnIn,
+                    choices,
                 );
         }
         if (audio != null && (source.DefaultAudioStreamIndex ?? 0) < 0) {
@@ -1060,6 +1126,9 @@ export class Jellyfin {
             method: useDirect ? "DirectPlay" : "Transcode",
             url: mediaUrl(this.account!, path),
             playSessionId: info.PlaySessionId,
+            ...(chosen && !requiresEncodedSubtitle(source)
+                ? { chosen: true as const }
+                : {}),
         };
     }
     report(

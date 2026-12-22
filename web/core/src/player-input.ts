@@ -1,15 +1,20 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-export function heldSeekStep(heldMs: number, durationMs: number) {
+/** `baseMs` is the viewer's own skip (SET-25): the first step, and the least a held one goes. */
+export function heldSeekStep(
+    heldMs: number,
+    durationMs: number,
+    baseMs = 10000,
+) {
     const tier =
         heldMs < 1500
-            ? 10000
+            ? baseMs
             : heldMs < 3000
-              ? 30000
+              ? Math.max(baseMs, 30000)
               : heldMs < 5000
-                ? 60000
+                ? Math.max(baseMs, 60000)
                 : 120000;
     return durationMs > 0
-        ? Math.min(tier, Math.max(10000, Math.floor(durationMs / 20)))
+        ? Math.min(tier, Math.max(baseMs, Math.floor(durationMs / 20)))
         : tier;
 }
 export function allowRepeat(repeats: number, last: number | null, now: number) {

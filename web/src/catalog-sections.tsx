@@ -1,20 +1,58 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { Icon } from "./icons";
 import React, { useEffect, useRef, useState } from "react";
-import { type Jellyfin, type Row } from "@pictureshow/core";
+import { type Account, type Jellyfin, type Row } from "@pictureshow/core";
 import { Cards, type CatalogItem, type CatalogDestination } from "./catalog";
 import { HomeHero } from "./home";
 import { personalRows, type PersonalRow } from "./personal-rows";
 import { useHomePreferences } from "./home-store";
 import { voiceQuery } from "../core/src/catalog-search";
 import { catalogFields, missing } from "../core/src/discovery";
+import { nextUpParameters } from "../core/src/viewer-settings";
+import { readPreferences } from "./settings";
 type Props = {
     client: Jellyfin;
     navigate: (r: CatalogDestination) => void;
     onError: (e: unknown) => void;
 };
 type Page = { Items: CatalogItem[] };
+/** The view each library is on while it can be gone back to; a library opened afresh starts where the setting says. */
 const memo = new Map<string, { tab: string; genre?: string }>();
+/** Recommended as it was left, so going back finds the same rows in the same places while it asks again. */
+const shelves = new Map<string, Row[]>();
+/** Opening a library, as opposed to going back to it (SET-28, "Open libraries on"). */
+export function openedAfresh(id: string) {
+    for (const kept of [memo, shelves])
+        for (const key of kept.keys())
+            if (JSON.parse(key)[2] === id) kept.delete(key);
+}
+const lastTabs = "pictureshow.library-tab:";
+const lastTabKey = (key: string) => lastTabs + key;
+/** Signing out or removing someone takes along where they left each library. */
+export function forgetLibraryTabs(account: Account) {
+    const own = JSON.stringify([account.server.id, account.user.Id]).slice(
+        0,
+        -1,
+    );
+    for (const kept of [memo, shelves])
+        for (const key of kept.keys())
+            if (key.startsWith(own)) kept.delete(key);
+    try {
+        for (const key of Object.keys(localStorage))
+            if (key.startsWith(lastTabs + own)) localStorage.removeItem(key);
+    } catch {
+        /* A browser that can't remove them couldn't save them either. */
+    }
+}
+function firstTab(key: string) {
+    const { libraryOpens } = readPreferences();
+    if (libraryOpens === "All") return "Library";
+    try {
+        const last = localStorage.getItem(lastTabKey(key));
+        if (libraryOpens === "LastUsed" && last) return last;
+    } catch {}
+    return "Recommended";
+}
 function scope(client: Jellyfin, id: string) {
     return JSON.stringify([client.server.id, client.account!.user.Id, id]);
 }
@@ -67,6 +105,7 @@ export function suggestionItems(
     return wanted.length ? wanted : pick(next, true);
 }
 export function SearchSuggestions({ client, navigate, onError }: Props) {
+    const { prefs } = useHomePreferences(client, onError);
     const [rows, setRows] = useState<Row[]>([]),
         [failed, setFailed] = useState(false),
         [attempt, retry] = useState(0);
@@ -83,7 +122,12 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
             client.catalog<Page>(
                 "Items?recursive=true&includeItemTypes=Movie,Series&isPlayed=false&sortBy=CommunityRating,DateCreated&sortOrder=Descending&limit=16",
             ),
-            client.catalog<Page>("Shows/NextUp?limit=24"),
+            client.catalog<Page>(
+                scoped("Shows/NextUp", {
+                    limit: "24",
+                    ...nextUpParameters(prefs.nextUp),
+                }),
+            ),
         ]).then((rs) => {
             if (!live) return;
             const [a, b, c] = rs.map((r) =>
@@ -110,7 +154,7 @@ export function SearchSuggestions({ client, navigate, onError }: Props) {
         return () => {
             live = false;
         };
-    }, [client, attempt]);
+    }, [client, attempt, prefs.nextUp.days, prefs.nextUp.rewatches]);
     return (
         <>
             {rows.map((r) => (
@@ -234,11 +278,11 @@ export function LibrarySections({
             ["CollectionFolder", "UserView"].includes(parent.Type) &&
             ["movies", "tvshows"].includes(parent.CollectionType ?? "");
     const [featured, feature] = useState<CatalogItem>();
-    const [tab, setTab] = useState(memo.get(key)?.tab ?? "Library"),
+    const [tab, setTab] = useState(() => memo.get(key)?.tab ?? firstTab(key)),
         [genre, setGenre] = useState(memo.get(key)?.genre),
         [collections, setCollections] = useState<CatalogItem[]>([]),
         [genres, setGenres] = useState<CatalogItem[]>([]),
-        [rows, setRows] = useState<Row[]>([]),
+        [rows, setRows] = useState<Row[]>(() => shelves.get(key) ?? []),
         [error, setError] = useState(false),
         [busy, setBusy] = useState(false),
         [attempt, retry] = useState(0);
@@ -264,10 +308,21 @@ export function LibrarySections({
                 limit: "500",
             }),
         ]).then(([a, b]) => {
-            if (live) {
-                setCollections(a.status === "fulfilled" ? a.value : []);
-                setGenres(b.status === "fulfilled" ? b.value : []);
-            }
+            if (!live) return;
+            const sets = a.status === "fulfilled" ? a.value : [],
+                kinds = b.status === "fulfilled" ? b.value : [];
+            setCollections(sets);
+            setGenres(kinds);
+            // Where it was left may be gone by now, or not answer today.
+            setTab((t) =>
+                libraryTabs(
+                    parent.CollectionType,
+                    sets.length,
+                    kinds.length,
+                ).includes(t)
+                    ? t
+                    : "Recommended",
+            );
         });
         return () => {
             live = false;
@@ -278,7 +333,8 @@ export function LibrarySections({
         let live = true;
         setBusy(true);
         setError(false);
-        setRows([]);
+        const left = shelves.get(key);
+        setRows(left ?? []);
         feature(undefined);
         const row = async (title: string, params: Record<string, string>) => ({
             title,
@@ -305,7 +361,7 @@ export function LibrarySections({
                     fields: catalogFields,
                     ...(path === "UserItems/Resume"
                         ? { mediaTypes: "Video" }
-                        : {}),
+                        : nextUpParameters(prefs.nextUp)),
                 }),
             );
             return [
@@ -343,23 +399,33 @@ export function LibrarySections({
         ];
         for (const source of personalRows(client, prefs, parent))
             reads.push(source.load());
-        const grouped: Row[][] = [];
-        let remaining = reads.length;
-        reads.forEach((promise, index) =>
-            promise
-                .then((result) => {
-                    if (live) {
-                        grouped[index] = result;
-                        setRows(grouped.flat().filter((r) => r.items.length));
-                    }
-                })
-                .catch(() => {
-                    if (live) setError(true);
-                })
-                .finally(() => {
-                    if (live && --remaining === 0) setBusy(false);
-                }),
-        );
+        // Top to bottom: a row waits for those above it, so nothing on screen moves and the keys start on the first.
+        void (async () => {
+            const settled = reads.map((read) =>
+                read.then(
+                    (result) => result,
+                    () => undefined,
+                ),
+            );
+            const shown: Row[] = [];
+            let failed = false;
+            for (const read of settled) {
+                const result = await read;
+                if (!live) return;
+                if (!result) {
+                    failed = true;
+                    setError(true);
+                    continue;
+                }
+                shown.push(...result.filter((r) => r.items.length));
+                if (!left) setRows([...shown]);
+            }
+            if (!failed) {
+                shelves.set(key, shown);
+                setRows(shown);
+            }
+            setBusy(false);
+        })();
         return () => {
             live = false;
         };
@@ -372,6 +438,9 @@ export function LibrarySections({
     if (!enabled) return <>{renderGrid()}</>;
     function choose(next: string, g?: string) {
         memo.set(key, { tab: next, genre: g });
+        try {
+            localStorage.setItem(lastTabKey(key), next);
+        } catch {}
         setTab(next);
         setGenre(g);
     }
@@ -458,7 +527,9 @@ export function LibrarySections({
                             onError={onError}
                         />
                     ))}
-                    {busy && <p role="status">Loading recommendations…</p>}
+                    {busy && !shelves.has(key) && (
+                        <p role="status">Loading recommendations…</p>
+                    )}
                     {error && (
                         <button onClick={() => retry((n) => n + 1)}>
                             Retry recommendations
