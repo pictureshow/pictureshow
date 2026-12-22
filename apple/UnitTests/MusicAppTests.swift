@@ -55,10 +55,12 @@ import PictureshowCore
     var prepared: [String] = []
     var reports: [(kind: String, media: String, ticks: Int64, failed: Bool)] = []
     var refuse: Error?
+    var asked = 0
     var accessible: Set<String>?
     init(_ journal: Journal) { self.journal = journal }
 
     func prepare(_ account: Account, media: String, ceiling: Int) async throws -> PlayDecision {
+        asked += 1
         if let refuse { throw refuse }
         prepared.append(media)
         return PlayDecision(itemID: media, url: URL(string: "https://media.example.test/Audio/\(media)/stream")!, method: .directPlay,
@@ -473,6 +475,22 @@ extension MusicAppTests {
         await playAlbum(host)
         XCTAssertTrue(host.paused)
         XCTAssertEqual(host.message, MUSIC_UNREACHABLE_TEXT)
+    }
+
+    func testAServerOutOfReachIsAskedOnceMoreAfterThePauseThenLeftAlone() async {
+        let (host, _) = offlineHost([])
+        gateway.refuse = noNetwork
+        await playAlbum(host)
+        XCTAssertTrue(host.paused)
+        XCTAssertLessThanOrEqual(gateway.asked, 2)
+        let asked = gateway.asked
+        for _ in 0..<200 { await Task.yield() }
+        XCTAssertEqual(gateway.asked, asked, "a paused queue asks nothing until the viewer does")
+        gateway.refuse = nil
+        host.play()
+        await host.settle()
+        XCTAssertFalse(host.paused)
+        XCTAssertGreaterThan(gateway.asked, asked, "Play asks again")
     }
 
     func testRepeatAllSkipsEachMissingTrackOnceThenStops() async {
