@@ -51,6 +51,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,10 +64,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -82,6 +85,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import app.pictureshow.core.Account
 import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientResult
@@ -165,8 +170,17 @@ private fun CatalogEditor(
                 ) {
                     val density = LocalDensity.current
                     var noticeHeight by remember { mutableStateOf(0.dp) }
-                    Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), color = MaterialTheme.colorScheme.background) {
-                        Box(Modifier.fillMaxSize()) {
+                    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+                    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                    SideEffect {
+                        // The page is the whole screen, bars included, so the clock is drawn to read on it.
+                        window?.let { WindowCompat.getInsetsController(it, it.decorView) }?.run {
+                            isAppearanceLightStatusBars = light
+                            isAppearanceLightNavigationBars = light
+                        }
+                    }
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                                 TopAppBar(modifier = Modifier.widthIn(max = 640.dp), windowInsets = WindowInsets(0, 0, 0, 0), title = {
                                     Text(title)
