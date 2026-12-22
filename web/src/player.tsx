@@ -1,5 +1,9 @@
 import { chosenOpening, savePlayChoice } from "./play-choice";
-import { playChoiceOf, type PlayChoice } from "../core/src/play-choice";
+import {
+    playChoiceOf,
+    playsTheSame,
+    type PlayChoice,
+} from "../core/src/play-choice";
 import type { DialogueMode } from "../core/src/dialogue-boost";
 import {
     SyncPlaybackApplication,
@@ -219,6 +223,8 @@ export type PlayerPreferences = Partial<PlayerChoices & ConversionChoices> & {
 };
 const SPEEDS = playbackSpeeds;
 const CONTROLS_HIDDEN = "Controls hidden. Press Enter to show them.";
+const SUBTITLES_MISSING =
+    "These subtitles didn't arrive from the server. You can choose others.";
 const rateLabel = (rate: number) => `${rate}×`;
 /** Friendly name for a codec string the decoder actually received. */
 function codecName(codec: string | undefined) {
@@ -567,6 +573,7 @@ export function Player({
     const video = useRef<HTMLVideoElement>(null),
         root = useRef<HTMLElement>(null),
         playButton = useRef<HTMLButtonElement>(null),
+        retryButton = useRef<HTMLButtonElement>(null),
         positionButton = useRef<HTMLButtonElement>(null),
         panelElement = useRef<HTMLDialogElement>(null),
         optionsRow = useRef<Panel | undefined>(undefined);
@@ -636,7 +643,6 @@ export function Player({
     const [request, setRequest] = useState(initial),
         [decision, setDecision] = useState<Decision>(),
         [error, setError] = useState(""),
-        [reportError, setReportError] = useState(""),
         [completionError, setCompletionError] = useState(false),
         [notice, setNotice] = useState("Preparing playback…"),
         [paused, setPaused] = useState(false),
@@ -942,21 +948,18 @@ export function Player({
                     s.position,
                     stopLatched.current || pauseIntent.current,
                     origins.audio ? s.audio : undefined,
-                    origins.subtitle ? s.subtitle : undefined,
+                    // The server remembers what it is told: only what the viewer could read.
+                    origins.subtitle && captionsArrived()
+                        ? s.subtitle
+                        : undefined,
                     origins,
                     false,
                     false,
                     video.current?.muted ?? false,
                 );
             })
-            .then(() => {
-                if (alive.current) setReportError("");
-            })
+            // A lost one is nothing the viewer can act on: the next says where they are by then.
             .catch((e) => {
-                if (alive.current)
-                    setReportError(
-                        "Playback reports are not reaching the server.",
-                    );
                 if (e instanceof ClientError && e.kind === "EXPIRED")
                     onExpired(e);
             });
@@ -964,7 +967,20 @@ export function Player({
     function reportStart() {
         if (viewing.current.started) return;
         viewing.current.started = true;
+        periodicProgressAt.current = 0;
         report("start");
+    }
+    /** Whether what the viewer chose to read is there: a subtitle the player draws itself comes as a file of its own. */
+    function captionsArrived() {
+        const { decision, subtitle = -1 } = viewing.current,
+            chosen = decision?.source.MediaStreams?.find(
+                (s) => s.Type === "Subtitle" && s.Index === subtitle,
+            ),
+            here = loadedCaption.current;
+        return (
+            !localText(chosen) ||
+            (here?.index === subtitle && here.source === decision?.source.Id)
+        );
     }
     const sample = () => {
         const el = video.current,
@@ -992,15 +1008,25 @@ export function Player({
      */
     function keepPick() {
         const before = ownChoice.current,
-            { decision, audio, subtitle } = viewing.current;
-        pickedAt.current = undefined;
+            { decision, audio, subtitle } = viewing.current,
+            arrived = captionsArrived();
+        if (arrived) pickedAt.current = undefined;
         if (!before || !decision) return;
-        ownChoice.current = playChoiceOf(
+        // A subtitle whose file never comes plays like none at all: not this title's choice, unlike the sound picked with it.
+        const now = playChoiceOf(
             decision.source,
             audio ?? null,
-            subtitle ?? -1,
-            { version: before.picked?.version, ...trackOrigins.current },
+            arrived ? (subtitle ?? -1) : before.subtitle,
+            {
+                version: before.picked?.version,
+                audio: trackOrigins.current.audio,
+                subtitle: arrived
+                    ? trackOrigins.current.subtitle
+                    : before.picked?.subtitle,
+            },
         );
+        if (!arrived && playsTheSame(now, before)) return;
+        ownChoice.current = now;
         savePlayChoice(client.account!, item.Id, ownChoice.current);
     }
     async function stop(failed = false, keepalive = false) {
@@ -1039,20 +1065,30 @@ export function Player({
             .then(async () => {
                 try {
                     if (tells && snapshot) {
-                        await sendReport(
-                            snapshot.decision,
-                            "stop",
-                            snapshot.position,
-                            true,
-                            snapshot.audio,
-                            snapshot.subtitle,
-                            snapshot.origins,
-                            snapshot.failed,
-                            keepalive,
-                            snapshot.muted,
-                        ).catch((e) => {
+                        const tell = () =>
+                            sendReport(
+                                snapshot.decision,
+                                "stop",
+                                snapshot.position,
+                                true,
+                                snapshot.audio,
+                                snapshot.subtitle,
+                                snapshot.origins,
+                                snapshot.failed,
+                                keepalive,
+                                snapshot.muted,
+                            );
+                        await tell().catch(async (e) => {
                             // A title that never opened has no place to lose.
-                            if (s.started) throw e;
+                            if (!s.started) return;
+                            if (
+                                e instanceof ClientError &&
+                                e.kind === "EXPIRED"
+                            )
+                                throw e;
+                            // Nothing comes after a Stop to put it right, so it is sent twice.
+                            await new Promise((done) => setTimeout(done, 500));
+                            await tell();
                         });
                         stopStages.current.reported = true;
                         invalidateCatalogAccount(client);
@@ -1068,7 +1104,6 @@ export function Player({
                 stopError.current = stopStages.current.reported
                     ? "Playback stopped, but server cleanup did not finish. Retry cleanup before another viewing."
                     : "Playback progress could not be saved. Retry saving progress to continue.";
-                if (alive.current) setReportError(stopError.current);
             });
         return s.queue;
     }
@@ -1132,6 +1167,16 @@ export function Player({
         await barrier.catch(() => {});
         onBack(stopError.current || undefined);
     }
+    // The round buttons give way to an error's own, and come back when it is gone.
+    const failed = !!error,
+        hadFailed = useRef(false);
+    useEffect(() => {
+        if (panelElement.current?.open) return;
+        if (failed) retryButton.current?.focus({ preventScroll: true });
+        else if (hadFailed.current && document.activeElement === document.body)
+            playButton.current?.focus({ preventScroll: true });
+        hadFailed.current = failed;
+    }, [failed]);
     const controlsHiddenAt = useRef<number | null>(null);
     const lastControl = useRef<string | null>(null);
     function focusKey(node: HTMLElement) {
@@ -1165,7 +1210,7 @@ export function Player({
                                   focusKey(node) === lastControl.current,
                           )
                         : undefined;
-                (prior ?? playButton.current)?.focus();
+                (prior ?? playButton.current ?? retryButton.current)?.focus();
             });
         }
     }
@@ -2076,11 +2121,7 @@ export function Player({
             completing.current = false;
             if (!alive.current || leaving.current) return;
             setCompletionError(true);
-            setError(
-                e instanceof Error
-                    ? e.message
-                    : "Completed playback could not be saved. Retry completion or return to details.",
-            );
+            setError("Your place couldn't be saved. Try again, or go back.");
             return;
         }
         if (!alive.current || leaving.current) return;
@@ -2558,7 +2599,8 @@ export function Player({
             if (pauseIntent.current) pauseDecoder(el);
             setPaused(transportPaused());
             viewing.current.opened = true;
-            report("progress");
+            if (viewing.current.started) report("progress");
+            else periodicProgressAt.current = Date.now();
             // A foreground Play may have arrived after metadata while this
             // request still awaited actual readiness. Apply the latest intent
             // at acknowledgement rather than losing it behind replacement.
@@ -2675,8 +2717,8 @@ export function Player({
                 terminal === "silent"
                     ? SERVER_NEVER_SENT
                     : terminal
-                      ? "Playback is taking too long to start. Retry or return to details."
-                      : "Playback could not continue. Retry or return to details.",
+                      ? "Playback is taking too long to start. Try again, or go back."
+                      : "Playback could not continue. Try again, or go back.",
             );
         }
         function metadata() {
@@ -3080,7 +3122,11 @@ export function Player({
                 setBuffering(false);
                 setControls(true);
                 setPaused(true);
-                setError(e instanceof Error ? e.message : "Playback failed.");
+                setError(
+                    e instanceof Error
+                        ? e.message
+                        : "Playback could not continue. Try again, or go back.",
+                );
                 if (e instanceof ClientError && e.kind === "EXPIRED")
                     onExpired(e);
             }
@@ -3134,13 +3180,16 @@ export function Player({
     const cueReceipts = useRef(new Set<string>());
     const retrySubtitle = useRef<(() => void) | undefined>(undefined);
     useEffect(() => {
+        const asked = performance.now();
         let live = true,
+            said = false,
             timer: ReturnType<typeof setTimeout> | undefined,
+            quiet: ReturnType<typeof setTimeout> | undefined,
             controller: AbortController | undefined;
         setSubtitleBlob(undefined);
-        setNotice((value) =>
-            value.startsWith("Subtitles are still loading") ? "" : value,
-        );
+        const settled = () =>
+            setNotice((value) => (value === SUBTITLES_MISSING ? "" : value));
+        settled();
         retrySubtitle.current = undefined;
         if (!subtitleUrl) return;
         const origin = {
@@ -3153,13 +3202,22 @@ export function Player({
             if (live) {
                 loadedCaption.current = origin;
                 setSubtitleBlob(object);
+                if (trackOrigins.current.subtitle && !replacing.current)
+                    report("progress");
             }
         };
         const failed = () => {
             if (!live) return;
-            setNotice(
-                "Subtitles are still loading. Playback can continue while we retry.",
-            );
+            // Said once, over a title that plays on. The file is still asked for: a long film's can take minutes to make.
+            if (
+                !said &&
+                !replacing.current &&
+                (attempts > 1 || performance.now() - asked > 5000)
+            ) {
+                said = true;
+                setNotice(SUBTITLES_MISSING);
+                quiet = setTimeout(settled, 6000);
+            }
             clearTimeout(timer);
             timer = setTimeout(
                 load,
@@ -3206,11 +3264,7 @@ export function Player({
                     `PictureshowPlayback subtitle-loaded item=${item.Id} session=${viewing.current.decision?.playSessionId ?? "none"} stream=${origin.index} attempts=${attempts}`,
                 );
                 publish(object);
-                setNotice((value) =>
-                    value.startsWith("Subtitles are still loading")
-                        ? ""
-                        : value,
-                );
+                settled();
             } catch {
                 failed();
             } finally {
@@ -3230,6 +3284,7 @@ export function Player({
         return () => {
             live = false;
             clearTimeout(timer);
+            clearTimeout(quiet);
             controller?.abort();
         };
     }, [subtitleUrl]);
@@ -3937,8 +3992,7 @@ export function Player({
                     aria-label="Playback info details"
                 >
                     <p className="playback-info-summary" role="status">
-                        Playback failed: {error} Choose Retry playback, or go
-                        back to details.
+                        {error}
                     </p>
                 </div>
             );
@@ -4740,33 +4794,23 @@ export function Player({
             <div
                 className="player-messages"
                 data-covered={panel ? "" : undefined}
+                // What went wrong, and its two ways on, stand in the middle of the picture.
+                data-error={error ? "" : undefined}
             >
                 <div
                     className="playback-feedback"
                     role="status"
                     // A panel owns the screen; its own status says what matters there.
                     data-covered={panel ? "" : undefined}
-                    // An error or report failure sits directly above its own buttons.
-                    data-anchor={
-                        error ? "error" : reportError ? "report" : undefined
-                    }
                 >
                     {error ||
-                        reportError ||
                         notice ||
                         (buffering ? "Preparing playback…" : speedNote)}
                 </div>
-                {reportError && !error && (
-                    <button
-                        className="report-retry"
-                        onClick={() => report("progress")}
-                    >
-                        Retry reporting
-                    </button>
-                )}
                 {error && (
                     <div className="player-error">
                         <button
+                            ref={retryButton}
                             onClick={() => {
                                 if (completionError) {
                                     completing.current = false;
@@ -4791,7 +4835,7 @@ export function Player({
                 <div className="sr-only" aria-live="polite" aria-atomic="true">
                     {announcement}
                 </div>
-                {nextEligible && !panel && (
+                {nextEligible && !panel && !error && (
                     <aside className="next-episode" aria-label={nextHeading}>
                         <h2>
                             {watchingPrompt
@@ -4908,53 +4952,58 @@ export function Player({
                         )}
                         <time>{clockTime(Date.now())}</time>
                     </div>
-                    <div className="transport">
-                        <button
-                            className="skip-button"
-                            disabled={noStream}
-                            {...skipButton(-1)}
-                            aria-label={`Back ${skips.back} seconds`}
-                            aria-keyshortcuts="J ArrowLeft"
-                            title={`Back ${skips.back} seconds (J)`}
-                        >
-                            <Icon name="back10" seconds={skips.back} />
-                        </button>
-                        <button
-                            ref={playButton}
-                            className="primary play-button"
-                            disabled={noStream}
-                            onClick={toggle}
-                            aria-label={paused ? "Play" : "Pause"}
-                            aria-keyshortcuts="K Space"
-                            title={`${paused ? "Play" : "Pause"} (K)`}
-                        >
-                            <Icon name={paused ? "play" : "pause"} />
-                        </button>
-                        <button
-                            className="skip-button"
-                            disabled={noStream}
-                            {...skipButton(1)}
-                            aria-label={`Forward ${skips.forward} seconds`}
-                            aria-keyshortcuts="L ArrowRight"
-                            title={`Forward ${skips.forward} seconds (L)`}
-                        >
-                            <Icon name="forward10" seconds={skips.forward} />
-                        </button>
-                        {next && !together.host.participating && (
+                    {!error && (
+                        <div className="transport">
                             <button
-                                className="skip-button next-button"
-                                aria-label={nextHeading}
-                                title={
-                                    next.Name
-                                        ? `${nextHeading}: ${next.Name}`
-                                        : nextHeading
-                                }
-                                onClick={() => void skipToNext()}
+                                className="skip-button"
+                                disabled={noStream}
+                                {...skipButton(-1)}
+                                aria-label={`Back ${skips.back} seconds`}
+                                aria-keyshortcuts="J ArrowLeft"
+                                title={`Back ${skips.back} seconds (J)`}
                             >
-                                <Icon name="next" />
+                                <Icon name="back10" seconds={skips.back} />
                             </button>
-                        )}
-                    </div>
+                            <button
+                                ref={playButton}
+                                className="primary play-button"
+                                disabled={noStream}
+                                onClick={toggle}
+                                aria-label={paused ? "Play" : "Pause"}
+                                aria-keyshortcuts="K Space"
+                                title={`${paused ? "Play" : "Pause"} (K)`}
+                            >
+                                <Icon name={paused ? "play" : "pause"} />
+                            </button>
+                            <button
+                                className="skip-button"
+                                disabled={noStream}
+                                {...skipButton(1)}
+                                aria-label={`Forward ${skips.forward} seconds`}
+                                aria-keyshortcuts="L ArrowRight"
+                                title={`Forward ${skips.forward} seconds (L)`}
+                            >
+                                <Icon
+                                    name="forward10"
+                                    seconds={skips.forward}
+                                />
+                            </button>
+                            {next && !together.host.participating && (
+                                <button
+                                    className="skip-button next-button"
+                                    aria-label={nextHeading}
+                                    title={
+                                        next.Name
+                                            ? `${nextHeading}: ${next.Name}`
+                                            : nextHeading
+                                    }
+                                    onClick={() => void skipToNext()}
+                                >
+                                    <Icon name="next" />
+                                </button>
+                            )}
+                        </div>
+                    )}
                     <div className="player-bar">
                         {sleepCaption && (
                             <p className="sleep-caption">{sleepCaption}</p>

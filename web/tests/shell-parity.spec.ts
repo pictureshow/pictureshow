@@ -486,10 +486,11 @@ test("failed final report retries its exact viewing snapshot before fresh action
         "https://jellyfin.example/Sessions/Playing/Stopped",
         (route) => {
             attempts.push(route.request().postDataJSON());
+            // Both of the player's own attempts fail.
             return route.fulfill({
-                status: attempts.length === 1 ? 503 : 204,
+                status: attempts.length <= 2 ? 503 : 204,
                 headers: { "access-control-allow-origin": "*" },
-                body: attempts.length === 1 ? "Unavailable" : undefined,
+                body: attempts.length <= 2 ? "Unavailable" : undefined,
             });
         },
     );
@@ -519,8 +520,9 @@ test("failed final report retries its exact viewing snapshot before fresh action
         "false",
     );
     await retry.click();
-    await expect.poll(() => attempts.length).toBe(2);
+    await expect.poll(() => attempts.length).toBe(3);
     expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[2]).toEqual(attempts[0]);
     await expect(page.locator('[data-focus="play"]')).toHaveAttribute(
         "data-state",
         "ready",

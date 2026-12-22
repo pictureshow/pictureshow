@@ -11,7 +11,9 @@ const reports = (f: Fixture, path: string) =>
 /** No report at all is fine too: the server then knows the place it already had. */
 function kept(f: Fixture) {
     for (const { path, body } of f.reports)
-        expect(body.PositionTicks, path).toBeGreaterThanOrEqual(PLACE);
+        // A conversion kept alive says nothing of a place.
+        if (!path.endsWith("/Ping"))
+            expect(body.PositionTicks, path).toBeGreaterThanOrEqual(PLACE);
 }
 async function openMovie(page: Page) {
     await signIn(page);
@@ -447,7 +449,59 @@ test("a conversion that waits to be played is kept, and says nothing of the view
     });
     await openMovie(page);
     await expect
-        .poll(() => reports(f, "/Sessions/Playing/Ping").length)
+        .poll(() => reports(f, "/Sessions/Playing/Ping").length, {
+            timeout: 20000,
+        })
         .toBe(1);
     expect(f.reports.map((r) => r.path)).toEqual(["/Sessions/Playing/Ping"]);
+});
+
+/** Where the film is now, which only moves while it plays. */
+const clock = (page: Page) =>
+    page.locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
+const feedback = (page: Page) => page.locator(".playback-feedback");
+
+test("lost reports never come over the film, the next one goes out, and Stop is sent twice", async ({
+    page,
+}) => {
+    const f = await fixture(page),
+        tried: string[] = [];
+    await page.route("https://jellyfin.example/Sessions/Playing**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        tried.push(path);
+        // The connection is gone for the start, the first progress and the first Stop.
+        return tried.filter((p) => p === path).length === 1
+            ? route.abort("internetdisconnected")
+            : route.fallback();
+    });
+    await openMovie(page);
+    await expect
+        .poll(() => tried)
+        .toEqual(
+            expect.arrayContaining([
+                "/Sessions/Playing",
+                "/Sessions/Playing/Progress",
+            ]),
+        );
+    const at = await clock(page);
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await expect.poll(() => clock(page)).toBeGreaterThan(at + 1);
+    await expect(feedback(page)).toHaveText("");
+    await expect(page.locator(".player-messages button")).toHaveCount(0);
+    await expect
+        .poll(() => reports(f, "/Sessions/Playing/Progress").length, {
+            timeout: 20000,
+        })
+        .toBeGreaterThan(0);
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page.getByRole("button", { name: "Stop and go back" }).click();
+    await expect
+        .poll(() => reports(f, "/Sessions/Playing/Stopped").length)
+        .toBe(1);
+    await expect(
+        page.getByRole("button", { name: "Retry saving progress" }),
+    ).toHaveCount(0);
+    kept(f);
 });

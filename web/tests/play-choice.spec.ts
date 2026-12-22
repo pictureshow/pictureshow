@@ -287,6 +287,48 @@ test("a track changed in the player replaces the pick once it has played, and on
     await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
 });
 
+test("subtitles that never arrive leave the film and its reports alone, and aren't remembered", async ({
+    page,
+}) => {
+    const f = await title(page, movie, () => [small]);
+    let there = false;
+    await page.route(/\/Subtitles\//, (route) =>
+        there ? route.fallback() : route.fulfill({ status: 404, headers }),
+    );
+    await openMovie(page);
+    await pick(page, /^Spanish/);
+    await expect(line(page)).toHaveText(/Spanish · Subtitles off/);
+    await started(page, f);
+    await playsOn(page, 0.5);
+    await pickInPlayer(page, /^English captions|SRT/);
+    const missing = page
+        .locator(".playback-feedback")
+        .filter({ hasText: "These subtitles didn't arrive from the server." });
+    await expect(missing).toBeVisible();
+    // Said once, and gone again while the film plays and is reported on.
+    await playsOn(page, 7);
+    await expect(missing).toHaveCount(0);
+    const told = f.reports.length;
+    await expect
+        .poll(() => f.reports.length, { timeout: 15000 })
+        .toBeGreaterThan(told);
+    await expect(missing).toHaveCount(0);
+    await leave(page);
+    expect(f.reports.filter((r) => r.body?.SubtitleStreamIndex >= 0)).toEqual(
+        [],
+    );
+    await expect(line(page)).toHaveText(/Spanish · Subtitles off/);
+    // Once they do arrive, they are this title's choice like any other.
+    there = true;
+    await play(page).click();
+    await playsOn(page, 0.5);
+    await pickInPlayer(page, /^English captions|SRT/);
+    await playsOn(page, 1.5);
+    await leave(page);
+    expect(f.reports.some((r) => r.body?.SubtitleStreamIndex === 3)).toBe(true);
+    await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
+});
+
 test("a subtitle downloaded in the player replaces an older pick", async ({
     page,
 }) => {

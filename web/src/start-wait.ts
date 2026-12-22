@@ -6,7 +6,7 @@ export const STILL_WAITING =
 export const SERVER_SILENT =
     "Waiting for the server to send this title. You can go back and try again.";
 export const SERVER_NEVER_SENT =
-    "The server hasn't sent any of this title. Return to details and try again.";
+    "The server hasn't sent any of this title. Try again, or go back.";
 
 const SLOW_MS = 10_000,
     SILENT_MS = 45_000,

@@ -727,7 +727,8 @@ test("failed completion Stop retries its frozen report then advances once", asyn
         "https://jellyfin.example/Sessions/Playing/Stopped",
         async (route) => {
             bodies.push(route.request().postDataJSON());
-            if (bodies.length === 1)
+            // Both of the player's own attempts.
+            if (bodies.length <= 2)
                 return route.fulfill({
                     status: 503,
                     headers: jsonHeaders,
@@ -748,8 +749,9 @@ test("failed completion Stop retries its frozen report then advances once", asyn
     await expect(
         page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
-    expect(bodies).toHaveLength(2);
+    expect(bodies).toHaveLength(3);
     expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[2]).toEqual(bodies[0]);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 

@@ -101,12 +101,8 @@ export function LivePlayback({
                 const d = owner.decision;
                 running = client
                     .report(d, "start", el.currentTime, false)
-                    .catch(() => {
-                        if (!disposed)
-                            setMessage(
-                                "Playing. Your server could not confirm the session.",
-                            );
-                    });
+                    // A lost report is nothing the viewer can act on.
+                    .catch(() => {});
             }
             setMessage("");
             setPausedAt(null);
