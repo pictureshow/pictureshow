@@ -58,13 +58,15 @@ struct PlayerOverlays: View {
                     let rect = subtitleRect(geometry)
                     let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 130) : platformValue(tv: 80, touch: 36)
                     VStack {
-                        Spacer()
-                        SubtitleText(text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
+                        if controller.subtitleStyle.position != "Top" { Spacer() }
+                        SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { captionFrame?($0) }
                             // PLAY-63: zoomed, the same distance from the bottom of the screen when the band reaches it,
                             // otherwise just inside the band's lower edge.
-                            .padding(.bottom, max(bottom - (geometry.size.height - rect.maxY), 12))
+                            .padding(.top, controller.subtitleStyle.position == "Top" ? 32 : 0)
+                            .padding(.bottom, ["Middle", "Top"].contains(controller.subtitleStyle.position) ? 0 : max(bottom - (geometry.size.height - rect.maxY), 12))
                             .padding(.horizontal, rect.width < geometry.size.width ? 16 : 40)
+                        if ["Middle", "Top"].contains(controller.subtitleStyle.position) { Spacer() }
                     }
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
@@ -114,6 +116,12 @@ struct SubtitleTimingStatus: View {
 }
 
 struct SubtitleText: View {
+    var style = PlaybackSubtitleStyle()
+    private var ink: Color {
+        guard let c = style.argb else { return .white }
+        return Color(red: c[1], green: c[2], blue: c[3])
+    }
+    private var outline: Color { style.edge == "Outline" ? .black : .clear }
     let text: String
     let scale: Double
     let background: SubtitleBackground
@@ -121,8 +129,12 @@ struct SubtitleText: View {
         Text(text)
             .font(.system(size: platformValue(tv: 46, touch: 20) * scale, weight: .semibold))
             .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(background == .none ? 0 : 0.9), radius: 3, x: 0, y: 1)
+            .foregroundStyle(ink)
+            .shadow(color: outline, radius: 0, x: 1, y: 0)
+            .shadow(color: outline, radius: 0, x: -1, y: 0)
+            .shadow(color: outline, radius: 0, x: 0, y: 1)
+            .shadow(color: outline, radius: 0, x: 0, y: -1)
+            .shadow(color: .black.opacity(style.edge == "None" || (style.edge == "System" && background == .none) ? 0 : 0.9), radius: 3, x: 0, y: 1)
             .padding(.horizontal, background == .box ? 12 : 0).padding(.vertical, background == .box ? 4 : 0)
             .background(RoundedRectangle(cornerRadius: 6).fill(.black.opacity(background == .box ? 0.75 : 0)))
             .accessibilityLabel("Subtitle: \(text)")

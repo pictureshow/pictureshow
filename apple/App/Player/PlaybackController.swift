@@ -243,14 +243,62 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     func setQuality(_ mbps: Int?) {
         guard local == nil, !isLive, decision != nil else { return }
-        do { try quality.choose(mbps) } catch { return }
+        do { try quality.choose(mbps); loweredEstimate = nil } catch { return }
         Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
+    }
+
+    private let tuning: PlaybackTuning = {
+        var fields = UserDefaults.standard.dictionaryRepresentation()
+        for key in ["remoteBitrateMbps", "meteredBitrateMbps"] where fields[key] as? Int == 0 { fields[key] = NSNull() }
+        return PlaybackTuning(fields)
+    }()
+    let subtitleStyle = PlaybackSubtitleStyle(UserDefaults.standard.dictionaryRepresentation())
+    private var loweredEstimate: Int?
+    private var lastSample: Double = -1
+    private var network: PlaybackNetwork {
+        let host = account.server.url.host(percentEncoded: false)?.lowercased() ?? ""
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        var local = host == "localhost" || host.hasSuffix(".local") || host == "::1"
+        if inet_pton(AF_INET, host, &v4) == 1 {
+            let parts = withUnsafeBytes(of: v4) { Array($0) }
+            local = [10, 127].contains(parts[0]) || (parts[0] == 172 && (16...31).contains(parts[1])) ||
+                (parts[0] == 192 && parts[1] == 168) || (parts[0] == 169 && parts[1] == 254)
+        } else if inet_pton(AF_INET6, host, &v6) == 1 {
+            local = local || PlaybackNetwork.uniqueLocalAddress(withUnsafeBytes(of: v6) { Array($0) })
+        }
+        return .classify(metered: MusicNetwork.shared.metered, localEndpoint: local)
     }
 
     private var streamingPreferences: PlaybackPreferences {
         var value = app.preferences.playback
-        if let rate = quality.overrideMbps { value.bitrateMbps = rate }
+        let bits = tuning.bitrate(homeMbps: value.bitrateMbps, network: network, estimate: loweredEstimate, overrideMbps: quality.overrideMbps)
+        value.bitrateMbps = bits == 200_000_000 ? nil : bits / 1_000_000
         return value
+    }
+
+    private func checkBandwidth(_ seconds: Double) {
+        guard tuning.autoAdjustQuality, quality.overrideMbps == nil, local == nil, !grouped,
+              abs(seconds - lastSample) >= 5, let decision, let event = player.currentItem?.accessLog()?.events.last else { return }
+        lastSample = seconds
+        guard event.observedBitrate.isFinite, event.observedBitrate > 0, event.observedBitrate < Double(Int32.max),
+              event.durationWatched.isFinite, event.durationWatched > 0 else { return }
+        let bits = Int(event.observedBitrate)
+        let ceiling = streamingPreferences.maxStreamingBitrate
+        let stream = PlaybackQuality.streamBitrate(method: decision.method.rawValue, url: decision.url.absoluteString, source: decision.source)
+        let adjustment = PlaybackQuality.adjustment(ceiling: ceiling, estimate: bits, stream: stream)
+        guard adjustment.reroute, PlaybackNetwork.shouldReduce(currentCap: ceiling, proposedCap: adjustment.cap,
+                sampleCount: event.numberOfMediaRequests, sampleBytes: Int(event.numberOfBytesTransferred),
+                elapsedMs: Int(event.durationWatched * 1000)) else { return }
+        loweredEstimate = bits
+        Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
+    }
+
+    private func resumePosition(_ saved: Int64) -> Int64 {
+        if let requestedStartTicks { return requestedStartTicks }
+        if fromStart { return 0 }
+        guard tuning.rewindSeconds > 0, !grouped else { return saved }
+        return Int64(tuning.startPosition(ms: Int(saved / 10_000), savedResume: true)) * 10_000
     }
 
     private func reportable(_ source: PlayDecision) -> PlayDecision {
@@ -277,7 +325,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             }
             async let segments = try? client.segments(account: account, itemID: full.id)
             async let next = try? client.nextEpisode(account: account, item: full)
-            let resumeTicks = requestedStartTicks ?? (fromStart ? 0 : full.userData.playbackPositionTicks)
+            let resumeTicks = resumePosition(full.userData.playbackPositionTicks)
             readExtras()
             let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
             try await load(startTicks: resumeTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1, opening: true)
@@ -323,7 +371,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let pinAudio = !isLive && audio != nil && audioStreams.count > 1
         var next = try await owned { try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: subtitle,
                                                               forceTranscode: forceTranscode, mediaSourceID: pinned,
-                                                              preferences: preferences, forceHLS: pinAudio, externalTextSubtitle: textSubtitle) }
+                                                              preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: pinAudio, externalTextSubtitle: textSubtitle) }
         guard current else { await discard(next); throw CancellationError() }
         // The server may pick a default subtitle we didn't know about until now.
         if !textSubtitle, let chosen = next.subtitleIndex, chosen >= 0,
@@ -332,7 +380,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             guard current else { throw CancellationError() }
             let source = next.source.id
             next = try await owned { try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
-                                                              forceTranscode: forceTranscode, mediaSourceID: source, preferences: preferences, forceHLS: pinAudio, externalTextSubtitle: true) }
+                                                              forceTranscode: forceTranscode, mediaSourceID: source, preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: pinAudio, externalTextSubtitle: true) }
             guard current else { await discard(next); throw CancellationError() }
         }
         if opening { computedSubtitle = false }
@@ -343,7 +391,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             // Until the pinned request succeeds the first answer is still usable.
             if let pinned = try? await client.prepare(account: account, itemID: itemID, startTicks: startTicks,
                     audioIndex: choice.audioIndex ?? next.audioIndex, subtitleIndex: selected,
-                    mediaSourceID: next.source.id, preferences: preferences, forceHLS: choice.audioIndex != nil || pinAudio, externalTextSubtitle: text) {
+                    mediaSourceID: next.source.id, preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: choice.audioIndex != nil || pinAudio, externalTextSubtitle: text) {
                 guard current else { await discard(pinned); await discard(next); throw CancellationError() }
                 next = pinned
                 computedSubtitle = choice.subtitleComputed
@@ -676,7 +724,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 async let after = try? client.nextEpisode(account: account, item: full)
                 readExtras()
                 let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
-                try await load(startTicks: full.userData.playbackPositionTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1, opening: true)
+                try await load(startTicks: resumePosition(full.userData.playbackPositionTicks), audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1, opening: true)
                 self.segments = await segments ?? []
                 self.nextEpisode = await after ?? nil
             } catch is CancellationError {
@@ -875,6 +923,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         position = seconds
         let ms = Int64(seconds * 1000)
         if !cues.isEmpty { cue = TextSubtitles.text(cues: cues, positionMs: SubtitleTiming.cueTime(positionMs: ms, delayMs: subtitleDelayMs)) } else if cue != nil { cue = nil }
+        checkBandwidth(seconds)
         updateSegment(ms)
         updateNextCard(ms)
         reportProgress(force: false)
@@ -1024,6 +1073,15 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private func applySubtitleStyle(_ playerItem: AVPlayerItem) {
         var attributes: [String: Any] = [:]
         if let scale = app.preferences.playback.subtitleSize.scale { attributes[kCMTextMarkupAttribute_RelativeFontSize as String] = scale * 100 }
+        if subtitleStyle.overrideEmbedded {
+            if let color = subtitleStyle.argb { attributes[kCMTextMarkupAttribute_ForegroundColorARGB as String] = color }
+            if let line = ["Top": 10, "Middle": 50, "Bottom": 90][subtitleStyle.position] {
+                attributes[kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String] = line
+            }
+            let edges = ["None": kCMTextMarkupCharacterEdgeStyle_None, "Outline": kCMTextMarkupCharacterEdgeStyle_Uniform,
+                         "Shadow": kCMTextMarkupCharacterEdgeStyle_DropShadow]
+            if let edge = edges[subtitleStyle.edge] { attributes[kCMTextMarkupAttribute_CharacterEdgeStyle as String] = edge }
+        }
         if !attributes.isEmpty, let rule = AVTextStyleRule(textMarkupAttributes: attributes) { playerItem.textStyleRules = [rule] }
     }
 
@@ -1106,7 +1164,7 @@ extension PlaybackController {
     fileprivate func startLocal(_ media: LocalMedia) async {
         guard !finished else { return }
         let account = self.account
-        let ticks = requestedStartTicks ?? (fromStart ? 0 : offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
+        let ticks = resumePosition(offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
                                                              lastKnown: app.downloads.lastKnown(account, media.entry.itemId), server: nil))
         localAudio = media.entry.tracks.first { $0.type == "audio" && $0.available && $0.isDefault }?.serverIndex
             ?? media.entry.tracks.first { $0.type == "audio" && $0.available }?.serverIndex
@@ -1383,5 +1441,18 @@ extension PlayDecision {
         var report = self
         if computedSubtitle { report.subtitleIndex = nil }
         return report
+    }
+}
+
+extension PlaybackSubtitleStyle {
+    var argb: [Double]? {
+        switch foreground {
+        case "Black": return [1, 0, 0, 0]
+        case "White": return [1, 1, 1, 1]
+        case "Yellow": return [1, 1, 1, 0]
+        case "Cyan": return [1, 0, 1, 1]
+        case "Green": return [1, 0, 1, 0]
+        default: return nil
+        }
     }
 }

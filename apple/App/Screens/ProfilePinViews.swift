@@ -315,8 +315,6 @@ struct ProfilePinSettingsSection: View {
                         .accessibilityIdentifier("settings.pin-remove")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(Theme.warning) }
-            } header: {
-                Text("Profile PIN")
             } footer: {
                 Text("The PIN stays on this device. Ratings, libraries and viewing hours are set for each user on your Jellyfin server.")
             }
