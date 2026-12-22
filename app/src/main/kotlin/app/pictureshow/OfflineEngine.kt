@@ -490,6 +490,10 @@ internal class OfflineEngine(
     suspend fun enqueue(account: Account, item: OfflineApiItem, choice: OfflineChoice, warning: String? = null): Boolean =
         contained(false) { mutex.withLock { enqueueLocked(account, item, choice, warning) } }
 
+    /** Several at once, such as a season: all of them, even when the screen that asked is left half-way. True when every one is in. */
+    suspend fun enqueueAll(account: Account, wanted: List<Pair<OfflineApiItem, OfflineChoice>>, warning: String? = null): Boolean =
+        contained(false) { wanted.map { (item, choice) -> enqueue(account, item, choice, warning) }.all { it } }
+
     private fun enqueueLocked(account: Account, item: OfflineApiItem, choice: OfflineChoice, warning: String?): Boolean {
         val library = library(account.key) ?: run {
             loadLocked(account.key)
@@ -569,7 +573,7 @@ internal class OfflineEngine(
     suspend fun setCellular(key: String, entryId: String, allowed: Boolean) =
         job(key, entryId, OfflineJobEvent("set-cellular", cellularAllowed = allowed))
 
-    suspend fun deleteMany(key: String, entryIds: List<String>) = entryIds.forEach { delete(key, it) }
+    suspend fun deleteMany(key: String, entryIds: List<String>) = contained(Unit) { entryIds.forEach { delete(key, it) } }
 
     suspend fun setCap(key: String, capBytes: Long) = contained(Unit) { mutex.withLock { setCapLocked(key, capBytes) } }
 
