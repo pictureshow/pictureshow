@@ -83,6 +83,7 @@ private fun offlineCardOut(job: OfflineJob) =
 internal const val OFFLINE_RECOVERABLE_TEXT =
     "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
         "If a newer version saved them, update the app."
+
 /** Why a download that was asked for isn't there: its list can't be read, or its place couldn't be written. */
 internal fun offlineNotStartedText(library: OfflineLibrary?): String = if (library?.recoverable == true) {
     OFFLINE_RECOVERABLE_TEXT
