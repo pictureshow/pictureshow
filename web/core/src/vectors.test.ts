@@ -106,6 +106,11 @@ import {
     type LayoutRect,
 } from "./touch-transport-placement";
 import * as touchWindow from "./touch-player-window";
+import * as seerr from "./seerr";
+import * as serverHeaders from "./server-headers";
+import * as accountStore from "./account-store";
+import * as quickConnect from "./quick-connect";
+import * as profileLock from "./profile-lock";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -134,15 +139,9 @@ const spec =
     fileURLToPath(new URL("../../../spec", import.meta.url));
 // Frozen by the Android reference and owed by this runner: visible as todos, never as passes.
 const pendingPortSuites = new Set([
-    // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
-    "server-headers",
     "cast-queue",
     // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
     "sync-create-queue",
-    // AUTH-10 retained-card sign-out: desktop/core implementation; web runtime port owed.
-    "account-sign-out",
-    // SEERR: Seerr requests are on Android first; web port owed.
-    "seerr",
     "frame-rate-match",
     // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
     "playback-engine",
@@ -231,68 +230,6 @@ const musicSuites = new Set([
     "music-photo",
 ]);
 const pendingApplicationCases = new Map([
-    ["quick-connect-code-pasted-with-spaces", "quick-connect-code"],
-    ["quick-connect-code-too-short", "quick-connect-code"],
-    ["quick-connect-code-too-long", "quick-connect-code"],
-    ["quick-connect-code-punctuation-not-guessed", "quick-connect-code"],
-    ["quick-connect-code-non-ascii-letter", "quick-connect-code"],
-    ["quick-connect-approval-approved", "quick-connect-approval-result"],
-    ["quick-connect-approval-server-said-no", "quick-connect-approval-result"],
-    ["quick-connect-approval-unknown-code", "quick-connect-approval-result"],
-    ["quick-connect-approval-token-refused", "quick-connect-approval-result"],
-    ["quick-connect-approval-server-error", "quick-connect-approval-result"],
-    ["quick-connect-approval-unreadable-body", "quick-connect-approval-result"],
-    ["profile-pin-valid-four-digits", "profile-pin-valid"],
-    ["profile-pin-valid-eight-digits", "profile-pin-valid"],
-    ["profile-pin-valid-too-short", "profile-pin-valid"],
-    ["profile-pin-valid-too-long", "profile-pin-valid"],
-    ["profile-pin-valid-letter", "profile-pin-valid"],
-    ["profile-pin-valid-space", "profile-pin-valid"],
-    ["profile-pin-valid-non-ascii-digits", "profile-pin-valid"],
-    ["profile-pin-valid-empty", "profile-pin-valid"],
-    ["profile-pin-needed-no-pin-switch", "profile-pin-needed"],
-    ["profile-pin-needed-no-pin-start", "profile-pin-needed"],
-    ["profile-pin-needed-switch-always-asks", "profile-pin-needed"],
-    ["profile-pin-needed-switch-asks-even-if-unlocked", "profile-pin-needed"],
-    ["profile-pin-needed-start-asks", "profile-pin-needed"],
-    ["profile-pin-needed-start-off", "profile-pin-needed"],
-    ["profile-pin-needed-start-already-unlocked", "profile-pin-needed"],
-    ["profile-pin-attempt-first-wrong", "profile-pin-attempt"],
-    ["profile-pin-attempt-fourth-wrong-no-wait", "profile-pin-attempt"],
-    ["profile-pin-attempt-fifth-wrong-waits-30s", "profile-pin-attempt"],
-    ["profile-pin-attempt-wait-ending-keeps-the-count", "profile-pin-attempt"],
-    ["profile-pin-attempt-seventh-wrong-waits-5min", "profile-pin-attempt"],
-    ["profile-pin-attempt-eighth-wrong-waits-15min", "profile-pin-attempt"],
-    ["profile-pin-attempt-ninth-wrong-waits-1h", "profile-pin-attempt"],
-    ["profile-pin-attempt-tenth-wrong-locks-out", "profile-pin-attempt"],
-    ["profile-pin-attempt-locked-out-right-pin-refused", "profile-pin-attempt"],
-    ["profile-pin-attempt-right-clears", "profile-pin-attempt"],
-    ["profile-pin-attempt-during-wait-not-counted", "profile-pin-attempt"],
-    ["profile-pin-attempt-restart-begins-the-wait-again", "profile-pin-attempt"],
-    ["profile-pin-attempt-restart-wait-served-since-boot", "profile-pin-attempt"],
-    ["profile-pin-relock-never-left", "profile-pin-relock"],
-    ["profile-pin-relock-four-minutes-away-stays-open", "profile-pin-relock"],
-    ["profile-pin-relock-just-under-five-minutes-stays-open", "profile-pin-relock"],
-    ["profile-pin-relock-five-minutes-away-locks", "profile-pin-relock"],
-    ["profile-pin-relock-an-hour-away-locks", "profile-pin-relock"],
-    ["profile-pin-relock-restart-while-away-locks", "profile-pin-relock"],
-    ["profile-pin-change-first-pin-is-free", "profile-pin-change"],
-    ["profile-pin-change-open-viewer-is-not-enough", "profile-pin-change"],
-    ["profile-pin-change-current-pin-typed", "profile-pin-change"],
-    ["profile-pin-change-password-sign-in", "profile-pin-change"],
-    ["profile-pin-away-visible", "profile-pin-away"],
-    ["profile-pin-away-background", "profile-pin-away"],
-    ["profile-pin-away-pip-playing", "profile-pin-away"],
-    ["profile-pin-away-pip-paused", "profile-pin-away"],
-    ["profile-pin-away-visible-pip-paused", "profile-pin-away"],
-    ["profile-pin-proof-change-made", "profile-pin-proof"],
-    ["profile-pin-proof-viewer-changed", "profile-pin-proof"],
-    ["profile-pin-proof-relocked", "profile-pin-proof"],
-    ["profile-pin-proof-settings-left", "profile-pin-proof"],
-    ["profile-pin-proof-sign-in-landed", "profile-pin-proof"],
-    ["profile-pin-proof-setup-cancelled", "profile-pin-proof"],
-    ["access-refusal-sign-in", "access-refusal"],
-    ["access-refusal-in-session", "access-refusal"],
     ["sync-group-list-loading", "sync-group-list"],
     ["sync-group-list-failed-is-not-empty", "sync-group-list"],
     ["sync-group-list-empty", "sync-group-list"],
@@ -364,6 +301,9 @@ for (const file of files) {
             "settings-presentation",
             "player-overlay-layout",
             "touch-player-director-clearance-paint-edges",
+            "seerr",
+            "server-headers",
+            "account-sign-out",
             "music-lyrics",
             "sync-stay",
         ].includes(suite.suite) ||
@@ -614,6 +554,321 @@ for (const file of files) {
                             "Unknown music-lyrics operation: " + c.operation,
                         );
                 });
+        });
+        continue;
+    }
+    if (suite.suite === "seerr") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "url":
+                            try {
+                                actual = seerr.normalizeSeerrUrl(i.value);
+                            } catch {
+                                actual = null;
+                            }
+                            break;
+                        case "query":
+                            actual = seerr.encodeSeerrQuery(i.value);
+                            break;
+                        case "poster":
+                            actual = seerr.seerrPosterUrl(
+                                typeof i.path === "string" ? i.path : null,
+                            );
+                            break;
+                        case "media-status":
+                            actual = seerr.seerrMediaStatus(i.value);
+                            break;
+                        case "request-status":
+                            actual = seerr.seerrRequestStatus(i.value);
+                            break;
+                        case "request-display":
+                            actual = seerr.seerrRequestDisplay({
+                                id: 1,
+                                status: i.status,
+                                type: "movie",
+                                media: { status: i.mediaStatus },
+                            });
+                            break;
+                        case "can-request":
+                            actual = seerr.seerrCanRequest(
+                                i.permissions,
+                                i.type,
+                            );
+                            break;
+                        case "movie-requestable":
+                            actual = seerr.seerrMovieRequestable({
+                                id: 1,
+                                mediaType: "movie",
+                                mediaInfo:
+                                    i.mediaStatus != null
+                                        ? { status: i.mediaStatus }
+                                        : null,
+                            });
+                            break;
+                        case "seasons": {
+                            const taken = seerr.seerrTakenSeasons(i.title);
+                            const sortedTaken = Object.fromEntries(
+                                Object.entries(taken).sort(
+                                    ([a], [b]) => Number(a) - Number(b),
+                                ),
+                            );
+                            actual = {
+                                selectable: seerr.seerrSelectableSeasons(i.title),
+                                taken: sortedTaken,
+                            };
+                            break;
+                        }
+                        case "offers": {
+                            const library: Array<[string, number | null]> =
+                                i.library.map((e: any) => [
+                                    e.name,
+                                    e.year ?? null,
+                                ]);
+                            actual = seerr
+                                .seerrSearchOffers(i.titles, library)
+                                .map((t) => `${t.mediaType}-${t.id}`);
+                            break;
+                        }
+                        case "error":
+                            actual = seerr.seerrError(
+                                i.status,
+                                i.body,
+                                Boolean(i.login),
+                                Boolean(i.apiKey),
+                            );
+                            break;
+                        case "headers":
+                            try {
+                                actual = seerr.seerrAuthHeaders(
+                                    i.mode,
+                                    {
+                                        apiKey: i.apiKey ?? "",
+                                        cookie: i.cookie ?? "",
+                                    },
+                                    i.userId,
+                                    Boolean(i.lookup),
+                                );
+                            } catch (e) {
+                                if (e instanceof seerr.SeerrFailure) {
+                                    actual = e.reason;
+                                } else {
+                                    throw e;
+                                }
+                            }
+                            break;
+                        case "link":
+                            actual =
+                                seerr.seerrLinkedUser(
+                                    i.users,
+                                    i.jellyfinUserId,
+                                )?.id ?? null;
+                            break;
+                        case "session-cookie":
+                            actual = seerr.seerrSessionCookie(i.setCookie);
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown seerr operation: " + c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "server-headers") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "validate": {
+                            const res = serverHeaders.validateCustomHeader(
+                                i.name,
+                                i.value,
+                                i.existingCount,
+                                i.replacingExisting,
+                            );
+                            actual = res.valid
+                                ? {
+                                      valid: true,
+                                      name: res.header.name,
+                                      value: res.header.value,
+                                  }
+                                : { valid: false, error: res.error };
+                            break;
+                        }
+                        case "origin":
+                            actual = serverHeaders.serverHeaderOrigin(i.url);
+                            break;
+                        case "for-request":
+                            actual = serverHeaders.customHeadersForRequest(
+                                i.requestUrl,
+                                i.headersByOrigin,
+                            );
+                            break;
+                        case "retain-origins":
+                            actual = [
+                                ...serverHeaders.retainedServerHeaderOrigins(
+                                    i.savedOrigins,
+                                    i.rememberedServers,
+                                ),
+                            ].sort();
+                            break;
+                        case "pending-origins":
+                            actual = [
+                                ...serverHeaders.pendingHeaderOrigins(
+                                    i.address,
+                                    Boolean(i.fromDiscovery),
+                                ),
+                            ].sort();
+                            break;
+                        case "sign-in-origin": {
+                            const attempt = new serverHeaders.SignInHeaders(
+                                i.origin,
+                                [{ name: "X-Access", value: "test-value" }],
+                            );
+                            actual = attempt.matches(i.serverUrl);
+                            break;
+                        }
+                        case "sanitize-saved":
+                            actual = serverHeaders.sanitizeSavedHeaders(
+                                i.stored,
+                            );
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown server-headers operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "account-sign-out") {
+        describe("shared " + file, () => {
+            const server: accountStore.StoredServer = {
+                id: "demo",
+                name: "Example",
+                url: "https://example.invalid",
+                version: "12",
+            };
+            for (const c of suite.cases) {
+                it(c.id, async () => {
+                    const i = c.input;
+                    const accounts: accountStore.StoredAccount[] =
+                        i.accounts.map((id: string) => ({
+                            server,
+                            user: { id, name: id },
+                            accessToken: `token-${id}`,
+                            expired: false,
+                            signedOut: false,
+                        }));
+                    const initial: accountStore.AccountSnapshot = {
+                        accounts,
+                        currentKey: i.current ? `demo:${i.current}` : null,
+                        recentSearches: Object.fromEntries(
+                            accounts.map((a) => [
+                                accountStore.accountKey(a),
+                                [`search-${a.user.id}`],
+                            ]),
+                        ),
+                        homePreferences: Object.fromEntries(
+                            accounts.map((a) => [
+                                accountStore.accountKey(a),
+                                {},
+                            ]),
+                        ),
+                        pendingHomePreferences: accounts.map((a) =>
+                            accountStore.accountKey(a),
+                        ),
+                        retiredDeviceAccounts: accounts.map((a) => ({
+                            ...a,
+                            accessToken: `retired-${a.user.id}`,
+                        })),
+                    };
+                    let persisted = JSON.stringify(initial);
+                    const persistence: accountStore.TextPersistence = {
+                        async read() {
+                            return persisted;
+                        },
+                        async write(value: string) {
+                            persisted = value;
+                        },
+                    };
+                    let store = new accountStore.AccountStore(persistence);
+                    await store.load();
+                    for (const step of i.steps) {
+                        const key = step.account
+                            ? `demo:${step.account}`
+                            : null;
+                        switch (step.action) {
+                            case "sign-out":
+                                await store.signOutKeepingAccount(key!);
+                                break;
+                            case "remove":
+                                await store.removeAccount(key!);
+                                break;
+                            case "reload":
+                                store = new accountStore.AccountStore(
+                                    persistence,
+                                );
+                                await store.load();
+                                break;
+                            case "sign-in":
+                                await store.remember({
+                                    server,
+                                    user: {
+                                        id: step.account,
+                                        name: step.account,
+                                    },
+                                    accessToken: `fresh-${step.account}`,
+                                    expired: false,
+                                    signedOut: false,
+                                });
+                                break;
+                            default:
+                                throw new Error(
+                                    "Unknown account operation: " + step.action,
+                                );
+                        }
+                    }
+                    const result = await new accountStore.AccountStore(
+                        persistence,
+                    ).load();
+                    const ids = (keys: string[]) =>
+                        keys.map((k) => k.split(":").slice(1).join(":"));
+                    const actual = {
+                        accounts: result.accounts.map((a) => ({
+                            id: a.user.id,
+                            token: a.accessToken,
+                            expired: Boolean(a.expired),
+                            signedOut: Boolean(a.signedOut),
+                        })),
+                        current: result.currentKey
+                            ? result.currentKey.split(":").slice(1).join(":")
+                            : null,
+                        searches: ids(Object.keys(result.recentSearches)),
+                        preferences: ids(Object.keys(result.homePreferences)),
+                        pending: ids(result.pendingHomePreferences),
+                        retired: ids(
+                            result.retiredDeviceAccounts.map((a) =>
+                                accountStore.accountKey(a),
+                            ),
+                        ),
+                    };
+                    expect(actual).toEqual(c.expected);
+                });
+            }
         });
         continue;
     }
@@ -1487,6 +1742,79 @@ for (const file of files) {
                             i.height,
                             i.pixelRatio,
                         );
+                        break;
+                    case "quick-connect-code":
+                        value = {
+                            normalized: quickConnect.normalizeQuickConnectCode(
+                                i.input,
+                            ),
+                            valid: quickConnect.validQuickConnectCode(i.input),
+                        };
+                        break;
+                    case "quick-connect-approval-result":
+                        value = quickConnect.quickConnectApprovalResult(
+                            i.status,
+                            i.approved,
+                        );
+                        break;
+                    case "profile-pin-valid":
+                        value = profileLock.validProfilePin(i.pin);
+                        break;
+                    case "profile-pin-needed":
+                        value = profileLock.profilePinNeeded(
+                            i.hasPin
+                                ? { hash: "hash", askOnStart: i.askOnStart }
+                                : null,
+                            i.reason,
+                            i.unlocked,
+                        );
+                        break;
+                    case "profile-pin-attempt": {
+                        const next = profileLock.profilePinAttempt(
+                            {
+                                hash: "hash",
+                                failures: i.failures,
+                                failedAt: i.failedAt,
+                            },
+                            i.now,
+                            i.correct,
+                        );
+                        const lockedOut = profileLock.profilePinLockedOut(next);
+                        value = {
+                            failures: next.failures,
+                            failedAt: next.failedAt,
+                            cooldownMs: lockedOut
+                                ? null
+                                : profileLock.profilePinCooldown(next, i.now),
+                            lockedOut,
+                        };
+                        break;
+                    }
+                    case "profile-pin-relock":
+                        value = profileLock.profilePinRelock(
+                            i.backgroundedAt,
+                            i.now,
+                        );
+                        break;
+                    case "profile-pin-change":
+                        value = profileLock.profilePinChangeAllowed(
+                            i.hasPin ? { hash: "hash" } : null,
+                            i.pinConfirmed,
+                            i.passwordProven,
+                        );
+                        break;
+                    case "profile-pin-away":
+                        value = profileLock.profilePinAwayRuns(
+                            i.sceneVisible,
+                            i.pictureInPicture,
+                            i.playing,
+                        );
+                        break;
+                    case "profile-pin-proof":
+                        value = profileLock.profilePinProofKept(i.event);
+                        break;
+                    case "access-refusal":
+                        value = accountStore.accessRefusal(i.signIn).message;
                         break;
                     case "audio-track-index":
                         value = audioTrackIndex(
