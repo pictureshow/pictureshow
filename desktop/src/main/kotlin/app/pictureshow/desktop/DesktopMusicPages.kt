@@ -562,20 +562,28 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
         .onPointerEvent(PointerEventType.Move) { wake() }
         .onPointerEvent(PointerEventType.Press) { wake() }
         .onPreviewKeyEvent { key ->
-        val hidden = asleep
-        if (key.type == KeyEventType.KeyDown) wake()
-        if (hidden && key.type == KeyEventType.KeyDown && key.key != Key.MediaPlayPause) return@onPreviewKeyEvent true
-        if (key.type != KeyEventType.KeyDown || key.isCtrlPressed || key.isMetaPressed || key.isAltPressed) false
-        else when (key.key) {
-            Key.M -> { if (ui.volume > 0) { sound = ui.volume; c.music.setVolume(0) } else c.music.setVolume(sound); true }
-            Key.J, Key.L -> {
-                val next = ui.positionMs + if (key.key == Key.J) -10_000L else 10_000L
-                c.music.seekTo(next.coerceIn(0, ui.durationMs ?: Long.MAX_VALUE))
-                true
+            if (key.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val hidden = asleep
+            wake()
+            if (key.isCtrlPressed || key.isMetaPressed || key.isAltPressed) return@onPreviewKeyEvent false
+            when (key.key) {
+                Key.M -> {
+                    if (ui.volume > 0) {
+                        sound = ui.volume
+                        c.music.setVolume(0)
+                    } else c.music.setVolume(sound)
+                    true
+                }
+                Key.J, Key.L -> {
+                    val next = ui.positionMs + if (key.key == Key.J) -10_000L else 10_000L
+                    c.music.seekTo(next.coerceIn(0, ui.durationMs ?: Long.MAX_VALUE))
+                    true
+                }
+                Key.Spacebar -> { c.music.toggle(); true }
+                // Reveal the focused control before activating it. Playback shortcuts still act immediately.
+                Key.Enter, Key.NumPadEnter -> hidden
+                else -> false
             }
-            Key.Spacebar -> { c.music.toggle(); true }
-            else -> false
-        }
     }) {
         ArtistBackground(c, account, track.id, musicPhotoArtists(track.albumArtistId, track.artistId), track.artUrl)
         val compact = maxWidth < 960.dp || LocalDensity.current.fontScale >= 1.5f
