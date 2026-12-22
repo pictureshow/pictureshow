@@ -818,7 +818,7 @@ export function Settings({
                 </nav>
             )}
             {shown && (
-                <div className="setting-list" key={shown.id}>
+                <div className="setting-list" data-lines key={shown.id}>
                     {wide && <h2>{shown.title}</h2>}
                     {content[shown.id]()}
                     {busy && <p role="status">Saving…</p>}

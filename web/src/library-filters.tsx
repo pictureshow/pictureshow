@@ -137,7 +137,15 @@ function Picker({
                         if (e.key === "Enter") e.preventDefault();
                     }}
                 />
-                <div role="radiogroup" aria-label={kind}>
+                <div
+                    role="radiogroup"
+                    aria-label={kind}
+                    onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        (e.target as HTMLElement).click();
+                    }}
+                >
                     {[undefined, ...choices].map((value) => (
                         <label key={value?.Id ?? "any"}>
                             <input
@@ -206,6 +214,8 @@ export function FilterDialog({
     useEffect(() => {
         const dialog = ref.current;
         if (dialog && !dialog.open) dialog.showModal();
+        // The browser would choose the close button.
+        dialog?.querySelector("select")?.focus();
     }, []);
     useEffect(() => {
         let live = true;
@@ -434,7 +444,11 @@ export function FilterDialog({
                         <Icon name="close" />
                     </button>
                 </div>
-                <div className="library-filter-fields" hidden={!!pick}>
+                <div
+                    className="library-filter-fields"
+                    data-lines
+                    hidden={!!pick}
+                >
                     {error && (
                         <div className="library-filter-error" role="alert">
                             <p>Choices couldn't load. {error}</p>

@@ -1235,7 +1235,7 @@ html:not([data-input="keyboard"])
 }
 /* What it is set to, quiet at the row's end; the whole control opens the list. */
 .setting-list :is(.choice-row, .ps-line) select {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     width: auto;
     max-width: 60%;
     min-height: 44px;

@@ -1344,6 +1344,15 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Filters" });
     await expect(dialog.getByLabel("Genre")).toBeEnabled();
+    // A remote walks the rows in order and changes nothing on the way.
+    await expect(dialog.getByLabel("Watched or not")).toBeFocused();
+    for (const row of ["Favorites", "Genre"]) {
+        await page.keyboard.press("ArrowDown");
+        await expect(dialog.getByLabel(row)).toBeFocused();
+    }
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.getByRole("button", { name: /^Studio/ })).toBeFocused();
+    await expect(dialog.getByLabel("Genre")).toHaveValue("");
     await dialog.getByLabel("Genre").selectOption("Drama");
     await dialog.getByLabel("Watched or not").selectOption("unwatched");
     await dialog.getByRole("button", { name: /^Person/ }).click();
