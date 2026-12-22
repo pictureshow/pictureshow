@@ -60,3 +60,10 @@ public struct MusicLyrics: Sendable {
         return best
     }
 }
+
+extension JellyfinClient {
+    public func lyrics(account: Account, song: String) async throws -> MusicLyrics? {
+        let data = try await request(account: account, path: "Audio/\(ServerURLs.encode(song))/Lyrics")
+        return MusicLyrics(try JSONDecoder().decode(LyricsResponse.self, from: data))
+    }
+}

@@ -45,7 +45,7 @@ extension MusicSection {
     }
 }
 
-public struct MusicFilter: Sendable {
+public struct MusicFilter: Equatable, Sendable {
     public var favorites: Bool
     public var genreID, genre: String?
     public var decade: Int?

@@ -51,9 +51,10 @@ extension MusicSection {
     private var page = MusicPageState()
     private var generation = 0
     var state: String { MusicCatalog.listState(loading: loading || (!page.ended && errorKind == nil && items.isEmpty), items: items.count, errorKind: errorKind, status: status) }
+    var total: Int { page.total }
     var hasMore: Bool { !page.ended && errorKind == nil }
 
-    func reset() { generation += 1; items = []; page = MusicPageState(); errorKind = nil; status = nil; loading = false }
+    func reset(at offset: Int = 0) { generation += 1; items = []; page = MusicPageState(); page.offset = offset; errorKind = nil; status = nil; loading = false }
 
     func loadMore(app: AppModel, _ request: @escaping (Int) -> MusicRequest) async {
         guard !loading, hasMore, let account = app.account, let client = app.client else { return }
@@ -83,6 +84,10 @@ struct MusicLibraryView: View {
     let route: MusicRoute
     @SceneStorage("music.section") private var sectionName = MusicSection.albums.rawValue
     @StateObject private var list = MusicListModel()
+    @State private var sort: MusicSort = .title
+    @State private var filter = MusicFilter()
+    @State private var genres: [MusicItem] = []
+    @State private var starts: [String: Int] = [:]
     @State private var shuffling = false
 
     private var section: MusicSection { MusicSection(rawValue: sectionName) ?? .albums }
@@ -96,10 +101,11 @@ struct MusicLibraryView: View {
                 Text(route.name).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
                 #endif
                 sectionPicker
+                browseControls
                 Button { Task { await shuffleAll() } } label: { Label("Shuffle all", systemImage: "shuffle") }
                     .primaryAction().disabled(shuffling)
                     .accessibilityIdentifier("music:shuffle-all")
-                MusicListBody(list: list, section: section, library: route.id)
+                MusicListBody(list: list, section: section, library: route.id, request: request)
             }
             .padding(Theme.gutter)
         }
@@ -107,10 +113,69 @@ struct MusicLibraryView: View {
         #if os(iOS)
         .navigationTitle(route.name)
         #endif
-        .task(id: sectionName) { list.reset(); await list.loadMore(app: app, request) }
+        .task {
+            guard let account = app.account, let client = app.client else { return }
+            genres = (try? await client.musicPage(account: account, request: MusicCatalog.section(.genres, library: route.id, limit: 200)).items) ?? []
+        }
+        .onChange(of: sectionName) { sort = .title; filter = .init() }
+        .task(id: request(0).parameters.merging(["section": sectionName], uniquingKeysWith: { _, new in new })) {
+            starts = [:]
+            list.reset()
+            await list.loadMore(app: app, request)
+            guard section.hasLetters(sort: sort), !list.items.isEmpty,
+                  let account = app.account, let client = app.client else { return }
+            var counts: [Int] = []
+            for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+                guard !Task.isCancelled, let answer = try? await client.musicPage(account: account,
+                    request: MusicCatalog.letterRequest(String(letter), section: section, library: route.id, filter: filter)) else { return }
+                counts.append(answer.total)
+            }
+            guard !Task.isCancelled else { return }
+            starts = MusicCatalog.letterStarts(before: counts, total: list.total)
+        }
     }
 
-    private func request(_ start: Int) -> MusicRequest { MusicCatalog.section(section, library: route.id, start: start) }
+    private var browseControls: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                if section.sorts.count > 1 {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(section.sorts, id: \.self) { Text($0.label).tag($0) }
+                        }
+                    } label: { Label(sort.label, systemImage: "arrow.up.arrow.down") }
+                }
+                Menu {
+                    Toggle("Favorites", isOn: $filter.favorites)
+                    if !genres.isEmpty {
+                        Picker("Genre", selection: $filter.genreID) {
+                            Text("Any genre").tag(nil as String?)
+                            ForEach(genres) { Text($0.name).tag(Optional($0.id)) }
+                        }.pickerStyle(.menu)
+                    }
+                    if section == .albums || section == .songs {
+                        Picker("Decade", selection: $filter.decade) {
+                            Text("Any decade").tag(nil as Int?)
+                            ForEach(Array(stride(from: Calendar.current.component(.year, from: Date()) / 10 * 10, through: 1900, by: -10)), id: \.self) {
+                                Text(String($0) + "s").tag(Optional($0))
+                            }
+                        }.pickerStyle(.menu)
+                    }
+                    if filter.count > 0 { Button("Clear filters") { filter = .init() } }
+                } label: { Label(filter.count == 0 ? "Filter" : "Filter (\(filter.count))", systemImage: "line.3.horizontal.decrease.circle") }
+            }
+            if starts.count > 1 {
+                LetterStrip(letters: starts.keys.sorted()) { letter in
+                    list.reset(at: starts[letter] ?? 0)
+                    Task { await list.loadMore(app: app, request) }
+                }
+            }
+        }
+    }
+
+    private func request(_ start: Int) -> MusicRequest {
+        MusicCatalog.browse(section, library: route.id, sort: sort, filter: filter, start: start)
+    }
 
     @ViewBuilder private var sectionPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -184,7 +249,7 @@ struct MusicListBody: View {
         }
     }
 
-    private func request(_ start: Int) -> MusicRequest { MusicCatalog.section(section, library: library ?? "", start: start) }
+    let request: (Int) -> MusicRequest
 
     @ViewBuilder private var rows: some View {
         let songs = list.items.filter(\.isTrack)
