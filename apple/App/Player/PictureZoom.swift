@@ -333,7 +333,11 @@ enum SystemSubtitles {
         }
     }
 
+    /// Set by tests that step the watch themselves, so its own timer can't add a sample between theirs.
+    var waitForTests: Int64?
+
     private var nextWait: Int64 {
+        if let waitForTests { return waitForTests }
         let watch = state.watch
         let quick = watch == nil || (watch?.band == nil && (watch?.samples ?? 0) < PictureBandWatch.quickSamples)
         let pace = quick ? PictureBandWatch.sampleEveryMs : PictureBandWatch.sampleSettledMs

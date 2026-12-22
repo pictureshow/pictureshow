@@ -86,6 +86,8 @@ jobs:
 
       - name: Build and run iOS unit tests on a simulator
         id: ios-tests
+        # Takes about 11 minutes; a simulator that never starts would otherwise hold the job to its limit.
+        timeout-minutes: 35
         if: steps.apple-source.outputs.available == 'true' && steps.project.outcome == 'success' && steps.simulators.outcome == 'success'
         continue-on-error: true
         shell: bash
@@ -128,6 +130,7 @@ jobs:
 
       - name: Build and run tvOS unit tests on a simulator
         id: tvos-tests
+        timeout-minutes: 35
         if: steps.apple-source.outputs.available == 'true' && steps.project.outcome == 'success' && steps.simulators.outcome == 'success'
         continue-on-error: true
         shell: bash

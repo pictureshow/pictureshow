@@ -62,6 +62,7 @@ final class PictureZoomAppTests: XCTestCase {
     /// A model watching a playing item of a tall shape: ready, upright, its subtitle tracks known to be off.
     private func watching(_ size: CGSize = CGSize(width: 720, height: 1280), playing: Bool = true) -> (PictureZoomModel, AVPlayerItem) {
         let model = PictureZoomModel()
+        model.waitForTests = 3_600_000
         let item = AVPlayerItem(url: URL(fileURLWithPath: "/tmp/picture-zoom-test.mp4"))
         model.attach(item, viewing: "v1")
         model.legibleKnownForTests(showing: false)
