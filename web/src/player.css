@@ -1298,6 +1298,19 @@ html[data-input="keyboard"]
         --next-card: 800px;
     }
 }
+/* A phone on its side has room for the card and nothing under it; an error still shows. */
+@media (max-height: 480px) {
+    .player-overlay
+        .player-messages:has(.next-episode)
+        .playback-feedback:not([data-anchor]) {
+        display: none;
+    }
+}
+@media (max-height: 360px) {
+    .player-overlay .next-episode .next-facts {
+        display: none;
+    }
+}
 /* While a picture of the landing place is up on a small window, the round buttons make room for it. */
 @media (max-width: 650px), (max-height: 480px) {
     .player-overlay
