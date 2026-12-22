@@ -111,7 +111,10 @@ async function watchAnnouncements(page: Page) {
             const list = (window as any).announced as string[];
             // Each change to a non-empty text is one announcement, even a repeat
             // after the region was cleared.
-            if (text && (window as any).lastAnnounced !== text) list.push(text);
+            if (text && (window as any).lastAnnounced !== text) {
+                (window as any).announcedAt ??= Date.now();
+                list.push(text);
+            }
             (window as any).lastAnnounced = text;
         }).observe(document, {
             subtree: true,
@@ -143,7 +146,9 @@ test("conversion notice appears once after ready, never takes focus, hides under
     await play(page);
     await expect(notice(page)).toBeVisible({ timeout: 10000 });
     await expect(notice(page)).toHaveText(TITLE + LINE);
-    const shownAt = Date.now();
+    const shownAt: number = await page.evaluate(
+        () => (window as any).announcedAt,
+    );
     // Focus stays with the viewer's control; the notice is not focusable.
     expect(
         await page.evaluate(() =>

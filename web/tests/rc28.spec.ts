@@ -1003,12 +1003,13 @@ test("rc28 stopped hidden HLS resume beyond media end reaches a paused bounded R
     ).toBeVisible();
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect(page.locator("video")).toHaveCount(0);
+    // The title page has the player's Stop in hand, so it can come just after.
+    await expect
+        .poll(() => f.reports.filter((r) => r.path.endsWith("/Stopped")).length)
+        .toBe(1);
     expect(
         f.reports.filter((r) => r.path === "/Sessions/Playing"),
     ).toHaveLength(1);
-    expect(f.reports.filter((r) => r.path.endsWith("/Stopped"))).toHaveLength(
-        1,
-    );
     expect(
         f.reports.find((r) => r.path.endsWith("/Stopped"))!.body.PositionTicks,
     ).toBe(40e7);
