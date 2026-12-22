@@ -53,7 +53,7 @@ internal fun StoreSupporterPage(bridge: StoreKitBridge) {
     LaunchedEffect(model, focused) { if (focused || model.product == null) model.load() }
     LaunchedEffect(model) { model.observe() }
 
-    FormPage("Support Pictureshow", SUPPORTER_DESCRIPTION) {
+    InformationPage("Support Pictureshow", SUPPORTER_DESCRIPTION, width = 640.dp) {
         Text(SUPPORTER_NO_GUARANTEE, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val entitlement = model.entitlement
         val product = model.product

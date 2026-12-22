@@ -372,7 +372,7 @@ internal fun desktopScrollbars() = ScrollbarStyle(
 
 private val DESKTOP_ART_PAGES = setOf(DesktopRoute.Home, DesktopRoute.Detail, DesktopRoute.Photo, DesktopRoute.MusicItem, DesktopRoute.MusicNow)
 /** Pages that draw their own first line with [PageHeader]; the others get the way back above them. */
-private val DESKTOP_HEADER_PAGES = setOf(DesktopRoute.About, DesktopRoute.Library, DesktopRoute.Settings, DesktopRoute.MusicLibrary, DesktopRoute.Search, DesktopRoute.Person, DesktopRoute.HomeEditor, DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.Downloads, DesktopRoute.LiveTv, DesktopRoute.WatchTogether, DesktopRoute.Remote)
+private val DESKTOP_HEADER_PAGES = setOf(DesktopRoute.About, DesktopRoute.Licenses, DesktopRoute.License, DesktopRoute.Supporter, DesktopRoute.ThisComputer, DesktopRoute.Library, DesktopRoute.Settings, DesktopRoute.MusicLibrary, DesktopRoute.Search, DesktopRoute.Person, DesktopRoute.HomeEditor, DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.Downloads, DesktopRoute.LiveTv, DesktopRoute.WatchTogether, DesktopRoute.Remote)
 
 /** Every page but the ones the side bar starts from, and the account picker while someone is signed in (CAT-01a). */
 internal fun desktopOffersBack(state: DesktopState): Boolean = when (state.route) {

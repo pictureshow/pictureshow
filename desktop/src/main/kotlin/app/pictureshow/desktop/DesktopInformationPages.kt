@@ -11,12 +11,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.pictureshow.ui.CatalogHeading
+import androidx.compose.ui.unit.Dp
+import app.pictureshow.core.videoCodecName
 
 /** Stream C2's pages, for DesktopApp's route `when`, the Back button and entry focus. */
 internal val DESKTOP_ACCOUNTS_ROUTES = setOf(DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.About, DesktopRoute.Licenses,
@@ -90,24 +93,31 @@ internal fun desktopOpenLink(url: String) {
     runCatching { if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
 }
 
-/** INFO-03. */
+/** A page opened from Settings: its name on the window's first line, what it is about, then its rows. */
 @Composable
-internal fun DesktopAboutPage(c: DesktopController) {
+internal fun InformationPage(title: String, about: String, width: Dp = 760.dp, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
-        PageHeader("About Pictureshow")
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = LocalPageInset.current).padding(top = 12.dp, bottom = 32.dp).widthIn(max = 760.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Version ${c.appVersion}", style = MaterialTheme.typography.bodyLarge)
-                Text("Free and open source under the Mozilla Public License 2.0. Made by Legitimate LLC.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PageHeader(title)
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = LocalPageInset.current).padding(top = 12.dp, bottom = 32.dp).widthIn(max = width),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text(about, Modifier.widthIn(max = 640.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                content()
             }
-            SettingRow("Open-source licenses", "The libraries Pictureshow is built with") {
-                QuietButton(onClick = c::openLicenses, modifier = Modifier.controlFocus().probe("about:licenses")) { Text("View") }
-            }
-            LinkRow("Source code", PICTURESHOW_SOURCE_URL, "about:source")
-            LinkRow("Privacy", PICTURESHOW_PRIVACY_URL, "about:privacy")
+            VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(bottom = 4.dp, end = 2.dp))
         }
     }
+}
+
+/** INFO-03. */
+@Composable
+internal fun DesktopAboutPage(c: DesktopController) = InformationPage("About Pictureshow", "Version ${c.appVersion}. Free and open source under the Mozilla Public License 2.0. Made by Legitimate LLC.") {
+    SettingRow("Open-source licenses", "The libraries Pictureshow is built with") {
+        QuietButton(onClick = c::openLicenses, modifier = Modifier.controlFocus().probe("about:licenses")) { Text("View") }
+    }
+    LinkRow("Source code", PICTURESHOW_SOURCE_URL, "about:source")
+    LinkRow("Privacy", PICTURESHOW_PRIVACY_URL, "about:privacy")
 }
 
 /** INFO-04: every library the app runs with, from the generated catalog, plus Pictureshow's own license. */
@@ -115,25 +125,35 @@ internal fun DesktopAboutPage(c: DesktopController) {
 internal fun DesktopLicensesPage(c: DesktopController) {
     val s by c.information.state.collectAsState()
     val list = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().probe("licenses"), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item { CatalogHeading("Open-source licenses") }
-            item { Text("Pictureshow is MPL-2.0. It is built with these libraries; choose one for its full license and notices.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp)) }
-            item {
-                ListItem(headlineContent = { Text("Pictureshow") }, supportingContent = { Text("${c.appVersion} · MPL-2.0") },
-                    modifier = Modifier.widthIn(max = 720.dp).controlFocus(MaterialTheme.shapes.small).clickable { c.openLicense(PICTURESHOW_LICENSE_ID) }.probe("licenses:pictureshow"))
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Open-source licenses")
+        Box(Modifier.weight(1f)) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize().probe("licenses"), contentPadding = PaddingValues(start = inset, end = inset, top = 12.dp, bottom = 32.dp)) {
+                item { Text("Pictureshow is MPL-2.0. It is built with these libraries; choose one for its full license and notices.", Modifier.widthIn(max = 640.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { LicenseRow("Pictureshow", "${c.appVersion} · MPL-2.0", "licenses:pictureshow") { c.openLicense(PICTURESHOW_LICENSE_ID) } }
+                val rows = s.licenses
+                when {
+                    rows == null -> item { CircularProgressIndicator() }
+                    s.licensesMissing -> item { Text("The license list is missing from this build.", color = MaterialTheme.colorScheme.error) }
+                }
+                items(rows.orEmpty().withIndex().toList(), key = { it.value.id }) { (i, row) -> LicenseRow(row.name, "${row.version} · ${row.license}", "licenses:$i") { c.openLicense(row.id) } }
             }
-            val rows = s.licenses
-            when {
-                rows == null -> item { CircularProgressIndicator() }
-                s.licensesMissing -> item { Text("The license list is missing from this build.", color = MaterialTheme.colorScheme.error) }
-            }
-            items(rows.orEmpty().withIndex().toList(), key = { it.value.id }) { (i, row) ->
-                ListItem(headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, supportingContent = { Text("${row.version} · ${row.license}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.widthIn(max = 720.dp).controlFocus(MaterialTheme.shapes.small).clickable { c.openLicense(row.id) }.probe("licenses:$i"))
-            }
+            VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(bottom = 4.dp, end = 2.dp))
         }
-        VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(androidx.compose.ui.Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+@Composable
+private fun LicenseRow(name: String, detail: String, tag: String, onClick: () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    Row(Modifier.offset(x = (-12).dp).widthIn(max = 760.dp).fillMaxWidth().controlFocus(shape).clip(shape).clickable(role = Role.Button, onClick = onClick).probe(tag).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -145,24 +165,14 @@ internal fun DesktopLicensePage(c: DesktopController) {
     val s by c.information.state.collectAsState()
     val own = remember { desktopOwnLicense() }
     val row = s.license ?: DesktopLicense(PICTURESHOW_LICENSE_ID, "Pictureshow", c.appVersion, "MPL-2.0", own ?: "The license text is missing from this build. It is at $PICTURESHOW_SOURCE_URL/blob/main/LICENSE")
-    val scroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CatalogHeading(row.name)
-            Text("${row.version} · ${row.license}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (row.id == "mac-playback") {
-                desktopPlaybackSources()?.let { sources ->
-                    Button(onClick = { java.awt.Desktop.getDesktop().open(sources) }, modifier = Modifier.controlFocus()) {
-                        Text("Open playback source files")
-                    }
-                }
-            }
-            SelectionContainer {
-                Text(row.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.widthIn(max = 900.dp).controlFocus(MaterialTheme.shapes.small).focusable().probe("license-text"))
-            }
+    InformationPage(row.name, "${row.version} · ${row.license}", width = 900.dp) {
+        if (row.id == "mac-playback") desktopPlaybackSources()?.let { sources ->
+            QuietButton(onClick = { java.awt.Desktop.getDesktop().open(sources) }, modifier = Modifier.controlFocus()) { Text("Open playback source files") }
         }
-        VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(androidx.compose.ui.Alignment.CenterEnd).fillMaxHeight())
+        SelectionContainer {
+            Text(row.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.controlFocus(MaterialTheme.shapes.small).focusable().probe("license-text"))
+        }
     }
 }
 
@@ -175,7 +185,7 @@ internal fun DesktopSupporterPage(bridge: StoreKitBridge?) {
         StoreSupporterPage(bridge)
         return
     }
-    FormPage("Support Pictureshow", SUPPORTER_DESCRIPTION) {
+    InformationPage("Support Pictureshow", SUPPORTER_DESCRIPTION, width = 640.dp) {
         Text(SUPPORTER_NO_GUARANTEE, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(DESKTOP_SUPPORTER_NO_PURCHASE, modifier = Modifier.probe("supporter-unavailable"))
         Text("Already a supporter? Email info@legitimateapps.com with your request and the supporter code from Pictureshow on Android.")
@@ -186,40 +196,43 @@ internal fun DesktopSupporterPage(bridge: StoreKitBridge?) {
 @Composable
 internal fun DesktopThisComputerPage(c: DesktopController) {
     val s by c.information.state.collectAsState()
-    FormPage("This computer", "What Pictureshow found when it checked this computer just now.") {
+    InformationPage("This computer", "What Pictureshow found when it checked this computer just now.") {
         val report = s.report
-        if (report == null || s.reportLoading) { CircularProgressIndicator(); return@FormPage }
+        if (report == null || s.reportLoading) { CircularProgressIndicator(); return@InformationPage }
         Text(desktopComputerVerdict(report), style = MaterialTheme.typography.titleMedium, modifier = Modifier.probe("this-computer:verdict").semantics { liveRegion = LiveRegionMode.Polite })
-        SettingsSection("Video player") {
-            InfoLine("libmpv", report.mpvVersion ?: "Not loaded")
-            InfoLine("FFmpeg", report.ffmpegVersion ?: "Not reported")
-            InfoLine("License of this libmpv", when (report.mpvLgpl) { true -> "LGPL (built without GPL parts)"; false -> "GPL (built with GPL parts)"; null -> "Not reported by this build" })
-            InfoLine("Hardware decoding", report.hwdec?.let { if (it == "no") "Off" else it } ?: "Not reported")
+        SettingsSection("Formats it plays") {
+            InfoLine("Video", report.videoDecoders.map { videoCodecName(it.codec) ?: it.codec }.distinct().joinToString(", ").ifEmpty { "None reported" })
+            InfoLine("Audio", report.audioDecoders.map { it.codec }.filterNot { it.startsWith("pcm_") || it.startsWith("adpcm_") }.joinToString(", ") { it.replace('_', ' ').uppercase() }.ifEmpty { "None reported" })
         }
         SettingsSection("Displays") {
             if (report.displays.isEmpty()) Text("No display was reported.")
             report.displays.forEachIndexed { i, d ->
                 InfoLine("Display ${i + 1}", listOfNotNull("${d.width} × ${d.height}", d.refreshHz?.let { "$it Hz" }, d.bitDepth?.let { "$it-bit" }, d.scale?.takeIf { it != 1.0 }?.let { "scaled ${"%.2f".format(it)}×" }).joinToString(" · "))
             }
-            Text("HDR: Java doesn't report whether a display is in HDR. Playback info shows what the player sends while a video plays.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SettingsSection("Formats it plays") {
-            InfoLine("Video", report.videoDecoders.joinToString(", ") { it.codec }.ifEmpty { "None reported" })
-            InfoLine("Audio", report.audioDecoders.joinToString(", ") { it.codec }.ifEmpty { "None reported" })
-            Text("Audio output: mpv picks the computer's sound device when a video plays; surround passthrough isn't measured here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SettingsSection("System") {
-            InfoLine("Operating system", report.os)
-            InfoLine("Java", report.java)
-            InfoLine("Pictureshow", c.appVersion)
+            Text("Whether a film plays in HDR here is under Playback info while it plays.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         var details by remember { mutableStateOf(false) }
-        QuietButton(onClick = { details = !details }, modifier = Modifier.controlFocus().probe("this-computer:details")) { Text(if (details) "Hide technical details" else "Technical details") }
-        if (details) {
-            Text("The device profile Pictureshow sends your server, so it knows what to convert:", style = MaterialTheme.typography.bodySmall)
-            SelectionContainer { Text(report.profileJson ?: "No profile: libmpv isn't loaded.", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.probe("this-computer:profile")) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuietButton(onClick = { details = !details }, modifier = Modifier.controlFocus().probe("this-computer:details")) { Text(if (details) "Hide technical details" else "Technical details") }
+            QuietButton(onClick = { c.information.loadReport() }, modifier = Modifier.controlFocus().probe("this-computer:refresh")) { Text("Check again") }
         }
-        QuietButton(onClick = { c.information.loadReport() }, modifier = Modifier.controlFocus().probe("this-computer:refresh")) { Text("Check again") }
+        if (details) {
+            SettingsSection("Video player") {
+                InfoLine("libmpv", report.mpvVersion ?: "Not loaded")
+                InfoLine("FFmpeg", report.ffmpegVersion ?: "Not reported")
+                InfoLine("License of this libmpv", when (report.mpvLgpl) { true -> "LGPL (built without GPL parts)"; false -> "GPL (built with GPL parts)"; null -> "Not reported by this build" })
+                InfoLine("Hardware decoding", report.hwdec?.let { if (it == "no") "Off" else it } ?: "Not reported")
+            }
+            SettingsSection("System") {
+                InfoLine("Operating system", report.os)
+                InfoLine("Java", report.java)
+                InfoLine("Pictureshow", c.appVersion)
+            }
+            SettingsSection("What your server is told") {
+                Text("The device profile Pictureshow sends, so the server knows what to convert:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer { Text(report.profileJson ?: "No profile: libmpv isn't loaded.", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.probe("this-computer:profile")) }
+            }
+        }
     }
 }
 

@@ -16,10 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -166,7 +168,7 @@ private fun TitleWords(state: DesktopState, c: DesktopController, item: MediaIte
                 Icon(tvIcon("restart"), null, Modifier.size(20.dp)); Text("Play from start", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
             }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { TitleActions(state, c, item, opens) }
+            FlowRow(Modifier.artShade(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { TitleActions(state, c, item, opens) }
         }
         Column(words, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TitleTracks(item, opens, onChoose)
@@ -194,6 +196,14 @@ private fun PlayPill(label: String, left: String?, fraction: Float?, enabled: Bo
                 }
             }
         }
+    }
+}
+
+/** The marks reach past the dark side of the picture; a soft shade behind them keeps their words readable on a bright one. */
+private fun Modifier.artShade() = drawBehind {
+    val radius = size.width / 2 + 56.dp.toPx()
+    scale(1f, (size.height / 2 + 40.dp.toPx()) / radius) {
+        drawCircle(Brush.radialGradient(0f to Color.Black.copy(alpha = .56f), .6f to Color.Black.copy(alpha = .4f), 1f to Color.Transparent, center = center, radius = radius), radius)
     }
 }
 
