@@ -233,6 +233,7 @@ internal class OfflineEngine(
             emptyTrashSoon()
             val snapshot = accounts.load()
             mutex.withLock {
+                seenCards = files.mountedCards().map(File::getPath)
                 readStorage()
                 val keys = snapshot.downloadOwners()
                 purgeOrphansLocked(keys)
@@ -376,7 +377,8 @@ internal class OfflineEngine(
     private fun measureReturnedLocked(key: String) {
         val away = mutableAway.value[key].orEmpty()
         val budget = library(key)?.manifest?.budget ?: return
-        val back = library(key)?.manifest?.entries.orEmpty().map(OfflineEntry::id).filter { it !in away && runnerKey(key, it) in countedAway }
+        val back = library(key)?.manifest?.entries.orEmpty().map(OfflineEntry::id)
+            .filter { it !in away && runnerKey(key, it) in countedAway }
         val difference = back.sumOf { files.entryBytes(key, it) - (countedAway.remove(runnerKey(key, it)) ?: 0L) }
         if (difference != 0L) setBudgetLocked(key, budget.copy(usedBytes = (budget.usedBytes + difference).coerceAtLeast(0)))
     }
@@ -872,7 +874,9 @@ internal class OfflineEngine(
 
     private fun suspendTransfersLocked() {
         lastAccountKeys.forEach { key ->
-            library(key)?.manifest?.entries?.filter { it.job.running() }?.forEach { eventLocked(key, it.id, OfflineJobEvent("network-lost")) }
+            library(key)?.manifest?.entries?.filter { it.job.running() }?.forEach {
+                eventLocked(key, it.id, OfflineJobEvent("network-lost"))
+            }
         }
     }
 

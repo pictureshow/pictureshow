@@ -1792,7 +1792,8 @@ class OfflineEngineTest {
         val restarted = started()
         assertEquals(whole, used(restarted))
         // Something the list didn't know about: the card's return is when it is measured.
-        java.io.File(outside, "offline").walkTopDown().first { it.isFile }.let { java.io.File(it.path + ".part").writeBytes(ByteArray(1_000)) }
+        val film = java.io.File(outside, "offline").walkTopDown().first { it.isFile }
+        java.io.File(film.path + ".part").writeBytes(ByteArray(1_000))
         assertTrue(outside.renameTo(card))
         cardsIn = listOf(card)
         restarted.refresh()

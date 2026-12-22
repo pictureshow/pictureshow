@@ -76,8 +76,10 @@ internal const val OFFLINE_PASSWORD_REASON =
     "This server has Quick Connect off. Downloads need your password once, to get their own sign-in. It isn't saved."
 internal const val OFFLINE_PASSWORD_FAILED = "Could not confirm your password. Check it and your connection, then try again."
 internal const val OFFLINE_CARD_OUT = "On the SD card. Put it back to play this."
+
 private fun offlineCardOut(job: OfflineJob) =
     if (job.phase == OfflinePhase.ready) OFFLINE_CARD_OUT else "Going to the SD card. Put it back to finish this."
+
 internal const val OFFLINE_RECOVERABLE_TEXT =
     "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
         "If a newer version saved them, update the app."
@@ -87,6 +89,7 @@ internal fun offlineNotStartedText(library: OfflineLibrary?): String = if (libra
 } else {
     "The download didn't start, because this device couldn't save where to keep it. Free up some space and try again."
 }
+
 internal const val OFFLINE_UNREACHABLE_TEXT = app.pictureshow.core.HOME_UNREACHABLE_DOWNLOADS_TEXT
 
 private fun OfflineJob.waitingForPassword() = phase == OfflinePhase.failed && failure == OFFLINE_NEEDS_PASSWORD
