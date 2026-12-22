@@ -708,18 +708,22 @@ public struct OfflineUserData: Codable, Equatable, Sendable {
 public struct OfflineUserDataWrite: Codable, Equatable, Sendable {
     public var positionTicks: Int64?
     public var played: Bool?
-    public init(positionTicks: Int64? = nil, played: Bool? = nil) {
+    public var lastPlayedDate: String?
+    public init(positionTicks: Int64? = nil, played: Bool? = nil, lastPlayedDate: String? = nil) {
+        self.lastPlayedDate = lastPlayedDate
         self.positionTicks = positionTicks
         self.played = played
     }
-    private enum CodingKeys: String, CodingKey { case positionTicks, played }
+    private enum CodingKeys: String, CodingKey { case positionTicks, played, lastPlayedDate }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastPlayedDate = try c.decodeIfPresent(String.self, forKey: .lastPlayedDate)
         positionTicks = c.contains(.positionTicks) ? try c.offlineDecimal(.positionTicks, optional: true) : nil
         played = c.contains(.played) ? try c.decodeIfPresent(Bool.self, forKey: .played) : nil
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(lastPlayedDate, forKey: .lastPlayedDate)
         try c.encode(positionTicks.map(String.init), forKey: .positionTicks)
         try c.encode(played, forKey: .played)
     }
@@ -772,7 +776,9 @@ public struct OfflineOutboxEntry: Codable, Equatable, Sendable {
     public var phase: String
     public var conflict: OfflineConflict?
     public var writing: OfflineUserDataWrite?
-    public init(server: String, viewer: String, itemId: String, base: OfflineUserData, sequence: Int64 = 0, positionTicks: Int64? = nil, played: Bool? = nil, phase: String = "dirty", conflict: OfflineConflict? = nil, writing: OfflineUserDataWrite? = nil) {
+    public var watchedAt: String?
+    public init(server: String, viewer: String, itemId: String, base: OfflineUserData, sequence: Int64 = 0, positionTicks: Int64? = nil, played: Bool? = nil, phase: String = "dirty", conflict: OfflineConflict? = nil, writing: OfflineUserDataWrite? = nil, watchedAt: String? = nil) {
+        self.watchedAt = watchedAt
         self.server = server
         self.viewer = viewer
         self.itemId = itemId
@@ -784,9 +790,10 @@ public struct OfflineOutboxEntry: Codable, Equatable, Sendable {
         self.conflict = conflict
         self.writing = writing
     }
-    private enum CodingKeys: String, CodingKey { case server, viewer, itemId, base, sequence, positionTicks, played, phase, conflict, writing }
+    private enum CodingKeys: String, CodingKey { case server, viewer, itemId, base, sequence, positionTicks, played, phase, conflict, writing, watchedAt }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        watchedAt = try c.decodeIfPresent(String.self, forKey: .watchedAt)
         server = try c.decode(String.self, forKey: .server)
         viewer = try c.decode(String.self, forKey: .viewer)
         itemId = try c.decode(String.self, forKey: .itemId)
@@ -800,6 +807,7 @@ public struct OfflineOutboxEntry: Codable, Equatable, Sendable {
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(watchedAt, forKey: .watchedAt)
         try c.encode(server, forKey: .server)
         try c.encode(viewer, forKey: .viewer)
         try c.encode(itemId, forKey: .itemId)
@@ -824,7 +832,9 @@ public struct OfflineOutboxEvent: Codable, Equatable, Sendable {
     public var current: OfflineUserData?
     public var base: OfflineUserData?
     public var status: Int?
-    public init(op: String, server: String? = nil, viewer: String? = nil, itemId: String? = nil, positionTicks: Int64? = nil, played: Bool? = nil, sequence: Int64? = nil, current: OfflineUserData? = nil, base: OfflineUserData? = nil, status: Int? = nil) {
+    public var watchedAt: String?
+    public init(op: String, server: String? = nil, viewer: String? = nil, itemId: String? = nil, positionTicks: Int64? = nil, played: Bool? = nil, sequence: Int64? = nil, current: OfflineUserData? = nil, base: OfflineUserData? = nil, status: Int? = nil, watchedAt: String? = nil) {
+        self.watchedAt = watchedAt
         self.op = op
         self.server = server
         self.viewer = viewer
@@ -836,9 +846,10 @@ public struct OfflineOutboxEvent: Codable, Equatable, Sendable {
         self.base = base
         self.status = status
     }
-    private enum CodingKeys: String, CodingKey { case op, server, viewer, itemId, positionTicks, played, sequence, current, base, status }
+    private enum CodingKeys: String, CodingKey { case op, server, viewer, itemId, positionTicks, played, sequence, current, base, status, watchedAt }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        watchedAt = try c.decodeIfPresent(String.self, forKey: .watchedAt)
         op = try c.decode(String.self, forKey: .op)
         server = c.contains(.server) ? try c.decodeIfPresent(String.self, forKey: .server) : nil
         viewer = c.contains(.viewer) ? try c.decodeIfPresent(String.self, forKey: .viewer) : nil
@@ -852,6 +863,7 @@ public struct OfflineOutboxEvent: Codable, Equatable, Sendable {
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(watchedAt, forKey: .watchedAt)
         try c.encode(op, forKey: .op)
         try c.encode(server, forKey: .server)
         try c.encode(viewer, forKey: .viewer)

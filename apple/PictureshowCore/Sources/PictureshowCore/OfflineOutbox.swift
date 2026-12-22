@@ -4,6 +4,14 @@ import Foundation
 import CryptoKit
 
 private extension OfflineOutboxEntry {
+    /// A malformed server time cannot safely be treated as older.
+    func dateOver(_ current: OfflineUserData) -> String? {
+        guard let watched = LiveRules.instantParts(watchedAt) else { return nil }
+        let held = current.lastPlayedDate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if held.isEmpty { return watchedAt }
+        guard let server = LiveRules.instantParts(held), watched > server else { return nil }
+        return watchedAt
+    }
     func ignore(_ reason: String) -> OfflineOutboxResult { OfflineOutboxResult(entry: self, ignored: reason) }
     func conflictRecord(_ current: OfflineUserData, fields: [String]) -> OfflineConflict {
         OfflineConflict(serverPositionTicks: current.positionTicks, serverPlayed: current.played,
@@ -22,9 +30,9 @@ private func offlineLocalChange(_ entry: OfflineOutboxEntry?, _ event: OfflineOu
     if sequence < record.sequence { return record.ignore("old-sequence") }
     if record.phase == "conflict" {
         guard event.op == "viewing", sequence != record.sequence else { return record.ignore("conflict") }
-        record.base = event.base ?? record.base; record.phase = "dirty"; record.conflict = nil; record.positionTicks = nil; record.played = nil
+        record.base = event.base ?? record.base; record.phase = "dirty"; record.conflict = nil; record.positionTicks = nil; record.played = nil; record.watchedAt = nil
     } else if record.phase == "synced" {
-        record.base = event.base ?? record.base; record.phase = "dirty"; record.positionTicks = nil; record.played = nil
+        record.base = event.base ?? record.base; record.phase = "dirty"; record.positionTicks = nil; record.played = nil; record.watchedAt = nil
     }
     record.sequence = sequence
     try apply(&record)
@@ -43,8 +51,9 @@ private func offlineServerState(_ entry: OfflineOutboxEntry, _ current: OfflineU
     }
     let conflict = fields.isEmpty ? nil : entry.conflictRecord(current, fields: fields)
     var next = entry
-    if position != nil || played != nil {
-        let write = OfflineUserDataWrite(positionTicks: position, played: played)
+    let date = entry.dateOver(current)
+    if position != nil || played != nil || (conflict == nil && date != nil) {
+        let write = OfflineUserDataWrite(positionTicks: position, played: played, lastPlayedDate: date)
         next.phase = "writing"; next.conflict = conflict; next.writing = write
         return OfflineOutboxResult(entry: next, effect: "write", write: write)
     }
@@ -68,6 +77,11 @@ private func offlineReadback(_ entry: OfflineOutboxEntry, _ current: OfflineUser
     }
     if entry.conflict != nil { next.phase = "conflict"; return OfflineOutboxResult(entry: next, effect: "ack") }
     if written.positionTicks == entry.positionTicks && written.played == entry.played { return OfflineOutboxResult(entry: nil, effect: "ack") }
+    if written.positionTicks == nil && written.played == nil,
+       entry.positionTicks == nil || entry.positionTicks == current.positionTicks,
+       entry.played == nil || entry.played == current.played {
+        return OfflineOutboxResult(entry: nil, effect: "ack")
+    }
     // A newer viewing arrived while the write was in flight. Its values need a fresh server read.
     next.phase = "dirty"; next.base = current
     return OfflineOutboxResult(entry: next, effect: "read")
@@ -79,12 +93,12 @@ public func reduceOfflineOutbox(_ entry: OfflineOutboxEntry?, _ event: OfflineOu
         guard let current = event.current else { throw OfflineError.invalidArgument("\(event.op) needs current") }; return current
     }
     switch event.op {
-    case "viewing": return try offlineLocalChange(entry, event) { $0.positionTicks = event.positionTicks ?? $0.positionTicks }
-    case "completed": return try offlineLocalChange(entry, event) { $0.played = true; $0.positionTicks = 0 }
+    case "viewing": return try offlineLocalChange(entry, event) { $0.positionTicks = event.positionTicks ?? $0.positionTicks; $0.watchedAt = event.watchedAt ?? $0.watchedAt }
+    case "completed": return try offlineLocalChange(entry, event) { $0.played = true; $0.positionTicks = 0; $0.watchedAt = event.watchedAt ?? $0.watchedAt }
     case "played-intent":
         return try offlineLocalChange(entry, event) {
             guard let played = event.played else { throw OfflineError.invalidArgument("played-intent needs played") }
-            $0.played = played; if !played { $0.positionTicks = 0 }
+            $0.played = played; if !played { $0.positionTicks = 0; $0.watchedAt = nil }
         }
     case "reconnect":
         guard let entry else { return OfflineOutboxResult(entry: nil, ignored: "no-entry") }

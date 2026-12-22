@@ -7,7 +7,7 @@ import CoreFoundation
 public enum OfflineVectorRunner {
     public static let operations: [String: Set<String>] = [
         "offline-budget": ["budget", "default-cap"], "offline-detail-source": ["detail-source", "detail-start"],
-        "offline-fmp4": ["box-header", "parse-moof", "parse-moov", "index-boxes"], "offline-job": ["job", "admit"],
+        "offline-fmp4": ["shift-offsets", "explicit-data-starts", "box-header", "parse-moof", "parse-moov", "index-boxes"], "offline-job": ["job", "admit"],
         "offline-manifest": ["blockers", "commit", "reconcile", "decode", "roundtrip", "track-switch", "entry-id", "entry-dir", "safe-path", "preview"],
         "offline-next": ["next-episode"], "offline-outbox": ["outbox", "download-set", "sha256", "device", "resume"],
         "offline-plan": ["presets", "select", "original-request", "video-request", "sidecar-request", "audio-request", "subtitle-request", "cleanup-request"],
@@ -65,7 +65,7 @@ public enum OfflineVectorRunner {
         case "preview": return try encoded(decoded(OfflineManifest.self, state).watchedPreview(played: Set(v.value([String].self, "played"))))
         case "outbox":
             let entry = state is NSNull ? nil : try decoded(OfflineOutboxEntry.self, state)
-            let event = try OfflineOutboxEvent(op: v.string("op"), server: v.optionalString("server"), viewer: v.optionalString("viewer"), itemId: v.optionalString("itemId"), positionTicks: v.optionalLong("positionTicks"), played: v.optionalBool("played"), sequence: v.optionalLong("sequence"), current: v.optional(OfflineUserData.self, "current"), base: v.optional(OfflineUserData.self, "base"), status: v.optionalInt("status"))
+            let event = try OfflineOutboxEvent(op: v.string("op"), server: v.optionalString("server"), viewer: v.optionalString("viewer"), itemId: v.optionalString("itemId"), positionTicks: v.optionalLong("positionTicks"), played: v.optionalBool("played"), sequence: v.optionalLong("sequence"), current: v.optional(OfflineUserData.self, "current"), base: v.optional(OfflineUserData.self, "base"), status: v.optionalInt("status"), watchedAt: v.optionalString("watchedAt"))
             return try encoded(reduceOfflineOutbox(entry, event))
         case "resume": return ["ticks": String(try offlineResumeTicks(entry: v.optional(OfflineOutboxEntry.self, "entry"), lastKnown: v.optional(OfflineUserData.self, "lastKnown")))]
         case "download-set":
@@ -92,6 +92,10 @@ public enum OfflineVectorRunner {
             } catch OfflineError.invalidArgument { return ["error": true] }
         case "subtitle-request": return request(try offlineSubtitleRequest(itemId: v.string("itemId"), sourceId: v.string("sourceId"), streamIndex: v.int("streamIndex")))
         case "cleanup-request": return request(try offlineCleanupRequest(deviceId: v.string("deviceId"), playSessionId: v.string("playSessionId")))
+        case "shift-offsets":
+            let out = try fmp4ShiftOffsets(box: v.hex(), shift: v.long("shift"))
+            return ["hex": boxed(out.map { $0.map { String(format: "%02x", $0) }.joined() })]
+        case "explicit-data-starts": return ["starts": boxed(try fmp4ExplicitDataStarts(moof: v.hex()))]
         case "box-header":
             let h = fmp4BoxHeader(bytes: try v.hex(), length: try v.int("length"))
             return ["header": h.map { ["type": $0.type, "size": $0.size] as [String: Any] } as Any? ?? NSNull()]

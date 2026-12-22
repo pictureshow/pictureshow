@@ -37,6 +37,32 @@ extension SharedPorts {
         image-no-aggregate-portrait-studio|reference/image
         image-no-aggregate-portrait-userview|reference/image
         image-no-unknown-library-collage|reference/image
+        offline-fmp4.data-starts-explicit-base-plus-offset|offline-fmp4/explicit-data-starts
+        offline-fmp4.data-starts-negative-offset|offline-fmp4/explicit-data-starts
+        offline-fmp4.data-starts-not-a-moof|offline-fmp4/explicit-data-starts
+        offline-fmp4.data-starts-per-trun-and-traf|offline-fmp4/explicit-data-starts
+        offline-fmp4.data-starts-relative-base-is-not-listed|offline-fmp4/explicit-data-starts
+        offline-fmp4.data-starts-trun-without-offset-is-not-listed|offline-fmp4/explicit-data-starts
+        offline-fmp4.shift-mfra-version-0-overflow-is-refused|offline-fmp4/shift-offsets
+        offline-fmp4.shift-mfra-version-0-with-wider-numbers|offline-fmp4/shift-offsets
+        offline-fmp4.shift-mfra-version-1-moves-moof-offsets|offline-fmp4/shift-offsets
+        offline-fmp4.shift-moof-every-traf-moves|offline-fmp4/shift-offsets
+        offline-fmp4.shift-moof-explicit-base-moves|offline-fmp4/shift-offsets
+        offline-fmp4.shift-moof-relative-base-is-unchanged|offline-fmp4/shift-offsets
+        offline-fmp4.shift-other-box-is-unchanged|offline-fmp4/shift-offsets
+        offline-fmp4.shift-tfra-claiming-more-entries-is-refused|offline-fmp4/shift-offsets
+        offline-fmp4.shift-truncated-tfhd-is-refused|offline-fmp4/shift-offsets
+        offline-outbox.no-watched-date-sends-none|offline-outbox/outbox
+        offline-outbox.watched-date-alone-when-the-place-already-matches|offline-outbox/outbox
+        offline-outbox.watched-date-already-there-is-acknowledged|offline-outbox/outbox
+        offline-outbox.watched-date-ends-with-marked-unwatched|offline-outbox/outbox
+        offline-outbox.watched-date-follows-the-viewing|offline-outbox/outbox
+        offline-outbox.watched-date-goes-with-a-completed-viewing|offline-outbox/outbox
+        offline-outbox.watched-date-is-not-sent-when-the-server-wins|offline-outbox/outbox
+        offline-outbox.watched-date-never-goes-back-over-a-newer-one|offline-outbox/outbox
+        offline-outbox.watched-date-replaces-an-older-one|offline-outbox/outbox
+        offline-outbox.watched-date-the-server-cant-be-read-is-left-alone|offline-outbox/outbox
+        offline-outbox.watched-date-the-server-ignored-holds-nothing-back|offline-outbox/outbox
         origin.custom-port-kept|server-headers/origin
         origin.default-https-port-dropped|server-headers/origin
         origin.idn-label|server-headers/origin

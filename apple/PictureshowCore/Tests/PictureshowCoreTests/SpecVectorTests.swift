@@ -189,7 +189,7 @@ final class SpecVectorTests:XCTestCase {
             for vector in cases {
                 if pendingIDs.contains(text(vector, "id")) { continue }
                 if let operations, !operations.contains(text(vector,"operation")) { continue }
-                if suite != "reference", let run = SharedPorts.runner(text(vector, "id")) {
+                if suite != "reference", !offlineSuites.contains(suite), let run = SharedPorts.runner(text(vector, "id")) {
                     let id = text(vector, "id")
                     do {
                         let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)
