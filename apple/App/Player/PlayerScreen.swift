@@ -259,12 +259,14 @@ struct NextEpisodeCard: View {
 struct PlayerContent: View {
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
+    @State private var seeking = false
     @State private var syncRevision = 0
     @State private var findingSubtitles = false
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision) { findingSubtitles = true }
+            SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision,
+                         showPreview: { seeking = true }, findSubtitles: { findingSubtitles = true })
             PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: false)
             if controller.transportVisible && !controller.adjustingSubtitleTiming {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -301,11 +303,61 @@ struct PlayerContent: View {
         }
         .ignoresSafeArea()
         .onReceive(controller.app.syncPlay.$revision) { syncRevision = $0 }
+        .sheet(isPresented: $seeking) {
+            TelevisionSeek(controller: controller, initial: controller.position)
+        }
         .sheet(isPresented: $findingSubtitles) {
             SubtitleDownloadView(client: controller.client, account: controller.account, target: controller.subtitleDownloadTarget) { adopted, streams in
                 controller.adoptDownloadedSubtitle(adopted, streams: streams)
             }
         }
+    }
+}
+
+/// The system timeline reports a destination when navigation ends. This remote-controlled
+/// preview also works for server image sheets that AVKit cannot decode as a video track.
+private struct TelevisionSeek: View {
+    @ObservedObject var controller: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var position: Double
+    @State private var resume = false
+
+    init(controller: PlaybackController, initial: Double) {
+        self.controller = controller
+        _position = State(initialValue: initial)
+    }
+
+    var body: some View {
+        let chapter = controller.chapter(at: position)
+        VStack(spacing: 26) {
+            ChapterPicture(item: controller.item, chapter: chapter, source: controller.source?.id, seconds: position)
+                .frame(width: 640, height: 360).clipShape(.rect(cornerRadius: 18))
+                .accessibilityHidden(true)
+            if let chapter { Text(chapter.name).font(.headline).lineLimit(2) }
+            ProgressView(value: position, total: max(1, controller.duration)).frame(width: 720)
+            Button {
+                controller.seek(to: position)
+                dismiss()
+            } label: {
+                Label("Jump to \(Format.clock(position))", systemImage: "play.fill").monospacedDigit()
+            }
+            .onMoveCommand { move in
+                if move == .left { adjust(-10) }
+                if move == .right { adjust(10) }
+            }
+            .accessibilityAdjustableAction { adjust($0 == .increment ? 10 : -10) }
+            .accessibilityValue(chapter?.name ?? Format.clock(position))
+            Text("Press left or right to preview. Select to jump.").font(.callout).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            resume = controller.isUnpaused
+            if resume { controller.userPause() }
+        }
+        .onDisappear { if resume && !controller.sleepTimer.asleep { controller.userPlay() } }
+    }
+
+    private func adjust(_ delta: Double) {
+        position = max(0, min(controller.duration, position + delta))
     }
 }
 
@@ -315,6 +367,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
     @ObservedObject var zoom: PictureZoomModel
     /// Redraws the transport bar's Watch together menu when the group changes.
     var syncRevision = 0
+    var showPreview: () -> Void = {}
     /// SUB-DL-01: opens the subtitle search panel over the player.
     var findSubtitles: () -> Void = {}
 
@@ -389,6 +442,9 @@ struct SystemPlayer: UIViewControllerRepresentable {
         var options: [UIMenuElement] = []
         if !controller.grouped {
             if !controller.isLive {
+                if controller.duration > 0, !controller.chapters.isEmpty || !controller.item.trickplay.isEmpty {
+                    options.append(UIAction(title: "Seek with preview", image: UIImage(systemName: "film")) { _ in showPreview() })
+                }
                 options.append(UIMenu(title: "Speed", options: .singleSelection, children: PlaybackSpeeds.choices.map { rate in
                     UIAction(title: PlaybackSpeeds.label(rate), state: controller.speed == rate ? .on : .off) { [weak controller] _ in
                         controller?.setSpeed(rate)
