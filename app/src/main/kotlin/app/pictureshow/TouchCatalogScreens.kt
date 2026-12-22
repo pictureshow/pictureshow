@@ -267,9 +267,10 @@ private fun TouchLibrariesGrid(
     val narrowPhone = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 360.dp }
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
     val tablet = isRailTouchWindow() && !shortWindow
+    val phoneCard = if (narrowPhone) 128.dp else 148.dp
     LazyVerticalGrid(
         // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down. A tablet has room for big cards.
-        columns = if (tablet) TwoOrMoreAcross(cardMinimum(240.dp)) else GridCells.Adaptive(cardMinimum(if (narrowPhone) 128.dp else 148.dp)),
+        columns = if (tablet) TwoOrMoreAcross(cardMinimum(240.dp)) else GridCells.Adaptive(cardMinimum(phoneCard)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),

@@ -758,7 +758,13 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
             place,
             listOf<java.io.File?>(null) + cards,
             touch,
-            { if (it == null) thisDevice else if (touch) "SD card" else "Other storage" },
+            {
+                when {
+                    it == null -> thisDevice
+                    touch -> "SD card"
+                    else -> "Other storage"
+                }
+            },
             "settings:downloads-place",
             supporting = "What's already saved stays where it is."
         ) { engine.savePlace(it) }
