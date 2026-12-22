@@ -368,7 +368,10 @@ internal fun offlineSections(
         val collection = collections.getValue(collectionId)
         val progress = manifest.collectionProgress(collectionId) ?: return@forEach
         val ordered = entries
-        val first = ordered.firstOrNull { it.job.phase == OfflinePhase.ready } ?: ordered.first()
+        val saved = ordered.filter { it.job.phase == OfflinePhase.ready }
+        val here = saved.filterNot { it.id in away }
+        val out = saved.size - here.size
+        val first = here.firstOrNull() ?: saved.firstOrNull() ?: ordered.first()
         val status = musicDownloadStatus(library, collectionId, network, tv)
         val ready = progress.phase == "ready"
         val isOpen = collectionId in open
@@ -377,14 +380,17 @@ internal fun offlineSections(
             first,
             collection.title,
             listOfNotNull(collection.artist, kind).joinToString(" · "),
-            if (ready) {
+            if (out > 0) {
+                // As its songs say: what's on a card that is out can't play from here.
+                if (here.isEmpty()) OFFLINE_CARD_OUT else "$out of ${progress.tracks} tracks are on the SD card. Put it back to play them."
+            } else if (ready) {
                 val count = if (progress.absent > 0) "${progress.ready} of ${progress.tracks}" else "${progress.ready}"
                 "$count track${if (progress.tracks == 1) "" else "s"} · ${offlineBytes(progress.readyBytes)}"
             } else {
                 status?.text ?: "${progress.ready} of ${progress.tracks} tracks"
             },
             status?.fraction,
-            listOfNotNull(OfflineAction.Play.takeIf { progress.ready > 0 }, OfflineAction.Tracks, OfflineAction.Delete),
+            listOfNotNull(OfflineAction.Play.takeIf { here.isNotEmpty() }, OfflineAction.Tracks, OfflineAction.Delete),
             emptyList(),
             statusIsError = progress.phase == "failed",
             key = "collection:$collectionId",
