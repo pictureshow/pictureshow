@@ -1213,9 +1213,6 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             else -> null
         }
         val device = touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
-        val conversionReason = host.state.decision?.let {
-            ConversionNotice.of(it, host.state.subtitleIndex, device, host.localPreferences.tuning)?.reason
-        }
         val options = TouchPlayerOptions(
             speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speed.speed),
             quality = host.qualityLabel,
@@ -1232,7 +1229,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             zoomed = pictureZoom.zoomed.takeIf { pictureZoom.offered && videoContent == null },
             onZoom = pictureZoom::toggle,
             onPictureInPicture = if (pipAvailable) ({ pip.enterNow() }) else null,
-            converting = conversionReason,
+            converting = conversionReason(host, device),
             watchTogetherUnavailable = watchable,
             onWatchTogether = { host.sync?.show() }
         )

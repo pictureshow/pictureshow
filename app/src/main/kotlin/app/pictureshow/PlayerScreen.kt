@@ -1873,14 +1873,7 @@ internal fun PlayerItemScreen(
                         },
                         onStop = { finish(reason = "stop-button") },
                         returnFrom = settingsReturnFrom,
-                        converting = state.decision?.let {
-                            app.pictureshow.core.playback.ConversionNotice.of(
-                                it,
-                                state.subtitleIndex,
-                                CONVERSION_NOTICE_DEVICE,
-                                localPreferences.tuning
-                            )?.reason
-                        },
+                        converting = conversionReason(host, CONVERSION_NOTICE_DEVICE),
                         dialogueBoost = dialogueBoostValue(localPreferences.tuning.dialogueBoost, speedState.encodedAudio),
                         dialogueBoostEnabled = !speedState.encodedAudio,
                         onDialogueBoost = {

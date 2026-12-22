@@ -138,3 +138,22 @@ internal fun ConversionNoticeCard(
         Text("${notice.reason} ${notice.fix} $CONVERSION_NOTICE_ACTION", style = MaterialTheme.typography.bodyLarge)
     }
 }
+
+/**
+ * One line saying why the server is converting this, for Options: the format's own reason, else the first thing Playback
+ * info lists, with a quality limit ahead of the rest since that one is the viewer's to change.
+ */
+internal fun conversionReason(host: PlaybackHostState, device: String): String? {
+    val decision = host.state.decision?.takeIf { it.method == app.pictureshow.core.playback.PlayMethod.Transcode } ?: return null
+    val tuning = host.localPreferences.tuning
+    ConversionNotice.of(decision, host.state.subtitleIndex, device, tuning)?.let { return it.reason }
+    val reasons = app.pictureshow.core.playback.PlaybackInformation.reasons(
+        decision,
+        host.qualityOverrideMbps ?: host.localPreferences.bitrateMbps,
+        tuning,
+        host.effectiveSettings.maxStreamingBitrate,
+        host.state.audioIndex
+    )
+    val line = reasons.firstOrNull { it.startsWith("Quality is capped") } ?: reasons.firstOrNull() ?: return null
+    return line.substringBefore(". ").removeSuffix(".") + "."
+}
