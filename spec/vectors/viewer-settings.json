@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "suite": "viewer-settings",
+  "cases": [
+    {
+      "id": "viewer-settings.player.nothing-saved",
+      "operation": "player-choices",
+      "input": {
+        "raw": "{}"
+      },
+      "expected": {
+        "skipBackSeconds": 10,
+        "skipForwardSeconds": 10,
+        "controlsSeconds": null,
+        "arrows": "Skip",
+        "defaultSpeed": 1.0
+      }
+    },
+    {
+      "id": "viewer-settings.player.saved",
+      "operation": "player-choices",
+      "input": {
+        "raw": "{\"skipBackSeconds\":5,\"skipForwardSeconds\":30,\"controlsSeconds\":5,\"arrows\":\"ShowControls\",\"defaultSpeed\":1.25}"
+      },
+      "expected": {
+        "skipBackSeconds": 5,
+        "skipForwardSeconds": 30,
+        "controlsSeconds": 5,
+        "arrows": "ShowControls",
+        "defaultSpeed": 1.25
+      }
+    },
+    {
+      "id": "viewer-settings.player.bad-values-fall-back-one-by-one",
+      "operation": "player-choices",
+      "input": {
+        "raw": "{\"skipBackSeconds\":7,\"skipForwardSeconds\":45,\"controlsSeconds\":1,\"arrows\":\"Sideways\",\"defaultSpeed\":9}"
+      },
+      "expected": {
+        "skipBackSeconds": 10,
+        "skipForwardSeconds": 45,
+        "controlsSeconds": null,
+        "arrows": "Skip",
+        "defaultSpeed": 1.0
+      }
+    },
+    {
+      "id": "viewer-settings.held-step.press-5",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 0,
+        "durationMs": 7200000,
+        "baseMs": 5000
+      },
+      "expected": 5000
+    },
+    {
+      "id": "viewer-settings.held-step.press-60",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 0,
+        "durationMs": 7200000,
+        "baseMs": 60000
+      },
+      "expected": 60000
+    },
+    {
+      "id": "viewer-settings.held-step.held-5",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 1500,
+        "durationMs": 7200000,
+        "baseMs": 5000
+      },
+      "expected": 30000
+    },
+    {
+      "id": "viewer-settings.held-step.held-60-never-less",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 1500,
+        "durationMs": 7200000,
+        "baseMs": 60000
+      },
+      "expected": 60000
+    },
+    {
+      "id": "viewer-settings.held-step.held-long-45",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 5000,
+        "durationMs": 7200000,
+        "baseMs": 45000
+      },
+      "expected": 120000
+    },
+    {
+      "id": "viewer-settings.held-step.short-clip-30",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 5000,
+        "durationMs": 300000,
+        "baseMs": 30000
+      },
+      "expected": 30000
+    },
+    {
+      "id": "viewer-settings.held-step.default-unchanged",
+      "operation": "held-step",
+      "input": {
+        "heldMs": 5000,
+        "durationMs": 300000,
+        "baseMs": 10000
+      },
+      "expected": 15000
+    },
+    {
+      "id": "viewer-settings.controls-timeout.automatic",
+      "operation": "controls-timeout",
+      "input": {
+        "controlsSeconds": null,
+        "automaticMs": 10000
+      },
+      "expected": 10000
+    },
+    {
+      "id": "viewer-settings.controls-timeout.chosen",
+      "operation": "controls-timeout",
+      "input": {
+        "controlsSeconds": 5,
+        "automaticMs": 10000
+      },
+      "expected": 5000
+    }
+  ]
+}

@@ -64,8 +64,10 @@ class PlaybackSettingsVectorsTest {
                     activeBitrate = input["activeBitrate"]?.jsonPrimitive?.intOrNull
                 )
             )
-            "tuning-json" -> PlaybackJson.encodeToJsonElement(
-                PlaybackPreferenceJson.tuning(input.getValue("raw").jsonPrimitive.content)
+            // Fields added after these cases were frozen are viewer-settings.json's to check.
+            "tuning-json" -> JsonObject(
+                PlaybackJson.encodeToJsonElement(PlaybackPreferenceJson.tuning(input.getValue("raw").jsonPrimitive.content))
+                    .jsonObject.filterKeys { it in FROZEN_TUNING_FIELDS }
             )
             "style-json" -> PlaybackJson.encodeToJsonElement(
                 PlaybackPreferenceJson.style(input.getValue("raw").jsonPrimitive.content)
@@ -176,5 +178,13 @@ class PlaybackSettingsVectorsTest {
             }
             else -> error("Unknown playback settings operation: $operation")
         }
+    }
+
+    private companion object {
+        val FROZEN_TUNING_FIELDS = setOf(
+            "remoteBitrateMbps", "meteredBitrateMbps", "autoAdjustQuality", "subtitleBurnIn", "disabledPassthrough", "downmix",
+            "maxAudioChannels", "hdr", "dolbyVision", "preferDolbyVision", "rewindSeconds", "postCredits", "matchFrameRate",
+            "nextEpisodeCountdownSeconds", "stillWatching", "engine", "dialogueBoost"
+        )
     }
 }

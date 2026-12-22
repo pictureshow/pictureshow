@@ -106,6 +106,8 @@ class ReferenceParityVectorsTest {
                         "playback-info-reasons",
                         "settings-presentation",
                         "playback-settings-layout",
+                        // ViewerSettingsVectorsTest executes SET-25 and after.
+                        "viewer-settings",
                         "frame-rate-match",
                         // PictureBandVectorsTest executes PLAY-63 zoom to a wide picture inside a tall frame.
                         "picture-band",

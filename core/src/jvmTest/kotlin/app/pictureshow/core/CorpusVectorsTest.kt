@@ -70,6 +70,8 @@ class CorpusVectorsTest {
                     "player-finish",
                     // PersonalDiscoveryVectorsTest executes HOME-15 personal discovery, search suggestions and music rows.
                     "personal-discovery",
+                    // ViewerSettingsVectorsTest executes SET-25 and after.
+                    "viewer-settings",
                     // ServerHeadersVectorsTest executes AUTH-21 custom HTTP headers per server.
                     "server-headers"
                 ),
