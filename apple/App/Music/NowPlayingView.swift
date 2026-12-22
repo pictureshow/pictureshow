@@ -117,18 +117,16 @@ struct NowPlayingView: View {
                 GeometryReader { bounds in
                     ScrollView {
                         VStack(spacing: platformValue(tv: 24, touch: 14)) {
-                            HStack {
-                                Button { dismiss() } label: {
-                                    Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 44)
-                                }.accessibilityLabel("Close player")
-                                Spacer()
-                                if lyrics != nil {
-                                    Button { showingLyrics.toggle() } label: {
-                                        Label(showingLyrics ? "Show artist" : "Lyrics", systemImage: showingLyrics ? "person" : "quote.bubble")
-                                    }
-                                }
-                                Button { showingQueue = true } label: { Label("Up next", systemImage: "list.bullet") }
-                            }.buttonStyle(.bordered)
+                            #if os(iOS)
+                            if typeSize.isAccessibilitySize || bounds.size.width < 370 {
+                                // Keep the spoken labels even when only the symbols fit side by side.
+                                playerActions.labelStyle(.iconOnly).controlSize(.large)
+                            } else {
+                                playerActions
+                            }
+                            #else
+                            playerActions
+                            #endif
                             if showingLyrics, let lyrics {
                                 lyricLines(lyrics).frame(height: max(180, bounds.size.height * 0.42))
                             } else { Spacer(minLength: 28) }
@@ -193,6 +191,21 @@ struct NowPlayingView: View {
         .accessibilityIdentifier("music:now-playing")
     }
 
+    private var playerActions: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 44)
+            }.accessibilityLabel("Close player")
+            Spacer()
+            if lyrics != nil {
+                Button { showingLyrics.toggle() } label: {
+                    Label(showingLyrics ? "Show artist" : "Lyrics", systemImage: showingLyrics ? "person" : "quote.bubble")
+                }
+            }
+            Button { showingQueue = true } label: { Label("Up next", systemImage: "list.bullet") }
+        }.buttonStyle(.bordered)
+    }
+
     private func lyricLines(_ lyrics: MusicLyrics) -> some View {
         let current = lyrics.line(at: Int64(music.positionSeconds * 1000))
         return ScrollViewReader { reader in
@@ -220,7 +233,7 @@ struct NowPlayingView: View {
 
     private func facts(_ card: MusicCard) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(card.title).font(.title2.weight(.bold)).lineLimit(2).accessibilityAddTraits(.isHeader)
+            Text(card.title).font(.title2.weight(.bold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2).accessibilityAddTraits(.isHeader)
             if let artist = card.artist ?? card.albumArtist { Text(artist).font(.headline).foregroundStyle(.secondary) }
             if let album = card.album { Text(album).font(.subheadline).foregroundStyle(Theme.muted) }
             if let output = music.output {
@@ -299,7 +312,10 @@ struct NowPlayingView: View {
     }
 
     private var modes: some View {
-        HStack(spacing: platformValue(tv: 24, touch: 10)) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: platformValue(tv: 24, touch: 10)))
+        return layout {
             Button { music.cycleRepeat() } label: {
                 Label(repeatLabel, systemImage: music.repeatMode == "one" ? "repeat.1" : "repeat")
             }
@@ -311,6 +327,7 @@ struct NowPlayingView: View {
             .secondaryAction()
             .accessibilityIdentifier("music:shuffle")
         }
+        .fixedSize(horizontal: false, vertical: true)
         #if os(tvOS)
         .focusSection()
         #endif

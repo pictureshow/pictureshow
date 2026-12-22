@@ -468,6 +468,7 @@ struct GridPoster: View {
 }
 
 struct LetterStrip: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let letters: [String]
     let jump: (String) -> Void
     var body: some View {
@@ -475,7 +476,8 @@ struct LetterStrip: View {
             HStack(spacing: 0) {
                 ForEach(letters, id: \.self) { letter in
                     Button { jump(letter) } label: {
-                        Text(letter).font(.headline).frame(minWidth: 44, minHeight: 44)
+                        Text(letter).font(.headline).padding(.horizontal, textSize.isAccessibilitySize ? 12 : 0)
+                            .frame(minWidth: 44, minHeight: 44)
                     }.accessibilityLabel("Jump to \(letter)")
                 }
             }.padding(.horizontal, Theme.gutter).padding(.vertical, 8)

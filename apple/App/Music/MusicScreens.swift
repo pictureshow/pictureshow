@@ -80,6 +80,7 @@ extension MusicSection {
 
 /// A music library: albums, album artists, artists, songs, genres, playlists and favorites, with Shuffle all.
 struct MusicLibraryView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     let route: MusicRoute
     @SceneStorage("music.section") private var sectionName = MusicSection.albums.rawValue
@@ -136,8 +137,11 @@ struct MusicLibraryView: View {
     }
 
     private var browseControls: some View {
-        VStack(alignment: .leading) {
-            HStack {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading) {
+            layout {
                 if section.sorts.count > 1 {
                     Menu {
                         Picker("Sort", selection: $sort) {
@@ -229,6 +233,7 @@ struct MusicChipStyle: ButtonStyle {
 
 /// The rows of a section: cards for albums, artists, genres and playlists; track rows for songs.
 struct MusicListBody: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     @ObservedObject var list: MusicListModel
     let section: MusicSection
@@ -255,7 +260,7 @@ struct MusicListBody: View {
         let songs = list.items.filter(\.isTrack)
         let cards = list.items.filter { !$0.isTrack }
         if !cards.isEmpty {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 260, touch: 150)), spacing: Theme.cardSpacing, alignment: .top)],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 260, touch: textSize.isAccessibilitySize ? 260 : 150)), spacing: Theme.cardSpacing, alignment: .top)],
                       alignment: .leading, spacing: platformValue(tv: 48, touch: 18)) {
                 ForEach(cards) { item in
                     MusicCardLink(item: item, library: library)
