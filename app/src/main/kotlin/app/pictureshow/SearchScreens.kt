@@ -88,9 +88,12 @@ import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.SearchType
 import app.pictureshow.core.fixedHeadCollapses
 import app.pictureshow.core.fixedHeadInList
+import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
+import app.pictureshow.core.searchTypes
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -129,11 +132,19 @@ fun SearchScreen(
     artwork: (MediaItem) -> String? = { null }
 ) {
     val showingSuggestions = normalizeSearch(state.query).isEmpty() && state.rows.isEmpty()
-    val rows = if (showingSuggestions) state.suggestions else state.rows + extraRows
+    var type by rememberSaveable { mutableStateOf(SearchType.All) }
+    val types = if (showingSuggestions) emptyList() else remember(state.rows) { searchTypes(state.rows) }
+    val narrowed = type.takeIf { it in types } ?: SearchType.All
+    val rows = when {
+        showingSuggestions -> state.suggestions
+        narrowed == SearchType.All -> state.rows + extraRows
+        else -> narrowedSearch(state.rows, narrowed)
+    }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val field = remember { FocusRequester() }
     val retry = remember { FocusRequester() }
     val recentFirst = remember { FocusRequester() }
+    val typeFocus = remember { FocusRequester() }
     var headControl by remember { mutableStateOf(field) }
     var headFocused by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -231,6 +242,8 @@ fun SearchScreen(
         when {
             state.allFailed || state.someFailed -> retry.requestFocus()
             showingSuggestions && state.recent.isNotEmpty() -> recentFirst.requestFocus()
+            // A search just sent goes to its results; the viewer moving down meets the types on the way.
+            types.isNotEmpty() && !focusResults -> typeFocus.requestFocus()
             rows.isNotEmpty() -> scope.launch { focusRow(0) }
             normalizeSearch(state.query).isEmpty() && state.recent.isNotEmpty() -> recentFirst.requestFocus()
         }
@@ -677,6 +690,21 @@ fun SearchScreen(
                     Text("No results for “${normalizeSearch(state.query)}”", modifier = Modifier.catalogFocusTarget(!handoff))
                 }
                 state.showingFor?.let { Text(searchCorrectionLine(normalizeSearch(state.query), it)) }
+                if (types.isNotEmpty()) {
+                    SearchTypeRow(
+                        types,
+                        narrowed,
+                        typeFocus,
+                        Modifier.catalogFocusTarget(!handoff) { !returning || (restored && !handoff) || interacted }
+                            .onFocusChanged { if (it.hasFocus) headControl = typeFocus },
+                        onUp = { if (state.someFailed) retry.requestFocus() else focusField() },
+                        onDown = { scope.launch { focusRow(0) } }
+                    ) {
+                        type = it
+                        selected = ""
+                        selections = emptyMap()
+                    }
+                }
             }
         }
         if (!headInList) {
@@ -789,6 +817,7 @@ fun SearchScreen(
                                                                                 focusInHead(recentFirst)
                                                                             state.someFailed || state.allFailed ->
                                                                                 focusInHead(retry)
+                                                                            types.isNotEmpty() -> focusInHead(typeFocus)
                                                                             else -> focusField()
                                                                         }
                                                                     } else {
@@ -909,4 +938,45 @@ private class FocusedResult {
 private class ShelfSection {
     var row: LayoutCoordinates? = null
     var titleHeight = 0
+}
+
+/** CAT-38: one row of types over the results; the chosen one takes focus from above and below. */
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SearchTypeRow(
+    types: List<SearchType>,
+    chosen: SearchType,
+    focus: FocusRequester,
+    modifier: Modifier,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onPick: (SearchType) -> Unit
+) {
+    Row(modifier.testTag("search:types"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        types.forEachIndexed { index, type ->
+            androidx.tv.material3.FilterChip(
+                selected = type == chosen,
+                onClick = { onPick(type) },
+                modifier = (if (type == chosen) Modifier.focusRequester(focus) else Modifier).testTag("search:type:${type.name}")
+                    .staysInRow(index == 0, index == types.lastIndex)
+                    .onPreviewKeyEvent {
+                        when {
+                            it.type != KeyEventType.KeyDown -> false
+
+                            it.key == Key.DirectionUp -> {
+                                onUp()
+                                true
+                            }
+
+                            it.key == Key.DirectionDown -> {
+                                onDown()
+                                true
+                            }
+
+                            else -> false
+                        }
+                    }
+            ) { Text(type.label) }
+        }
+    }
 }

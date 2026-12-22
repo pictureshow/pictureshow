@@ -75,7 +75,7 @@ class TouchTabletLayoutTest {
     @Test
     fun aTabletDetailKeepsItsActionsCompactAndTheOverviewInView() {
         showDetail()
-        val row = listOf("played", "favorite", "tv", "download", "subtitles").map { top("touch:detail:$it") }
+        val row = listOf("played", "favorite", "on-tv", "download", "subtitles").map { top("touch:detail:$it") }
         assertEquals(1, row.distinct().size, row.toString())
         val window = compose.onRoot().getUnclippedBoundsInRoot().bottom
         val text = compose.onNodeWithText(overview).getUnclippedBoundsInRoot()
@@ -87,7 +87,7 @@ class TouchTabletLayoutTest {
     @Test
     fun aPhoneDetailHoldsItsActionsInOneRowAndTheOverviewInView() {
         showDetail()
-        val row = listOf("played", "favorite", "tv", "download", "subtitles").map { top("touch:detail:$it") }
+        val row = listOf("played", "favorite", "on-tv", "download", "subtitles").map { top("touch:detail:$it") }
         assertEquals(1, row.distinct().size, row.toString())
         val window = compose.onRoot().getUnclippedBoundsInRoot().bottom
         val text = compose.onNodeWithText(overview).getUnclippedBoundsInRoot()

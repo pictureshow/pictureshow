@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import app.pictureshow.core.playback.ArrowKeys
 import app.pictureshow.core.playback.SeekSteps
 
 /** Throttles held D-pad seek repeats and computes time-held step tiers across recompositions. */
@@ -22,12 +23,12 @@ internal class HeldSeekTracker {
     var active = false
         private set
 
-    fun stepMs(repeatCount: Int, downTimeMs: Long, eventTimeMs: Long, durationMs: Long): Long? {
+    fun stepMs(repeatCount: Int, downTimeMs: Long, eventTimeMs: Long, durationMs: Long, baseMs: Long = SeekSteps.BASE_STEP_MS): Long? {
         active = true
         if (!SeekSteps.allowRepeat(repeatCount, lastStepAtMs, eventTimeMs)) return null
         lastStepAtMs = eventTimeMs
         val heldMs = if (repeatCount <= 0) 0L else (eventTimeMs - downTimeMs).coerceAtLeast(0L)
-        return SeekSteps.heldStepMs(heldMs, durationMs)
+        return SeekSteps.heldStepMs(heldMs, durationMs, baseMs)
     }
 
     fun reset() {
@@ -62,7 +63,12 @@ internal fun Modifier.playerRemoteKeys(
      * True when the controls are up on the surface outside a seek run ([SurfaceSeekRun]): Left and Right then put focus
      * on Play/Pause instead of seeking, as on a row the viewer can see (rc66 play-through: Right seeked +10 s).
      */
-    arrowsFocusControls: () -> Boolean = { false }
+    arrowsFocusControls: () -> Boolean = { false },
+    /** SET-25: how far one press of Left or Right skips. */
+    skipBackMs: Long = SeekSteps.BASE_STEP_MS,
+    skipForwardMs: Long = SeekSteps.BASE_STEP_MS,
+    /** SET-26: with [ArrowKeys.ShowControls] Left and Right on the picture bring up the controls; the seek bar still seeks. */
+    arrows: ArrowKeys = ArrowKeys.Skip
 ): Modifier = onPreviewKeyEvent { event ->
     val key = event.key
     if (key == Key.Back) {
@@ -83,7 +89,8 @@ internal fun Modifier.playerRemoteKeys(
         return@onPreviewKeyEvent true
     }
     val center = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
-    if (rootFocused && horizontal && event.type == KeyEventType.KeyDown && !heldSeek.active && arrowsFocusControls()) {
+    val freshSidePress = rootFocused && horizontal && event.type == KeyEventType.KeyDown && !heldSeek.active
+    if (freshSidePress && (arrows == ArrowKeys.ShowControls || arrowsFocusControls())) {
         // Play/Pause, not the last action: that can be the seek bar, where the next Right would seek after all.
         showPlayPause()
         interact()
@@ -91,8 +98,10 @@ internal fun Modifier.playerRemoteKeys(
     } else if ((rootFocused || barFocused) && horizontal) {
         if (event.type == KeyEventType.KeyDown) {
             val native = event.nativeKeyEvent
-            val step = heldSeek.stepMs(native.repeatCount, native.downTime, native.eventTime, durationMs)
-            if (step != null) seek(if (key == Key.DirectionLeft) -step else step)
+            val back = key == Key.DirectionLeft
+            val base = if (back) skipBackMs else skipForwardMs
+            val step = heldSeek.stepMs(native.repeatCount, native.downTime, native.eventTime, durationMs, base)
+            if (step != null) seek(if (back) -step else step)
             return@onPreviewKeyEvent true
         }
         true

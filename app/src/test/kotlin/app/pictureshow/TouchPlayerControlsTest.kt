@@ -41,6 +41,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -340,6 +341,8 @@ class TouchPlayerControlsTest {
 
     @Test fun allSheetsOpenAndDoneDismisses() {
         launch()
+        decided(PlayMethod.DirectPlay)
+        settled()
         TouchPlayerSheet.entries.forEach { sheet ->
             openSheet(sheet)
             compose.onNodeWithTag("touch:sheet:$sheet").assertIsDisplayed()
@@ -359,9 +362,9 @@ class TouchPlayerControlsTest {
     // TOUCH-11 (phone review P-4): a sheet takes Back first; with the controls showing, Back leaves rather than hiding them.
     @Test fun systemBackClosesTheSheetThenLeavesWithTheControlsShowing() {
         launch()
-        compose.onNodeWithTag("touch:open:Audio").performClick()
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
         back()
-        compose.onNodeWithTag("touch:sheet:Audio").assertDoesNotExist()
+        compose.onNodeWithTag("touch:sheet:Tracks").assertDoesNotExist()
         compose.onNodeWithTag("touch:toggle").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, exits) }
         back()
@@ -371,9 +374,9 @@ class TouchPlayerControlsTest {
 
     @Test fun systemBackLeavesAPausedPlayerTheSameWay() {
         launch(paused = true)
-        compose.onNodeWithTag("touch:open:Audio").performClick()
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
         back()
-        compose.onNodeWithTag("touch:sheet:Audio").assertDoesNotExist()
+        compose.onNodeWithTag("touch:sheet:Tracks").assertDoesNotExist()
         compose.onNodeWithTag("touch:toggle").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, exits) }
         back()
@@ -405,7 +408,7 @@ class TouchPlayerControlsTest {
         Thread.sleep(200) // the labels are prepared on a background dispatcher
         settled()
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithTag("touch:open:Audio").performClick()
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Waiting for playback information…").assertDoesNotExist()
         settled()
@@ -473,22 +476,22 @@ class TouchPlayerControlsTest {
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("touch:open:Subtitles").performClick()
-        compose.onNodeWithText("Later").performClick()
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
+        compose.onNodeWithContentDescription("Subtitle delay, later").performClick()
         compose.runOnIdle { assertEquals(100, host.subtitleDelayMs) }
-        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithContentDescription("Reset subtitle delay").performClick()
         compose.runOnIdle { assertEquals(0, host.subtitleDelayMs) }
         // Held, it keeps going and speeds up; letting go doesn't add a step of its own.
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Later").performTouchInput { down(center) }
+        compose.onNodeWithContentDescription("Subtitle delay, later").performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(3_000)
-        compose.onNodeWithText("Later").performTouchInput { up() }
+        compose.onNodeWithContentDescription("Subtitle delay, later").performTouchInput { up() }
         val held = host.subtitleDelayMs
         assertTrue(held in 3_000..8_000, "held 3 s: $held")
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertEquals(held, host.subtitleDelayMs)
-        compose.onNodeWithText("Earlier").performClick()
+        compose.onNodeWithContentDescription("Subtitle delay, earlier").performClick()
         compose.runOnIdle { assertEquals(held - 100, host.subtitleDelayMs) }
     }
 
@@ -518,25 +521,70 @@ class TouchPlayerControlsTest {
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("touch:open:Subtitles").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:track:-1").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:track:Subtitles:-1").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        val list = compose.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("touch:track:-1")))
+        val list = compose.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("touch:track:Subtitles:-1")))
         // Bounds in root are clipped to the list, so a half-hidden Off would still look whole: read the scroll itself.
         val opened = list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
         assertEquals(0f, opened.value(), "the sheet opens at the top, Off first")
         list.performScrollToNode(hasTestTag("touch:subtitle-delay"))
-        compose.onNodeWithTag("touch:subtitle-delay").assertTextEquals("Subtitle delay: In sync")
+        compose.onNodeWithTag("touch:subtitle-delay").assertTextEquals("In sync")
+    }
+
+    // PLAY-23: the row that is already on becomes the viewer's own choice when they tap it, Off included.
+    @Test fun tappingTheSelectedTrackReachesThePlayer() {
+        launch()
+        val source = MediaSourceInfo(
+            id = "source",
+            mediaStreams = listOf(
+                app.pictureshow.core.playback.MediaStream(app.pictureshow.core.playback.MediaStreamType.Subtitle, 3, "srt", language = "en")
+            )
+        )
+        val playing = PlayDecision("movie", source, PlayMethod.DirectPlay, "https://example.test/video", emptyMap(), "session")
+        val reports = mutableListOf<app.pictureshow.core.playback.PlaybackProgressInfo>()
+        val gateway = object : PlaybackGateway {
+            override suspend fun prepare(request: app.pictureshow.core.playback.PlaybackRequest) =
+                ClientResult.Success(app.pictureshow.core.playback.PlayOutcome.Play(playing))
+            override suspend fun start(info: app.pictureshow.core.playback.PlaybackProgressInfo) =
+                ClientResult.Success(Unit).also { reports += info }
+            override suspend fun progress(info: app.pictureshow.core.playback.PlaybackProgressInfo) = start(info)
+            override suspend fun stopped(info: app.pictureshow.core.playback.PlaybackStopInfo) = ClientResult.Success(Unit)
+            override suspend fun stopEncoding(sessionId: String) = ClientResult.Success(Unit)
+        }
+        val still = object : PlaybackOutput {
+            override fun position() = PlaybackPosition(0, false)
+            override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) = Unit
+            override fun select(type: app.pictureshow.core.playback.MediaStreamType, index: Int) = true
+            override fun pause() = Unit
+            override fun release() = Unit
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.Job())
+        compose.runOnIdle {
+            val session = PlaybackSession(gateway, still, scope, "en")
+            session.start(0)
+            session.ready()
+            host.controller = session
+            host.stateSource = androidx.compose.runtime.mutableStateOf(session.state.value)
+        }
+        compose.waitForIdle()
+        assertEquals(null, reports.single().subtitleStreamIndex, "automatic so far")
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:track:Subtitles:-1").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("touch:track:Subtitles:-1").performClick()
+        compose.waitForIdle()
+        assertEquals(-1, reports.last().subtitleStreamIndex)
+        scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
     }
 
     // PLAY-08 (T-10): no subtitles at all reads as such, with no lone Off and no delay controls.
     @Test fun aVideoWithoutSubtitlesSaysSoInsteadOfOfferingDelay() {
         launch()
         decided(PlayMethod.DirectPlay)
-        compose.onNodeWithTag("touch:open:Subtitles").performClick()
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("This video has no subtitles.").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Later").assertDoesNotExist()
-        compose.onNodeWithText("Off").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Subtitle delay, later").assertDoesNotExist()
+        compose.onNodeWithTag("touch:track:Subtitles:-1").assertDoesNotExist()
     }
 
     @Test fun talkBackCanShowControlsAndReachEveryActionWithoutAutoHide() {
@@ -560,12 +608,10 @@ class TouchPlayerControlsTest {
         compose.onNodeWithTag("touch:gestures").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         compose.waitForIdle()
         compose.onNodeWithTag("touch:toggle").assertIsDisplayed().assertHasClickAction()
-        compose.onNodeWithTag("touch:open:Audio").assertHasClickAction()
-        compose.onNodeWithTag("touch:open:Subtitles").assertHasClickAction()
-        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Tracks").assertHasClickAction()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         compose.onNodeWithTag("touch:open:Chapters").assertHasClickAction()
-        compose.onNodeWithTag("touch:stop").assertHasClickAction()
-        back()
+        closeSheet()
         compose.onNodeWithTag("touch:scrubber").performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(25_000f)) }
         compose.runOnIdle { assertEquals(25_000, decoder.seeks.last()) }
     }
@@ -573,7 +619,7 @@ class TouchPlayerControlsTest {
     @Test fun speedSheetChangesTheViewingSpeedAndTheButtonNamesIt() {
         launch()
         assertSpeed("1×")
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         compose.onNodeWithText(PLAYBACK_SPEED_NOTE).assertIsDisplayed()
         compose.onNodeWithTag("touch:speed:150").performClick()
         compose.onNodeWithTag("touch:sheet:Speed").assertDoesNotExist()
@@ -591,7 +637,7 @@ class TouchPlayerControlsTest {
         decided(PlayMethod.Transcode)
         openSheet(TouchPlayerSheet.Info)
         compose.onNodeWithTag("touch:info").assertIsDisplayed()
-        listOf("Why the server converts this stream", "Server-reported media", "Stream received by this device").forEach {
+        listOf("The server is converting this", PLAYBACK_INFORMATION_FILE, "What this phone plays", "The server's reasons").forEach {
             compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText(PLAYBACK_INFORMATION_NOTE).performScrollTo().assertIsDisplayed()
@@ -601,9 +647,9 @@ class TouchPlayerControlsTest {
         val sections = { method: PlayMethod ->
             playbackInformationSections(decision(method), 1, -1, null, androidx.media3.common.Tracks.EMPTY).map { it.title }
         }
-        assertEquals("Why the server converts this stream", sections(PlayMethod.Transcode).first())
+        assertEquals("The server's reasons", sections(PlayMethod.Transcode).last())
         assertEquals(
-            listOf("Playback on this device", "Server-reported media", "Stream received by this device"),
+            listOf(PLAYBACK_INFORMATION_FILE, "What this device plays"),
             sections(PlayMethod.DirectPlay)
         )
     }
@@ -871,7 +917,7 @@ class TouchPlayerControlsTest {
     // TOUCH-13, at the call site: with no credits the number is real time at the current speed, not media time.
     @Test fun aNoCreditsCardCountsRealTimeAtTwiceSpeed() {
         launch()
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         settled()
         compose.onNodeWithTag("touch:speed:200").performScrollTo().performClick()
         settled()
@@ -960,31 +1006,21 @@ class TouchPlayerControlsTest {
         assertEquals(held, bounds("touch:skip"))
     }
 
-    // The More menu drops down over the card's corner and hid its Cancel (play-through ph13): the card steps aside while
-    // the menu is open and comes back, uncancelled, when it closes.
-    @Test fun moreMenuAndNextCardNeverCoverEachOther() {
+    // Options covers the card's corner: the card steps aside while it is open and comes back, uncancelled, when it closes.
+    @Test fun optionsAndNextCardNeverCoverEachOther() {
         launch()
         creditsCard(position = 55_000, earlyNext = false)
         compose.onNodeWithTag("next:cancel").assertIsDisplayed()
-        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         settled()
-        compose.onNodeWithTag("touch:stop").assertIsDisplayed()
+        compose.onNodeWithTag("touch:sheet:Options").assertIsDisplayed()
         compose.onNodeWithTag("next:card").assertDoesNotExist()
         compose.onNodeWithTag("next:cancel").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         settled()
-        compose.onNodeWithTag("touch:stop").assertDoesNotExist()
-        compose.runOnIdle { assertEquals(0, exits, "Back closed the menu, not the player") }
+        compose.onNodeWithTag("touch:sheet:Options").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, exits, "Back closed the sheet, not the player") }
         compose.onNodeWithTag("next:cancel").assertIsDisplayed()
-    }
-
-    @Test fun stopsTargetAnswersRightToItsEdge() {
-        launch()
-        settled()
-        compose.onNodeWithTag("touch:more").performClick()
-        compose.onNodeWithTag("touch:stop").performTouchInput { click(Offset(width - 2f, height / 2f)) }
-        compose.waitForIdle()
-        compose.runOnIdle { assertEquals(1, exits) }
     }
 
     @Test fun theNoticeGapClosesOnceTheColumnIsEmpty() {
@@ -1013,64 +1049,45 @@ class TouchPlayerControlsTest {
     fun playAndPauseTakeOneWidth() {
         launch()
         settled()
-        val pausing = listOf("touch:toggle", "touch:back10", "touch:forward10", "touch:more").map(::bounds)
+        val pausing = listOf("touch:toggle", "touch:back10", "touch:forward10", "touch:open:Options").map(::bounds)
         compose.onNodeWithTag("touch:toggle").performClick()
         settled()
         compose.onNodeWithContentDescription("Play").assertIsDisplayed()
-        assertEquals(pausing, listOf("touch:toggle", "touch:back10", "touch:forward10", "touch:more").map(::bounds))
+        assertEquals(pausing, listOf("touch:toggle", "touch:back10", "touch:forward10", "touch:open:Options").map(::bounds))
     }
 
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "w320dp-h700dp-port-xhdpi")
-    @Test
-    fun qualityActionSharesTheTitleLineAndLeavesTransportAndOptionsSeparate() {
-        launch(fontScale = 1.5f)
+    // TOUCH-12: what is chosen on a page of Options applies at once, and the page's own way back returns to Options.
+    @Test fun qualityIsChosenFromOptionsAndTheRowSaysIt() {
+        launch()
         decided(PlayMethod.DirectPlay)
         settled()
-        val quality = bounds("touch:quality")
-        val title = bounds("touch:title")
-        assertTrue(title.right <= quality.left)
-        assertTrue(quality.right <= bounds("touch:panel").right)
-        assertTrue(bounds("touch:toggle").bottom <= quality.top, "Transport stays above the bottom title/Quality panel")
-        assertTrue(quality.right - quality.left >= 48.dp)
         val before = host.position
-        compose.onNodeWithTag("touch:quality").performClick()
+        openSheet(TouchPlayerSheet.Quality)
         compose.runOnIdle { assertNull(host.qualityOverrideMbps) }
-        compose.onNodeWithTag("player:quality-choice:4").performClick()
+        compose.onNodeWithTag("touch:quality:4").performClick()
+        settled()
         compose.runOnIdle {
             assertEquals(4, host.qualityOverrideMbps)
             assertEquals(before, host.position)
         }
-        compose.onNodeWithTag("touch:quality").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 Mbps")
-        )
-        compose.onNodeWithTag("touch:quality").performClick()
-        compose.onNodeWithTag("player:quality-choice:auto").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
+        compose.onNodeWithTag("touch:open:Quality").assertTextContains("4 Mbps")
+        compose.onNodeWithTag("touch:open:Quality").performClick()
+        compose.onNodeWithTag("touch:quality:auto").performClick()
+        settled()
         compose.runOnIdle {
             assertNull(host.qualityOverrideMbps)
             assertEquals(before, host.position)
         }
-        compose.onNodeWithTag("touch:quality").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Auto"))
     }
 
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "w1600dp-h700dp-land-xhdpi")
-    @Test
-    fun speedDoesNotReserveAnInvisibleOptionBeforePlaybackInfo() {
-        launch(cast = null)
+    @Test fun backFromAPageOfOptionsReturnsToOptions() {
+        launch()
+        openSheet(TouchPlayerSheet.Speed)
+        compose.onNodeWithTag("touch:sheet:back").performClick()
         settled()
-        val audio = bounds("touch:open:Audio")
-        val subtitles = bounds("touch:open:Subtitles")
-        val speed = bounds("touch:open:Speed")
-        val more = bounds("touch:more")
-        assertEquals(audio.top.value, speed.top.value, 1f)
-        assertEquals(speed.top.value, more.top.value, 1f)
-        assertEquals((subtitles.left - audio.right).value, (speed.left - subtitles.right).value, 1f)
-        assertEquals((speed.left - subtitles.right).value, (more.left - speed.right).value, 1f)
-        assertEquals((audio.right - audio.left).value, (speed.right - speed.left).value, 1f)
-        compose.onNodeWithTag("touch:more").performClick()
-        compose.onNodeWithTag("touch:open:Chapters").assertIsDisplayed()
-        compose.onNodeWithTag("touch:open:Info").assertIsDisplayed()
+        compose.onNodeWithTag("touch:sheet:Options").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, exits) }
     }
 
     // Phone B4: a deliberate layout, not wherever the width ran out.
@@ -1106,7 +1123,7 @@ class TouchPlayerControlsTest {
     @Test
     fun speedOnAShortWindowIsOneRowWithEveryRateInView() {
         launch()
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         settled()
         val row = bounds("touch:speed:50").top
         listOf(50, 75, 100, 125, 150, 175, 200).forEach {
@@ -1124,11 +1141,11 @@ class TouchPlayerControlsTest {
     @Test
     fun speedListOpensOnTheCurrentRate() {
         launch()
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         settled()
         compose.onNodeWithTag("touch:speed:200").performScrollTo().performClick()
         settled()
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         settled()
         compose.onNodeWithTag("touch:speed:200").assertIsDisplayed().assertIsSelected()
     }
@@ -1138,7 +1155,7 @@ class TouchPlayerControlsTest {
     @Test
     fun sheetChoicesAreRadioRowsAndDoneSitsOnTheTitleLine() {
         launch()
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         settled()
         compose.onNodeWithTag("touch:speed:100").assertIsSelected()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
@@ -1202,7 +1219,7 @@ class TouchPlayerControlsTest {
         launch()
         settled()
         compose.onNodeWithTag("touch:orientation").assertDoesNotExist()
-        compose.onNodeWithTag("touch:open:Speed").assertExists()
+        compose.onNodeWithTag("touch:open:Options").assertExists()
     }
 
     @Config(qualifiers = "sw360dp-w360dp-h780dp-port-xxhdpi")
@@ -1363,23 +1380,6 @@ class TouchPlayerControlsTest {
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "w914dp-h411dp-land-xxhdpi")
-    @Test
-    fun stopIsAWholeTargetInOverflowAndBackDismissesIt() {
-        launch()
-        settled()
-        compose.onNodeWithTag("touch:stop").assertDoesNotExist()
-        compose.onNodeWithTag("touch:open:Info").assertDoesNotExist()
-        compose.onNodeWithTag("touch:more").performClick()
-        compose.onNodeWithTag("touch:stop").assertIsDisplayed().assertHasClickAction()
-        val stop = bounds("touch:stop")
-        assertTrue(stop.bottom - stop.top >= 48.dp - 0.001.dp)
-        back()
-        compose.onNodeWithTag("touch:stop").assertDoesNotExist()
-        compose.onNodeWithTag("touch:toggle").assertIsDisplayed()
-    }
-
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w780dp-h360dp-land-xxhdpi")
     @Test
     fun shortLandscapeKeepsTransportAndOneIconRow() {
@@ -1428,30 +1428,28 @@ class TouchPlayerControlsTest {
         settled()
         assertIconLayout()
         assertEquals(before, bounds("touch:secondary"))
-        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         compose.onNodeWithTag("touch:open:Chapters").assertDoesNotExist()
         compose.onNodeWithTag("touch:open:Info").assertIsDisplayed()
-        compose.onNodeWithTag("touch:stop").assertIsDisplayed()
-    }
-
-    @Test fun optionLinesKeepToTheRoomAndLeaveNoOptionAlone() {
-        assertEquals(listOf(listOf(0, 1, 2)), touchOptionLines(listOf(100, 100, 100), 320, 4))
-        assertEquals(listOf(listOf(0, 1), listOf(2)), touchOptionLines(listOf(150, 150, 400), 400, 4), "too wide to pair")
-        assertEquals(listOf(listOf(0), listOf(1, 2)), touchOptionLines(listOf(100, 100, 100), 210, 4))
-        assertEquals(listOf(listOf(0, 1), listOf(2, 3), listOf(4, 5)), touchOptionLines(List(6) { 100 }, 210, 4))
     }
 
     private fun openSheet(sheet: TouchPlayerSheet) {
-        if (sheet !in setOf(TouchPlayerSheet.Audio, TouchPlayerSheet.Subtitles, TouchPlayerSheet.Speed)) {
-            compose.onNodeWithTag("touch:more").performClick()
-        }
+        if (sheet.parent != null) compose.onNodeWithTag("touch:open:Options").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("touch:open:$sheet").performClick()
+        compose.waitForIdle()
+    }
+
+    private fun closeSheet() {
+        compose.onNodeWithTag("touch:sheet:done").performClick()
+        settled()
     }
 
     private fun assertSpeed(rate: String) {
-        compose.onNodeWithTag("touch:open:Speed")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, rate))
-            .assertHasClickAction()
+        compose.onNodeWithTag("touch:open:Options").performClick()
+        settled()
+        compose.onNodeWithTag("touch:open:Speed").assertTextContains(rate).assertHasClickAction()
+        closeSheet()
     }
 
     /** Three transport targets over the frame; native, named secondary targets on a single separate row.
@@ -1470,10 +1468,8 @@ class TouchPlayerControlsTest {
         val window = bounds("touch:player")
         assertEquals(((window.left + window.right) / 2).value, ((transport[1].left + transport[1].right) / 2).value, 1f)
         assertTrue(transport.last().bottom <= bounds("touch:panel").top, "transport above bottom controls")
-        val tags = mutableListOf("touch:open:Audio", "touch:open:Subtitles", "touch:open:Speed")
-        if (compose.onAllNodesWithTag("touch:play-on").fetchSemanticsNodes().isNotEmpty()) tags += "touch:play-on"
+        val tags = mutableListOf("touch:open:Tracks", "touch:open:Options")
         if (compose.onAllNodesWithTag("touch:orientation").fetchSemanticsNodes().isNotEmpty()) tags += "touch:orientation"
-        tags += "touch:more"
         val boxes = tags.map(::bounds)
         boxes.forEachIndexed { index, box ->
             assertEquals(boxes.first().top.value, box.top.value, 1f, "one secondary row")
@@ -1484,7 +1480,6 @@ class TouchPlayerControlsTest {
         boxes.zipWithNext { a, b -> assertTrue(a.right <= b.left, "separate secondary targets: $a $b") }
         compose.onNodeWithTag("touch:open:Info").assertDoesNotExist()
         compose.onNodeWithTag("touch:open:Chapters").assertDoesNotExist()
-        compose.onNodeWithTag("touch:stop").assertDoesNotExist()
     }
 
     private fun back() {
@@ -1629,8 +1624,6 @@ class TouchPlayerControlsTest {
     @Test
     fun aPlayerWithoutTheSenderOffersNoPlayOn() {
         launch(cast = null)
-        compose.onNodeWithTag("touch:more").performClick()
-        compose.onNodeWithTag("touch:stop").assertHasClickAction()
         compose.onNodeWithTag("touch:play-on").assertDoesNotExist()
     }
 
@@ -1939,7 +1932,7 @@ class TouchPlayerControlsTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w411dp-h914dp-port-xxhdpi")
     @Test
-    fun withoutChaptersOverflowKeepsInfoAndStop() {
+    fun withoutChaptersOptionsKeepsInfo() {
         launch()
         settled()
         val before = bounds("touch:secondary")
@@ -1947,16 +1940,15 @@ class TouchPlayerControlsTest {
         settled()
         assertIconLayout()
         assertEquals(before, bounds("touch:secondary"))
-        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         compose.onNodeWithTag("touch:open:Chapters").assertDoesNotExist()
         compose.onNodeWithTag("touch:open:Info").assertIsDisplayed()
-        compose.onNodeWithTag("touch:stop").assertIsDisplayed()
     }
 
     /** No label wraps: each stays one text line tall and ends before the next one in its line starts. */
 
     private fun chooseSpeed(tag: String) {
-        compose.onNodeWithTag("touch:open:Speed").performClick()
+        openSheet(TouchPlayerSheet.Speed)
         settled()
         compose.onNodeWithTag(tag).performScrollTo().performClick()
         settled()
@@ -2099,11 +2091,11 @@ class TouchPlayerControlsTest {
         assertIconLayout()
     }
 
-    @Test fun overflowHoldsTheCreditsCountdownAndBackOnlyClosesTheMenu() {
+    @Test fun optionsHoldsTheCreditsCountdownAndBackOnlyClosesIt() {
         var advances = 0
         launch(onNext = { advances++ })
         creditsCard()
-        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(12_000)
         compose.mainClock.autoAdvance = true
@@ -2112,9 +2104,9 @@ class TouchPlayerControlsTest {
             assertTrue(!host.switching)
             assertEquals(0, exits)
         }
-        compose.onNodeWithTag("touch:stop").assertIsDisplayed()
+        compose.onNodeWithTag("touch:sheet:Options").assertIsDisplayed()
         back()
-        compose.onNodeWithTag("touch:stop").assertDoesNotExist()
+        compose.onNodeWithTag("touch:sheet:Options").assertDoesNotExist()
         compose.onNodeWithTag("touch:toggle").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, exits) }
     }
@@ -2198,11 +2190,11 @@ class TouchPlayerControlsTest {
         }
         settled()
         val range = compose.onNodeWithTag("touch:scrubber").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
-        compose.onNodeWithTag("touch:quality").performClick()
-        compose.onNodeWithTag("player:quality-choice:4").assertIsDisplayed()
+        openSheet(TouchPlayerSheet.Quality)
+        compose.onNodeWithTag("touch:quality:4").assertExists()
         compose.onNodeWithTag("touch:toggle").assertDoesNotExist()
-        back()
-        compose.onNodeWithTag("player:quality-choice:4").assertDoesNotExist()
+        closeSheet()
+        compose.onNodeWithTag("touch:quality:4").assertDoesNotExist()
         compose.onNodeWithTag("touch:toggle").assertIsDisplayed()
         compose.onNodeWithTag("touch:go-live").assertIsEnabled()
         assertEquals(range, compose.onNodeWithTag("touch:scrubber").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo])
@@ -2277,25 +2269,19 @@ class TouchPlayerControlsTest {
         assertEquals(input.getValue("heightDp").jsonPrimitive.float, (frame.bottom - frame.top).value, 1f)
         val expected = case.getValue("expected").jsonObject
         assertEquals(false, expected.getValue("syncEnabled").jsonPrimitive.boolean)
-        // P-5: unavailable Watch together stays tappable and says why, rather than a silent disabled icon.
-        val watch = compose.onNodeWithTag("touch:syncplay").assertIsDisplayed()
-        watch.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Watch together is unavailable for live streams."))
-        val watchBox = watch.getBoundsInRoot()
-        assertTrue((watchBox.right - watchBox.left).value >= expected.getValue("minimumTouchTargetDp").jsonPrimitive.float)
-        assertTrue((watchBox.bottom - watchBox.top).value >= expected.getValue("minimumTouchTargetDp").jsonPrimitive.float)
-        assertEquals(true, expected.getValue("qualityRightAligned").jsonPrimitive.boolean)
-        val row = bounds("touch:secondary")
-        assertEquals(row.left, bounds("touch:open:Audio").left)
-        assertEquals(row.right, bounds("touch:more").right)
+        listOf("touch:open:Tracks", "touch:open:Options").map(::bounds).forEach {
+            assertTrue((it.bottom - it.top).value >= expected.getValue("minimumTouchTargetDp").jsonPrimitive.float)
+        }
         // P-4: the Close player arrow leads the title row; the title follows it.
-        assertEquals(row.left, bounds("touch:close").left)
+        assertEquals(bounds("touch:open:Tracks").left, bounds("touch:close").left)
         assertTrue(bounds("touch:close").right <= bounds("touch:title").left)
-        assertEquals(row.right, bounds("touch:quality").right)
         val marks = compose.onAllNodesWithTag("touch:live-seek-mark", useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals(2, marks.size)
-        compose.onNodeWithTag("touch:syncplay").performClick()
-        compose.onNodeWithTag("touch:note").assertIsDisplayed()
-        compose.onNodeWithText("Watch together is unavailable for live streams.", useUnmergedTree = true).assertIsDisplayed()
+        // P-5: unavailable Watch together keeps its row and says why.
+        compose.onNodeWithTag("touch:open:Options").performClick()
+        settled()
+        compose.onNodeWithText("Watch together is unavailable for live streams.", useUnmergedTree = true).assertExists()
+        closeSheet()
         val toggle = compose.onNodeWithTag("touch:toggle")
         val scale = toggle.fetchSemanticsNode().layoutInfo.density.density
         val box = toggle.getBoundsInRoot()

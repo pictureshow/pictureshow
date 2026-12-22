@@ -82,7 +82,7 @@ class HomeSettingsAndBackTest {
                     CatalogHome(state, account, {}, {}, { switchUsers++ }, { signOuts++ }, onSettings = { nav.navigate("settings") })
                 }
                 composable("settings") {
-                    PlaybackSettingsScreen(PlaybackSettingsState(), "PCM only", {}, { _, _ -> }, {}) { nav.popBackStack() }
+                    TvSettings(SettingsEnv()) { nav.popBackStack() }
                 }
             }
         }
@@ -120,7 +120,7 @@ class HomeSettingsAndBackTest {
         railDownTo("home:settings")
         compose.onNodeWithTag("home:settings").assertIsDisplayed()
         key(Key.DirectionCenter)
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        compose.onNodeWithTag("settings:group:Account").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("home:settings").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionRight)
@@ -340,7 +340,7 @@ class HomeSettingsAndBackTest {
         compose.onNodeWithTag("home:account:settings").assertIsFocused()
         menuKey(Key.DirectionCenter)
         compose.onNodeWithTag("home:account-menu").assertDoesNotExist()
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        compose.onNodeWithTag("settings:group:Account").assertIsFocused()
         assertEquals(0, signOuts)
         assertEquals(0, switchUsers)
     }

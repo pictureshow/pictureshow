@@ -530,10 +530,18 @@ internal fun TrackChoices(
 
 @Composable
 internal fun SeekPanel(positionMs: Long, durationMs: Long, onSeekBy: (Long) -> Unit, onDismiss: () -> Unit) =
-    SeekPanel(positionMs, durationMs, onSeekBy, forwardEnabled = true, onDismiss)
+    SeekPanel(positionMs, durationMs, onSeekBy, forwardEnabled = true, onDismiss = onDismiss)
 
 @Composable
-internal fun SeekPanel(positionMs: Long, durationMs: Long, onSeekBy: (Long) -> Unit, forwardEnabled: Boolean, onDismiss: () -> Unit) {
+internal fun SeekPanel(
+    positionMs: Long,
+    durationMs: Long,
+    onSeekBy: (Long) -> Unit,
+    forwardEnabled: Boolean,
+    backMs: Long = 10_000,
+    forwardMs: Long = 10_000,
+    onDismiss: () -> Unit
+) {
     val first = remember { FocusRequester() }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val host = LocalView.current
@@ -565,19 +573,20 @@ internal fun SeekPanel(positionMs: Long, durationMs: Long, onSeekBy: (Long) -> U
     )
     Button(
         scale = playerButtonScale(),
-        onClick = { seek(-10_000) },
+        onClick = { seek(-backMs) },
         modifier = Modifier.focusRequester(first).testTag("seek:back")
             .semantics { stateDescription = position }
     ) {
-        Text("Back 10 seconds", modifier = Modifier.clearAndSetSemantics { contentDescription = "Seek. Back 10 seconds" })
+        val back = skipLabel(forward = false, backMs)
+        Text(back, modifier = Modifier.clearAndSetSemantics { contentDescription = "Seek. $back" })
     }
     Button(
         scale = playerButtonScale(),
-        onClick = { seek(10_000) },
+        onClick = { seek(forwardMs) },
         enabled = forwardEnabled,
         modifier = Modifier.testTag("seek:forward")
             .semantics { stateDescription = position }
-    ) { Text("Forward 10 seconds") }
+    ) { Text(skipLabel(forward = true, forwardMs)) }
     Button(scale = playerButtonScale(), onClick = onDismiss) { Text("Done") }
     LaunchedEffect(windowFocused) {
         if (windowFocused) {

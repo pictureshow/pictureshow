@@ -54,6 +54,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -233,6 +234,60 @@ class OfflineEngineTest {
         assertEquals(1, viewerReturns)
     }
 
+    /** The memory cards in the device now. */
+    private var cardsIn: List<java.io.File> = emptyList()
+
+    @Volatile
+    private var cardsAsked: () -> Unit = {}
+
+    @Test
+    fun `a download on a card that is taken out stays ready and plays again when the card is back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        val file = mediaFile(engine, viewerA, "1")
+        assertTrue(file.path, file.path.startsWith(card.path))
+        val away = java.io.File(card.parentFile, card.name + "-out")
+        assertTrue(card.renameTo(away))
+        cardsIn = emptyList()
+        engine.refresh()
+        val saved = requireNotNull(engine.entry(viewerA, "1"))
+        assertEquals(OfflinePhase.ready, saved.job.phase)
+        assertEquals(setOf(saved.id), engine.away.value[viewerA.key])
+        // Starting again with the card still out must not write off what is on it either.
+        val restarted = started()
+        assertEquals(OfflinePhase.ready, restarted.entry(viewerA, "1")?.job?.phase)
+        assertTrue(away.renameTo(card))
+        cardsIn = listOf(card)
+        restarted.refresh()
+        assertEquals(emptySet<String>(), restarted.away.value[viewerA.key])
+        assertTrue(mediaFile(restarted, viewerA, "1").exists())
+    }
+
+    @Test
+    fun `choosing the other place leaves saved downloads where they are and deleting finds them`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("2"), choice("2"))
+        engine.awaitPhase(viewerA, "2", OfflinePhase.ready)
+        assertFalse(mediaFile(engine, viewerA, "1").path.startsWith(card.path))
+        assertTrue(mediaFile(engine, viewerA, "2").path.startsWith(card.path))
+        assertTrue(mediaFile(engine, viewerA, "1").exists())
+        val second = mediaFile(engine, viewerA, "2")
+        engine.delete(viewerA.key, requireNotNull(engine.entry(viewerA, "2")).id)
+        assertFalse(second.exists())
+        assertTrue(mediaFile(engine, viewerA, "1").exists())
+    }
+
     private fun engine(): OfflineEngine {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scopes += scope
@@ -258,6 +313,10 @@ class OfflineEngineTest {
             networkState = {
                 check(!networkThrows) { "network" }
                 network
+            },
+            cards = {
+                cardsAsked()
+                cardsIn
             },
             freeBytes = {
                 check(!freeThrows) { "free" }
@@ -844,7 +903,8 @@ class OfflineEngineTest {
         engine.enqueue(viewerA, item("1"), choice("1"))
         engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
         assertTrue(unfinishedReports.contains(true))
-        assertEquals(false, unfinishedReports.last())
+        // The report follows the phase it is about.
+        withTimeout(10_000) { while (unfinishedReports.last()) delay(5) }
     }
 
     @Test
@@ -1604,5 +1664,193 @@ class OfflineEngineTest {
         // The last track gone takes its snapshot with it.
         engine.delete(viewerA.key, entryId("2"))
         withTimeout(20_000) { engine.libraries.first { all -> all[viewerA.key]?.manifest?.collections?.isEmpty() == true } }
+    }
+
+    /** OFF-18: the list is the only record of what's saved, so nothing may write over one that couldn't be read. */
+    @Test
+    fun `a setting never writes over a list that could not be read and the films come back with it`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val first = started()
+        first.enqueue(viewerA, item("1"), choice("1"))
+        first.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        val film = mediaFile(first, viewerA, "1")
+        val list = first.files.manifest(viewerA.key)
+        val good = list.readText()
+        val unreadable = """{"schema":99,"entries":"from a newer version"}"""
+        list.writeText(unreadable)
+        val engine = started()
+        assertTrue(engine.libraries.value.getValue(viewerA.key).recoverable)
+        engine.setWifiOnly(viewerA.key, false)
+        engine.setCap(viewerA.key, 5L * 1024 * 1024 * 1024)
+        engine.refresh()
+        assertEquals(unreadable, list.readText())
+        assertTrue(engine.libraries.value.getValue(viewerA.key).recoverable)
+        assertTrue(started().libraries.value.getValue(viewerA.key).recoverable)
+        assertTrue(film.exists())
+        // Readable again while the app is open: the next look finds everything where it was.
+        list.writeText(good)
+        engine.refresh()
+        assertEquals(OfflinePhase.ready, engine.entry(viewerA, "1")?.job?.phase)
+        assertTrue(film.exists())
+    }
+
+    /** A folder where the index is written makes every write of it fail, as a full disk does. */
+    private fun blockPlaces(engine: OfflineEngine) = File(engine.files.root, "places.json.tmp").also { it.mkdirs() }
+
+    /** OFF-16: a download whose place isn't known to be written would be looked for on the device after a restart. */
+    @Test
+    fun `a download whose place cannot be written does not start and one that started is found after a restart`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        assertTrue(engine.savePlace(card))
+        val blocked = blockPlaces(engine)
+        assertFalse(engine.enqueue(viewerA, item("1"), choice("1")))
+        assertNull(engine.entry(viewerA, "1"))
+        assertFalse(engine.savePlace(null))
+        assertEquals(card, engine.storage.value.place)
+        blocked.delete()
+        assertTrue(engine.enqueue(viewerA, item("1"), choice("1")))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        assertTrue(mediaFile(started(), viewerA, "1").let { it.exists() && it.path.startsWith(card.path) })
+    }
+
+    @Test
+    fun `a card's downloads are found again when the list of places cannot be read`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        File(engine.files.root, "places.json").writeText("not json")
+        assertTrue(mediaFile(started(), viewerA, "1").exists())
+    }
+
+    /** Choosing the other place while a season is being added must lose neither the choice nor any download's own place. */
+    @Test
+    fun `places written from two sides at once all stay`() = runBlocking<Unit> {
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        val files = OfflineFiles(context.noBackupFilesDir) { listOf(card) }
+        files.choosePlace(card)
+        val writers = (1..4).map { writer ->
+            launch(Dispatchers.IO) { repeat(25) { assertTrue(files.place("viewer", listOf("$writer-$it"))) } }
+        }
+        val chooser = launch(Dispatchers.IO) { repeat(50) { assertTrue(files.choosePlace(card)) } }
+        (writers + chooser).forEach { it.join() }
+        val again = OfflineFiles(context.noBackupFilesDir) { listOf(card) }
+        (1..4).forEach { writer -> repeat(25) { assertTrue(again.entryDir("viewer", "$writer-$it").path.startsWith(card.path)) } }
+        assertEquals(card, again.chosenCard())
+    }
+
+    /** OFF-16: two transfers to a card that was pulled must not keep every later download from starting. */
+    @Test
+    fun `a card that is out holds no download slot and its downloads go on when it is back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        recheckMs = 20
+        hold = true
+        val engine = started()
+        engine.savePlace(card)
+        listOf("1", "2").forEach { engine.enqueue(viewerA, item(it), choice(it)) }
+        listOf("1", "2").forEach { engine.awaitPhase(viewerA, it, OfflinePhase.transferring) }
+        scopes.removeAt(scopes.lastIndex).let { old ->
+            old.cancel()
+            old.coroutineContext[Job]?.join()
+        }
+        // As a killed process leaves it: both still written down as running.
+        val list = engine.files.manifest(viewerA.key)
+        assertEquals(2, Regex("\"phase\":\"transferring\"").findAll(list.readText()).count())
+        hold = false
+        cardsIn = emptyList()
+        val restarted = started()
+        assertTrue(restarted.enqueue(viewerA, item("3"), choice("3")))
+        restarted.awaitPhase(viewerA, "3", OfflinePhase.ready)
+        listOf("1", "2").forEach { assertEquals(OfflinePhase.queued, restarted.entry(viewerA, it)?.job?.phase) }
+        cardsIn = listOf(card)
+        listOf("1", "2").forEach { restarted.awaitPhase(viewerA, it, OfflinePhase.ready) }
+    }
+
+    /** OFF-06d with OFF-16: the limit covers what's on the card too, whether or not it is in. */
+    @Test
+    fun `what is on a card that is out still counts against the limit and removing it gives the room back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        fun used(of: OfflineEngine) = of.libraries.value.getValue(viewerA.key).manifest.budget.usedBytes
+        val whole = used(engine)
+        assertEquals(media.size.toLong(), whole)
+        val outside = java.io.File(card.parentFile, card.name + "-out")
+        assertTrue(card.renameTo(outside))
+        cardsIn = emptyList()
+        val restarted = started()
+        assertEquals(whole, used(restarted))
+        // Something the list didn't know about: the card's return is when it is measured.
+        val film = java.io.File(outside, "offline").walkTopDown().first { it.isFile }
+        java.io.File(film.path + ".part").writeBytes(ByteArray(1_000))
+        assertTrue(outside.renameTo(card))
+        cardsIn = listOf(card)
+        restarted.refresh()
+        assertEquals(whole + 1_000, used(restarted))
+        assertTrue(card.renameTo(outside))
+        cardsIn = emptyList()
+        val third = started()
+        third.delete(viewerA.key, requireNotNull(third.entry(viewerA, "1")).id)
+        assertEquals(0L, used(third))
+        assertTrue(outside.renameTo(card))
+        cardsIn = listOf(card)
+        third.refresh()
+        assertEquals(0L, used(third))
+        assertEquals(0, java.io.File(card, "offline").walkTopDown().count { it.isFile })
+    }
+
+    /** Settings asks what a place holds; a card that was pulled must be gone from the answer, not asked (it throws). */
+    @Test
+    fun `a card that is taken out leaves the choices and new downloads go to the device`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        assertEquals(OfflineStorage(listOf(card), card, 1000L * 1024 * 1024 * 1024), engine.storage.value)
+        assertTrue(card.deleteRecursively())
+        cardsIn = emptyList()
+        engine.cardsChanged()
+        assertEquals(OfflineStorage(emptyList(), null, 1000L * 1024 * 1024 * 1024), engine.storage.value)
+        // Its own way back: the choice was kept.
+        cardsIn = listOf(card)
+        engine.cardsChanged()
+        assertEquals(card, engine.storage.value.place)
+    }
+
+    /** A slow card would freeze the screen that asked, and a choice made just before leaving would be lost. */
+    @Test
+    fun `looking at the cards and saving a choice happen off the caller's thread and finish without it`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        val caller = Thread.currentThread()
+        val askedHere = java.util.concurrent.atomic.AtomicBoolean()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        cardsAsked = {
+            if (Thread.currentThread() === caller) askedHere.set(true)
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val leaving = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.savePlace(card) }
+        leaving.cancel()
+        gate.countDown()
+        leaving.join()
+        withTimeoutOrNull(10_000) { engine.storage.first { it.place == card } } ?: error("the choice was lost")
+        engine.refresh()
+        engine.cardsChanged()
+        assertFalse(askedHere.get())
     }
 }

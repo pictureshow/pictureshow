@@ -141,6 +141,105 @@
         "cardTicks": 6000000000
       },
       "expected": false
+    },
+    {
+      "id": "playback-start.stop-before-anything-played-is-not-reported",
+      "operation": "stop-report",
+      "note": "Back, Next or a switch before the first picture: the server keeps the place it has.",
+      "input": {
+        "started": false,
+        "failed": false,
+        "live": false
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.stop-after-it-played-is-reported",
+      "operation": "stop-report",
+      "note": "An ordinary stop.",
+      "input": {
+        "started": true,
+        "failed": false,
+        "live": false
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.stop-of-one-that-never-opened-is-reported-as-failed",
+      "operation": "stop-report",
+      "note": "The server changes no place on a failed stop. A download's own record must not either.",
+      "input": {
+        "started": false,
+        "failed": true,
+        "live": false
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.stop-of-a-channel-still-opening-is-reported",
+      "operation": "stop-report",
+      "note": "A channel has no place, and the stop frees its tuner.",
+      "input": {
+        "started": false,
+        "failed": false,
+        "live": true
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.end-before-anything-played-is-not-the-end",
+      "operation": "ended-early",
+      "note": "A file cut off before the resume point.",
+      "input": {
+        "played": false,
+        "requestedTicks": 24000000000,
+        "runtimeTicks": 72000000000
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.end-before-anything-played-of-unknown-length-is-not-the-end",
+      "operation": "ended-early",
+      "note": "With no length known, the place is still kept.",
+      "input": {
+        "played": false,
+        "requestedTicks": 24000000000,
+        "runtimeTicks": null
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.end-after-it-played-is-the-end",
+      "operation": "ended-early",
+      "note": "A real end counts even when the length is wrong.",
+      "input": {
+        "played": true,
+        "requestedTicks": 24000000000,
+        "runtimeTicks": 72000000000
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.end-from-the-start-is-the-end",
+      "operation": "ended-early",
+      "note": "A clip too short to say it was ready.",
+      "input": {
+        "played": false,
+        "requestedTicks": 0,
+        "runtimeTicks": 20000000
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.end-of-a-resume-at-the-very-end-is-the-end",
+      "operation": "ended-early",
+      "note": "Nothing was left to play.",
+      "input": {
+        "played": false,
+        "requestedTicks": 71950000000,
+        "runtimeTicks": 72000000000
+      },
+      "expected": false
     }
   ]
 }

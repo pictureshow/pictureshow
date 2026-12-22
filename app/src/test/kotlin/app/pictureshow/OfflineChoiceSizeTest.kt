@@ -19,7 +19,7 @@ class OfflineChoiceSizeTest {
         try {
             val gib = 1024L * 1024 * 1024
             assertEquals(
-                "2.0 GB",
+                "2 GB",
                 offlineChoiceSize(OfflinePresetChoice(OfflinePreset.original, true, estimateBytes = 2 * gib, exactSize = true))
             )
             assertEquals(

@@ -240,6 +240,50 @@ class CatalogModelsTest {
         assertFalse(service.queries.last().filters.active)
     }
 
+    /** SET-29 and BROWSE-11 added to what was saved; a Home arranged before them stays as it was. */
+    @Test
+    fun aHomeArrangedBeforeTheNineGroupsReadsBackTheSame() {
+        val before = """{"order":["next-up","resume"],"hidden":["latest:films"],"pins":[{"kind":"FAVORITES"}],"mergeWatching":false,""" +
+            """"hiddenSeries":["s1"],"landing":"libraries",""" +
+            """"libraries":{"films":{"sortBy":"DateCreated","descending":true,"list":true}},""" +
+            """"optionalRows":["genres"]}"""
+        val document = kotlinx.serialization.json.JsonObject(
+            mapOf(
+                "CustomPrefs" to
+                    kotlinx.serialization.json.JsonObject(
+                        mapOf("pictureshow.home.v1" to kotlinx.serialization.json.JsonPrimitive(before))
+                    )
+            )
+        )
+        val expected = app.pictureshow.core.HomePreferences(
+            order = listOf("next-up", "resume"),
+            hidden = setOf("latest:films"),
+            pins = listOf(app.pictureshow.core.HomePin(app.pictureshow.core.HomePinKind.FAVORITES)),
+            mergeWatching = false,
+            hiddenSeries = setOf("s1"),
+            landing = "libraries",
+            libraries = mapOf("films" to app.pictureshow.core.LibraryDisplay("DateCreated", descending = true, list = true)),
+            optionalRows = setOf("genres")
+        )
+        assertEquals(expected, app.pictureshow.core.readHomePreferences(document))
+    }
+
+    @Test
+    fun howALibraryIsDrawnIsThereTheNextTimeItOpens() = runTest(dispatcher) {
+        accounts.remember(account)
+        service.pageBlock = { ok(ItemPage(listOf(movie), 1)) }
+        val first = own(CatalogGridViewModel(account, movies, session))
+        advanceUntilIdle()
+        val chosen = LibraryView(wide = true, size = app.pictureshow.core.PosterSize.Large)
+        first.display(chosen)
+        first.sort("DateCreated", true)
+        advanceUntilIdle()
+        val again = own(CatalogGridViewModel(account, movies, session))
+        advanceUntilIdle()
+        assertEquals(chosen, again.state.value.view)
+        assertEquals("DateCreated", again.state.value.sortBy)
+    }
+
     @Test
     fun pagingRequestsOnlyNearEndNeverOverlapsAndStopsAtTotal() = runTest(dispatcher) {
         val pending = CompletableDeferred<ClientResult<ItemPage>>()

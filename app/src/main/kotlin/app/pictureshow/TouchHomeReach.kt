@@ -32,7 +32,8 @@ import kotlinx.coroutines.flow.update
 internal fun rememberTouchHomeDownloads(accountKey: String, open: () -> Unit): (() -> Unit)? {
     val engine = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<OfflineEngine>() } ?: return null
     val libraries by engine.libraries.collectAsState()
-    return open.takeIf { libraries[accountKey].hasReadyDownloads() }
+    val away by engine.away.collectAsState()
+    return open.takeIf { libraries[accountKey]?.within(away[accountKey]).hasReadyDownloads() }
 }
 
 /** How long the set of networks must hold still before it counts as a change; a handover reports several steps. */

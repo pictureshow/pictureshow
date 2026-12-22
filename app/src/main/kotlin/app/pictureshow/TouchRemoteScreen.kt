@@ -80,6 +80,10 @@ internal fun RemoteTargetViewer(target: RemoteTarget) {
     }
 }
 
+/** Which app is open there, where it isn't Pictureshow and the device's name doesn't already say. */
+internal fun remoteTargetApp(target: RemoteTarget): String? =
+    target.client.takeIf { it.isNotBlank() && !it.startsWith("Pictureshow") && !target.name.contains(it, ignoreCase = true) }
+
 internal fun remoteTargetDetail(target: RemoteTarget): String = when {
     target.now?.title != null -> "Playing ${target.now?.title}"
     target.now != null -> "In use"

@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -57,7 +56,7 @@ class TouchDetailPendingTest {
     private val film = MediaItem("film", "Invented film", "Movie")
     private val resumable = film.copy(userData = ItemUserData(playbackPositionTicks = 300_000_000))
 
-    private inner class Page(initial: CatalogDetailState, origin: MediaItem? = film, offerTvQueue: Boolean = true) {
+    private inner class Page(initial: CatalogDetailState, origin: MediaItem? = film) {
         var state by mutableStateOf(initial)
         var shown by mutableStateOf(true)
         val plays = mutableListOf<Pair<MediaItem, Boolean>>()
@@ -88,12 +87,9 @@ class TouchDetailPendingTest {
                             { retries++ },
                             { item, resume -> plays += item to resume },
                             { backs++ },
-                            onPlayOnTv = { item, fromStart -> remote += "tv:${item.id}:$fromStart" },
-                            onPlayNext = { remote += "next:${it.id}" },
-                            onAddToQueue = { remote += "queue:${it.id}" },
+                            onPlayOnTv = { remote += "tv:${it.id}" },
                             origin = origin,
-                            onPlayedRequest = { requests++ },
-                            offerTvQueue = offerTvQueue
+                            onPlayedRequest = { requests++ }
                         )
                     }
                 }
@@ -110,19 +106,11 @@ class TouchDetailPendingTest {
         }
 
         fun tap(target: String) {
-            // The TV's actions live behind one control, so reaching one takes that control and then the menu's row.
-            if (target in listOf("on-tv", "play-next", "add-to-queue", "on-tv-start")) {
-                compose.onNodeWithTag("touch:detail:tv").performScrollTo().performClick()
-                settle(400)
-                compose.onNodeWithTag("touch:detail:$target").performClick()
-                settle(400)
-                return
-            }
             compose.onNodeWithTag("touch:detail:$target").performScrollTo().performClick()
             settle()
         }
 
-        fun bounds() = listOf("primary", "played", "favorite", "tv").associateWith {
+        fun bounds() = listOf("primary", "played", "favorite", "on-tv").associateWith {
             compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot()
         }
 
@@ -316,27 +304,16 @@ class TouchDetailPendingTest {
         assertEquals(1, page.favorites)
     }
 
-    @Test fun aTvQueueThatCanDoNothingIsNotOffered() {
-        val page = Page(fresh(), offerTvQueue = false)
-        compose.onNodeWithTag("touch:detail:tv").performScrollTo().performClick()
-        page.settle(400)
-        compose.onNodeWithTag("touch:detail:on-tv").assertExists()
-        compose.onNodeWithTag("touch:detail:play-next").assertDoesNotExist()
-        compose.onNodeWithTag("touch:detail:add-to-queue").assertDoesNotExist()
-    }
-
     @Test fun remoteActionsAreCapturedToo() {
         val page = Page(pending())
         page.tap("on-tv")
-        page.tap("play-next")
-        page.tap("add-to-queue")
-        page.tap("add-to-queue")
-        assertEquals("Play on TV requested", page.label("tv"))
+        page.tap("on-tv")
+        assertEquals("Play on TV requested", page.label("on-tv"))
         compose.onNodeWithTag("touch:detail:primary").assertIsNotEnabled()
         assertTrue(page.remote.isEmpty())
         page.state = fresh(resumable)
         page.settle(500)
-        assertEquals(listOf("tv:film:false", "next:film", "queue:film"), page.remote)
+        assertEquals(listOf("tv:film"), page.remote)
         assertTrue(page.plays.isEmpty())
     }
 
@@ -358,7 +335,7 @@ class TouchDetailPendingTest {
     private fun assertTabletActions() {
         Page(fresh(resumable))
         val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
-        val icons = listOf("played", "favorite", "tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot() }
+        val icons = listOf("played", "favorite", "on-tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot() }
         assertEquals(1, icons.map { it.top }.distinct().size, icons.toString())
         assertTrue(primary.bottom <= icons.first().top)
         val start = compose.onNodeWithTag("touch:detail:from-start").getBoundsInRoot()
@@ -379,32 +356,25 @@ class TouchDetailPendingTest {
     @Test
     fun aLandscapePhoneKeepsItsIconsInOneRow() {
         Page(fresh(resumable))
-        val tops = listOf("played", "favorite", "tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top }
+        val tops = listOf("played", "favorite", "on-tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top }
         assertEquals(1, tops.distinct().size, tops.toString())
         assertTrue(compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot().bottom <= tops.first())
     }
 
-    // Catalog B1, as picked 2026-12-17: Play's line, then one row of icons with the TV's actions behind one of them.
-    @Test fun phoneArrangementGathersTheTvActionsAndKeepsEachReachable() {
+    // Catalog B1, as picked 2026-12-17: Play's line, then one row of icons.
+    @Test fun playOnTvIsOneTapFromThePage() {
         val page = Page(fresh(resumable))
         val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
         val start = compose.onNodeWithTag("touch:detail:from-start").getBoundsInRoot()
         val played = compose.onNodeWithTag("touch:detail:played").getBoundsInRoot()
         val favorite = compose.onNodeWithTag("touch:detail:favorite").getBoundsInRoot()
-        val tv = compose.onNodeWithTag("touch:detail:tv").getBoundsInRoot()
+        val tv = compose.onNodeWithTag("touch:detail:on-tv").getBoundsInRoot()
         assertEquals(primary.top, start.top)
         assertEquals(played.top, favorite.top)
         assertEquals(played.top, tv.top)
         assertTrue(primary.bottom <= played.top)
-        compose.onNodeWithTag("touch:detail:on-tv").assertDoesNotExist()
-        compose.onNodeWithTag("touch:detail:tv").performScrollTo().performClick()
-        page.settle(400)
-        listOf("on-tv", "play-next", "add-to-queue", "on-tv-start").forEach {
-            compose.onNodeWithTag("touch:detail:$it").assertExists()
-        }
-        compose.onNodeWithTag("touch:detail:play-next").performClick()
-        page.settle(400)
-        assertEquals(listOf("next:film"), page.remote)
+        page.tap("on-tv")
+        assertEquals(listOf("tv:film"), page.remote)
     }
 
     @Test fun anAcceptedPlayDisablesTheOtherPlaysUnderTheirPlainNames() {
@@ -415,18 +385,6 @@ class TouchDetailPendingTest {
         compose.onNodeWithTag("touch:detail:primary").assertIsNotEnabled()
         val config = compose.onNodeWithTag("touch:detail:primary").fetchSemanticsNode().config
         assertEquals("Disabled, another play is already requested", config[SemanticsProperties.StateDescription])
-    }
-
-    // P2-4: a reader hears a menu, not a plain button.
-    @Test fun theTvControlSaysItOpensAMenu() {
-        val page = Page(pending())
-        val control = compose.onNodeWithTag("touch:detail:tv").performScrollTo()
-        val config = control.fetchSemanticsNode().config
-        assertEquals("Collapsed", config[SemanticsProperties.StateDescription])
-        assertEquals("Show TV actions", config[SemanticsActions.OnClick].label)
-        control.performClick()
-        page.settle(400)
-        assertEquals("Expanded", compose.onNodeWithTag("touch:detail:tv").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
     }
 
     // Catalog B7: the reason reads first and Retry stays pinned beside it.

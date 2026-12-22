@@ -218,18 +218,25 @@ class TouchPlayerChromeRegressionTest {
                 slider.layoutInfo.density.density - expected.getValue("physicalPixelTolerance").jsonPrimitive.float,
             "Seek row compaction must retain the native48dp slider input height"
         )
-        val targetTags = input.getValue("targetTags").jsonArray.map { it.jsonPrimitive.content }
+        // The case names the actions; both tracks now share one button, and the Close arrow is the one way to stop.
+        val targetTags = input.getValue("targetTags").jsonArray.map { it.jsonPrimitive.content }.map { tag ->
+            when (tag) {
+                "touch:open:Audio", "touch:open:Subtitles" -> "touch:open:Tracks"
+                "touch:stop" -> "touch:close"
+                else -> tag
+            }
+        }.distinct()
         val stationaryTransport = setOf("touch:toggle", "touch:back10", "touch:forward10")
-        val overflowTargets = setOf("touch:stop", "touch:open:Info")
-        // Incoming native transport is a sibling of the bottom scroll panel. Overflow is reached by More.
-        // Check ordinary targets first, then open the real popup once without invoking destructive Stop.
+        val overflowTargets = setOf("touch:open:Speed", "touch:open:Info", "touch:syncplay")
+        // Incoming native transport is a sibling of the bottom scroll panel. The rest is reached by Options.
+        // Check ordinary targets first, then open the real sheet once.
         for (tag in targetTags.filterNot { it in overflowTargets } + targetTags.filter { it in overflowTargets }) {
             if (tag == targetTags.firstOrNull { it in overflowTargets }) {
-                compose.onNodeWithTag("touch:more").performScrollTo().assertIsDisplayed().performClick()
+                compose.onNodeWithTag("touch:open:Options").performScrollTo().assertIsDisplayed().performClick()
                 compose.waitForIdle()
             }
             val target = compose.onNodeWithTag(tag)
-            if (tag !in stationaryTransport && tag !in overflowTargets) target.performScrollTo()
+            if (tag !in stationaryTransport) target.performScrollTo()
             target.assertIsDisplayed().assertHasClickAction()
             val node = target.fetchSemanticsNode()
             val density = node.layoutInfo.density.density

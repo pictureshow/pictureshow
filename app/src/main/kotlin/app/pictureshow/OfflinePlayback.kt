@@ -118,6 +118,9 @@ internal class OfflinePlaybackGateway(
 
     @Volatile private var sealed = false
 
+    /** Nothing of the download has played until its first report, and then leaving it keeps the place it had. */
+    @Volatile private var played = false
+
     override suspend fun prepare(request: PlaybackRequest): ClientResult<PlayOutcome> = ClientResult.Success(
         PlayOutcome.Play(
             PlayDecision(
@@ -131,18 +134,24 @@ internal class OfflinePlaybackGateway(
         )
     )
 
-    override suspend fun start(info: PlaybackProgressInfo): ClientResult<Unit> = ClientResult.Success(Unit)
+    override suspend fun start(info: PlaybackProgressInfo): ClientResult<Unit> {
+        played = true
+        return ClientResult.Success(Unit)
+    }
 
     override suspend fun progress(info: PlaybackProgressInfo): ClientResult<Unit> {
+        played = true
         writeUnlessSealed { progress.viewing(entry.itemId, sequence, info.positionTicks) }
         return ClientResult.Success(Unit)
     }
 
     override suspend fun stopped(info: PlaybackStopInfo): ClientResult<Unit> {
-        writeUnlessSealed { progress.viewing(entry.itemId, sequence, info.positionTicks) }
+        if (played) writeUnlessSealed { progress.viewing(entry.itemId, sequence, info.positionTicks) }
         onExit()
         return ClientResult.Success(Unit)
     }
+
+    override suspend fun leftUnstarted() = onExit()
 
     override suspend fun stopEncoding(sessionId: String): ClientResult<Unit> = ClientResult.Success(Unit)
 

@@ -14,6 +14,18 @@ fun offlineDefaultCap(quotaBytes: Long?): Long? {
     return minOf(OFFLINE_DEFAULT_CAP_BYTES, quotaBytes / 5)
 }
 
+/** The sizes a viewer is offered for downloads. */
+val OFFLINE_CAP_STEPS = listOf(2L, 5L, 10L, 20L, 50L, 100L, 200L).map { it * 1024 * 1024 * 1024 }
+
+/**
+ * OFF-17: what downloads may use until the viewer says otherwise: the largest offered size that is at most a fifth of the
+ * storage, never above 50 GiB. A phone with 128 GB starts at 20, room for a season. Below the smallest size, the fifth itself.
+ */
+fun offlineStartingCap(storageBytes: Long?): Long? {
+    val fifth = storageBytes?.takeIf { it >= 0 }?.div(5) ?: return null
+    return OFFLINE_CAP_STEPS.take(5).lastOrNull { it <= fifth } ?: fifth
+}
+
 @Serializable
 data class OfflineBudget(val capBytes: Long? = null, val usedBytes: Long = 0, val reservations: Map<String, Long> = emptyMap())
 

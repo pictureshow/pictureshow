@@ -29,6 +29,10 @@ internal class PlaybackLoadDiagnostics(
     androidx.media3.datasource.TransferListener {
     private data class Load(val dataType: Int, val trackType: Int, val began: Long, var retry: Int, var bytes: Long = 0)
     private val loads = mutableMapOf<Long, Load>()
+    private val mediaBytes = java.util.concurrent.atomic.AtomicLong()
+
+    /** Picture and sound only, from the network or a saved file: a subtitle file can arrive while the title is still silent. */
+    val received: Long get() = mediaBytes.get()
     private val wireBytes = java.util.concurrent.atomic.AtomicLong()
     private val lastByte = java.util.concurrent.atomic.AtomicLong(-1)
     private var window = clock()
@@ -216,6 +220,7 @@ internal class PlaybackLoadDiagnostics(
         isNetwork: Boolean,
         bytesTransferred: Int
     ) {
+        if (dataSpec.uri.path?.contains("/Subtitles/", ignoreCase = true) != true) mediaBytes.addAndGet(bytesTransferred.toLong())
         if (isNetwork) {
             wireBytes.addAndGet(bytesTransferred.toLong())
             lastByte.set(clock())

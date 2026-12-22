@@ -19,17 +19,18 @@ object SeekSteps {
 
     /**
      * PLAY-03: time-held seek step tiers (10 s / 30 s / 60 s / 120 s), capped at duration / 20 (floor 10 s) when
-     * duration is known so short clips never jump disproportionately far.
+     * duration is known so short clips never jump disproportionately far. SET-25: [baseMs], the viewer's own skip, is the
+     * first tier and the floor of the others, so holding never skips less than a press.
      */
-    fun heldStepMs(heldMs: Long, durationMs: Long): Long {
+    fun heldStepMs(heldMs: Long, durationMs: Long, baseMs: Long = BASE_STEP_MS): Long {
         val elapsed = heldMs.coerceAtLeast(0L)
         val tier = when {
-            elapsed < 1_500L -> BASE_STEP_MS
-            elapsed < 3_000L -> 30_000L
-            elapsed < 5_000L -> 60_000L
+            elapsed < 1_500L -> baseMs
+            elapsed < 3_000L -> maxOf(baseMs, 30_000L)
+            elapsed < 5_000L -> maxOf(baseMs, 60_000L)
             else -> 120_000L
         }
-        return if (durationMs > 0L) minOf(tier, maxOf(BASE_STEP_MS, durationMs / 20L)) else tier
+        return if (durationMs > 0L) minOf(tier, maxOf(baseMs, durationMs / 20L)) else tier
     }
 
     /** PLAY-03: initial presses always run; held repeats throttle to one step per [minIntervalMs]. */

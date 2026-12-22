@@ -159,7 +159,6 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.UNBOUNDED_TITLE_FONT_SCALE
 import app.pictureshow.core.blurHashFor
 import app.pictureshow.core.cardImage
-import app.pictureshow.core.constraintKeys
 import app.pictureshow.core.gridHoldRelease
 import app.pictureshow.core.gridPositionLabel
 import app.pictureshow.core.gridStripDetail
@@ -1387,7 +1386,7 @@ fun CatalogGrid(
     revealKey: Any? = null,
     grid: LazyGridState = rememberLazyGridState(),
     onFilters: (() -> Unit)? = null,
-    onDisplayList: ((Boolean) -> Unit)? = null,
+    onDisplay: ((LibraryView) -> Unit)? = null,
     onClearFilters: (() -> Unit)? = null,
     /** BROWSE-05: a letter on the rail; null leaves the rail out. */
     onJump: ((String) -> Unit)? = null,
@@ -1415,6 +1414,8 @@ fun CatalogGrid(
     val firstSort = remember { FocusRequester() }
     val clearFiltersFocus = remember { FocusRequester() }
     var sorting by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf(false) }
+    if (viewing && onDisplay != null) TvLibraryViewPanel(state.view, onDisplay) { viewing = false }
     val retry = remember { FocusRequester() }
     val requests = remember { mutableMapOf<String, FocusRequester>() }
     val scope = rememberCoroutineScope()
@@ -1624,7 +1625,8 @@ fun CatalogGrid(
                 columns = when {
                     state.list -> GridCells.Fixed(1)
                     wideCards -> GridCells.Adaptive(GridWideMinWidth)
-                    else -> GridCells.Adaptive(GridPosterMinWidth)
+                    state.wide -> GridCells.Adaptive(GridWideMinWidth * state.size.scale)
+                    else -> GridCells.Adaptive(GridPosterMinWidth * state.size.scale)
                 },
                 state = grid,
                 modifier = reveal.fillMaxSize().focusRestorer().testTag("grid:items").semantics { traversalIndex = 0f },
@@ -1721,22 +1723,19 @@ fun CatalogGrid(
                                 }
                                 if (onFilters != null) {
                                     // A funnel, and the number of filters on when there are any; the words are its spoken name.
-                                    val filterCount = state.filters.constraintKeys().size
                                     androidx.tv.material3.FilterChip(
                                         selected = state.filters.active,
                                         onClick = onFilters,
                                         modifier = sortControl(1).testTag("grid:filters").semantics {
                                             contentDescription = filterChipLabel(state.filters)
                                         }
-                                    ) { SortChipContent(filterCount.takeIf { it > 0 }?.toString(), null, leading = "filter") }
+                                    ) { SortChipContent(filterSummary(state.filters), null, leading = "filter") }
                                 }
-                                if (onDisplayList != null) {
+                                if (onDisplay != null) {
                                     androidx.tv.material3.AssistChip(
-                                        onClick = {
-                                            onDisplayList(!state.list)
-                                        },
+                                        onClick = { viewing = true },
                                         modifier = sortControl(2).testTag("grid:display").semantics {
-                                            contentDescription = if (state.list) "View: List" else "View: Grid"
+                                            contentDescription = "View: ${state.view.spoken}"
                                         }
                                     ) {
                                         SortChipContent(null, null, leading = if (state.list) "list" else "grid")
@@ -1789,7 +1788,7 @@ fun CatalogGrid(
                     CatalogCard(
                         item = item,
                         account = state.account,
-                        wide = state.list || wideCards || item.type == "Episode",
+                        wide = state.list || wideCards || state.wide || item.type == "Episode",
                         width = null,
                         compact = state.list,
                         artworkUrl = artworkUrls[item.id],
@@ -1904,7 +1903,7 @@ fun CatalogGrid(
         onJumpDone()
     }
     // Keyed on the state rather than the chips' clicks, so a reader's click and anything else that changes the sort count.
-    LaunchedEffect(state.sortBy, state.descending, state.filters, state.list) {
+    LaunchedEffect(state.sortBy, state.descending, state.filters, state.view) {
         dropWaitingMoves()
         retryingFrom = -1
         // A new list: Down from the header starts at its first card, not the old list's place (finding 7).
@@ -2281,7 +2280,7 @@ internal fun sectionTitleScrollDistance(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun CatalogDetail(
+internal fun CatalogDetail(
     state: CatalogDetailState,
     onOpen: (MediaItem) -> Unit,
     onSeason: (MediaItem) -> Unit,
@@ -2314,7 +2313,11 @@ fun CatalogDetail(
      */
     chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null,
     /** CAT-05: Shuffle on a Series page plays a random episode; null hides it. */
-    onShuffle: (() -> Unit)? = null
+    onShuffle: (() -> Unit)? = null,
+    /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
+    choice: PlayChoiceState? = null,
+    /** Everything else this title offers; Find subtitles is in it. */
+    menu: TitleMenuState? = null
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     DisposableEffect(Unit) {
@@ -3333,7 +3336,7 @@ fun CatalogDetail(
                                     // the season tabs, the chosen tab naming the page, so the whole strip fits on the first screen.
                                     DetailSeasonHero(
                                         headerItem,
-                                        app.pictureshow.core.heroLogo(headerItem)?.let {
+                                        shownLogo(headerItem)?.let {
                                             app.pictureshow.core.imageRefUrl(state.account.server, it, 600)
                                         },
                                         seasonTabs,
@@ -3348,10 +3351,11 @@ fun CatalogDetail(
                                     // Actions that wrap get the room back from the hero, so the second line stays on screen (T-8).
                                     // An episode or season wears its series' logo above its own name; a film or series is its logo.
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
-                                    val logo = app.pictureshow.core.heroLogo(headerItem)
+                                    val logo = shownLogo(headerItem)
                                     Column(
-                                        Modifier.fillMaxWidth().height(
-                                            when {
+                                        // At least this tall: an episode's own name under the logo is never cut to fit.
+                                        Modifier.fillMaxWidth().heightIn(
+                                            min = when {
                                                 actionsWrapped -> 84.dp
                                                 childOfSeries -> 112.dp
                                                 else -> 88.dp
@@ -3371,7 +3375,13 @@ fun CatalogDetail(
                                                     onSuccess = { logoShown = true },
                                                     onError = { logoShown = false },
                                                     modifier = Modifier.fillMaxWidth(.5f)
-                                                        .height(if (childOfSeries || actionsWrapped) 56.dp else 84.dp)
+                                                        .height(
+                                                            when {
+                                                                childOfSeries && actionsWrapped -> 40.dp
+                                                                childOfSeries || actionsWrapped -> 56.dp
+                                                                else -> 84.dp
+                                                            }
+                                                        )
                                                         .clearAndSetSemantics {}
                                                 )
                                             }
@@ -3496,7 +3506,11 @@ fun CatalogDetail(
                                     if (facts.isEmpty && shownEpisode != null && shownEpisode.id !in state.episodeDetails) {
                                         DetailFactsRowSpace()
                                     } else {
-                                        DetailFactsRow(facts, arrivalMetadataSemantics)
+                                        // The line under Play names the tracks when there is one; saying them twice is noise.
+                                        DetailFactsRow(
+                                            if (choice == null) facts else facts.copy(audio = null, subtitle = null),
+                                            arrivalMetadataSemantics
+                                        )
                                     }
                                     // Large type has no room for it above the actions; it is decoration, the overview is not.
                                     app.pictureshow.core.detailTagline(described)?.takeUnless { compactHeader }?.let { tagline ->
@@ -3601,9 +3615,11 @@ fun CatalogDetail(
                                         displayPlayItem = displayPlayItem,
                                         stopUnknown = playbackLayout && state.item == null,
                                         onSubtitles = onSubtitleDownload
-                                            ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
+                                            ?.takeIf { menu == null && subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
                                         onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
+                                        choice = choice,
+                                        menu = menu,
                                         onShuffle = onShuffle?.takeIf {
                                             // Not offered for a show with nothing to play (review-f1 #8).
                                             item.type == "Series" &&
@@ -4265,6 +4281,8 @@ private fun DetailActions(
     onTrailer: (() -> Unit)? = null,
     /** CAT-05: a random episode of this series. */
     onShuffle: (() -> Unit)? = null,
+    choice: PlayChoiceState? = null,
+    menu: TitleMenuState? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
     /**
@@ -4770,6 +4788,23 @@ private fun DetailActions(
                     }
                 }
             }
+            menu?.let {
+                Box(Modifier.align(Alignment.Top)) {
+                    DetailIconActionButton(
+                        label = "More",
+                        icon = "more",
+                        enabled = !blocked,
+                        onClick = { if (!blocked) it.open() },
+                        modifier = Modifier.testTag("detail:more").detailFocusDiagnostic("more"),
+                        labelModifier = Modifier.testTag("detail:more-label")
+                    )
+                }
+                TvTitleMenu(it)
+            }
+            choice?.let {
+                // Its own line under the buttons, however few of them there are.
+                Box(Modifier.fillMaxWidth().underDetailActions()) { TvPlayChoiceLine(it, enabled = !blocked) }
+            }
         }
     }
 }
@@ -5128,7 +5163,7 @@ internal fun CatalogCard(
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
-                    when (val badge = app.pictureshow.core.cardBadge(item)) {
+                    when (val badge = if (appearance().ticks) app.pictureshow.core.cardBadge(item) else null) {
                         app.pictureshow.core.CardBadge.Watched -> Box(
                             Modifier.align(Alignment.TopEnd).padding(CardBadgeInset).size(CardMarkSize)
                                 .background(AccentMark, CircleShape).testTag("card:watched"),

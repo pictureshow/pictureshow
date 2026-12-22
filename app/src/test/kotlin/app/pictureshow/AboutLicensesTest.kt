@@ -45,15 +45,7 @@ class AboutLicensesTest {
                 val nav = rememberNavController()
                 NavHost(nav, startDestination = start) {
                     composable("settings") {
-                        PlaybackSettingsScreen(
-                            PlaybackSettingsState(),
-                            "PCM",
-                            {},
-                            { _, _ -> },
-                            {},
-                            onAbout = { nav.navigate("about") },
-                            onBack = {}
-                        )
+                        TvSettings(SettingsEnv(onAbout = { nav.navigate("about") }), app.pictureshow.core.SettingsGroup.Help) {}
                     }
                     aboutScreens(nav)
                 }
@@ -77,12 +69,10 @@ class AboutLicensesTest {
     @Test
     fun remoteTraversesSettingsAboutListReaderAndRestoresFocusAtEveryBack() {
         open()
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
-        compose.walkSettingsFromHomeTo("settings:syncplay")
-        compose.onNodeWithTag("settings:syncplay").assertIsFocused()
-        key(Key.DirectionDown)
-        compose.onNodeWithTag("settings:supporter").assertIsFocused()
-        key(Key.DirectionDown)
+        compose.onNodeWithTag("settings:group:Help").assertIsFocused()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("settings:troubleshooting").assertIsFocused()
+        repeat(4) { key(Key.DirectionDown) }
         compose.onNodeWithTag("settings:about").assertIsFocused()
         key(Key.DirectionCenter)
         compose.onNodeWithTag("about:licenses").assertIsFocused()

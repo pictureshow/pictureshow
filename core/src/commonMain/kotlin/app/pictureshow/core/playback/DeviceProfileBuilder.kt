@@ -19,7 +19,8 @@ object DeviceProfileBuilder {
     fun build(detected: DeviceCapabilities): DeviceProfile {
         val capabilities = PlaybackCapabilityPolicy.effective(detected)
         val reportedVideo = capabilities.videoDecoders.map(::withConservativeProfile)
-        val video = selectVideoDecoders(reportedVideo)
+        val convert = capabilities.settings.tuning.convert
+        val video = selectVideoDecoders(reportedVideo).filterKeys { it != VideoCodec.AV1 || !convert.av1 }
         val audio = audioChannelLimits(capabilities)
         val bitrate = capabilities.settings.maxStreamingBitrate
         return DeviceProfile(
@@ -28,10 +29,20 @@ object DeviceProfileBuilder {
             maxStaticBitrate = bitrate,
             directPlayProfiles = directPlayProfiles(video.keys, audio.keys),
             transcodingProfiles = transcodingProfiles(capabilities, video.keys, audio.keys),
-            codecProfiles = guardedVideoCodecProfiles(reportedVideo, video, capabilities.display) + audioCodecProfiles(audio),
+            codecProfiles = guardedVideoCodecProfiles(reportedVideo, video, capabilities.display) +
+                (if (convert.fourK) listOf(belowFourK()) else emptyList()) + audioCodecProfiles(audio),
             subtitleProfiles = subtitleProfiles(capabilities.settings.tuning.subtitleBurnIn)
         )
     }
+
+    /** SET-34: with 4K converted, nothing larger than 1080p plays as it is; wide films keep their full 1920 across. */
+    private fun belowFourK() = CodecProfile(
+        type = CodecType.Video,
+        conditions = listOf(
+            lessThanEqual(ProfileConditionValue.Width, FULL_HD_WIDTH.toString()),
+            lessThanEqual(ProfileConditionValue.Height, FULL_HD_HEIGHT.toString())
+        )
+    )
 
     /**
      * PLAY-60: the profile for mpv. FFmpeg demuxes every container the server names and decodes every audio and
@@ -296,7 +307,13 @@ object DeviceProfileBuilder {
     ): List<TranscodingProfile> {
         // Prefer HEVC when one reported hardware Main decoder handles the display at ordinary video rates.
         // Jellyfin moves HEVC behind AVC when server HEVC encoding is disabled; keep AVC in the same list.
-        val preferred = if (prefersHevcTranscode(capabilities)) {
+        val tuning = capabilities.settings.tuning
+        val hevcFirst = when (tuning.convertedFormat) {
+            ConvertedFormat.Automatic -> prefersHevcTranscode(capabilities)
+            ConvertedFormat.H264 -> false
+            ConvertedFormat.Hevc -> true
+        }
+        val preferred = if (hevcFirst) {
             listOf(VideoCodec.HEVC, VideoCodec.H264, VideoCodec.AV1, VideoCodec.VP9)
         } else {
             listOf(VideoCodec.H264, VideoCodec.HEVC, VideoCodec.AV1, VideoCodec.VP9)
@@ -310,9 +327,12 @@ object DeviceProfileBuilder {
             0
         }
         val routeChannels = maxOf(output.pcmChannels, passthroughChannels).toString()
+        val fourK = tuning.convert.fourK
+        val widest = if (fourK) minOf(capabilities.display.maxWidth, FULL_HD_WIDTH) else capabilities.display.maxWidth
+        val tallest = if (fourK) minOf(capabilities.display.maxHeight, FULL_HD_HEIGHT) else capabilities.display.maxHeight
         val size = listOf(
-            ProfileCondition(ProfileConditionType.LessThanEqual, ProfileConditionValue.Width, capabilities.display.maxWidth.toString()),
-            ProfileCondition(ProfileConditionType.LessThanEqual, ProfileConditionValue.Height, capabilities.display.maxHeight.toString())
+            ProfileCondition(ProfileConditionType.LessThanEqual, ProfileConditionValue.Width, widest.toString()),
+            ProfileCondition(ProfileConditionType.LessThanEqual, ProfileConditionValue.Height, tallest.toString())
         )
         // Software AVC levels often describe a 14 fps legal input at 1080p, rather than decoder speed.
         // Keep direct-play validation intact; use ordinary 30 fps for the server's AVC encode target.

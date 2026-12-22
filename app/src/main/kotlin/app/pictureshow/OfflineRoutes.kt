@@ -32,7 +32,7 @@ import org.koin.compose.koinInject
 import org.koin.core.context.GlobalContext
 
 internal const val OFFLINE_DOWNLOADS_ROUTE = "downloads"
-private const val OFFLINE_STORAGE_ROUTE = "downloads-storage"
+internal const val OFFLINE_STORAGE_ROUTE = "downloads-storage"
 
 /** [startMs] is where a title's own page said Play starts; without it the player resumes from the device's own place, as Downloads does. */
 internal fun offlinePlayerRoute(entry: OfflineEntry, startMs: Long? = null) =
@@ -152,7 +152,8 @@ private fun OfflineLocalPlayer(
     LaunchedEffect(entryId) {
         val current = account ?: return@LaunchedEffect onGone()
         val entry =
-            engine.ready()[current.key]?.manifest?.entries?.firstOrNull { it.id == entryId }?.takeIf { it.job.phase == OfflinePhase.ready }
+            engine.ready()[current.key]?.manifest?.entries?.firstOrNull { it.id == entryId }
+                ?.takeIf { it.job.phase == OfflinePhase.ready && it.id !in engine.away.value[current.key].orEmpty() }
                 ?: return@LaunchedEffect onGone()
         val media = entry.resources.firstOrNull { it.role == OfflineResourceRole.media } ?: return@LaunchedEffect onGone()
         val store = engine.progressStore(current)
@@ -207,7 +208,7 @@ internal fun offlineAwareGateway(
     }
 }
 
-private suspend fun offlineInteractiveApi(context: Context, account: Account, identity: DeviceIdentityStore) = OfflineApi(
+internal suspend fun offlineInteractiveApi(context: Context, account: Account, identity: DeviceIdentityStore) = OfflineApi(
     offlineReconnectHttp,
     ClientIdentity(
         deviceDisplayName(context),

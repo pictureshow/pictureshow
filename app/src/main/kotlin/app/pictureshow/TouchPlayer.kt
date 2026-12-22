@@ -44,7 +44,7 @@ internal fun TouchPlayer(
 ) {
     TouchPlayerWindow()
     val remote: RemoteTargetHost = koinInject()
-    PlayerViewing(account, item, startMs, onCurrentItem, touchSleepCarry) { current, start, onNext ->
+    PlayerViewing(account, item, startMs, onCurrentItem) { current, start, onNext ->
         val host = rememberPlaybackHost(account, current, start, catalog, onNext = onNext, onExit = onExit, remote = remote)
         TouchPlayerContent(account, host)
     }

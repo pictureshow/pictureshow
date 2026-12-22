@@ -55,26 +55,23 @@ class SupporterScreenTest {
                     val nav = rememberNavController()
                     NavHost(nav, "settings") {
                         composable("settings") {
-                            PlaybackSettingsScreen(
-                                PlaybackSettingsState(),
-                                "PCM",
-                                {},
-                                { _, _ -> },
-                                {},
-                                onSupport = { nav.navigate("supporter") },
-                                onAbout = { nav.navigate("about") },
-                                onBack = {}
-                            )
+                            TvSettings(
+                                SettingsEnv(onSupport = { nav.navigate("supporter") }, onAbout = { nav.navigate("about") }),
+                                app.pictureshow.core.SettingsGroup.Help
+                            ) {}
                         }
                         supporterScreen(nav, controller)
                         aboutScreens(nav)
                     }
                 }
             }
-            compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
-            compose.walkSettingsFromHomeTo("settings:syncplay")
-            compose.onNodeWithTag("settings:syncplay").assertIsFocused()
-            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.onNodeWithTag("settings:group:Help").assertIsFocused()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            compose.waitForIdle()
+            repeat(3) {
+                compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+                compose.waitForIdle()
+            }
             compose.onNodeWithTag("settings:supporter").assertIsFocused()
             compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
             compose.waitUntil(5_000) { controller.state.value is SupporterState.Offer }

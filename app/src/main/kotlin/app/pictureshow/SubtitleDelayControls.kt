@@ -65,7 +65,16 @@ internal fun subtitleDelayValue(delayMs: Int): String =
  * Left shows subtitles earlier, Right later, by 0.1 s, faster while the button is held. Down reaches Reset; OK is done.
  */
 @Composable
-internal fun SubtitleDelayBar(delayMs: Int, onChange: (Int, Boolean) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SubtitleDelayBar(
+    delayMs: Int,
+    onChange: (Int, Boolean) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** PLAY-64 times the sound with the same card. */
+    audio: Boolean = false
+) {
+    val name = if (audio) "Audio delay" else "Subtitle delay"
+    val moved = if (audio) "Audio" else "Subtitles"
     val value = remember { FocusRequester() }
     val reset = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -85,7 +94,7 @@ internal fun SubtitleDelayBar(delayMs: Int, onChange: (Int, Boolean) -> Unit, on
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            "Subtitle delay",
+            name,
             style = MaterialTheme.typography.titleSmall,
             color = Color(0xFFB8BFCE),
             // The panel itself already says its name.
@@ -97,7 +106,7 @@ internal fun SubtitleDelayBar(delayMs: Int, onChange: (Int, Boolean) -> Unit, on
                 .background(if (focused) MaterialTheme.colorScheme.inverseSurface else Color.Transparent, RoundedCornerShape(10.dp))
                 .testTag("delay:value")
                 .semantics(mergeDescendants = false) {
-                    contentDescription = "Subtitle delay"
+                    contentDescription = name
                     stateDescription = state
                 }
                 .focusRequester(value)
@@ -124,7 +133,7 @@ internal fun SubtitleDelayBar(delayMs: Int, onChange: (Int, Boolean) -> Unit, on
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDone),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DelayEnd("‹  Earlier", "Subtitles earlier", "delay:earlier", state, content, SubtitleTiming.canStep(delayMs, -1)) {
+            DelayEnd("‹  Earlier", "$moved earlier", "delay:earlier", state, content, SubtitleTiming.canStep(delayMs, -1)) {
                 change(SubtitleTiming.step(live[0], -1), false)
             }
             Text(
@@ -135,7 +144,7 @@ internal fun SubtitleDelayBar(delayMs: Int, onChange: (Int, Boolean) -> Unit, on
                 maxLines = 1,
                 modifier = Modifier.weight(1f).clearAndSetSemantics { hideFromAccessibility() }
             )
-            DelayEnd("Later  ›", "Subtitles later", "delay:later", state, content, SubtitleTiming.canStep(delayMs, 1)) {
+            DelayEnd("Later  ›", "$moved later", "delay:later", state, content, SubtitleTiming.canStep(delayMs, 1)) {
                 change(SubtitleTiming.step(live[0], 1), false)
             }
         }

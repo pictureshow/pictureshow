@@ -9,6 +9,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import app.pictureshow.core.playback.DialogueBoost
 import app.pictureshow.core.playback.DialogueBoostMode
+import app.pictureshow.core.playback.raisedSample
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -16,6 +17,9 @@ import kotlin.math.roundToInt
 /** PLAY-35: the viewer's choice, read by the audio thread at each buffer. One per player output. */
 class DialogueBoostControl {
     @Volatile var mode: DialogueBoostMode = DialogueBoostMode.Off
+
+    /** SET-33: makes up for what a mix down to stereo loses. */
+    @Volatile var gainDb: Int = 0
 }
 
 /**
@@ -62,6 +66,7 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
             for (i in 0 until samples) scratch[i] = input.getShort() / 32768f
         }
         dsp.process(scratch, scratch, frames)
+        raise(samples)
         write(scratch, samples, float)
     }
 
@@ -84,7 +89,13 @@ class DialogueBoostAudioProcessor(private val control: DialogueBoostControl) : B
         if (scratch.size < samples) scratch = FloatArray(samples)
         scratch.fill(0f, 0, samples)
         dsp.process(scratch, scratch, dsp.latencyFrames)
+        raise(samples)
         write(scratch, samples, inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT)
+    }
+
+    private fun raise(samples: Int) {
+        val gain = control.gainDb
+        if (gain > 0) for (i in 0 until samples) scratch[i] = raisedSample(scratch[i], gain)
     }
 
     private fun write(values: FloatArray, samples: Int, float: Boolean) {

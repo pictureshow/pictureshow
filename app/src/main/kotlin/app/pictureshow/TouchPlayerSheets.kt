@@ -5,17 +5,26 @@
 
 package app.pictureshow
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,8 +33,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -43,22 +55,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.chapterImageUrl
 import app.pictureshow.core.playback.DialogueBoostMode
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
-import app.pictureshow.core.playback.PlaybackInformation
+import app.pictureshow.core.playback.PlaybackEngineChoice
+import app.pictureshow.core.playback.PlaybackQualityPresentation
 import app.pictureshow.core.playback.PlaybackSpeeds
 import app.pictureshow.core.playback.SleepTimerChoice
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
 import app.pictureshow.core.playback.sleepTimerLabel
 import coil3.compose.AsyncImage
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,6 +91,8 @@ internal fun TouchPlayerSheetContent(
     host: PlaybackHostState,
     trackMenus: PlayerTrackMenuPreparation,
     account: Account? = null,
+    options: TouchPlayerOptions,
+    onOpen: (TouchPlayerSheet) -> Unit,
     onDismiss: () -> Unit,
     onSeek: (Long) -> Unit
 ) {
@@ -81,9 +106,21 @@ internal fun TouchPlayerSheetContent(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         SheetKeepsSystemBarsHidden()
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("touch:sheet:$sheet")) {
-            // Done's own padding would leave its word short of the margin the title starts on.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(sheet.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            // A page opened from Options goes back to it, by its arrow or by Back, which would otherwise close everything.
+            val parent = sheet.parent
+            BackHandler(enabled = parent != null) { parent?.let(onOpen) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (parent != null) {
+                    IconButton({ onOpen(parent) }, Modifier.offset(x = (-12).dp).size(48.dp).testTag("touch:sheet:back")) {
+                        Icon(touchActionIcon("back"), "Back to ${parent.title}")
+                    }
+                }
+                Text(
+                    sheet.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                // Done's own padding would leave its word short of the margin the title starts on.
                 TextButton(
                     onClick = onDismiss,
                     Modifier.heightIn(min = 48.dp).offset(x = 12.dp).testTag("touch:sheet:done")
@@ -91,13 +128,11 @@ internal fun TouchPlayerSheetContent(
             }
             when (sheet) {
                 TouchPlayerSheet.Chapters -> TouchChapterChoices(host, account, onDismiss, onSeek)
-                TouchPlayerSheet.Audio -> TouchTrackChoices(MediaStreamType.Audio, host, trackMenus, onDismiss, account)
-                TouchPlayerSheet.Subtitles -> TouchTrackChoices(MediaStreamType.Subtitle, host, trackMenus, onDismiss, account) {
-                    styling =
-                        true
-                }
+                TouchPlayerSheet.Tracks -> TouchTracks(host, trackMenus, account, onDismiss) { styling = true }
+                TouchPlayerSheet.Options -> TouchOptions(host, options, onOpen, onDismiss)
+                TouchPlayerSheet.Quality -> TouchQualityChoices(host, onDismiss)
                 TouchPlayerSheet.Speed -> TouchSpeedChoices(host, onDismiss)
-                TouchPlayerSheet.Info -> TouchPlaybackInformation(host)
+                TouchPlayerSheet.Info -> TouchPlaybackInformation(host, onDismiss)
                 TouchPlayerSheet.Boost -> TouchBoostChoices(host, onDismiss)
                 TouchPlayerSheet.Sleep -> TouchSleepChoices(host, onDismiss)
             }
@@ -144,14 +179,150 @@ private fun TouchChapterChoices(host: PlaybackHostState, account: Account?, onDi
     }
 }
 
+/** What Options shows that only the player itself knows or can do. Null where this viewing doesn't have it. */
+internal class TouchPlayerOptions(
+    val speed: String,
+    val quality: String,
+    /** Why quality can't be chosen, in place of a value. */
+    val qualityFixed: String? = null,
+    val qualityReady: Boolean = true,
+    val sleep: String? = null,
+    val boost: String? = null,
+    val boostReady: Boolean = true,
+    val zoomed: Boolean? = null,
+    val onZoom: () -> Unit = {},
+    val onPictureInPicture: (() -> Unit)? = null,
+    /** Why the server is converting this, when it is; Playback info has the rest and how to fix it (PLAY-27). */
+    val converting: String? = null,
+    /** Why Watch together can't be used here. */
+    val watchTogetherUnavailable: String? = null,
+    val onWatchTogether: () -> Unit = {}
+)
+
+/** One thing to change and what it is now. A row that can't be used keeps its words readable: they are the reason. */
 @Composable
-private fun TouchTrackChoices(
-    type: MediaStreamType,
+private fun TouchOptionRow(
+    label: String,
+    tag: String,
+    value: String? = null,
+    reason: String? = null,
+    enabled: Boolean = reason == null,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge
+            )
+            reason?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+        }
+        value?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 200.dp)
+            )
+        }
+    }
+}
+
+/** Everything that isn't a track or one of the picture's own buttons, in the TV's order and the TV's words. */
+@Composable
+private fun TouchOptions(host: PlaybackHostState, options: TouchPlayerOptions, onOpen: (TouchPlayerSheet) -> Unit, onDismiss: () -> Unit) {
+    val rows = buildList<@Composable () -> Unit> {
+        add { TouchOptionRow("Speed", "touch:open:Speed", options.speed) { onOpen(TouchPlayerSheet.Speed) } }
+        add {
+            TouchOptionRow(
+                TouchPlayerSheet.Quality.title,
+                "touch:open:Quality",
+                options.quality.takeIf { options.qualityFixed == null },
+                options.qualityFixed,
+                enabled = options.qualityFixed == null && options.qualityReady
+            ) { onOpen(TouchPlayerSheet.Quality) }
+        }
+        options.sleep?.let { value ->
+            add { TouchOptionRow(TouchPlayerSheet.Sleep.title, "touch:open:Sleep", value) { onOpen(TouchPlayerSheet.Sleep) } }
+        }
+        options.boost?.let { value ->
+            add {
+                TouchOptionRow(
+                    TouchPlayerSheet.Boost.title,
+                    "touch:open:Boost",
+                    value.takeIf { options.boostReady },
+                    value.takeUnless { options.boostReady }
+                ) { onOpen(TouchPlayerSheet.Boost) }
+            }
+        }
+        options.zoomed?.let { zoomed ->
+            add {
+                TouchOptionRow("Zoom", "touch:picture-zoom", if (zoomed) "Zoomed to picture" else "Whole frame") {
+                    options.onZoom()
+                    onDismiss()
+                }
+            }
+        }
+        if (host.metadata.chapters.isNotEmpty()) {
+            add {
+                val now = seekChapterName(host.metadata.chapters, host.position)
+                TouchOptionRow(TouchPlayerSheet.Chapters.title, "touch:open:Chapters", now) { onOpen(TouchPlayerSheet.Chapters) }
+            }
+        }
+        options.onPictureInPicture?.let { enter ->
+            add {
+                TouchOptionRow(stringResource(R.string.player_pip), "touch:pip") {
+                    onDismiss()
+                    enter()
+                }
+            }
+        }
+        add {
+            TouchOptionRow(TouchPlayerSheet.Info.title, "touch:open:Info", reason = options.converting, enabled = true) {
+                onOpen(TouchPlayerSheet.Info)
+            }
+        }
+        add {
+            TouchOptionRow(stringResource(R.string.sync_title), "touch:syncplay", reason = options.watchTogetherUnavailable) {
+                onDismiss()
+                options.onWatchTogether()
+            }
+        }
+    }
+    BoxWithConstraints {
+        // Held sideways there is width to spare and little height: two columns, read down, keep every row in view.
+        val columns = if (maxWidth >= TOUCH_TRACKS_BESIDE) 2 else 1
+        Row(
+            Modifier.testTag("touch:options").verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(32.dp)
+        ) {
+            rows.chunked((rows.size + columns - 1) / columns).forEach { column ->
+                Column(Modifier.weight(1f)) { column.forEach { it() } }
+            }
+        }
+    }
+}
+
+/** Wide enough for two columns, as Audio and Subtitles stand on TV; upright they are one above the other. */
+private val TOUCH_TRACKS_BESIDE = 520.dp
+
+/** PLAY-32 on a touch screen: both tracks in one sheet, which stays open so both can be set. A pick applies at once. */
+@Composable
+private fun TouchTracks(
     host: PlaybackHostState,
     preparation: PlayerTrackMenuPreparation,
+    account: Account?,
     onDismiss: () -> Unit,
-    account: Account? = null,
-    onAppearance: () -> Unit = {}
+    onAppearance: () -> Unit
 ) {
     val offlinePlayback = LocalOfflinePlayback.current
     val reconnect = offlinePlayback?.reconnect
@@ -161,7 +332,7 @@ private fun TouchTrackChoices(
             reconnect.accept(
                 OutputReconnectPlayer(host.output, { host.state.audioIndex to host.state.subtitleIndex }) { stream ->
                     host.closeForStream {
-                        sleep?.let { touchSleepCarry.leave(host.item.id, it.timer) }
+                        sleep?.let { playerSleepCarry.leave(host.item.id, it.timer) }
                         stream()
                     }
                 }
@@ -170,14 +341,14 @@ private fun TouchTrackChoices(
         return
     }
     val decision = host.state.decision
-    val menu = preparation.menus?.takeIf { decision != null }?.get(type)
-    if (menu == null) {
+    val menus = preparation.menus?.takeIf { decision != null }
+    if (menus == null) {
         // Labels are prepared off the main thread and a title that's still loading has none yet (leg 79).
         Text("Waiting for playback information…", Modifier.heightIn(min = 48.dp))
         return
     }
     // SUB-DL: the sheet turns into the download flow in place, and Done still closes it.
-    val offersDownload = type == MediaStreamType.Subtitle && account != null && offlinePlayback == null && !host.isLive
+    val offersDownload = account != null && offlinePlayback == null && !host.isLive
     var downloading by remember { mutableStateOf(false) }
     if (downloading && account != null && decision != null) {
         val search = rememberRemoteSubtitleSearch(account) ?: return
@@ -199,24 +370,98 @@ private fun TouchTrackChoices(
         )
         return
     }
-    val downloadButton: @Composable () -> Unit = {
-        if (offersDownload) {
-            TextButton(
-                onClick = { downloading = true },
-                modifier = Modifier.heightIn(min = 48.dp).offset(x = (-12).dp).testTag("touch:subtitle-download")
-            ) { Text(stringResource(R.string.subtitle_download_open)) }
+
+    fun LazyListScope.tracks(type: MediaStreamType) {
+        val menu = menus[type]
+        val selectedIndex = if (type == MediaStreamType.Audio) host.state.audioIndex else host.state.subtitleIndex
+        val name = if (type == MediaStreamType.Audio) "Audio" else "Subtitles"
+        item(key = "$name:title") {
+            Text(
+                name,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() }
+            )
+        }
+        val notice = menu.emptyNotice
+        if (notice != null) {
+            // PLAY-08: nothing to pick.
+            item(key = "$name:empty") { Text(notice, Modifier.heightIn(min = 48.dp).testTag("touch:track-empty:$name")) }
+        } else {
+            itemsIndexed(menu.choices, key = { _, choice -> "$name:${choice.first}" }) { _, choice ->
+                val selected = choice.first == selectedIndex
+                TouchChoiceRow(choice.second, selected, "touch:track:$name:${choice.first}", "$name, ${choice.second}") {
+                    if (choice.first in menu.needsConnection && reconnect != null) {
+                        reconnect.pick(type, choice.first)
+                    } else {
+                        // The selected row too: tapping it makes it the viewer's own choice (PLAY-23).
+                        host.controller?.select(type, choice.first)
+                    }
+                }
+            }
+        }
+        if (type == MediaStreamType.Audio && notice == null) {
+            item(key = "$name:tools") {
+                Column {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    TouchDelayRow("Audio delay", "touch:audio-delay", host.audioDelayMs, true, { host.audioDelayMs }) { value, _ ->
+                        host.adjustAudioDelay(value)
+                    }
+                }
+            }
+        }
+        if (type == MediaStreamType.Subtitle) {
+            item(key = "$name:tools") {
+                val burnedIn = menu.streams.firstOrNull { it.index == selectedIndex }?.deliveryMethod == SubtitleDeliveryMethod.Encode
+                Column {
+                    // Set apart from the list, so it doesn't read as more rows. No delay for subtitles that don't exist.
+                    if (notice == null) {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        if (burnedIn) {
+                            Text("These subtitles are burned into the video. Timing and appearance cannot be changed during playback.")
+                        }
+                        TouchDelayRow(
+                            "Subtitle delay",
+                            "touch:subtitle-delay",
+                            host.subtitleDelayMs,
+                            !burnedIn,
+                            { host.subtitleDelayMs },
+                            host::adjustSubtitleDelay
+                        )
+                        if (!burnedIn) TouchOptionRow(SUBTITLE_APPEARANCE, "touch:subtitle-appearance", onClick = onAppearance)
+                    }
+                    if (offersDownload) {
+                        TouchOptionRow(stringResource(R.string.subtitle_download_open), "touch:subtitle-download") { downloading = true }
+                    }
+                }
+            }
         }
     }
-    menu.emptyNotice?.let {
-        // PLAY-08: nothing to pick, and no delay controls for subtitles that don't exist.
-        Text(it, Modifier.heightIn(min = 48.dp).testTag("touch:track-empty"))
-        downloadButton()
-        return
+    BoxWithConstraints {
+        if (maxWidth >= TOUCH_TRACKS_BESIDE) {
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                listOf(MediaStreamType.Audio, MediaStreamType.Subtitle).forEach { type ->
+                    val selected = if (type == MediaStreamType.Audio) host.state.audioIndex else host.state.subtitleIndex
+                    LazyColumn(Modifier.weight(1f).selectableGroup(), state = rememberShowsSelected(menus[type], selected)) { tracks(type) }
+                }
+            }
+        } else {
+            LazyColumn {
+                tracks(MediaStreamType.Audio)
+                tracks(MediaStreamType.Subtitle)
+            }
+        }
     }
-    val selectedIndex = if (type == MediaStreamType.Audio) host.state.audioIndex else host.state.subtitleIndex
-    val first = menu.choices.indexOfFirst { it.first == selectedIndex }.coerceAtLeast(0)
-    // Opens at the top, Off first. Only a list too long for the sheet scrolls, just far enough to show the current track:
-    // starting the list at it left a short list clamped half-way, Off cut under the title (rc53 phone, landscape).
+}
+
+/**
+ * Opens at the top, Off first. Only a list too long for the sheet scrolls, just far enough to show the current track:
+ * starting the list at it left a short list clamped half-way, Off cut under the title (rc53 phone, landscape).
+ */
+@Composable
+private fun rememberShowsSelected(menu: PlayerTrackMenu, selectedIndex: Int): LazyListState {
+    // The column's own heading is the first item.
+    val first = menu.choices.indexOfFirst { it.first == selectedIndex }.coerceAtLeast(0) + 1
     val list = rememberLazyListState()
     LaunchedEffect(list) {
         val layout = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
@@ -225,48 +470,99 @@ private fun TouchTrackChoices(
             list.scrollToItem(first, -(layout.viewportEndOffset - layout.viewportStartOffset) / 3)
         }
     }
-    LazyColumn(Modifier.selectableGroup(), state = list) {
-        itemsIndexed(menu.choices, key = { _, choice -> choice.first }) { _, choice ->
-            TouchChoiceRow(choice.second, choice.first == selectedIndex, "touch:track:${choice.first}") {
-                if (choice.first in menu.needsConnection && reconnect != null) {
-                    reconnect.pick(type, choice.first)
-                } else {
-                    host.controller?.select(type, choice.first)
-                    onDismiss()
-                }
+    return list
+}
+
+/** A delay on one line: earlier, what it is now, later. Holding either keeps going; Reset shows only when there's one to undo. */
+@Composable
+private fun TouchDelayRow(name: String, tag: String, value: Int, enabled: Boolean, current: () -> Int, adjust: (Int, Boolean) -> Unit) =
+    BoxWithConstraints {
+        // In a narrow column, under its own list, "Delay" says enough and stays on one line once Reset is beside it.
+        TouchDelayLine(name, if (maxWidth < TOUCH_DELAY_NAMED) "Delay" else name, tag, value, enabled, current, adjust)
+    }
+
+private val TOUCH_DELAY_NAMED = 326.dp
+
+@Composable
+private fun TouchDelayLine(
+    name: String,
+    shown: String,
+    tag: String,
+    value: Int,
+    enabled: Boolean,
+    current: () -> Int,
+    adjust: (Int, Boolean) -> Unit
+) = Column {
+    // Two lines at large type, where the name and the buttons can't share one.
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val label: @Composable (Modifier) -> Unit = { modifier -> Text(shown, modifier, style = MaterialTheme.typography.bodyLarge) }
+    if (stacked) label(Modifier.padding(top = 8.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (stacked) Spacer(Modifier.weight(1f)) else label(Modifier.weight(1f))
+        if (value != 0) {
+            IconButton({ adjust(0, false) }, Modifier.size(48.dp).testTag("$tag:reset"), enabled = enabled) {
+                Icon(tvIcon("restart"), "Reset ${name.lowercase()}", Modifier.size(20.dp))
             }
         }
-        if (type == MediaStreamType.Subtitle) {
-            item {
-                val burnedIn = menu.streams.firstOrNull { it.index == selectedIndex }?.deliveryMethod == SubtitleDeliveryMethod.Encode
-                // Set apart from the list, so it doesn't read as more rows; the buttons' words start on the margin.
-                HorizontalDivider(Modifier.padding(vertical = 16.dp))
-                if (burnedIn) Text("These subtitles are burned into the video. Timing and appearance cannot be changed during playback.")
-                Text("Subtitle delay: ${subtitleDelayValue(host.subtitleDelayMs)}", Modifier.testTag("touch:subtitle-delay"))
-                Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(-100 to "Earlier", 0 to "Reset", 100 to "Later").forEach { (delta, label) ->
-                        val held = remember { MutableInteractionSource() }
-                        val press = rememberHeldDelayPress(
-                            held,
-                            delta,
-                            { host.subtitleDelayMs },
-                            host::adjustSubtitleDelay
+        TouchDelayStep(-100, "\u2212", "$name, earlier", enabled, current, adjust)
+        Text(
+            touchDelayValue(value),
+            Modifier.widthIn(min = 72.dp).testTag(tag).semantics {
+                contentDescription = "$name: ${subtitleDelayValue(value)}"
+                liveRegion = LiveRegionMode.Polite
+            },
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyLarge
+        )
+        TouchDelayStep(100, "+", "$name, later", enabled, current, adjust)
+    }
+}
+
+@Composable
+private fun TouchDelayStep(delta: Int, sign: String, name: String, enabled: Boolean, current: () -> Int, adjust: (Int, Boolean) -> Unit) {
+    val held = remember { MutableInteractionSource() }
+    TextButton(
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = name },
+        contentPadding = PaddingValues(0.dp),
+        interactionSource = held,
+        onClick = rememberHeldDelayPress(held, delta, current, adjust)
+    ) { Text(sign, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineSmall) }
+}
+
+/** Short enough to sit between the two buttons: "In sync", "+0.3 s". */
+internal fun touchDelayValue(milliseconds: Int): String = when {
+    milliseconds == 0 -> "In sync"
+    else -> {
+        val seconds = String.format(java.util.Locale.getDefault(), "%.1f", abs(milliseconds) / 1000.0)
+        "${if (milliseconds > 0) "+" else "\u2212"}$seconds s"
+    }
+}
+
+/** This title's quality, a page of Options. */
+@Composable
+private fun TouchQualityChoices(host: PlaybackHostState, onDismiss: () -> Unit) {
+    val choices = PlaybackQualityPresentation.choices
+    val current = choices.indexOf(host.qualityOverrideMbps).coerceAtLeast(0)
+    LazyColumn(
+        Modifier.selectableGroup().testTag("player:quality-menu"),
+        state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
+    ) {
+        items(choices) { mbps ->
+            TouchRadioRow(mbps == host.qualityOverrideMbps, Modifier.testTag("touch:quality:${mbps ?: "auto"}"), onClick = {
+                host.setQualityOverride(mbps)
+                onDismiss()
+            }) {
+                Column(Modifier.weight(1f)) {
+                    Text(PlaybackQualityPresentation.choiceLabel(mbps))
+                    if (mbps == null) {
+                        Text(
+                            listOfNotNull(host.automaticQualityContext, host.adaptiveQualityNotice).joinToString("\n"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        TextButton(
-                            enabled = !burnedIn,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            interactionSource = held,
-                            onClick = press
-                        ) { Text(label) }
                     }
                 }
-                if (!burnedIn) {
-                    TextButton(
-                        onClick = onAppearance,
-                        modifier = Modifier.heightIn(min = 48.dp).offset(x = (-12).dp).testTag("touch:subtitle-appearance")
-                    ) { Text(SUBTITLE_APPEARANCE) }
-                }
-                downloadButton()
             }
         }
     }
@@ -365,7 +661,7 @@ private fun TouchSleepChoices(host: PlaybackHostState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun TouchPlaybackInformation(host: PlaybackHostState) {
+private fun TouchPlaybackInformation(host: PlaybackHostState, onDismiss: () -> Unit) {
     val decision = host.state.decision
     if (decision == null) {
         Text("Waiting for playback information…", Modifier.heightIn(min = 48.dp))
@@ -374,7 +670,16 @@ private fun TouchPlaybackInformation(host: PlaybackHostState) {
     val tracks = rememberReceivedTracks(host.player)
     val speed by host.output.speed.collectAsState()
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("touch:info"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(PlaybackInformation.method(decision), style = MaterialTheme.typography.titleMedium)
+        val device = touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
+        val lead = playbackInformationLead(
+            decision,
+            host.state,
+            device,
+            host.localPreferences.tuning,
+            host.effectiveSettings.maxStreamingBitrate
+        )
+        Text(lead.title, style = MaterialTheme.typography.titleMedium)
+        lead.lines.forEach { Text(it) }
         playbackInformationSections(
             decision,
             host.state.audioIndex,
@@ -384,7 +689,8 @@ private fun TouchPlaybackInformation(host: PlaybackHostState) {
             host.localPreferences.tuning,
             host.effectiveSettings.maxStreamingBitrate,
             host.adaptiveQualityNotice,
-            speed.encodedAudio
+            speed.encodedAudio,
+            device
         ).forEach { section ->
             Text(
                 section.title,
@@ -393,6 +699,17 @@ private fun TouchPlaybackInformation(host: PlaybackHostState) {
                 modifier = Modifier.padding(top = 12.dp).semantics { heading() }
             )
             section.lines.forEach { Text(it) }
+        }
+        if (host.engineSwitchable) {
+            val toMpv = host.shownEngineChoice != PlaybackEngineChoice.Mpv
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    host.chooseEngine(if (toMpv) PlaybackEngineChoice.Mpv else PlaybackEngineChoice.Automatic)
+                },
+                modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("touch:engine"),
+                border = touchOutlineBorder()
+            ) { Text(stringResource(if (toMpv) R.string.engine_switch_mpv else R.string.engine_switch_automatic)) }
         }
         Text(PLAYBACK_INFORMATION_NOTE, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
     }

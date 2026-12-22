@@ -7,9 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,32 +18,37 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -85,7 +89,7 @@ internal fun castRouteLabel(route: CastRoute, all: List<CastRoute>): String =
 internal fun castCapabilityMessage(state: String): String? = when (state) {
     "os-too-old" -> "Google Cast needs a newer version of Android on this device."
     "browser-unsupported" -> "Google Cast doesn't work in this browser."
-    "services-missing" -> "Google Cast needs Google Play services, which this device doesn't have. Pictureshow TVs still work."
+    "services-missing" -> "Google Cast needs Google Play services, which this device doesn't have. TVs signed in to this server still work."
     "services-update-required" -> "Google Cast needs a newer version of Google Play services."
     "viewer-disabled" -> "Google Cast is turned off."
     "permission-denied" -> "Pictureshow needs permission to find devices on your local network."
@@ -213,9 +217,16 @@ internal fun TouchPlayOnDialog(
     pendingRemote: () -> (() -> Unit)?,
     forgetPending: () -> Unit,
     openRemote: () -> Unit,
-    openCast: () -> Unit
+    openCast: () -> Unit,
+    /** Set for a title waiting to play: how it should start there. */
+    ways: ChooserWays? = null,
+    /** Set where the list is the whole answer to "where am I watching": the header's button. */
+    everywhere: Boolean = false,
+    onDetachRemote: () -> Unit = {},
+    watchTogether: ChooserWatchTogether? = null
 ) {
     val castRequest = cast.chooserRequest
+    val attached = remoteState.controller?.target != null
     fun close() {
         forgetPending()
         cast.closeChooser()
@@ -229,6 +240,13 @@ internal fun TouchPlayOnDialog(
                 cast.chooseThisDevice(request)
                 close()
             }
+        } ?: if (everywhere && (attached || !castIsCasting(castState))) {
+            {
+                onDetachRemote()
+                close()
+            }
+        } else {
+            null
         },
         onPickRemote = { target ->
             val picked = cast.pickJellyfin(castRequest) {
@@ -249,11 +267,82 @@ internal fun TouchPlayOnDialog(
         },
         onSetCastEnabled = cast::setEnabled,
         onDismiss = ::close,
-        title = stringResource(if (castRequest == null) R.string.remote_choose_tv else R.string.cast_play_on)
+        title = stringResource(
+            when {
+                everywhere -> R.string.devices_title
+                castRequest == null -> R.string.remote_choose_tv
+                else -> R.string.cast_play_on
+            }
+        ),
+        extras = ChooserExtras(
+            onRemote = if (everywhere && attached) {
+                {
+                    close()
+                    openRemote()
+                }
+            } else {
+                null
+            },
+            onCast = if (everywhere && castStatusLine(castState) != null) {
+                {
+                    close()
+                    openCast()
+                }
+            } else {
+                null
+            },
+            here = if (!everywhere) {
+                null
+            } else if (attached) {
+                "Stop controlling the other device"
+            } else {
+                "Titles play here"
+            },
+            overVideo = castRequest?.local != null,
+            ways = ways?.let {
+                ChooserWays(it.resume, it.fromStart, it.onFromStart) { target, next ->
+                    it.onQueue(target, next)
+                    close()
+                    openRemote()
+                }
+            },
+            castHint = everywhere && castState.capability.canDiscover,
+            watchTogether = watchTogether?.let {
+                it.copy(onOpen = {
+                    close()
+                    it.onOpen()
+                })
+            }
+        )
     )
 }
 
-/** One list of everywhere this can play: this device, Pictureshow TVs and Cast devices. Picking is the only way to start. */
+/** Watching with other people, at the foot of the device list; [group] is the one this phone is in. */
+internal data class ChooserWatchTogether(val group: String?, val onOpen: () -> Unit)
+
+/** How a title waiting to play starts where it's sent: from its place or its beginning, or after what a TV is already playing. */
+internal class ChooserWays(
+    /** "Resume from 10:00"; null for a title with no place to resume, which has nothing to choose. */
+    val resume: String?,
+    val fromStart: Boolean,
+    val onFromStart: (Boolean) -> Unit,
+    val onQueue: (RemoteTarget, next: Boolean) -> Unit
+)
+
+/** What the header's list adds to the places a title can play: what is already going on, and watching together. */
+internal class ChooserExtras(
+    val onRemote: (() -> Unit)? = null,
+    val onCast: (() -> Unit)? = null,
+    val castHint: Boolean = false,
+    /** What This device means here, where nothing is waiting to play. */
+    val here: String? = null,
+    val overVideo: Boolean = false,
+    val ways: ChooserWays? = null,
+    val watchTogether: ChooserWatchTogether? = null
+)
+
+/** One list of everywhere this can play: this device, TVs and other devices, and Cast. Picking is the only way to start. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TouchCastChooser(
     remote: RemoteControllerUi,
@@ -278,6 +367,7 @@ internal fun TouchCastChooser(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TouchCastChooser(
     remote: RemoteControllerUi,
@@ -288,91 +378,167 @@ internal fun TouchCastChooser(
     onPickCast: (CastRoute) -> Unit,
     onSetCastEnabled: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    title: String
+    title: String,
+    extras: ChooserExtras = ChooserExtras()
 ) {
     val castSection = showCast && ui.capability.visible
     // A short window can't stack the sections: the TVs and devices fall below the fold, where nothing says they are (CAST-01).
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
     val columns = castSection && isShortTouchWindow() && wide
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = if (columns) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier,
-        properties = DialogProperties(usePlatformDefaultWidth = !columns),
-        title = { Text(title, modifier = Modifier.semantics { heading() }) },
-        text = {
-            val scroll = rememberScrollState()
-            Box {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(scroll)) {
-                    if (onThisDevice != null) {
-                        OutlinedButton(
-                            onClick = onThisDevice,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cast:this-device"),
-                            colors = chooserDestinationColors()
-                        ) { Text("This device", modifier = Modifier.fillMaxWidth()) }
-                    }
-                    val first = onThisDevice == null
-                    if (columns) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
-                            Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) { ChooserTvs(remote, first, onPickRemote) }
-                            Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) { ChooserCast(ui, first, onPickCast, onSetCastEnabled) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // Opened from the player, whose status and navigation bars stay hidden.
+        if (extras.overVideo) SheetKeepsSystemBarsHidden()
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("cast:chooser")) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                TextButton(onDismiss, Modifier.heightIn(min = 48.dp).offset(x = 12.dp)) {
+                    Text(if (extras.here == null) "Cancel" else "Done")
+                }
+            }
+            // Devices come and go while this is open. A sheet stands on the bottom edge, so one that grew with its list moved every
+            // row up from under a finger: "From the start" became "This device".
+            val body = (if (extras.ways != null) 400.dp else 340.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Column(Modifier.height(body).verticalScroll(rememberScrollState())) {
+                extras.ways?.let { ways ->
+                    if (ways.resume != null) {
+                        FlowRow(
+                            Modifier.selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(ways.resume to false, "From the start" to true).forEach { (name, start) ->
+                                FilterChip(
+                                    selected = ways.fromStart == start,
+                                    onClick = { ways.onFromStart(start) },
+                                    label = { Text(name) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag(if (start) "cast:from-start" else "cast:resume")
+                                )
+                            }
                         }
-                    } else {
-                        ChooserTvs(remote, first, onPickRemote)
-                        if (castSection) ChooserCast(ui, first = false, onPickCast, onSetCastEnabled)
                     }
                 }
-                // The edge says there's more, and only at an edge that can still scroll.
-                if (scroll.canScrollBackward) ChooserEdge(Modifier.align(Alignment.TopCenter).testTag("cast:more-above"), top = true)
-                if (scroll.canScrollForward) ChooserEdge(Modifier.align(Alignment.BottomCenter).testTag("cast:more-below"), top = false)
+                if (onThisDevice != null) {
+                    ChooserRow(chooserDeviceIcon(null), "This device", listOfNotNull(extras.here), "cast:this-device", onThisDevice)
+                }
+                extras.onRemote?.let { open ->
+                    val target = remote.controller?.target
+                    val name = target?.let(::remoteTargetLabel).orEmpty()
+                    ChooserRow(chooserDeviceIcon(target), name, listOf("Open the remote"), "devices:remote", open)
+                }
+                extras.onCast?.let {
+                    ChooserRow(touchActionIcon("casting"), castStatusLine(ui).orEmpty(), listOf("Open its controls"), "cast:open", it)
+                }
+                if (columns) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) { ChooserTvs(remote, extras.onRemote != null, extras.ways, onPickRemote) }
+                        Column(Modifier.weight(1f)) { ChooserCast(ui, onPickCast, onSetCastEnabled) }
+                    }
+                } else {
+                    ChooserTvs(remote, extras.onRemote != null, extras.ways, onPickRemote)
+                    if (castSection) ChooserCast(ui, onPickCast, onSetCastEnabled)
+                }
+                if (extras.castHint && extras.onCast == null) {
+                    ChooserNote("To use a Cast device, choose Play on TV on a title.", Modifier.testTag("cast:hint"))
+                }
+                extras.watchTogether?.let {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    ChooserRow(
+                        playerActionIcon("syncplay"),
+                        stringResource(R.string.sync_title),
+                        listOf(it.group?.let { name -> "In $name" } ?: "Play in step with people elsewhere"),
+                        "devices:watch-together",
+                        it.onOpen
+                    )
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-private fun ChooserEdge(modifier: Modifier, top: Boolean) {
-    val fade = listOf(Color.Transparent, AlertDialogDefaults.containerColor)
-    // No pointer input, so a tap goes through to the row under it.
-    Box(modifier.fillMaxWidth().height(16.dp).background(Brush.verticalGradient(if (top) fade.reversed() else fade))) {
-        HorizontalDivider(
-            Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter),
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+        }
     }
 }
 
+/** A place, the way More and What to play show a row: its picture, its name, and what is going on there in quieter words. */
 @Composable
-private fun ChooserTvs(remote: RemoteControllerUi, first: Boolean, onPickRemote: (RemoteTarget) -> Unit) {
-    ChooserHeading("Pictureshow TVs", first)
-    when {
-        remote.listing -> Text("Looking for TVs…")
-
-        // The list asks again by itself while this is open, so there's nothing to press.
-        remote.listFailed && remote.targets.isEmpty() -> Text("Couldn't reach the server. Check your connection.")
-
-        remote.targets.isEmpty() -> Text("None found. Open Pictureshow on your TV and sign in.")
-    }
-    remote.targets.forEach { target ->
-        OutlinedButton(
-            onClick = { onPickRemote(target) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remote:target:${target.session}"),
-            colors = chooserDestinationColors()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(remoteTargetLabel(target))
-                RemoteTargetViewer(target)
-                Text(remoteTargetDetail(target), style = MaterialTheme.typography.bodySmall)
+private fun ChooserRow(icon: ImageVector, label: String, details: List<String>, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
+            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            details.forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
 @Composable
-private fun ChooserCast(ui: CastUi, first: Boolean, onPickCast: (CastRoute) -> Unit, onSetCastEnabled: (Boolean) -> Unit) {
+private fun ChooserNote(text: String, modifier: Modifier = Modifier) = Text(
+    text,
+    modifier.padding(vertical = 8.dp),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+/** The server doesn't say what a device is, so its own name and its app's do; null is the one in the viewer's hand. */
+@Composable
+private fun chooserDeviceIcon(target: RemoteTarget?): ImageVector {
+    val words = target?.let { "${it.name} ${it.client}".lowercase() }
+    return touchActionIcon(
+        when {
+            words == null -> "phone"
+            "tv" in words -> "tv"
+            listOf("web", "browser", "desktop", "mac", "windows", "linux").any(words::contains) -> "computer"
+            listOf("phone", "ipad", "tablet", "pixel", "galaxy").any(words::contains) -> "phone"
+            else -> "tv"
+        }
+    )
+}
+
+@Composable
+private fun ChooserTvs(remote: RemoteControllerUi, attachedAbove: Boolean, ways: ChooserWays?, onPickRemote: (RemoteTarget) -> Unit) {
+    ChooserHeading("TVs and other devices")
+    // The one being controlled has its own row above.
+    val attached = remote.controller?.target?.takeIf { attachedAbove }
+    val targets = remote.targets.filter { it.session != attached?.session }
+    when {
+        remote.listing -> ChooserNote("Looking for TVs…")
+
+        // The list asks again by itself while this is open, so there's nothing to press.
+        remote.listFailed && targets.isEmpty() -> ChooserNote("Couldn't reach the server. Check your connection.")
+
+        targets.isEmpty() -> ChooserNote(
+            if (attached == null) "None found. Open Pictureshow on your TV and sign in." else "No others found."
+        )
+    }
+    targets.forEach { target ->
+        val viewer = remoteTargetViewerName(target)?.let { stringResource(R.string.remote_signed_in_as, it) }
+        ChooserRow(
+            chooserDeviceIcon(target),
+            remoteTargetLabel(target),
+            listOfNotNull(viewer, remoteTargetApp(target), remoteTargetDetail(target)),
+            "remote:target:${target.session}"
+        ) { onPickRemote(target) }
+        // Only a TV that is playing something has a next and a queue; its row itself plays the title there now.
+        if (ways != null && target.now != null) {
+            FlowRow(Modifier.padding(start = 28.dp)) {
+                TextButton({ ways.onQueue(target, true) }, Modifier.heightIn(min = 48.dp).testTag("remote:next:${target.session}")) {
+                    Text("Play next")
+                }
+                TextButton({ ways.onQueue(target, false) }, Modifier.heightIn(min = 48.dp).testTag("remote:queue:${target.session}")) {
+                    Text("Add to queue")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChooserCast(ui: CastUi, onPickCast: (CastRoute) -> Unit, onSetCastEnabled: (Boolean) -> Unit) {
     val context = LocalContext.current
-    ChooserHeading("Google Cast", first)
+    ChooserHeading("Google Cast")
     castCapabilityMessage(ui.capability.state)?.let {
         Text(it, modifier = Modifier.testTag("cast:capability").semantics { liveRegion = LiveRegionMode.Polite })
     }
@@ -392,16 +558,12 @@ private fun ChooserCast(ui: CastUi, first: Boolean, onPickCast: (CastRoute) -> U
         )
     }
     ui.routes.forEach { route ->
-        OutlinedButton(
-            onClick = { onPickCast(route) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cast:route:${route.id.takeLast(4)}"),
-            colors = chooserDestinationColors()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(castRouteLabel(route, ui.routes))
-                castRouteDetail(route)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-        }
+        ChooserRow(
+            touchActionIcon("cast"),
+            castRouteLabel(route, ui.routes),
+            listOfNotNull(castRouteDetail(route)),
+            "cast:route:${route.id.takeLast(4)}"
+        ) { onPickCast(route) }
     }
     when (ui.capability.state) {
         "services-update-required" -> ChooserRecovery("Update Google Play services", context::openPlayServicesListing)
@@ -412,19 +574,15 @@ private fun ChooserCast(ui: CastUi, first: Boolean, onPickCast: (CastRoute) -> U
     }
 }
 
-/** 8 dp between lines inside a section, and this makes it 16 before a new one. */
 @Composable
-private fun ChooserHeading(text: String, first: Boolean = false) {
+private fun ChooserHeading(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(top = if (first) 0.dp else 8.dp).semantics { heading() }
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() }
     )
 }
-
-/** Everywhere this can play reads as something to press. */
-@Composable
-private fun chooserDestinationColors() = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
 
 /** The way back to being able to cast, so it reads as an action too: on the body's left edge, with its text where the rest of the body's is. */
 @Composable
@@ -446,10 +604,6 @@ internal fun castSwitchState(capability: CastCapability, stored: Boolean): Boole
     capability.state in listOf("os-too-old", "browser-unsupported", "services-missing") -> null
     else -> stored
 }
-
-/** Queue actions may discover a Pictureshow TV even while a Cast receiver is playing. */
-@Suppress("UNUSED_PARAMETER")
-internal fun offersTvQueue(ui: CastUi, tvAttached: Boolean): Boolean = true
 
 /** Stays in reach while browsing. It shows what the receiver reports and opens the controls. */
 @Composable

@@ -62,7 +62,7 @@ class DeviceAccountsTest {
             val accounts = AccountStore(AccountPersistence(preferences))
             val loaded = accounts.load()
             assertEquals("s:a", loaded.currentKey)
-            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), { "Test TV" })
             loaded.accounts.forEach { assertIs<ClientResult.Success<*>>(service.me(it)) }
             assertEquals(2, requests.size)
             assertTrue(requests.all { it.contains("DeviceId=\"original-install-id\"") })
@@ -99,7 +99,7 @@ class DeviceAccountsTest {
             )
         )
         try {
-            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), { "Test TV" })
             val first = assertIs<ClientResult.Success<app.pictureshow.core.Account>>(service.authenticate(server, "viewer", "fake")).value
             val second = assertIs<ClientResult.Success<app.pictureshow.core.Account>>(service.authenticate(server, "viewer", "fake")).value
             assertNotEquals(ids[0], ids[1])
@@ -147,12 +147,12 @@ class DeviceAccountsTest {
         )
         try {
             val identity = DeviceIdentityStore(preferences)
-            val service = PersistentIdentityService(http, identity, "Test TV")
+            val service = PersistentIdentityService(http, identity, { "Test TV" })
             // Cancel at the first code, as a process death would; the pending attempt is retained.
             service.quickConnect(server, null) { pending = it }.first()
             val initialId = ids.last()
             assertNotEquals(identity.getOrCreate(), initialId)
-            val resumed = PersistentIdentityService(http, DeviceIdentityStore(preferences), "Test TV")
+            val resumed = PersistentIdentityService(http, DeviceIdentityStore(preferences), { "Test TV" })
             val states = resumed.quickConnect(server, pending) {}.toList()
             val account = assertIs<QuickConnectState.Authorized>(states.last()).account
             assertIs<ClientResult.Success<*>>(resumed.me(account))
