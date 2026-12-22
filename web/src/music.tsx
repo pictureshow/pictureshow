@@ -42,7 +42,7 @@ import {
     playlistCanEdit,
     type PlaylistTrack,
 } from "./music-data";
-import { useMusicEngine, type MusicEngine } from "./music-engine";
+import { musicCardKey, useMusicEngine, type MusicEngine } from "./music-engine";
 import { PrivateImage, type CatalogDestination } from "./catalog";
 import { Sheet } from "./sheet";
 import { spatialKey } from "./navigation";
@@ -55,6 +55,7 @@ const artist = (s: Song) =>
 type Music = {
     client: Jellyfin;
     m: MusicEngine;
+    putAway: () => void;
     expand: () => void;
     options: (song: Song) => void;
 };
@@ -232,11 +233,16 @@ function Now({ song, close }: { song: Song; close: () => void }) {
         [queue, Q] = useState(false),
         [words, W] = useState(false),
         start = useRef(0);
-    useEffect(() => {
+    React.useLayoutEffect(() => {
         const el = ref.current!;
+        const previous = document.activeElement;
         el.showModal();
         el.querySelector<HTMLElement>(".music-play")?.focus();
-        return () => el.close();
+        return () => {
+            el.close();
+            if (previous instanceof HTMLElement && previous.isConnected)
+                previous.focus({ preventScroll: true });
+        };
     }, []);
     return (
         <dialog
@@ -442,6 +448,98 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
         </Sheet>
     );
 }
+// A TV has a keyboard-reachable card instead of a floating bar on Home.
+const listening = createContext(false);
+export const useListeningCard = () => useContext(listening);
+export function ListeningHero() {
+    const { m } = useContext(context);
+    if (!m.track) return null;
+    return (
+        <div className="home-hero" aria-label="Featured song">
+            <Photo song={m.track} />
+            <div className="home-hero-copy">
+                <h2 className="home-title">{m.track.Name}</h2>
+                <div className="home-episode">{artist(m.track)}</div>
+                <p className="home-facts">
+                    {m.playing ? "Playing" : "Paused"} at {clock(m.position)}
+                    {m.track.Album && " on " + m.track.Album}
+                </p>
+                <p className="home-summary">Hold OK to put away</p>
+            </div>
+        </div>
+    );
+}
+export function ListeningCard({
+    select,
+    standalone = false,
+}: {
+    select: () => void;
+    standalone?: boolean;
+}) {
+    const { m, expand, putAway } = useContext(context);
+    const held = useRef<number | undefined>(undefined);
+    if (!m.track) return null;
+    const open = () => {
+        if (!m.playing) m.toggle();
+        expand();
+    };
+    const card = (
+        <li>
+            <button
+                className="catalog-card listening-card"
+                data-focus="listening"
+                tabIndex={standalone ? 0 : -1}
+                onFocus={select}
+                onPointerEnter={select}
+                onClick={open}
+                onBlur={() => {
+                    held.current = undefined;
+                }}
+                onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (!e.repeat) held.current = performance.now();
+                }}
+                onKeyUp={(e) => {
+                    if (e.key !== "Enter" || held.current == null) return;
+                    e.preventDefault();
+                    const long = performance.now() - held.current >= 550;
+                    held.current = undefined;
+                    if (!long) return open();
+                    const root = standalone
+                        ? document
+                        : e.currentTarget.closest("ul");
+                    root?.querySelector<HTMLElement>(
+                        ".catalog-card:not(.listening-card)",
+                    )?.focus();
+                    putAway();
+                }}
+            >
+                <span className="catalog-art">
+                    <Art song={m.track} />
+                    <strong aria-hidden="true">{m.playing ? "Ⅱ" : "▶"}</strong>
+                </span>
+                <span className="catalog-card-title">{m.track.Name}</span>
+                <span className="catalog-muted">
+                    {artist(m.track)} · {m.playing ? "Playing" : "Paused"}
+                </span>
+            </button>
+        </li>
+    );
+    if (!standalone) return card;
+    return (
+        <section
+            className="catalog-shelf catalog-resume-shelf"
+            aria-label="Continue listening"
+        >
+            <h2>Continue listening</h2>
+            <ul className="catalog-cards" data-shelf="listening">
+                {card}
+            </ul>
+        </section>
+    );
+}
+
 export function MusicHost({
     onError,
     client,
@@ -456,12 +554,46 @@ export function MusicHost({
     const m = useMusicEngine(client, video, onError),
         [full, F] = useState(false),
         [menu, options] = useState<Song>();
+    const key = musicCardKey(client.account!);
+    const [away, hide] = useState(() => {
+        try {
+            return localStorage.getItem(key) === "1";
+        } catch {
+            return false;
+        }
+    });
+    const [tv, wide] = useState(
+        () => matchMedia("(min-width: 1600px)").matches,
+    );
+    useEffect(() => {
+        const query = matchMedia("(min-width: 1600px)");
+        const change = () => wide(query.matches);
+        query.addEventListener("change", change);
+        return () => query.removeEventListener("change", change);
+    }, []);
+    function putAway() {
+        hide(true);
+        try {
+            localStorage.setItem(key, "1");
+        } catch {}
+    }
+    useEffect(() => {
+        if (!m.playing) return;
+        hide(false);
+        try {
+            localStorage.removeItem(key);
+        } catch {}
+    }, [key, m.playing, m.track?.Id]);
     useEffect(() => {
         if (video || !m.track) F(false);
     }, [video, m.track?.Id]);
     return (
-        <context.Provider value={{ client, m, expand: () => F(true), options }}>
-            {children}
+        <context.Provider
+            value={{ client, m, expand: () => F(true), options, putAway }}
+        >
+            <listening.Provider value={tv && !!m.track && !away}>
+                {children}
+            </listening.Provider>
             {m.error && !m.track && (
                 <p className="music-mini" role="alert">
                     {m.error}

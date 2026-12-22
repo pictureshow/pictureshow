@@ -1,3 +1,4 @@
+import { ListeningCard, ListeningHero, useListeningCard } from "./music";
 import { Devices } from "./devices";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
@@ -164,6 +165,7 @@ export function Home({
     const [data, setData] = useState(() => cachedHome(client)),
         [attempt, setAttempt] = useState(0),
         [busy, setBusy] = useState(true);
+    const listening = useListeningCard();
     const [focused, setFocused] = useState<string>();
     const [settledFocus, setSettledFocus] = useState<string>();
     useEffect(() => {
@@ -295,7 +297,11 @@ export function Home({
                 ?.items.map((i) => i.Id) ?? [];
         const index = past.findIndex((i) => i.Id === focused);
         const place = watchingPlace(past[0]?.Id, ids, focused, index, false);
-        if (place.index < 0) return;
+        if (
+            place.index < 0 ||
+            (focused === "listening" && listening && !place.fromStart)
+        )
+            return;
         if (place.fromStart) shelf.scrollLeft = 0;
         const returnFocus =
             shelf.contains(document.activeElement) ||
@@ -305,7 +311,9 @@ export function Home({
             setSettledFocus(ids[place.index]);
             if (document.documentElement.dataset.input === "keyboard")
                 shelf
-                    .querySelectorAll<HTMLElement>(".catalog-card")
+                    .querySelectorAll<HTMLElement>(
+                        ".catalog-card:not(.listening-card)",
+                    )
                     [place.index]?.focus();
         }
     }, [data]);
@@ -357,6 +365,10 @@ export function Home({
             .flatMap((r) => r.items)
             .find((i) => i.Id === settledFocus) ??
             data?.rows[0]?.items[0]);
+    const listeningRow =
+        data?.rows.find((r) => r.key === "watching") ??
+        data?.rows.find((r) => r.key === "resume");
+    const selectSong = () => setFocused("listening");
     const heldIndex = data?.rows.findIndex((r) => r.key === heldRow) ?? -1;
     return (
         <div
@@ -436,42 +448,59 @@ export function Home({
                 </button>
             </div>
             {editing && <EditHome client={client} close={() => edit(false)} />}
-            <HomeHero
-                showClock={showClock}
-                showLogo={showLogo}
-                client={client}
-                item={hero}
-            />
+            {listening && settledFocus === "listening" ? (
+                <ListeningHero />
+            ) : (
+                <HomeHero
+                    showClock={showClock}
+                    showLogo={showLogo}
+                    client={client}
+                    item={hero}
+                />
+            )}
             {!data?.rows.length && busy && (
                 <p role="status">Loading your library…</p>
             )}
             {data?.rows.map((row, index) => {
                 const destination = rowDestination(row.key);
                 return (
-                    <Cards
-                        key={row.key}
-                        row={row}
-                        client={client}
-                        navigate={navigate}
-                        onError={onError}
-                        home={{
-                            captions: row.captions,
-                            resumeIds: data.resumeIds,
-                            passed: index < heldIndex,
-                            select: (item) => setFocused(item.Id),
-                            openRow: destination
-                                ? () =>
-                                      navigate(
-                                          destination === "libraries"
-                                              ? { kind: "libraries" }
-                                              : {
-                                                    kind: "detail",
-                                                    id: destination.slice(8),
-                                                },
-                                      )
-                                : undefined,
-                        }}
-                    />
+                    <React.Fragment key={row.key}>
+                        <Cards
+                            row={row}
+                            client={client}
+                            navigate={navigate}
+                            onError={onError}
+                            home={{
+                                afterFirst:
+                                    listening && row === listeningRow ? (
+                                        <ListeningCard
+                                            key="listening"
+                                            select={selectSong}
+                                        />
+                                    ) : null,
+                                captions: row.captions,
+                                resumeIds: data.resumeIds,
+                                passed: index < heldIndex,
+                                select: (item) => setFocused(item.Id),
+                                openRow: destination
+                                    ? () =>
+                                          navigate(
+                                              destination === "libraries"
+                                                  ? { kind: "libraries" }
+                                                  : {
+                                                        kind: "detail",
+                                                        id: destination.slice(
+                                                            8,
+                                                        ),
+                                                    },
+                                          )
+                                    : undefined,
+                            }}
+                        />
+                        {!index && listening && !listeningRow && (
+                            <ListeningCard standalone select={selectSong} />
+                        )}
+                    </React.Fragment>
                 );
             })}
             {data?.settled && !data.rows.length && !data.errors.length && (

@@ -441,6 +441,7 @@ export function Cards({
     home?: {
         captions?: Record<string, string>;
         resumeIds: Set<string>;
+        afterFirst?: React.ReactNode;
         select: (item: CatalogItem) => void;
         /** Above the shelf the keyboard is on, so hidden behind the hero's words. */
         passed?: boolean;
@@ -536,7 +537,7 @@ export function Cards({
                             : row.key === "nextup"
                               ? "next"
                               : row.key;
-                    return (
+                    const card = (
                         <li key={item.Id}>
                             <button
                                 type="button"
@@ -709,6 +710,9 @@ export function Cards({
                             </button>
                         </li>
                     );
+                    return index === 0 && home?.afterFirst
+                        ? [card, home.afterFirst]
+                        : card;
                 })}
             </ul>
             {photo && (

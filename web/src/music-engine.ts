@@ -77,11 +77,13 @@ type State = {
 };
 
 const queueKey = (a: Account) => "pictureshow.music.queue:" + accountKey(a);
+export const musicCardKey = (a: Account) => queueKey(a) + ":hidden";
 const qualityKey = "pictureshow.music.quality";
 const validQuality = (s: string | null) =>
     MUSIC_QUALITIES.find((v) => s === v) ?? "auto";
 export function forgetMusic(account: Account) {
     localStorage.removeItem(queueKey(account));
+    localStorage.removeItem(musicCardKey(account));
 }
 
 const probes: [MusicAudioCodec, string][] = [
