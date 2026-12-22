@@ -98,7 +98,7 @@ final class SpecVectorTests:XCTestCase {
         let pendingSuites = Set(PendingSpecCaseManifest.suites.keys)
         let syncSuites = SyncVectorRunner.suites
         var discoveredPendingSuites = Set<String>()
-        let allowedSuites:Set<String>=Set(["reference","application","discovery","recovery","playback-information","picture-band","track-labels","grid-navigation","home-browse","home-hero","account-sign-out","catalog-return","search-presentation","subtitle-download","seerr",MusicOfflineVectorRunner.suite]).union(traceSuites).union(pendingSuites).union(syncSuites).union(LiveVectorRunner.suites)
+        let allowedSuites:Set<String>=Set(["reference","application","discovery","recovery","playback-information","picture-band","track-labels","grid-navigation","home-browse","home-hero","account-sign-out","catalog-return","search-presentation","subtitle-download","seerr",MusicOfflineVectorRunner.suite]).union(traceSuites).union(pendingSuites).union(SharedPorts.suites).union(syncSuites).union(LiveVectorRunner.suites)
         var discoveredControlSuites=Set<String>()
         let documents=try files.map { file -> ([String:Any],[[String:Any]]) in
             let document=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
@@ -127,6 +127,11 @@ final class SpecVectorTests:XCTestCase {
                     // Suites first seen on main after the last sync have shapes this runner hasn't learned yet.
                     let learnedShape = PendingSpecCaseManifest.suites[suite]?.reason.hasPrefix("Merged on main after") != true
                     if learnedShape && (vector["operation"] != nil || suite == "live-source") { try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite) }
+                    continue
+                }
+                if SharedPorts.runner(id) != nil {
+                    guard !id.isEmpty, ids.insert(id).inserted else { throw NSError(domain: "Duplicate case \(id)", code: 1) }
+                    try SpecCaseManifest.validate(id: id, suite: suite, operation: vector["operation"] as? String ?? "case")
                     continue
                 }
                 // SyncPlay suites keep their reference shapes; cases without an operation are identified as "case".
@@ -184,6 +189,18 @@ final class SpecVectorTests:XCTestCase {
             for vector in cases {
                 if pendingIDs.contains(text(vector, "id")) { continue }
                 if let operations, !operations.contains(text(vector,"operation")) { continue }
+                if let run = SharedPorts.runner(text(vector, "id")) {
+                    let id = text(vector, "id")
+                    do {
+                        let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)
+                        let actual = try json(result)
+                        let expected = try json(vector["expected"] ?? NSNull())
+                        if actual != expected { failures.append("\(id)\n expected: \(expected)\n actual: \(actual)") }
+                    } catch { failures.append("\(id): \(error)") }
+                    count += 1
+                    counts[suite, default: 0] += 1
+                    continue
+                }
                 if syncSuites.contains(suite) {
                     // Executed from the exact-lexeme document so 64-bit ticks and quoted wire numbers stay as written.
                     do { stepsBySuite[suite,default:0] += try SyncVectorRunner.run(suite:suite,id:text(vector,"id")) } catch { failures.append("\(text(vector,"id")): \(error)") }
