@@ -81,6 +81,10 @@ extension TrackCarryTests {
         let fallback = try await unavailable.resolve(target: target, audio: 77, subtitle: 42)
         XCTAssertEqual(fallback?.audioIndex, 10)
         XCTAssertEqual(fallback?.subtitleIndex, -1)
+        let racing = SeriesTrackCarry(targetID: "two", recent: { [] }, configuration: { UserConfiguration() })
+        let handoff = try await racing.resolve(target: target, audio: 77, subtitle: 42, previous: recent.first?.mediaSources.first)
+        XCTAssertEqual(handoff?.audioIndex, 10)
+        XCTAssertEqual(handoff?.subtitleIndex, -1)
         let timeout = SeriesTrackCarry(targetID: "two", recent: {
             try await Task.sleep(for: .seconds(30))
             return recent

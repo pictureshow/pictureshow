@@ -55,10 +55,17 @@ public final class SeriesTrackCarry: Sendable {
     }
 
     /// Consume once after negotiation. Skip this step if either track was explicitly requested.
-    public func resolve(target: MediaSource, audio: Int, subtitle: Int, waitMs: Int64 = 1_000) async throws -> TrackCarry.Choice? {
+    public func resolve(target: MediaSource, audio: Int, subtitle: Int, previous: MediaSource? = nil, waitMs: Int64 = 1_000) async throws -> TrackCarry.Choice? {
         defer { recent.cancel(); configuration.cancel() }
-        guard let history = try await recent.take(waitMs) else { return nil }
-        let sources = TrackCarry.sources(recent: history, targetID: targetID).compactMap { $0.mediaSources.first }
+        // The stop report races the next opening. The just-finished source already has the
+        // viewer's choices even if the server hasn't added the episode to recent history yet.
+        let history = (try? await recent.take(waitMs)) ?? []
+        try Task.checkCancellation()
+        var sources = TrackCarry.sources(recent: history, targetID: targetID).compactMap { $0.mediaSources.first }
+        if let previous {
+            if let id = previous.id { sources.removeAll { $0.id == id } }
+            sources.insert(previous, at: 0)
+        }
         guard !sources.isEmpty else { return nil }
         let settings = try await configuration.take(waitMs / 4)
         return TrackCarry.choose(sources: sources, target: target, targetAudio: audio, targetSubtitle: subtitle,

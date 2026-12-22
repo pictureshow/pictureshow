@@ -294,9 +294,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
     }
 
-    private func resumePosition(_ saved: Int64) -> Int64 {
-        if let requestedStartTicks { return requestedStartTicks }
-        if fromStart { return 0 }
+    private func resumePosition(_ saved: Int64, first: Bool = true) -> Int64 {
+        if first, let requestedStartTicks { return requestedStartTicks }
+        if first && fromStart { return 0 }
         guard tuning.rewindSeconds > 0, !grouped else { return saved }
         return Int64(tuning.startPosition(ms: Int(saved / 10_000), savedResume: true)) * 10_000
     }
@@ -341,7 +341,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     /// Negotiates and opens the stream. Text subtitles are always fetched separately and drawn by the app, so
     /// choosing one never makes the server convert the video; picture subtitles have to be burned in by the server.
-    private func load(startTicks: Int64, audio: Int?, subtitle: Int, forceTranscode: Bool = false, opening: Bool = false) async throws {
+    private func load(startTicks: Int64, audio: Int?, subtitle: Int, forceTranscode: Bool = false, opening: Bool = false, previousEpisode: MediaSource? = nil) async throws {
         // A closed viewing never opens a stream again (a late metadata answer, a next episode that was on its way).
         guard !finished else { throw CancellationError() }
         generation += 1
@@ -385,7 +385,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         }
         if opening { computedSubtitle = false }
         if let carry, let choice = try? await carry.resolve(target: next.source, audio: next.audioIndex ?? -1,
-                                                            subtitle: next.subtitleIndex ?? -1), choice.changes, current {
+                                                            subtitle: next.subtitleIndex ?? -1, previous: previousEpisode), choice.changes, current {
             let selected = choice.subtitleIndex ?? next.subtitleIndex
             let text = next.source.mediaStreams.contains { $0.type == "Subtitle" && $0.index == selected && Captions.isText($0) }
             // Until the pinned request succeeds the first answer is still usable.
@@ -393,6 +393,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                     audioIndex: choice.audioIndex ?? next.audioIndex, subtitleIndex: selected,
                     mediaSourceID: next.source.id, preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: choice.audioIndex != nil || pinAudio, externalTextSubtitle: text) {
                 guard current else { await discard(pinned); await discard(next); throw CancellationError() }
+                if next.playSessionId != pinned.playSessionId { await discard(next) }
                 next = pinned
                 computedSubtitle = choice.subtitleComputed
             }
@@ -665,7 +666,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         if grouped { app.syncPlay.engine.requestNext(); return }
         guard let next = nextEpisode else { return }
         countdownTask?.cancel()
-        let decision = self.decision
+        let decision = self.decision.map(reportable)
         let seconds = currentSeconds, durationMs = Int64(duration * 1000)
         let account = self.account, client = self.client
         // Display only: the finishing episode shows its stop (ticked watched) on the pages until its report lands.
@@ -680,6 +681,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                              positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
                              runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: completes, next: next)
         } : nil
+        var previousEpisode = item.seriesId == next.seriesId && item.seriesId != nil && viewingBegan ? decision?.source : nil
+        previousEpisode?.defaultAudioStreamIndex = selectedAudio
+        previousEpisode?.defaultSubtitleStreamIndex = computedSubtitle ? nil : selectedSubtitle
         let marksPlayed = completes && viewingBegan
         reachedNaturalEnd = false
         viewingBegan = false
@@ -724,7 +728,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 async let after = try? client.nextEpisode(account: account, item: full)
                 readExtras()
                 let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
-                try await load(startTicks: resumePosition(full.userData.playbackPositionTicks), audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1, opening: true)
+                try await load(startTicks: resumePosition(full.userData.playbackPositionTicks, first: false),
+                               audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1,
+                               opening: true, previousEpisode: previousEpisode)
                 self.segments = await segments ?? []
                 self.nextEpisode = await after ?? nil
             } catch is CancellationError {
