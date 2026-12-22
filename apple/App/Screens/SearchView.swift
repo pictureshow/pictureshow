@@ -12,6 +12,10 @@ struct SearchView: View {
     @State private var submitted: Request?
     /// CAT-38: holds while the words change; a kind the new results lack shows everything.
     @State private var type = SearchType.all
+    /// What the page offers before anything is typed.
+    @State private var offers: [HomeRow] = []
+
+    private struct OffersKey: Equatable { let viewer: String?; let revision: Int }
 
     private struct Request: Equatable {
         let query: String
@@ -30,15 +34,12 @@ struct SearchView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.shelfSpacing) {
                 if query.nilIfBlank == nil {
-                    MessageView(symbol: "magnifyingglass", title: "Search your library", message: "Find movies, shows, episodes, collections, people and music.")
-                        .padding(.top, 60)
-                    if let key = request.viewer, let recent = app.recentSearches[key], !recent.isEmpty {
-                        VStack(alignment: .leading) {
-                            SectionHeader(title: "Recent searches")
-                            ForEach(recent, id: \.self) { words in Button(words) { query = words } }
-                            Button("Clear recent searches") { app.clearRecentSearches(for: key) }
-                        }
-                        .padding(.horizontal, Theme.gutter)
+                    let recent = request.viewer.flatMap { app.recentSearches[$0] } ?? []
+                    if !recent.isEmpty { recents(recent) }
+                    ForEach(offers) { row in Shelf(title: row.title, items: row.items, wide: row.wide) }
+                    if recent.isEmpty, offers.isEmpty {
+                        MessageView(symbol: "magnifyingglass", title: "Search your library", message: "Find movies, shows, episodes, collections, people and music.")
+                            .padding(.top, 60)
                     }
                 } else if let failed = current?.failed {
                     MessageView(symbol: "wifi.exclamationmark", title: "Search didn't work", message: failed)
@@ -78,6 +79,50 @@ struct SearchView: View {
             if let current { remember(current) } else { submitted = request }
         }
         .task(id: request) { await search(request) }
+        .task(id: OffersKey(viewer: app.account?.key, revision: app.catalogRevision)) {
+            guard let account = app.account, let client = app.client else { offers = []; return }
+            let found = await client.searchSuggestions(account: account)
+            if !Task.isCancelled { offers = found }
+        }
+    }
+
+    @ViewBuilder private func recents(_ words: [String]) -> some View {
+        let clear = { if let key = request.viewer { app.clearRecentSearches(for: key) } }
+        VStack(alignment: .leading, spacing: 6) {
+            #if os(tvOS)
+            SectionHeader(title: "Recent searches").padding(.horizontal, Theme.gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    ForEach(words, id: \.self) { word in Button(word) { query = word } }
+                    Button("Clear") { clear() }.accessibilityLabel("Clear recent searches")
+                }
+                .buttonStyle(.bordered)
+                .padding(.horizontal, Theme.gutter).padding(.vertical, 16)
+            }
+            .scrollClipDisabled()
+            .focusSection()
+            #else
+            HStack {
+                SectionHeader(title: "Recent searches")
+                Spacer()
+                Button("Clear") { clear() }.font(.subheadline.weight(.semibold)).tint(Theme.accent).accessibilityLabel("Clear recent searches")
+            }
+            ForEach(words, id: \.self) { word in
+                Button { query = word } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock").foregroundStyle(Theme.muted).accessibilityHidden(true)
+                        Text(word).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            #endif
+        }
+        #if os(iOS)
+        .padding(.horizontal, Theme.gutter)
+        #endif
     }
 
     @ViewBuilder private func types(_ types: [SearchType]) -> some View {

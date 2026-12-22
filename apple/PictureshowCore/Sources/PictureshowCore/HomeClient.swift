@@ -365,4 +365,21 @@ extension JellyfinClient {
         }
         return rows.filter { !$0.items.isEmpty }
     }
+
+    /// What Search shows before anything is typed: what's next in the viewer's shows, then titles they haven't seen.
+    public func searchSuggestions(account: Account) async -> [HomeRow] {
+        @Sendable func items(_ path: String, _ parameters: [String: String]) async -> [MediaItem] {
+            (try? await page(account: account, path: path, query: parameters.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) },
+                             fieldList: "Overview,UserData,ChildCount").items) ?? []
+        }
+        async let next = try? await nextUp(account: account)
+        async let suggested = items("Items/Suggestions", ["type": "Movie,Series", "limit": "16"])
+        async let popular = items("Items", ["recursive": "true", "includeItemTypes": "Movie,Series", "filters": "IsUnplayed",
+                                            "sortBy": "CommunityRating,DateCreated", "sortOrder": "Descending", "limit": "16"])
+        var seen = Set<String>()
+        let upNext = (await next ?? []).filter { !$0.isMissing && seen.insert($0.id).inserted }.prefix(12)
+        return [HomeRow(id: "suggest:nextup", title: "Up next", items: Array(upNext), wide: true),
+                HomeRow(id: "suggest:picks", title: "Suggested for you", items: Catalog.searchSuggestions(await suggested, popular: await popular))]
+            .filter { !$0.items.isEmpty }
+    }
 }
