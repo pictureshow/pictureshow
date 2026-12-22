@@ -575,6 +575,13 @@ html:not([data-input="keyboard"])
     line-clamp: 2;
     overflow: hidden;
 }
+/* An upright phone: the card stays below the Play button. */
+@media (max-width: 599px) {
+    .player-overlay .next-episode .next-overview {
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
+    }
+}
 .player-overlay .next-episode progress {
     appearance: none;
     -webkit-appearance: none;
