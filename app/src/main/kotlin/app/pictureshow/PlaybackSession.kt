@@ -179,6 +179,12 @@ internal interface PlaybackOutput {
     fun reselect(type: MediaStreamType, index: Int) = Unit
     fun beginSeek() = Unit
 
+    /**
+     * False while the subtitle file behind [index] hasn't arrived. Playback goes on without it, so that alone doesn't show it works.
+     * Still answers for the last stream after [release].
+     */
+    fun subtitleLoaded(index: Int): Boolean = true
+
     /** Bytes of picture or sound that have arrived for this source; null when the output can't tell. */
     fun received(): Long? = null
     fun pause()
@@ -284,6 +290,10 @@ internal class PlaybackSession(
 
     /** Where the viewer picked a track that hasn't proved to play yet; a pick that never does is not told to [onPicked]. */
     private var pickedAtMs: Long? = null
+    private var audioPickOwed = false
+
+    /** The subtitle, and whether the viewer had picked it, before a subtitle pick that hasn't proved itself yet. */
+    private var subtitleBeforePick: Pair<Int, Boolean>? = null
 
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
@@ -455,14 +465,21 @@ internal class PlaybackSession(
     private fun pickPlayed() {
         val current = decision ?: return
         if (pickedAtMs == null) return
-        pickedAtMs = null
+        // A subtitle whose file never comes plays like none at all: not this title's choice, unlike the sound picked with it.
+        val before = subtitleBeforePick?.takeUnless { output.subtitleLoaded(mutable.value.subtitleIndex) }
+        if (before != null && !audioPickOwed) return
+        audioPickOwed = false
+        if (before == null) {
+            subtitleBeforePick = null
+            pickedAtMs = null
+        }
         onPicked(
             PlayChoices.of(
                 current.mediaSource,
                 mutable.value.audioIndex,
-                mutable.value.subtitleIndex,
+                before?.first ?: mutable.value.subtitleIndex,
                 audioPicked = audioChosenByViewer,
-                subtitlePicked = subtitleChosenByViewer
+                subtitlePicked = before?.second ?: subtitleChosenByViewer
             )
         )
     }
@@ -554,7 +571,13 @@ internal class PlaybackSession(
             pickedIndex
         }
         if (type == MediaStreamType.Audio && index < 0) return@enqueue
-        if (type == MediaStreamType.Audio) audioChosenByViewer = true else subtitleChosenByViewer = true
+        if (type == MediaStreamType.Audio) {
+            audioChosenByViewer = true
+            audioPickOwed = true
+        } else {
+            if (subtitleBeforePick == null) subtitleBeforePick = mutable.value.subtitleIndex to subtitleChosenByViewer
+            subtitleChosenByViewer = true
+        }
         capture()
         pickedAtMs = lastPosition.milliseconds
         val activeIndex = if (type == MediaStreamType.Audio) mutable.value.audioIndex else mutable.value.subtitleIndex
@@ -631,6 +654,8 @@ internal class PlaybackSession(
         if (mutable.value.error != null) return@enqueue
         val current = decision ?: return@enqueue
         subtitleChosenByViewer = true
+        // The server renumbered the streams, so the one before has no number to go back to.
+        subtitleBeforePick = -1 to false
         capture()
         pickedAtMs = lastPosition.milliseconds
         audioRecoveryRequest = audioRecoveryRequest?.copy(audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex)
@@ -1144,6 +1169,8 @@ internal class PlaybackSession(
         // Leaving soon after a pick keeps it, as long as it was ready to play.
         if (ready && !failed) pickPlayed()
         pickedAtMs = null
+        audioPickOwed = false
+        subtitleBeforePick = null
         if (ready) reportProgress()
         val stopped = if (PlaybackStops.reports(started, failed, current.isLive)) {
             reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
