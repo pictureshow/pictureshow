@@ -311,19 +311,8 @@ public final class JellyfinClient: @unchecked Sendable {
     }
     public func imageURL(account: Account, item: MediaItem, maxWidth: Int = 600, maxHeight: Int? = nil, wide: Bool = false) -> URL? {
         guard !item.withholdsContainerArt else { return nil }
-        var imageID = item.id; var type = "Primary"; var tag = item.imageTags["Primary"]
-        if wide || item.type == "Episode" {
-            if let thumb = item.imageTags["Thumb"] { type = "Thumb"; tag = thumb }
-            else if item.type == "Episode", let primary = item.imageTags["Primary"] { tag = primary }
-            else if let own = item.backdropImageTags.first { type = "Backdrop"; tag = own }
-            else if let parent = item.parentBackdropItemId, let value = item.parentBackdropImageTags.first { imageID = parent; type = "Backdrop"; tag = value }
-            else if let parent = item.parentThumbItemId, let value = item.parentThumbImageTag { imageID = parent; type = "Thumb"; tag = value }
-        } else if tag == nil {
-            if let series = item.seriesId, let value = item.seriesPrimaryImageTag { imageID = series; tag = value }
-            else if let value = item.backdropImageTags.first { type = "Backdrop"; tag = value }
-            else if let value = item.imageTags["Thumb"] { type = "Thumb"; tag = value }
-        }
-        guard let tag, !tag.isEmpty else { return nil }
+        guard let ref = item.cardImage(wide: wide) else { return nil }
+        let imageID = ref.itemId, type = ref.type, tag = ref.tag
         let image = try? ServerURLs.endpoint(account.server, path: "Items/\(ServerURLs.encode(imageID))/Images/\(type)", query: [URLQueryItem(name: "tag", value: tag), URLQueryItem(name: "maxWidth", value: String(max(1, maxWidth)))] + (maxHeight.map { [URLQueryItem(name: "maxHeight", value: String(max(1, $0)))] } ?? []) + [URLQueryItem(name: "quality", value: "85")])
         guard let image, var parts = URLComponents(url: image, resolvingAgainstBaseURL: false) else { return nil }
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "%20", with: "+")

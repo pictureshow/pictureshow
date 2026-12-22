@@ -76,3 +76,20 @@ extension MediaItem {
             facts.communityRating != nil || facts.endsAtEpochMillis != nil || homeSummary != nil
     }
 }
+
+extension MediaItem {
+    public func cardImage(wide: Bool) -> HeroImage? {
+        guard !withholdsContainerArt else { return nil }
+        let primary = HeroImage(id, "Primary", imageTags["Primary"])
+        let thumb = HeroImage(id, "Thumb", imageTags["Thumb"])
+        let backdrop = HeroImage(id, "Backdrop", backdropImageTags.first)
+            ?? HeroImage(parentBackdropItemId, "Backdrop", parentBackdropImageTags.first)
+        if wide || type == "Episode" {
+            let own = thumb ?? (type == "Episode" ? primary : nil)
+            return own ?? backdrop ?? HeroImage(parentThumbItemId, "Thumb", parentThumbImageTag) ?? primary
+        }
+        let album = albumId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? HeroImage(albumId, "Primary", albumPrimaryImageTag) : nil
+        return primary ?? album ?? HeroImage(seriesId, "Primary", seriesPrimaryImageTag) ?? backdrop ?? thumb
+    }
+}

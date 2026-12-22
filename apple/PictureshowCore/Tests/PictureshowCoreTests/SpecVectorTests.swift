@@ -189,7 +189,7 @@ final class SpecVectorTests:XCTestCase {
             for vector in cases {
                 if pendingIDs.contains(text(vector, "id")) { continue }
                 if let operations, !operations.contains(text(vector,"operation")) { continue }
-                if let run = SharedPorts.runner(text(vector, "id")) {
+                if suite != "reference", let run = SharedPorts.runner(text(vector, "id")) {
                     let id = text(vector, "id")
                     do {
                         let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)
@@ -481,6 +481,11 @@ final class SpecVectorTests:XCTestCase {
     func http(_ i:[String:Any],account:Account,identity:[String:Any])async throws->Any{
         let action=text(i,"action");guard ["catalog.views","catalog.resume","catalog.nextUp","catalog.latest","catalog.seasons","catalog.episodes","catalog.item","catalog.items","catalog.played","catalog.favorite","search","personItems","catalog.localTrailers","catalog.specialFeatures","catalog.similar","catalog.screensaverItems","catalog.parentalRatings","catalog.photos","prepare","configuration","saveConfiguration","stopEncoding","reportStart","reportProgress","reportStopped"].contains(action) else { throw NSError(domain:"Unknown HTTP action \(action)",code:1) };let client=mockClient(i,identity:identity);var result:[String:Any]=["kind":"success"]
         do {switch action {
+        case "catalog.sortNames":
+            _ = try await client.sortNames(account: account, parentID: text(i, "parentId"),
+                                           includeItemTypes: i["includeItemTypes"] as? String, recursive: bool(i, "recursive"),
+                                           sortBy: text(i, "sortBy"), descending: bool(i, "descending"),
+                                           filters: try decode(LibraryFilters.self, i["filters"] ?? [:]))
         case "catalog.views":_ = try await client.views(account:account)
         case "catalog.resume":_ = try await client.resume(account:account)
         case "catalog.nextUp":_ = try await client.nextUp(account:account,seriesID:i["seriesId"] as? String)
