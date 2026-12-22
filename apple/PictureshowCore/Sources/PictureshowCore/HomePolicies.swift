@@ -34,8 +34,10 @@ public struct HomePreferences: Codable, Equatable, Sendable {
     public var hiddenSeries: [String] = []
     public var landing = "home"
     public var libraries: [String: LibraryDisplay] = [:]
+    /// SET-29: which episodes Next up offers.
+    public var nextUp = NextUpRule()
     public init(mergeWatching: Bool = true) { self.mergeWatching = mergeWatching }
-    enum CodingKeys: String, CodingKey { case order, optionalRows, hidden, pins, mergeWatching, hiddenSeries, landing, libraries }
+    enum CodingKeys: String, CodingKey { case order, optionalRows, hidden, pins, mergeWatching, hiddenSeries, landing, libraries, nextUp }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
@@ -46,6 +48,7 @@ public struct HomePreferences: Codable, Equatable, Sendable {
         hiddenSeries = try c.decodeIfPresent([String].self, forKey: .hiddenSeries) ?? []
         landing = try c.decodeIfPresent(String.self, forKey: .landing) ?? "home"
         libraries = try c.decodeIfPresent([String: LibraryDisplay].self, forKey: .libraries) ?? [:]
+        nextUp = try c.decodeIfPresent(NextUpRule.self, forKey: .nextUp) ?? .init()
     }
 }
 
@@ -136,7 +139,14 @@ extension Catalog {
         // Preserve layout fields from newer clients when updating the fields this version knows.
         let encoder = JSONEncoder()
         var layout = custom["pictureshow.home.v1"]?.string.flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: Data($0.utf8)) } ?? [:]
-        let changed = try JSONDecoder().decode([String: JSONValue].self, from: encoder.encode(preferences))
+        var changed = try JSONDecoder().decode([String: JSONValue].self, from: encoder.encode(preferences))
+        // A library's own entry holds choices this version doesn't know either, such as how large it draws its posters.
+        if case .object(let old) = layout["libraries"], case .object(let new) = changed["libraries"] {
+            changed["libraries"] = .object(old.merging(new) { before, after in
+                guard case .object(let before) = before, case .object(let after) = after else { return after }
+                return .object(before.merging(after) { $1 })
+            })
+        }
         layout.merge(changed) { _, new in new }
         custom["pictureshow.home.v1"] = .string(String(decoding: try encoder.encode(layout), as: UTF8.self))
         result["CustomPrefs"] = .object(custom); result["Client"] = .string("pictureshow")

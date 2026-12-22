@@ -10,6 +10,8 @@ struct SearchView: View {
     @State private var result: CatalogSearchResult?
     @State private var answered: Request?
     @State private var submitted: Request?
+    /// CAT-38: holds while the words change; a kind the new results lack shows everything.
+    @State private var type = SearchType.all
 
     private struct Request: Equatable {
         let query: String
@@ -49,7 +51,8 @@ struct SearchView: View {
                             Text("No results for “\(query)”. Showing “\(meant)”.")
                                 .padding(.horizontal, Theme.gutter)
                         }
-                        ForEach(current.order, id: \.self) { kind in
+                        types(SearchType.among(current.order))
+                        ForEach(type.narrowed(current.order), id: \.self) { kind in
                             if let items = current.rows[kind], !items.isEmpty {
                                 if kind == .people {
                                     CastShelf(people: items.map { PersonCredit(id: $0.id, name: $0.name) }).environmentObject(app)
@@ -61,7 +64,9 @@ struct SearchView: View {
                         }
                     }
                     // SEERR-07: what Seerr can add, after what the library already has.
-                    SeerrOffersShelf(query: current.recentQuery, library: (current.rows[.movies] ?? []) + (current.rows[.shows] ?? []))
+                    if !SearchType.among(current.order).contains(type) || type == .all {
+                        SeerrOffersShelf(query: current.recentQuery, library: (current.rows[.movies] ?? []) + (current.rows[.shows] ?? []))
+                    }
                 }
             }
             .padding(.vertical, 20)
@@ -73,6 +78,27 @@ struct SearchView: View {
             if let current { remember(current) } else { submitted = request }
         }
         .task(id: request) { await search(request) }
+    }
+
+    @ViewBuilder private func types(_ types: [SearchType]) -> some View {
+        if !types.isEmpty {
+            let open = types.contains(type) ? type : .all
+            #if os(tvOS)
+            TVTabs(tabs: types.map { ($0, $0.rawValue) }, open: open) { type = $0 }
+                .padding(.horizontal, Theme.gutter)
+            #else
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(types, id: \.self) { kind in
+                        Button { type = kind } label: { LibraryChip(text: kind.rawValue, symbol: nil, on: kind == open) }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(kind == open ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, Theme.gutter)
+            }
+            #endif
+        }
     }
 
     private func remember(_ result: CatalogSearchResult?) {

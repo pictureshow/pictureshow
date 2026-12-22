@@ -352,7 +352,7 @@ struct DownloadSettingsRows: View {
         let usage = downloads.usage(account)
         let saved = !downloads.entries(account).isEmpty
         // The current limit is always a selected option, even when it isn't one of the steps.
-        let cap = usage.cap ?? offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()) ?? Self.steps[2]
+        let cap = usage.cap ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()) ?? Self.steps[2]
         SettingsBlock {
             SettingsToggle("Download over Wi-Fi only", note: "Off also uses mobile data.",
                            isOn: Binding(get: { downloads.wifiOnly(account) }, set: { downloads.setWifiOnly(account, $0) }))

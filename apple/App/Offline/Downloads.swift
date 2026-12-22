@@ -327,7 +327,7 @@ struct DownloadOptions {
             .filter { [.original, .video720, .video1080].contains($0.preset) }
         let v = viewer(for: account)
         return DownloadOptions(choices: choices, originalPlaysHere: OriginalSupport.playsHere(item.mediaSources.first),
-                               freeBytes: OfflineFiles.freeBytes(), capBytes: v?.manifest.budget.capBytes ?? offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()),
+                               freeBytes: OfflineFiles.freeBytes(), capBytes: v?.manifest.budget.capBytes ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()),
                                usedBytes: v?.manifest.budget.usedBytes ?? 0)
     }
 
@@ -341,7 +341,7 @@ struct DownloadOptions {
             return
         }
         if v.manifest.budget.capBytes == nil {
-            v.manifest.budget.capBytes = offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes())
+            v.manifest.budget.capBytes = offlineStartingCap(storageBytes: OfflineFiles.totalBytes())
         }
         let source = item.mediaSources.first
         let isVideo = preset != .original
@@ -402,7 +402,7 @@ struct DownloadOptions {
     func downloadCollection(account: Account, collection: OfflineCollection, tracks: [OfflineAPI.TrackFacts], cellular: Bool = false) -> Bool {
         guard Self.supported, var v = viewer(for: account) else { return false }
         if v.manifest.budget.capBytes == nil {
-            v.manifest.budget.capBytes = offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes())
+            v.manifest.budget.capBytes = offlineStartingCap(storageBytes: OfflineFiles.totalBytes())
         }
         var seen = Set<String>(), again: [String] = []
         for track in tracks where seen.insert(track.item.id).inserted {
@@ -744,7 +744,7 @@ struct DownloadOptions {
         let have = v.manifest.budget.reservations[entryID] ?? 0
         guard want > have else { return true }
         // A limit that couldn't be read when the download was queued is filled in now (OFF-06's default).
-        if v.manifest.budget.capBytes == nil { v.manifest.budget.capBytes = offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()) }
+        if v.manifest.budget.capBytes == nil { v.manifest.budget.capBytes = offlineStartingCap(storageBytes: OfflineFiles.totalBytes()) }
         do {
             let result = try v.manifest.budget.reserve(job: entryID, bytes: want - have, freeBytes: OfflineFiles.freeBytes())
             guard result.granted else {

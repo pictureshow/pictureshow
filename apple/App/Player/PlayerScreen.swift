@@ -884,7 +884,7 @@ struct PlayerContent: View {
     private var seekButtons: some View {
         HStack(spacing: 56) {
             Button { controller.skip(by: -Double(controller.app.preferences.skipBackSeconds)); scheduleHide() } label: {
-                Image(systemName: "gobackward.\(controller.app.preferences.skipBackSeconds)").font(.system(size: 30, weight: .medium))
+                SkipSymbol(seconds: controller.app.preferences.skipBackSeconds, back: true)
             }
             .accessibilityLabel("Back \(controller.app.preferences.skipBackSeconds) seconds")
             Button { controller.togglePlay(); scheduleHide() } label: {
@@ -892,7 +892,7 @@ struct PlayerContent: View {
             }
             .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
             Button { controller.skip(by: Double(controller.app.preferences.skipForwardSeconds)); scheduleHide() } label: {
-                Image(systemName: "goforward.\(controller.app.preferences.skipForwardSeconds)").font(.system(size: 30, weight: .medium))
+                SkipSymbol(seconds: controller.app.preferences.skipForwardSeconds, back: false)
             }
             .accessibilityLabel("Forward \(controller.app.preferences.skipForwardSeconds) seconds")
             .disabled(controller.isLive && (controller.live.atEdge || controller.live.expired))
@@ -939,13 +939,27 @@ struct PlayerContent: View {
 
     private func scheduleHide() {
         hideTask?.cancel()
-        // PLAY-04: 10 s idle, never while paused or with VoiceOver on.
+        // PLAY-04: 10 s idle or the viewer's own time (SET-26), never while paused or with VoiceOver on.
         guard controlsVisible, controller.isPlaying, !UIAccessibility.isVoiceOverRunning else { return }
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .milliseconds(PlayerChoices.controlsTimeoutMs(seconds: UserDefaults.standard.integer(forKey: LookSettings.controls), automaticMs: 10_000)))
             // The group sheet and the AirPlay question are anchored in the controls; they stay while either is open.
             if !Task.isCancelled, scrubbing == nil, !showingGroup, sheet == nil, controller.app.syncPlay.airPlayConsent == nil { controlsVisible = false }
         }
+    }
+}
+
+/// The system draws these arrows with the usual numbers in them; 20 isn't one of those, so it is set inside the plain one.
+private struct SkipSymbol: View {
+    let seconds: Int
+    let back: Bool
+    var body: some View {
+        let name = back ? "gobackward" : "goforward"
+        Group {
+            if UIImage(systemName: "\(name).\(seconds)") != nil { Image(systemName: "\(name).\(seconds)") }
+            else { Image(systemName: name).overlay { Text("\(seconds)").font(.system(size: 11, weight: .bold)).offset(y: 1.5) } }
+        }
+        .font(.system(size: 30, weight: .medium))
     }
 }
 

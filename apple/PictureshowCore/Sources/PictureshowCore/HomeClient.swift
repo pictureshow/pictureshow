@@ -66,7 +66,7 @@ actor HomeShowDateCache {
 
 extension JellyfinClient {
     private enum HomeRead: Sendable {
-        case resume, next, libraries, music(MediaItem), latest(MediaItem, UserConfiguration), pin(HomePin)
+        case resume, next(NextUpRule), libraries, music(MediaItem), latest(MediaItem, UserConfiguration), pin(HomePin)
         var row: HomeRow {
             switch self {
             case .resume: HomeRow(id: "resume", title: "Continue watching", items: [], wide: true)
@@ -97,7 +97,7 @@ extension JellyfinClient {
         var failures: [ClientError] = []
         var warnings: [String] = []
         var seenPins = Set<String>()
-        var ordered: [HomeRead] = [.resume, .next, .libraries]
+        var ordered: [HomeRead] = [.resume, .next(preferences.nextUp), .libraries]
         var answers: [String: HomeRow] = [:]
         var showWatched: [String: String] = [:]
         func snapshot() -> HomeContent {
@@ -150,14 +150,20 @@ extension JellyfinClient {
                 try Task.checkCancellation()
                 switch answer {
                 case .layout(let value):
+                    // SET-35: the row follows the rule the server just gave, not the one this device had.
+                    if value.nextUp != layout.nextUp { submit(.next(value.nextUp)) }
                     layout = value
                     layoutReady = true
                     let pins = value.pins.filter { seenPins.insert($0.key).inserted }.map(HomeRead.pin)
                     ordered.append(contentsOf: pins)
                     queue.append(contentsOf: pins)
                 case .row(let read, let row, let configuration, let failure, let dates):
-                    if case .next = read { showWatched = dates }
                     outstanding -= 1
+                    if case .next(let rule) = read {
+                        // The layout may have changed the rule while this was on its way.
+                        guard rule == layout.nextUp else { break }
+                        showWatched = dates
+                    }
                     answers[row.id] = row
                     if let failure {
                         failures.append(failure)
@@ -193,7 +199,7 @@ extension JellyfinClient {
         let items: [MediaItem]
         switch read {
         case .resume: items = try await resume(account: account)
-        case .next: items = try await nextUp(account: account)
+        case .next(let rule): items = try await nextUp(account: account, rule: rule)
         case .libraries: items = try await views(account: account)
         case .music(let library):
             let page = try await musicPage(account: account, request: MusicCatalog.landing(.played, library: library.id))

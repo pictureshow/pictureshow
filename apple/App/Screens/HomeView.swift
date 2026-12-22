@@ -159,7 +159,7 @@ struct HomeView: View {
             let prior = home.value
             var content: HomeContent
             do {
-                content = try await client.homeContent(account: account, catalogRevision: app.catalogRevision, refresh: refresh, loadPreferences: {
+                content = try await client.homeContent(account: account, preferences: app.homeLayouts[account.key] ?? .init(), catalogRevision: app.catalogRevision, refresh: refresh, loadPreferences: {
                     await app.loadHomeLayout(account: account, client: client)
                     try Task.checkCancellation()
                     guard generation == request, app.account == account else { throw CancellationError() }

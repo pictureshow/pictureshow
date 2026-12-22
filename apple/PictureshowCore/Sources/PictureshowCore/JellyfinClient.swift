@@ -192,8 +192,10 @@ public final class JellyfinClient: @unchecked Sendable {
     public func resume(account: Account) async throws -> [MediaItem] {
         try await page(account: account, path: "UserItems/Resume", query: [URLQueryItem(name: "mediaTypes", value: "Video"), URLQueryItem(name: "limit", value: "24")], fieldList: fields + ",Trickplay").items
     }
-    public func nextUp(account: Account, seriesID: String? = nil) async throws -> [MediaItem] {
-        try await page(account: account, path: "Shows/NextUp", query: [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "seriesId", value: seriesID)].filter { $0.value != nil }, fieldList: fields + ",Trickplay").items
+    /// `rule` is the viewer's own for Home's row (SET-29); a show's page asks without one.
+    public func nextUp(account: Account, seriesID: String? = nil, rule: NextUpRule = .init()) async throws -> [MediaItem] {
+        try await page(account: account, path: "Shows/NextUp", query: [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "seriesId", value: seriesID)].filter { $0.value != nil }
+                       + rule.parameters(now: Date()).sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }, fieldList: fields + ",Trickplay").items
     }
     public func latest(account: Account, parentID: String) async throws -> [MediaItem] {
         // Match the merged server-authoritative browse contract: Items/Latest
@@ -355,14 +357,18 @@ public final class JellyfinClient: @unchecked Sendable {
         request.setValue("image/*", forHTTPHeaderField: "Accept")
         return try await responseData(for: request, server: account.server)
     }
-    public func prepare(account: Account, itemID: String, startTicks: Int64 = 0, audioIndex: Int? = nil, subtitleIndex: Int? = nil, forceTranscode: Bool = false, mediaSourceID: String? = nil, preferences: PlaybackPreferences = PlaybackPreferences(), maxAudioChannels: Int? = nil, forceHLS: Bool = false, externalTextSubtitle: Bool = false, forceAVCTranscode: Bool = false) async throws -> PlayDecision {
+    public func prepare(account: Account, itemID: String, startTicks: Int64 = 0, audioIndex: Int? = nil, subtitleIndex: Int? = nil, forceTranscode: Bool = false, mediaSourceID: String? = nil, preferences: PlaybackPreferences = PlaybackPreferences(), conversion: ConversionChoices = .init(), maxAudioChannels: Int? = nil, forceHLS: Bool = false, externalTextSubtitle: Bool = false, forceAVCTranscode: Bool = false) async throws -> PlayDecision {
         let videoSubtitle = externalTextSubtitle ? -1 : subtitleIndex
+        // SET-34: what the viewer has the server convert although this device could play it.
+        let asIs = conversion.allows(audio: false, requireVideoStreamCopy: false)
         let forceAVC = forceTranscode || forceAVCTranscode
         // Preserve the original Direct negotiation, including every codec profile.
         // Narrow HEVC output constraints belong only to the later transcode request.
-        var body = PlaybackRequests.body(userID: account.userId, profile: AppleProfile.json(supportsHEVC: supportsHEVC, maxStreamingBitrate: preferences.maxStreamingBitrate, maxAudioChannels: maxAudioChannels), maxStreamingBitrate: preferences.maxStreamingBitrate, startTicks: max(0,startTicks), mediaSourceID: mediaSourceID, audioIndex: audioIndex, subtitleIndex: videoSubtitle, enableDirectPlay: !forceAVC && !forceHLS && (videoSubtitle ?? -1) < 0, enableDirectStream: false, allowVideoStreamCopy: !forceAVC && (videoSubtitle ?? -1) < 0, allowAudioStreamCopy: !forceAVC, alwaysBurnIn: true)
+        var body = PlaybackRequests.body(userID: account.userId, profile: AppleProfile.json(supportsHEVC: supportsHEVC, maxStreamingBitrate: preferences.maxStreamingBitrate, maxAudioChannels: maxAudioChannels, conversion: conversion), maxStreamingBitrate: preferences.maxStreamingBitrate, startTicks: max(0,startTicks), mediaSourceID: mediaSourceID, audioIndex: audioIndex, subtitleIndex: videoSubtitle, enableDirectPlay: !forceAVC && !forceHLS && asIs.directPlay && (videoSubtitle ?? -1) < 0, enableDirectStream: false, allowVideoStreamCopy: !forceAVC && asIs.copyVideo && (videoSubtitle ?? -1) < 0, allowAudioStreamCopy: !forceAVC, alwaysBurnIn: true)
         if let maxAudioChannels { body["MaxAudioChannels"] = min(6, maxAudioChannels) }
-        let baseline = try await negotiate(account: account, itemID: itemID, body: body, startTicks: startTicks, mediaSourceID: mediaSourceID, audioIndex: audioIndex, subtitleIndex: subtitleIndex)
+        var baseline = try await negotiate(account: account, itemID: itemID, body: body, startTicks: startTicks, mediaSourceID: mediaSourceID, audioIndex: audioIndex, subtitleIndex: subtitleIndex)
+        // The server drops the copy flags from the address it answers with, so "every video" is put back there.
+        if !asIs.copyVideo, let converted = Self.disableStreamCopy(baseline) { baseline = converted }
         if forceAVC {
             guard baseline.method == .transcode, let fallback = Self.disableStreamCopy(baseline) else { throw ClientError.noCompatibleSource }
             // An opaque URL remains the original H264-only negotiation contract.
@@ -371,12 +377,12 @@ public final class JellyfinClient: @unchecked Sendable {
             return fallback
         }
         // A live source is already open (and holds a tuner); a second negotiation could open another.
-        guard baseline.method == .transcode, !baseline.isLive, let provider = hevcTranscodeCapabilities,
-              let capabilities = await provider(), ReferenceDeviceProfile.prefersHevcTranscode(capabilities),
+        guard conversion.format != .h264, baseline.method == .transcode, !baseline.isLive, let provider = hevcTranscodeCapabilities,
+              let capabilities = await provider(), conversion.format == .hevc || ReferenceDeviceProfile.prefersHevcTranscode(capabilities),
               let sourceID = baseline.source.id, !sourceID.isEmpty else { return baseline }
         do {
             var preferredBody = PlaybackRequests.body(userID: account.userId,
-                profile: AppleProfile.json(supportsHEVC: supportsHEVC, maxStreamingBitrate: preferences.maxStreamingBitrate, hevcTranscodeCapabilities: capabilities, maxAudioChannels: maxAudioChannels),
+                profile: AppleProfile.json(supportsHEVC: supportsHEVC, maxStreamingBitrate: preferences.maxStreamingBitrate, hevcTranscodeCapabilities: capabilities, maxAudioChannels: maxAudioChannels, conversion: conversion),
                 maxStreamingBitrate: preferences.maxStreamingBitrate, startTicks: max(0,startTicks), mediaSourceID: sourceID,
                 audioIndex: audioIndex, subtitleIndex: videoSubtitle, enableDirectPlay: false, enableDirectStream: false,
                 allowVideoStreamCopy: false, allowAudioStreamCopy: false, alwaysBurnIn: true)

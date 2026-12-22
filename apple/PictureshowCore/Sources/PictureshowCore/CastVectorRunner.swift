@@ -61,6 +61,10 @@ public enum CastVectorRunner {
     // Reviewed vector identities, containing no inputs or expected values.
     static let cases:[String:String] = [
         "cast-capability.audio-reload-does-not-need-text-edit-command":"cast-capability/controls",
+        "cast-handoff.place-a-receiver-loading-at-zero-keeps-the-last":"cast-handoff/cast",
+        "cast-handoff.place-a-receiver-playing-from-zero-is-believed":"cast-handoff/cast",
+        "cast-handoff.place-the-next-item-loading-does-not-take-the-last-items-place":"cast-handoff/cast",
+        "cast-handoff.place-rejoining-one-still-loading-keeps-the-place":"cast-handoff/cast",
         "cast-handoff.system-pause-updates-intent-through-app-command":"cast-handoff/cast",
         "cast-handoff.receiver-queue-and-pause-update-return-intent":"cast-handoff/cast",
         "cast-queue.duplicate-media-keeps-entry-identity":"cast-queue/cast-queue",

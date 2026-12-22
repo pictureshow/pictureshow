@@ -164,10 +164,28 @@ private struct HomeRows: View {
         SettingsBlock {
             SettingsToggle("Hide watched from Latest", note: "In every Jellyfin app you use.",
                            isOn: choices.flag(app, .hidePlayedInLatest, redraws: true)).disabled(!choices.ready)
+            SettingsChoice("Drop shows from Next up", note: "Clears out shows you gave up on. Watch one again and it comes back.",
+                           selection: rule(\.days) { .init(days: $1, rewatches: $0.rewatches) }, options: NextUpRule.dayChoices.map { ($0, Self.days($0)) })
+                .disabled(app.homeLayoutSaving)
+            SettingsToggle("Next up for shows you watch again", note: "Offers the next episode of a show you've finished and started over.",
+                           isOn: rule(\.rewatches) { .init(days: $0.days, rewatches: $1) }).disabled(app.homeLayoutSaving)
             SettingsToggle("Show missing episodes", note: "Lists the episodes your server doesn't have yet.",
                            isOn: choices.flag(app, .missingEpisodes, redraws: true)).disabled(!choices.ready)
             ServerProblem(choices: choices)
         }
+    }
+
+    private static func days(_ days: Int?) -> String {
+        switch days {
+        case nil: return "Never"
+        case 30: return "After a month without watching"
+        case 365: return "After a year without watching"
+        case let days?: return "After \(days / 30) months without watching"
+        }
+    }
+    private func rule<Value>(_ part: KeyPath<NextUpRule, Value>, _ change: @escaping (NextUpRule, Value) -> NextUpRule) -> Binding<Value> {
+        Binding(get: { app.homeLayout.nextUp[keyPath: part] },
+                set: { value in Task { await app.editHomeLayout { $0.nextUp = change($0.nextUp, value) } } })
     }
 }
 
@@ -212,9 +230,9 @@ private struct PlaybackRows: View {
     @AppStorage("autoAdjustQuality") private var automaticQuality = true
     @AppStorage("rewindSeconds") private var rewind = 0
     @AppStorage(LookSettings.speed) private var speed = 1.0
+    @AppStorage(LookSettings.controls) private var controls = 0
     @State private var music = MusicSettings.quality
 
-    private static let skips = [5, 10, 15, 30, 45, 60]
     private static func rate(_ mbps: Int?) -> String { mbps.map { "\($0) Mbps" } ?? "Best" }
     private static func seconds(_ value: Int) -> String { "\(value) seconds" }
     private var rates: [(Int, String)] { PlaybackQuality.choices.map { ($0 ?? 0, Self.rate($0)) } }
@@ -233,8 +251,9 @@ private struct PlaybackRows: View {
         }
         SettingsBlock("Controls") {
             #if os(iOS)
-            SettingsChoice("Skip back", selection: $app.preferences.skipBackSeconds, options: Self.skips.map { ($0, Self.seconds($0)) })
-            SettingsChoice("Skip forward", selection: $app.preferences.skipForwardSeconds, options: Self.skips.map { ($0, Self.seconds($0)) })
+            SettingsChoice("Skip back", selection: $app.preferences.skipBackSeconds, options: PlayerChoices.skips.map { ($0, Self.seconds($0)) })
+            SettingsChoice("Skip forward", selection: $app.preferences.skipForwardSeconds, options: PlayerChoices.skips.map { ($0, Self.seconds($0)) })
+            SettingsChoice("Hide controls after", selection: $controls, options: ([0] + PlayerChoices.controls).map { ($0, $0 == 0 ? "Automatic" : Self.seconds($0)) })
             #endif
             SettingsChoice("Usual speed", note: "Every film and episode starts at this speed.", selection: $speed,
                            options: PlaybackSpeeds.choices.map { ($0, $0 == 1 ? "Normal" : PlaybackSpeeds.label($0)) })
@@ -424,9 +443,44 @@ private struct HelpRows: View {
             SettingsToggle("Say when a video is converted",
                            note: "A short note when your server has to change a video for this \(DeviceIdentity.name), and how to avoid it.",
                            isOn: $app.preferences.playback.showConversionNotice)
+            SettingsLink("Playback troubleshooting", note: "Try these when a video won't play or stutters.") { TroubleshootingPage() }
             SettingsLink("What this \(DeviceIdentity.name) can play", note: "A report to share when you ask for help.") { DeviceInfoView() }
             SettingsLink("Support Pictureshow") { SupportView() }
             SettingsLink("About Pictureshow", note: "Version \(AppInfo.version)") { AboutView() }
         }
+    }
+}
+
+/// SET-34: everything here is Automatic until something is wrong.
+private struct TroubleshootingPage: View {
+    @AppStorage(LookSettings.playOriginals) private var originals = true
+    @AppStorage(LookSettings.convert) private var videos = ConversionChoices.Videos.whenNeeded
+    @AppStorage(LookSettings.convertTo) private var format = ConversionChoices.Format.automatic
+
+    /// The server converts AV1 for every Apple device already, so that isn't a choice here.
+    private static let choices: [(ConversionChoices.Videos, String)] = [(.whenNeeded, "Only when needed"), (.fourK, "4K videos"), (.everything, "Every video")]
+
+    var body: some View {
+        SettingsPage(title: "Playback troubleshooting") {
+            SettingsBlock {
+                SettingsNote("Leave these alone while videos play well.")
+                SettingsToggle("Play files as they are", note: "Off asks your server to repack every video first.", isOn: $originals)
+                SettingsChoice("Convert on the server", note: "For videos that stutter here. It makes your server work harder.", selection: $videos,
+                               options: Self.choices, optionNote: { $0 == .fourK ? "4K plays in Full HD." : nil })
+                SettingsChoice("Convert to", selection: $format, options: [(.automatic, "Automatic"), (.h264, "H.264"), (.hevc, "HEVC")], optionNote: { format in
+                    switch format {
+                    case .automatic: return nil
+                    case .h264: return "Works almost everywhere."
+                    case .hevc: return "Looks better on a slow connection, if your server can make it."
+                    }
+                })
+            }
+        }
+        #if os(tvOS)
+        .frame(maxWidth: 1120)
+        .padding(.top, 40)
+        #else
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 }

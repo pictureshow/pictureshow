@@ -4,26 +4,9 @@ import SwiftUI
 import PictureshowCore
 
 /// SET-25: the groups of Settings, in the order every platform shows them.
-enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
-    case account, home, appearance, playback, subtitles, sound, downloads, devices, help
-    var id: String { rawValue }
-
+extension SettingsGroup {
     /// Apple TV gives no app storage that lasts, so there is nothing to set about downloads there.
-    static var shown: [SettingsGroup] { allCases.filter { $0 != .downloads || Downloads.supported } }
-
-    var title: String {
-        switch self {
-        case .account: return "Account"
-        case .home: return "Home"
-        case .appearance: return "Appearance"
-        case .playback: return "Playback"
-        case .subtitles: return "Subtitles & languages"
-        case .sound: return "Sound & picture"
-        case .downloads: return "Downloads"
-        case .devices: return "Devices & services"
-        case .help: return "Help & about"
-        }
-    }
+    static var shown: [SettingsGroup] { shown(downloads: Downloads.supported) }
 
     /// What is inside, on the list a phone shows first.
     var inside: String {
@@ -36,7 +19,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         case .sound: return "Speakers, receivers, HDR"
         case .downloads: return "Wi-Fi only, space, what's saved"
         case .devices: return "This device, requests"
-        case .help: return "What this device can play, support, version"
+        case .help: return "Fix playback problems, support, version"
         }
     }
 

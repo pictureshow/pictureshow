@@ -748,8 +748,6 @@ struct LibraryFilterRows: View {
     let done: () -> Void
     private var shows: Bool { library.collectionType == "tvshows" }
 
-    enum Watched: Hashable { case any, unwatched, inProgress, watched }
-
     static func showing(_ model: LibraryGridModel, _ library: MediaItem) -> String {
         guard let total = model.total else { return "Show titles" }
         let noun = library.collectionType == "tvshows" ? "show" : (library.collectionType == "movies" ? "movie" : "title")
@@ -758,7 +756,7 @@ struct LibraryFilterRows: View {
 
     var body: some View {
         SettingsBlock {
-            SettingsChoice("Watched or not", selection: watched, options: [(Watched.any, "Any"), (.unwatched, "Unwatched"), (.inProgress, "In progress"), (.watched, "Watched")])
+            SettingsChoice("Watched or not", selection: watched, options: [(nil as LibraryFilters.WatchState?, "Any"), (.unwatched, "Unwatched"), (.inProgress, "In progress"), (.watched, "Watched")])
             has("Favorites", \.favorite)
             if shows {
                 SettingsChoice("Still being made", selection: $model.query.facets.status,
@@ -810,18 +808,10 @@ struct LibraryFilterRows: View {
         return [(nil, "Any")] + [LibraryFilters.Resolution.sd, .hd, .fullHD, .uhd].map { (Optional($0), $0.summary) }
     }
 
-    private var watched: Binding<Watched> {
+    private var watched: Binding<LibraryFilters.WatchState?> {
         Binding(get: {
-            let facets = model.query.facets
-            return facets.unwatched == true ? .unwatched : facets.inProgress == true ? .inProgress : facets.watched == true ? .watched : .any
-        }, set: { value in
-            // A title is one of these at a time.
-            var facets = model.query.facets
-            facets.unwatched = value == .unwatched ? true : nil
-            facets.inProgress = value == .inProgress ? true : nil
-            facets.watched = value == .watched ? true : nil
-            model.query.facets = facets
-        })
+            model.query.facets.watchState
+        }, set: { model.query.facets = model.query.facets.with($0) })
     }
 
     private func has(_ title: String, _ key: WritableKeyPath<LibraryFilters, Bool?>) -> some View {

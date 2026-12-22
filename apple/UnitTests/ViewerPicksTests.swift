@@ -111,6 +111,8 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
         let controller = await open(try app())
         defer { controller.close() }
+        controller.opened()
+        await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         let start = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing").first)
         XCTAssertNil(start["AudioStreamIndex"]); XCTAssertNil(start["SubtitleStreamIndex"])
         XCTAssertEqual(controller.selectedAudio, 1)
@@ -131,6 +133,8 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         PlayChoiceStore.save(account, "film", PlayChoices.onAudio(PlayChoices.of(source, audio: 1, subtitle: 3), source, 2))
         let controller = await open(try app())
         defer { controller.close() }
+        controller.opened()
+        await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         let start = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing").first)
         XCTAssertEqual(start["AudioStreamIndex"] as? Int, 2)
         XCTAssertNil(start["SubtitleStreamIndex"])
@@ -162,10 +166,38 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         let asked = try XCTUnwrap(FilmServer.bodies("POST /Items/film/PlaybackInfo").last)
         XCTAssertEqual((asked["StartTimeTicks"] as? NSNumber)?.int64Value, 12 * Self.minute, "Try again starts where the film was")
         controller.close()
-        await wait { !FilmServer.bodies("POST /Sessions/Playing/Stopped").isEmpty }
-        let stops = FilmServer.bodies("POST /Sessions/Playing/Stopped")
-        XCTAssertFalse(stops.isEmpty)
-        for stop in stops { XCTAssertEqual((stop["PositionTicks"] as? NSNumber)?.int64Value, 12 * Self.minute) }
+        await wait { !FilmServer.bodies("DELETE /Videos/ActiveEncodings").isEmpty }
+        XCTAssertFalse(FilmServer.bodies("DELETE /Videos/ActiveEncodings").isEmpty, "the server is told to stop converting all the same")
+        XCTAssertTrue(FilmServer.bodies("POST /Sessions/Playing").isEmpty, "a start alone takes the tick off a watched film")
+        // An opening that failed is said to have failed, and the server keeps the place it has.
+        for stop in FilmServer.bodies("POST /Sessions/Playing/Stopped") { XCTAssertEqual(stop["Failed"] as? Bool, true) }
+    }
+
+    /// PLAY-20: from the moment the film plays its place is the viewer's, and leaving says it.
+    func testAFilmThatPlayedReportsWhereItStopped() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app(), page: 12 * Self.minute)
+        controller.opened()
+        await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
+        controller.close()
+        await wait { FilmServer.bodies("POST /Sessions/Playing/Stopped").contains { $0["Failed"] as? Bool != true } }
+        let stop = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing/Stopped").first { $0["Failed"] as? Bool != true })
+        XCTAssertEqual((stop["PositionTicks"] as? NSNumber)?.int64Value, 12 * Self.minute)
+    }
+
+    /// A file cut off before the place a resume asks for ends at once. That isn't a film watched to its end.
+    func testAStreamThatEndsBeforeItPlayedIsNotAWatchedFilm() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let app = try app()
+        let controller = await open(app, page: 12 * Self.minute)
+        app.player = PlayerRequest(account: account, item: controller.item, fromStart: false)
+        controller.reachedEnd(current: true)
+        XCTAssertNotNil(controller.error, "the viewer is told instead of being sent back as if it had finished")
+        XCTAssertNotNil(app.player)
+        XCTAssertEqual(controller.place, 12 * 60, "Try again and From start still know the place")
+        controller.close()
+        await wait { !FilmServer.bodies("DELETE /Videos/ActiveEncodings").isEmpty }
+        for stop in FilmServer.bodies("POST /Sessions/Playing/Stopped") { XCTAssertEqual(stop["Failed"] as? Bool, true) }
     }
 
     /// PLAY-02: the wait is said after ten seconds and ended after 45 in which nothing arrived.

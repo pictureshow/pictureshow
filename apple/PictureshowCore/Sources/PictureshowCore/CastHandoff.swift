@@ -147,10 +147,21 @@ public enum CastHandoff {
         x["stopPurpose"] = "ended"; x["returnPaused"] = true; x["returnTicks"] = ticks ?? obj(s,"observed")?["ticks"] ?? obj(obj(s,"owner")!,"intent")!["ticks"]!
         x = try stopConfirmed(x); x["notice"] = notice; return x
     }
+    /// Still loading at zero: the receiver has no position yet, which is not a position of zero.
+    static func unplayed(_ o:Object) -> Bool { num(o,"ticks") <= 0 && !["playing","paused","idle"].contains(str(o,"playerState") ?? "idle") }
+    /// A status as this viewing should hold it. While the receiver loads (another audio track, a rejoin) it says zero, and a
+    /// Stop or a report then would save that: the last place on the same item stands until it plays. A seek to the start is meant.
+    static func heldPlace(_ s:Object,_ o:Object) -> Object {
+        let intent = obj(obj(s,"owner")!,"intent")!, seen = obj(s,"observed")
+        let on = seen.flatMap{str($0,"entry")} ?? str(intent,"entry"), place = num(seen ?? intent,"ticks")
+        guard unplayed(o), place > 0, str(o,"entry") == nil || str(o,"entry") == on else { return o }
+        if let p = obj(s,"commands").flatMap({obj($0,"pending")}), str(p,"result") == "sent", str(p,"ticks") != nil, num(p,"ticks") <= CastPolicies.seekToleranceTicks { return o }
+        var held = o; held["ticks"] = String(place); return held
+    }
     static func observe(_ state:Object,_ e:Object) throws -> Object {
         var s = state
         guard let raw = obj(e,"observation") else { s["reason"] = "invalid-observation"; return s }
-        let o = try observation(raw), session = num(o,"mediaSession",-1)
+        let o = heldPlace(s,try observation(raw)), session = num(o,"mediaSession",-1)
         if session >= 0 { s["emptyStatus"] = false }
         let target = candidate(s) ?? ownerID(s), idle = str(o,"playerState") == "idle" || session < 0
         if str(target,"kind") != "cast" { if str(s,"stop") == "unknown" && idle { s["stop"] = "confirmed"; s["effect"] = "cleanup" } else { s["reason"] = "stale-observation" }; return s }
@@ -279,6 +290,7 @@ public enum CastHandoff {
             }
         case "report":
             if str(ownerID(s),"kind") == "cast" && (str(s,"link") != "connected" || obj(s,"observed") == nil) { s["reason"] = "not-attached"; return s }
+            if str(ownerID(s),"kind") == "cast", let seen = obj(s,"observed"), unplayed(seen) { s["reason"] = "not-started"; return s }
             return try viaOwner(s,["op":"report","identity":event["identity"] ?? ownerID(s),"sequence":event["sequence"] ?? "0"])
         case "viewer-switch","replace":
             return try viaOwner(s,["op":op,"identity":event["identity"] ?? null,"intent":event["intent"] ?? null]) { x in var x = x; x["link"] = "idle"; x["mediaSession"] = null; x["observed"] = null; x["commands"] = null; x["stop"] = "none"; x["stopPurpose"] = null; x["effect"] = "detach"; return x }

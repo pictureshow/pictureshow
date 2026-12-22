@@ -4,23 +4,8 @@ import Foundation
 import XCTest
 @testable import PictureshowCore
 
-/// PLAY-65: the version, audio and subtitles picked before playing, against `spec/vectors/play-choice.json`.
+/// PLAY-65: the version, audio and subtitles picked before playing. The shared cases (`play-choice.json`) run with the others.
 final class PlayChoiceVectorTests: XCTestCase {
-    func testEveryChoiceFollowsItsRule() throws {
-        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        let shared = here.appendingPathComponent("../../../../spec/vectors/play-choice.json").standardized
-        let copy = here.appendingPathComponent("Fixtures/play-choice.json")
-        guard let data = (try? Data(contentsOf: shared)) ?? (try? Data(contentsOf: copy)) else {
-            throw XCTSkip("spec/vectors/play-choice.json isn't on this branch yet")
-        }
-        let cases = try XCTUnwrap((JSONSerialization.jsonObject(with: data) as? [String: Any])?["cases"] as? [[String: Any]])
-        XCTAssertFalse(cases.isEmpty)
-        for vector in cases {
-            let actual = try Self.execute(vector["operation"] as! String, vector["input"] as! [String: Any])
-            XCTAssertEqual(actual as? NSObject, vector["expected"] as? NSObject, vector["id"] as! String)
-        }
-    }
-
     static func execute(_ operation: String, _ input: [String: Any]) throws -> Any {
         func decode<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T { try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: value)) }
         let sources = try input["sources"].map { try decode([MediaSource].self, $0) } ?? []
@@ -69,8 +54,7 @@ final class PlayChoiceVectorTests: XCTestCase {
         }
     }
 
-    /// The rules the shared cases don't hold on this branch yet: which row counts as picked, also in a choice saved before
-    /// that was written down, which versions can be offered, and whose place counts when one can't be read.
+    /// Which row counts as picked, also after a restart, in a choice saved before that was written down and on another version.
     func testOnlyTheChangedRowIsTheViewers() throws {
         func source(_ id: String?) throws -> MediaSource {
             let streams = #"[{"Index":1,"Type":"Audio","Language":"eng"},{"Index":2,"Type":"Audio","Language":"fre"},{"Index":3,"Type":"Subtitle","Language":"eng"}]"#
