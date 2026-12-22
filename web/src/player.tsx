@@ -1,3 +1,8 @@
+import {
+    SyncPlaybackApplication,
+    SyncPlaybackOutput,
+    createSyncNativeTransportPlayer,
+} from "../core/src/sync-host";
 import { Devices } from "./devices";
 import {
     bindRemotePlayer,
@@ -1192,12 +1197,14 @@ export function Player({
             setNotice("");
         }
         if (at !== to) setNotice(at === 0 ? "At the beginning" : "At the end");
-        setSeekPreview(at);
-        clearTimeout(previewTimer.current);
-        previewTimer.current = setTimeout(
-            () => setSeekPreview(undefined),
-            2000,
-        );
+        if (!local.current) {
+            setSeekPreview(at);
+            clearTimeout(previewTimer.current);
+            previewTimer.current = setTimeout(
+                () => setSeekPreview(undefined),
+                2000,
+            );
+        }
         if (replacing.current) {
             pendingSeek.current = at;
             desired.current = {
@@ -1209,7 +1216,16 @@ export function Player({
             return;
         }
         const method = viewing.current.decision?.method;
-        if (method === "Transcode")
+        // A clock correction inside the HLS buffer should not tear down the
+        // decoder and make every participant wait for another negotiation.
+        const buffered = video.current?.buffered;
+        const localCorrection =
+            local.current &&
+            buffered &&
+            Array.from({ length: buffered.length }, (_, i) => i).some(
+                (i) => at >= buffered.start(i) && at < buffered.end(i),
+            );
+        if (method === "Transcode" && !localCorrection)
             change(desired.current.audio, desired.current.subtitle, at);
         else if (video.current) {
             const el = video.current;
@@ -3842,12 +3858,33 @@ export function Player({
             </p>
         </aside>
     );
+    const [timeline] = useState(
+        () =>
+            new SyncPlaybackApplication(
+                createSyncNativeTransportPlayer(),
+                new SyncPlaybackOutput(),
+            ),
+    );
+    // Sample the actual playback clock on each tick. The last timeupdate
+    // may already be a full correction interval old.
+    function rendererPosition() {
+        const el = video.current;
+        return (
+            pendingSeek.current ??
+            (el &&
+            !replacing.current &&
+            !pausedAtPhysicalEnd.current &&
+            Number.isFinite(el.currentTime)
+                ? el.currentTime
+                : viewing.current.position)
+        );
+    }
     const renderer = {
         sourceIdentity: viewing.current,
         snapshot: () => ({
             itemId: item.Id,
             positionTicks: BigInt(
-                Math.round(Math.max(0, viewing.current.position) * 1e7),
+                Math.round(Math.max(0, rendererPosition()) * 1e7),
             ),
             durationTicks: BigInt(Math.round((duration || 0) * 1e7)),
             ready:
@@ -3868,11 +3905,17 @@ export function Player({
             if (!el || leaving.current) return false;
             local.current = true;
             try {
-                if (ticks !== null) seek(Number(ticks) / 1e7);
-                if (playing !== null && playing === pauseIntent.current)
-                    toggle();
+                // A repeated Pause at the current frame must not restart a transcode.
+                const transport = timeline.native;
+                transport.positionMs = Math.trunc(rendererPosition() * 1000);
+                transport.durationMs = Math.trunc(duration * 1000);
+                transport.seekable = !!decision && !!duration;
+                transport.playWhenReady = !pauseIntent.current;
+                transport.seekTo = (ms) => seek(ms / 1000);
+                const moved = timeline.applySyncTimeline(ticks, playing);
+                if (transport.playWhenReady === pauseIntent.current) toggle();
                 if (rate != null) applyRate(el, rate);
-                return ticks !== null;
+                return moved;
             } finally {
                 local.current = false;
             }
