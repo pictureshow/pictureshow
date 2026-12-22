@@ -409,6 +409,10 @@ function MediaImage({
     }, [path, client]);
     return url ? <img {...props} src={url} alt="" /> : null;
 }
+const CONVERTED_AFTER = {
+    late: "The original didn't start in time, so the server is converting it this time.",
+    failed: "The original wouldn't play in this browser, so the server is converting it.",
+};
 export function Player({
     client,
     item,
@@ -1322,6 +1326,8 @@ export function Player({
         pauseDecoder();
         setRequest({ ...desired.current });
     }
+    /** Why this viewing left the original file, when the browser found that out by trying. */
+    const converted = useRef<keyof typeof CONVERTED_AFTER>(undefined);
     const local = useRef(false);
     function seek(to: number) {
         if (!local.current && together.command("Seek", Math.max(0, to))) return;
@@ -2370,7 +2376,7 @@ export function Player({
                     !desired.current.hls &&
                     retries.current === 0
                 )
-                    return fail();
+                    return fail(undefined, true);
                 if (step.notice) setNotice(step.notice);
             }, 1000);
         }
@@ -2581,7 +2587,7 @@ export function Player({
                 report("progress");
             }
         }
-        function fail(terminal?: "silent" | "slow") {
+        function fail(terminal?: "silent" | "slow", late = false) {
             if (disposed || leaving.current) return;
             if (naturalEnd()) return;
             pendingPanel.current = undefined;
@@ -2595,6 +2601,7 @@ export function Player({
                 retries.current++ === 0
             ) {
                 setNotice("Trying compatible playback…");
+                converted.current = late ? "late" : "failed";
                 replacing.current = false;
                 change(
                     desired.current.audio,
@@ -3905,7 +3912,7 @@ export function Player({
         const source = d.source;
         const sourceStreams = source.MediaStreams ?? [];
         const codes =
-            d.method === "Transcode" && !d.chosen
+            d.method === "Transcode" && !d.chosen && !converted.current
                 ? transcodeReasons(d.url)
                 : [];
         const reasons = [
@@ -3956,27 +3963,36 @@ export function Player({
                 ?.VideoRangeType === "DOVI"
                 ? "Dolby Vision"
                 : codecName(videoStream?.Codec).replace(/ \(.*\)$/, "");
-        const summary = d.chosen
-            ? "Your server converts this video because you asked for it in Settings, Help & about, Playback troubleshooting. This browser could play the file as it is."
-            : conversionSummary(kind, codes, {
-                  videoFormat: format === "Not reported" ? undefined : format,
-                  qualityMbps: activeCap.current,
-                  url: d.url,
-              });
+        // What this browser saw comes first: the server's reasons are about the second request, not the file.
+        const after =
+            d.method === "Transcode" && !d.chosen
+                ? converted.current
+                : undefined;
+        const summary = after
+            ? CONVERTED_AFTER[after]
+            : d.chosen
+              ? "Your server converts this video because you asked for it in Settings, Help & about, Playback troubleshooting. This browser could play the file as it is."
+              : conversionSummary(kind, codes, {
+                    videoFormat: format === "Not reported" ? undefined : format,
+                    qualityMbps: activeCap.current,
+                    url: d.url,
+                });
         const viewer = viewerBrowser();
-        const remedies = d.chosen
-            ? []
-            : conversionRemedies(
-                  kind,
-                  viewer.browser,
-                  viewer.os,
-                  playableOtherAudioTracks(
-                      { MediaStreams: sourceStreams },
-                      d.url,
-                  ),
-              );
+        const remedies =
+            d.chosen || after
+                ? []
+                : conversionRemedies(
+                      kind,
+                      viewer.browser,
+                      viewer.os,
+                      playableOtherAudioTracks(
+                          { MediaStreams: sourceStreams },
+                          d.url,
+                      ),
+                  );
         const browserSteps =
             !d.chosen &&
+            !after &&
             kind === "video" &&
             (viewer.browser === "chrome" || viewer.browser === "edge")
                 ? chromiumDecodeSteps(viewer.browser)

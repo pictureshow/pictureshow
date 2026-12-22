@@ -666,6 +666,22 @@ for (const outcome of ["answers late", "never answers", "sends no picture"])
                     .evaluate((v) => v.dispatchEvent(new Event("progress")));
                 await page.clock.runFor(12000);
                 await expect.poll(() => f.negotiations.length).toBe(2);
+                await expect
+                    .poll(() =>
+                        f.reports.some((r) => r.path === "/Sessions/Playing"),
+                    )
+                    .toBe(true);
+                await page.mouse.move(300, 300);
+                await page.mouse.move(320, 320);
+                await page
+                    .getByRole("button", { name: "Options", exact: true })
+                    .click();
+                await page
+                    .getByRole("button", { name: "Playback info" })
+                    .click();
+                await expect(
+                    page.getByText("The original didn't start in time"),
+                ).toBeVisible();
                 return;
             }
             await page.clock.runFor(20000);
