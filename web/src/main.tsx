@@ -952,6 +952,8 @@ function App() {
                 client={client}
                 active={!!account && verified && !chooser}
                 video={player}
+                navigate={navigate}
+                here={route.kind === "detail" ? route.id : undefined}
             >
                 {" "}
                 <main
@@ -1393,9 +1395,13 @@ function MusicSession({
     client,
     active,
     video,
+    navigate,
+    here,
     children,
 }: {
     client: Jellyfin;
+    navigate: React.ComponentProps<typeof MusicHost>["navigate"];
+    here?: string;
     active: boolean;
     open: (item: Item, start: number) => void;
     onError: (e: unknown) => void;
@@ -1408,6 +1414,8 @@ function MusicSession({
             key={accountKey(client.account!)}
             client={client}
             video={video}
+            navigate={navigate}
+            here={here}
         >
             <TogetherHost client={client} open={open}>
                 <RemoteHost client={client} open={open}>

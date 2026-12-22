@@ -70,6 +70,9 @@ type Music = {
     putAway: () => void;
     expand: () => void;
     options: (song: Song) => void;
+    /** Opens the album or the artist a song belongs to. */
+    visit: (id: string, artist?: boolean) => void;
+    here?: string;
 };
 const context = createContext<Music>(null!);
 function Art({ song, lazy = true }: { song: Song; lazy?: boolean }) {
@@ -502,7 +505,9 @@ function Now({ song, close }: { song: Song; close: () => void }) {
     );
 }
 function SongMenu({ song, close }: { song: Song; close: () => void }) {
-    const { m, client, expand } = useContext(context),
+    const { m, client, expand, visit, here } = useContext(context),
+        album = song.AlbumId?.trim(),
+        singer = song.ArtistItems?.[0]?.Id?.trim(),
         [name, N] = useState(""),
         [lists, L] = useState<Song[]>(),
         [message, M] = useState("");
@@ -562,6 +567,19 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                 Add to playlist
                 <Icon name="chevron-right" />
             </button>
+            {album && album !== here && (
+                <button className="ps-choice" onClick={() => visit(album)}>
+                    Go to album
+                </button>
+            )}
+            {singer && singer !== here && (
+                <button
+                    className="ps-choice"
+                    onClick={() => visit(singer, true)}
+                >
+                    Go to artist
+                </button>
+            )}
             {lists && (
                 <>
                     <input
@@ -745,9 +763,14 @@ export function MusicHost({
     onError,
     client,
     video,
+    navigate,
+    here,
     children,
 }: {
     client: Jellyfin;
+    navigate: (r: CatalogDestination) => void;
+    /** The title whose page is open. */
+    here?: string;
     video: boolean;
     onError: (e: unknown) => void;
     children: React.ReactNode;
@@ -799,6 +822,25 @@ export function MusicHost({
                     F(true);
                 },
                 options,
+                // Now playing covers the page, so its menu offers that page too.
+                here: full ? undefined : here,
+                visit: (id, artist) => {
+                    if (!scopes.has(client)) scopes.set(client, new Map());
+                    const known = scopes.get(client)!;
+                    known.set(id, {
+                        // The library it was opened from, itself or a page within it.
+                        library:
+                            (here &&
+                                (memo.get(client)?.has(here)
+                                    ? here
+                                    : known.get(here)?.library)) ||
+                            "",
+                        section: artist ? "ARTISTS" : undefined,
+                    });
+                    options(undefined);
+                    F(false);
+                    navigate({ kind: "detail", id });
+                },
                 putAway,
             }}
         >
