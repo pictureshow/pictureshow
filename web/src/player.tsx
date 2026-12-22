@@ -55,6 +55,12 @@ import {
     frameDisplayAspect,
     pictureOrientation,
 } from "../core/src/picture-band";
+import {
+    SERVER_NEVER_SENT,
+    SERVER_SILENT,
+    StartWait,
+    STILL_WAITING,
+} from "./start-wait";
 import { decoderArrived, nextCardDue, PlaybackEnd } from "./player-end";
 import { PlayerOrientationLock } from "./player-orientation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -2116,9 +2122,9 @@ export function Player({
             lastPlaybackClock = Number.NaN,
             finalFragmentBuffered = false,
             mediaDuration: number | undefined;
-        let slow: ReturnType<typeof setTimeout> | undefined,
-            deadline: ReturnType<typeof setTimeout> | undefined,
-            directTimer: ReturnType<typeof setTimeout> | undefined;
+        let waitTimer: ReturnType<typeof setInterval> | undefined,
+            /** Something of this source's picture or sound has arrived. */
+            received = false;
         playbackFailed.current = false;
         setError("");
         setNotice("Preparing playback…");
@@ -2130,10 +2136,8 @@ export function Player({
         replacing.current = true;
         const probe = elementProbe(el);
         const clearWaiting = () => {
-            clearTimeout(slow);
-            clearTimeout(deadline);
-            slow = undefined;
-            deadline = undefined;
+            clearInterval(waitTimer);
+            waitTimer = undefined;
         };
         // A stall or decoder error on the final buffered frame is the end of the media.
         // Only hls.js streams: direct play and native HLS end with the element's own
@@ -2256,19 +2260,42 @@ export function Player({
             }
         }
         function waiting() {
-            if (disposed || pauseIntent.current || deadline) return;
+            if (disposed || pauseIntent.current || waitTimer) return;
             if (naturalEnd()) return;
             setBuffering(true);
+            startWait();
+        }
+        function startWait() {
             clearWaiting();
-            slow = setTimeout(() => {
-                if (!disposed)
-                    setNotice(
-                        "Still waiting for playback. You can go back and try again.",
-                    );
-            }, 10000);
-            deadline = setTimeout(() => {
-                if (!disposed) fail(true);
-            }, 45000);
+            const wait = new StartWait();
+            // Nothing has come of a title still being negotiated, or of an original whose first
+            // byte is on its way. A conversion takes the server time of its own.
+            const silent = () =>
+                replacing.current &&
+                !received &&
+                current?.method !== "Transcode";
+            let last = performance.now(),
+                nothing = silent();
+            waitTimer = setInterval(() => {
+                if (disposed) return;
+                const now = performance.now(),
+                    step = wait.tick(now - last, nothing);
+                last = now;
+                nothing = silent();
+                if ("end" in step) return fail(step.end);
+                if (
+                    "convert" in step &&
+                    current?.method === "DirectPlay" &&
+                    replacing.current &&
+                    !hasPlayed &&
+                    !needsGesture &&
+                    !pauseIntent.current &&
+                    !desired.current.hls &&
+                    retries.current === 0
+                )
+                    return fail();
+                if (step.notice) setNotice(step.notice);
+            }, 1000);
         }
         function settleHeldEndpoint() {
             if (
@@ -2302,8 +2329,8 @@ export function Player({
                 clearWaiting();
                 setBuffering(false);
                 setNotice((value) =>
-                    value ===
-                        "Still waiting for playback. You can go back and try again." ||
+                    value === STILL_WAITING ||
+                    value === SERVER_SILENT ||
                     value === "Preparing playback…"
                         ? ""
                         : value,
@@ -2383,7 +2410,6 @@ export function Player({
                 setPosition(viewing.current.position);
             }
             releaseTrackCommands();
-            clearTimeout(directTimer);
             clearWaiting();
             setBuffering(false);
             setNotice("");
@@ -2433,7 +2459,6 @@ export function Player({
                 return;
             }
             releaseTrackCommands();
-            clearTimeout(directTimer);
             clearWaiting();
             setBuffering(false);
             setNotice("");
@@ -2474,7 +2499,7 @@ export function Player({
                 report("progress");
             }
         }
-        function fail(terminal = false) {
+        function fail(terminal?: "silent" | "slow") {
             if (disposed || leaving.current) return;
             if (naturalEnd()) return;
             pendingPanel.current = undefined;
@@ -2508,12 +2533,15 @@ export function Player({
             pauseDecoder(el);
             setPaused(true);
             setError(
-                terminal
-                    ? "Playback did not become ready within 45 seconds. Retry or return to details."
-                    : "Playback could not continue. Retry or return to details.",
+                terminal === "silent"
+                    ? SERVER_NEVER_SENT
+                    : terminal
+                      ? "Playback did not become ready within 45 seconds. Retry or return to details."
+                      : "Playback could not continue. Retry or return to details.",
             );
         }
         function metadata() {
+            received = true;
             if (!current || disposed) return;
             if (desired.current.revision !== request.revision) {
                 setRequest({ ...desired.current });
@@ -2548,6 +2576,10 @@ export function Player({
                 });
         }
         const onError = () => fail();
+        // Browsers send `progress` only once some of the source has come.
+        const arrived = () => {
+            received = true;
+        };
         const onEnd = () => {
             if (!disposed) void physicalEndRef.current();
         };
@@ -2580,6 +2612,7 @@ export function Player({
         el.addEventListener("loadedmetadata", metadata);
         el.addEventListener("loadeddata", publishReady);
         el.addEventListener("canplay", publishReady);
+        el.addEventListener("progress", arrived);
         el.addEventListener("progress", settleEndpoint);
         el.addEventListener("suspend", settleEndpoint);
         el.addEventListener("timeupdate", update);
@@ -2749,6 +2782,9 @@ export function Player({
                 `PictureshowPlayback subtitle-select item=${item.Id} session=${d.playSessionId ?? "none"} stream=${viewing.current.subtitle < 0 ? "off" : viewing.current.subtitle} paused=${pauseIntent.current} positionMs=${Math.floor(viewing.current.position * 1000)} selection=${++subtitleSelection.current}`,
             );
             setDecision(d);
+            // The wait for the picture begins when its source opens.
+            received = false;
+            if (waitTimer) startWait();
             if (
                 d.method === "DirectPlay" ||
                 (playsNativeHls({
@@ -2767,16 +2803,6 @@ export function Player({
             ) {
                 el.src = d.url;
                 el.load();
-                directTimer = setTimeout(() => {
-                    if (
-                        !disposed &&
-                        !hasPlayed &&
-                        !needsGesture &&
-                        !pauseIntent.current &&
-                        d.method === "DirectPlay"
-                    )
-                        fail();
-                }, 8000);
             } else {
                 const { default: Hls, FetchLoader } = await import("hls.js");
                 if (disposed) return;
@@ -2887,12 +2913,12 @@ export function Player({
             disposed = true;
             clearInterval(timer);
             clearWaiting();
-            clearTimeout(directTimer);
             el.removeEventListener("seeking", seeking);
             el.removeEventListener("seeked", seeked);
             el.removeEventListener("loadedmetadata", metadata);
             el.removeEventListener("loadeddata", publishReady);
             el.removeEventListener("canplay", publishReady);
+            el.removeEventListener("progress", arrived);
             el.removeEventListener("progress", settleEndpoint);
             el.removeEventListener("suspend", settleEndpoint);
             el.removeEventListener("timeupdate", update);

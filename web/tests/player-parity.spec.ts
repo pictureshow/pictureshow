@@ -635,6 +635,73 @@ test("unready HLS reaches bounded failure and Back remains usable", async ({
     }
 });
 
+for (const outcome of ["answers late", "never answers", "sends no picture"])
+    test(`an original from a server that ${outcome}`, async ({ page }) => {
+        await page.clock.install();
+        const f = await fixture(page);
+        let release!: () => void, entered!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve)),
+            asked = new Promise<void>((resolve) => (entered = resolve));
+        await page.route(
+            /jellyfin\.example\/Videos\/movie\/stream/,
+            async (route) => {
+                entered();
+                await gate;
+                await route.fallback().catch(() => {});
+            },
+        );
+        try {
+            await signIn(page);
+            await page.locator('[data-focus="resume:movie"]').click();
+            await page
+                .getByRole("button", { name: "Resume from 0:10", exact: true })
+                .click();
+            await asked;
+            if (outcome === "sends no picture") {
+                // Data arrives, and nothing can be shown from it: the file's own fault.
+                await page.clock.runFor(15000);
+                expect(f.negotiations).toHaveLength(1);
+                await page
+                    .locator("video")
+                    .evaluate((v) => v.dispatchEvent(new Event("progress")));
+                await page.clock.runFor(12000);
+                await expect.poll(() => f.negotiations.length).toBe(2);
+                return;
+            }
+            await page.clock.runFor(20000);
+            await expect(
+                page.getByText("Waiting for the server to send this title."),
+            ).toBeVisible();
+            if (outcome === "never answers") {
+                await page.clock.runFor(27000);
+                await expect(
+                    page.getByText("The server hasn't sent any of this title."),
+                ).toBeVisible();
+                await expect(
+                    page.getByRole("button", { name: "Retry playback" }),
+                ).toBeVisible();
+            } else {
+                release();
+                await expect
+                    .poll(
+                        () =>
+                            f.reports.filter(
+                                (r) => r.path === "/Sessions/Playing",
+                            ).length,
+                        { timeout: 15000 },
+                    )
+                    .toBe(1);
+                await expect(
+                    page.getByText("Waiting for the server"),
+                ).toHaveCount(0);
+            }
+            // Sleeping disks are no reason to convert the picture.
+            expect(f.negotiations).toHaveLength(1);
+        } finally {
+            release();
+        }
+    });
+
 test("failed completion Stop retries its frozen report then advances once", async ({
     page,
 }) => {

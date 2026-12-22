@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { describe, expect, it } from "vitest";
+import { SERVER_SILENT, StartWait, STILL_WAITING } from "./start-wait";
+
+const seconds = (wait: StartWait, count: number, silent: boolean) => {
+    const steps = Array.from({ length: count }, () => wait.tick(1000, silent));
+    return {
+        last: steps.at(-1)!,
+        converted: steps.filter((step) => "convert" in step).length,
+        ended: steps.findIndex((step) => "end" in step) + 1,
+    };
+};
+
+describe("StartWait", () => {
+    it("waits for a server that has sent nothing, and says so", () => {
+        const wait = new StartWait();
+        expect(seconds(wait, 9, true).last).toEqual({});
+        const silent = seconds(wait, 6, true);
+        expect(silent.converted).toBe(0);
+        expect(silent.last).toEqual({ notice: SERVER_SILENT });
+        // The first byte gives the file its own ten seconds.
+        expect(seconds(wait, 9, false)).toMatchObject({
+            converted: 0,
+            last: { notice: STILL_WAITING },
+        });
+        expect(seconds(wait, 1, false).converted).toBe(1);
+        expect(seconds(wait, 20, false).converted).toBe(0);
+    });
+    it("ends 45 silent seconds, or 45 with data arriving", () => {
+        expect(seconds(new StartWait(), 45, true)).toMatchObject({
+            converted: 0,
+            ended: 45,
+            last: { end: "silent" },
+        });
+        expect(seconds(new StartWait(), 45, false)).toMatchObject({
+            converted: 1,
+            ended: 45,
+            last: { end: "slow" },
+        });
+    });
+    it("does not call a server silent once it has started sending", () => {
+        const wait = new StartWait();
+        seconds(wait, 40, true);
+        expect(seconds(wait, 9, false)).toMatchObject({
+            converted: 0,
+            ended: 0,
+        });
+    });
+});
