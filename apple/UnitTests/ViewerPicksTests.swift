@@ -86,7 +86,9 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         func delete(service: String) { stored = nil }
     }
 
-    private let account = Account(server: Server(url: URL(string: "https://media.example.test")!, id: "srv"), userId: "0123456789abcdef0123456789abcdef",
+    /// An address for documentation, where nobody answers: the player waits, and doesn't fail in the middle of a test as it
+    /// would at once for a name that doesn't exist.
+    private let account = Account(server: Server(url: URL(string: "https://192.0.2.1")!, id: "srv"), userId: "0123456789abcdef0123456789abcdef",
                                   username: "v", accessToken: "t", deviceID: "dev-picks")
     private static let minute: Int64 = 600_000_000
 
