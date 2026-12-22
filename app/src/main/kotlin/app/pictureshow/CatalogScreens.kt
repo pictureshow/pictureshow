@@ -187,7 +187,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal val CatalogBackground = Color(0xFF10131C)
 internal val CatalogMuted = Color(0xFFB9C1D6)
 internal val SelectedSeasonOutline = Color(0xFFB8C4FF)
-private val HEADER_ROWS = setOf("account", "search", "settings", "live-tv", "requests", "customize", "profile")
+private val HEADER_ROWS = setOf("account", "search", "favorites", "settings", "live-tv", "requests", "customize", "profile")
 
 /** The TV home header (account, Search, Settings, Requests, Downloads); it scrolls sideways when the actions outgrow the screen. */
 /** How long Home may load with nothing on it before its account buttons are drawn. */
@@ -416,6 +416,22 @@ internal fun CatalogHome(
         items.firstOrNull { it.id == placeSelections[restoreRow.key] }
             ?: items[(placePositions[restoreRow.key] ?: 0).coerceIn(0, items.lastIndex)]
     }
+    // A new try after an error keeps the error's buttons while the remote is on one of them. Taken away under it, the
+    // remote fell to the rail's first entry, the account, and Home took that for the viewer's choice (rc71, on a TV).
+    val errorText = if (onWatchDownloads != null && onHeaderSettings == null) OFFLINE_UNREACHABLE_TEXT else state.error
+    var onErrorAction by remember { mutableStateOf(false) }
+    val heldError = remember { HeldHomeError() }
+    val askingAgain = errorText == null && onErrorAction && heldError.text != null
+    val shownError = if (askingAgain) heldError.text else errorText
+    val shownWatchDownloads = if (askingAgain) heldError.onWatchDownloads else onWatchDownloads
+    SideEffect {
+        if (errorText != null) {
+            heldError.text = errorText
+            heldError.onWatchDownloads = onWatchDownloads
+        }
+    }
+    // The answer is in, and the remote is still on a button that has nothing left to do.
+    val answered = askingAgain && !state.loading
     var firstLiveTv by remember { mutableStateOf<Boolean?>(null) }
     var firstRequests by remember { mutableStateOf<Boolean?>(null) }
     val railLiveTv = firstLiveTv ?: liveTv
@@ -513,7 +529,7 @@ internal fun CatalogHome(
     // The header slot above the shelves holds only the loading line and the error (with its Retry); it is empty otherwise.
     var firstCardFocused by remember { mutableStateOf(false) }
     var firstHeaderShown by remember { mutableStateOf<Boolean?>(null) }
-    val headerShown = firstHeaderShown ?: (state.loading || state.error != null || onWatchDownloads != null)
+    val headerShown = firstHeaderShown ?: (state.loading || shownError != null || shownWatchDownloads != null)
     val headerItems = if (headerShown || rows.isEmpty()) 1 else 0
     val libraryRowIndex = rows.indexOfFirst { it.library }
     val railLibraryItems = state.railLibraries ?: rows.getOrNull(libraryRowIndex)?.items.orEmpty()
@@ -850,10 +866,12 @@ internal fun CatalogHome(
                             modifier = Modifier.padding(start = HOME_INSET, end = 48.dp).accessibilityGroup(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (state.loading) Text("Loading your home…", modifier = Modifier.catalogFocusTarget(!handoff))
+                            if (state.loading && !askingAgain) {
+                                Text("Loading your home…", modifier = Modifier.catalogFocusTarget(!handoff))
+                            }
                             CatalogError(
-                                if (onWatchDownloads != null && onHeaderSettings == null) OFFLINE_UNREACHABLE_TEXT else state.error,
-                                onHeaderSettings ?: onRetry,
+                                shownError,
+                                if (askingAgain) ({}) else onHeaderSettings ?: onRetry,
                                 target(Modifier, restoreAction == "retry").focusRequester(retry).onPreviewKeyEvent {
                                     if (it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && rows.isNotEmpty()) {
                                         moveRow(0)
@@ -863,11 +881,22 @@ internal fun CatalogHome(
                                     }
                                 },
                                 announceMessage = !handoff,
-                                onWatchDownloads = onWatchDownloads,
+                                onWatchDownloads = shownWatchDownloads,
                                 secondary = target(Modifier, false),
-                                retryLabel = if (onHeaderSettings != null) "Custom headers" else "Retry"
+                                retryLabel = if (askingAgain) {
+                                    "Retrying…"
+                                } else if (onHeaderSettings != null) {
+                                    "Custom headers"
+                                } else {
+                                    "Retry"
+                                },
+                                // The shelves take the message's place at once; the remote follows on the next frames.
+                                container = Modifier.collapsed(answered && rows.isNotEmpty()).onFocusChanged {
+                                    onErrorAction = it.hasFocus
+                                    if (it.hasFocus && selectedRow in HEADER_ROWS) selectedRow = ""
+                                }
                             )
-                            if (!state.loading && rows.isEmpty() && state.error == null) {
+                            if (!state.loading && rows.isEmpty() && shownError == null) {
                                 Text(
                                     "There are no libraries or videos available for this user yet.",
                                     modifier = Modifier.catalogFocusTarget(!handoff)
@@ -1121,7 +1150,7 @@ internal fun CatalogHome(
         )
     }
     // The offer comes and goes with each load. Each return puts the remote on it, unless the viewer went to another action.
-    val offered = onWatchDownloads != null && headerShown
+    val offered = shownWatchDownloads != null && headerShown
     LaunchedEffect(offered) {
         if (offered && homeLifecycle == Lifecycle.State.RESUMED && selectedRow !in listOf("account", "search", "settings", "profile")) {
             focusAction("header", 0, retry)
@@ -1164,7 +1193,8 @@ internal fun CatalogHome(
     // The first stable key owns the request. Slower shelves can append while its layout attaches.
     val firstRow = rows.firstOrNull()
     val firstCard = firstRow?.items?.firstOrNull()
-    val firstCardEntry = !returning && !initialNavigation && !restored && savedRow.isEmpty() && firstCard != null
+    val firstCardEntry =
+        !returning && !initialNavigation && (!restored || askingAgain) && savedRow.isEmpty() && firstCard != null
     LaunchedEffect(homeLifecycle, firstCardEntry, firstRow?.key, firstCard?.id) {
         if (homeLifecycle != Lifecycle.State.RESUMED || !firstCardEntry) return@LaunchedEffect
         val horizontal = rowStates.getValue(firstRow.key)
@@ -1186,6 +1216,7 @@ internal fun CatalogHome(
         state.settling,
         state.busy,
         state.error,
+        answered,
         rows.map { it.key to it.items.map(MediaItem::id) }
     ) {
         // Navigation can draw Home while its outgoing detail still owns the resumed destination.
@@ -1201,7 +1232,9 @@ internal fun CatalogHome(
                 "home-restore-effect loading=${state.loading} rows=${rows.size} restored=$restored openerInput=$openerHasInput"
             )
         }
-        if ((!state.loading || restoreAction != null) && (!restored || rows.isNotEmpty() && savedRow.isEmpty() && savedItem.isEmpty())) {
+        if ((!state.loading || restoreAction != null) &&
+            (!restored || answered || rows.isNotEmpty() && savedRow.isEmpty() && savedItem.isEmpty())
+        ) {
             // Empty startup content can temporarily leave only profile actions attached. Keep the first
             // card intent pending until a real row arrives, unless the user deliberately chose profile.
             withFrameNanos { }
@@ -1221,7 +1254,7 @@ internal fun CatalogHome(
                 }
 
                 restoreAction == "profile" -> {
-                    if (!initialNavigation) focusFooter(profile) else false
+                    if (!initialNavigation || answered) focusFooter(profile) else false
                 }
 
                 rows.isNotEmpty() -> {
@@ -5432,20 +5465,39 @@ private fun CatalogError(
     announceMessage: Boolean = true,
     onWatchDownloads: (() -> Unit)? = null,
     secondary: Modifier = Modifier,
-    retryLabel: String = "Retry"
+    retryLabel: String = "Retry",
+    container: Modifier = Modifier
 ) {
     if (message != null) {
-        Column(modifier = Modifier.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = container.accessibilityGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(message, color = Color(0xFFFFCCB8), modifier = Modifier.catalogFocusTarget(announceMessage))
-            if (onWatchDownloads != null) {
-                // The focused action takes Home's error focus target, so everything that lands on Retry lands here.
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // One Retry whether or not downloads are offered, so the offer arriving doesn't take it from under the remote.
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (onWatchDownloads != null) {
+                    // The focused action takes Home's error focus target, so everything that lands on Retry lands here.
                     Button(onClick = onWatchDownloads, modifier = modifier.testTag("home:watch-downloads")) { Text("Watch downloads") }
-                    Button(onClick = onRetry, modifier = secondary.testTag("home:retry")) { Text(retryLabel) }
                 }
-            } else {
-                Button(onClick = onRetry, modifier = modifier) { Text(retryLabel) }
+                Button(
+                    onClick = onRetry,
+                    modifier = (if (onWatchDownloads != null) secondary else modifier).testTag("home:retry")
+                ) { Text(retryLabel) }
             }
         }
+    }
+}
+
+/** The last error Home showed, for the time its next try takes. Plain fields: writing them never draws Home again. */
+private class HeldHomeError {
+    var text: String? = null
+    var onWatchDownloads: (() -> Unit)? = null
+}
+
+/** Takes no height and paints nothing, but stays attached, so the remote can leave it for a card. */
+private fun Modifier.collapsed(collapsed: Boolean) = if (!collapsed) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, 0) { placeable.placeRelativeWithLayer(0, 0) { alpha = 0f } }
     }
 }

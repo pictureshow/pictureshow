@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -24,6 +25,7 @@ import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,5 +67,81 @@ class HomeInitialFocusTest {
         compose.runOnIdle { state = loaded }
         // Loading completion does not move the user's deliberate choice back to Switch user.
         compose.onNodeWithTag("home:sign-out").assertIsFocused()
+    }
+
+    private val failed = CatalogHomeState(loading = false, error = "Could not reach the server.", unreachable = true)
+
+    private fun home(state: () -> CatalogHomeState, onRetry: () -> Unit = {}, watch: () -> (() -> Unit)? = { null }) = compose.setContent {
+        MaterialTheme(colorScheme = darkColorScheme()) { CatalogHome(state(), account, {}, onRetry, {}, {}, onWatchDownloads = watch()) }
+    }
+
+    @Test
+    fun homeAskingAgainByItselfKeepsTheRemoteOnRetryThenPutsItOnTheFirstCard() {
+        var state by mutableStateOf(failed)
+        home({ state })
+        compose.onNodeWithText("Retry").assertIsFocused()
+        compose.runOnIdle { state = CatalogHomeState(loading = true) }
+        compose.onNodeWithText("Retrying…").assertIsFocused()
+        compose.runOnIdle { state = failed }
+        compose.onNodeWithText("Retry").assertIsFocused()
+        compose.runOnIdle { state = CatalogHomeState(loading = true) }
+        compose.runOnIdle { state = loaded }
+        compose.onNodeWithTag("home:libraries:library").assertIsFocused()
+        compose.onNodeWithText("Could not reach the server.").assertDoesNotExist()
+    }
+
+    @Test
+    fun pressingRetryPutsTheRemoteOnTheFirstCardOnceTheServerAnswers() {
+        var state by mutableStateOf(failed)
+        var retried = 0
+        home({ state }, onRetry = {
+            retried++
+            state = CatalogHomeState(loading = true)
+        })
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("Retrying…").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { assertEquals(1, retried, "One press asks once") }
+        compose.runOnIdle { state = loaded }
+        compose.onNodeWithTag("home:libraries:library").assertIsFocused()
+    }
+
+    @Test
+    fun retryFromTheFooterStillEndsOnTheFirstCard() {
+        var state by mutableStateOf(failed)
+        home({ state }, onRetry = { state = CatalogHomeState(loading = true) })
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithTag("home:switch-user").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { state = loaded }
+        compose.onNodeWithTag("home:libraries:library").assertIsFocused()
+    }
+
+    @Test
+    fun aServerThatAnswersWithNothingLeavesTheRemoteOnTheFooter() {
+        var state by mutableStateOf(failed)
+        home({ state }, onRetry = { state = CatalogHomeState(loading = true) })
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { state = CatalogHomeState(loading = false) }
+        compose.onNodeWithTag("home:switch-user").assertIsFocused()
+    }
+
+    @Test
+    fun theDownloadsOfferKeepsTheRemoteWhileHomeAsksAgain() {
+        var state by mutableStateOf(failed)
+        var watch by mutableStateOf<(() -> Unit)?>(null)
+        home({ state }, watch = { watch })
+        compose.onNodeWithText("Retry").assertIsFocused()
+        compose.runOnIdle { watch = {} }
+        compose.onNodeWithTag("home:watch-downloads").assertIsFocused()
+        compose.runOnIdle {
+            watch = null
+            state = CatalogHomeState(loading = true)
+        }
+        compose.onNodeWithTag("home:watch-downloads").assertIsFocused()
+        compose.runOnIdle { state = loaded }
+        compose.onNodeWithTag("home:libraries:library").assertIsFocused()
+        compose.onNodeWithTag("home:watch-downloads").assertDoesNotExist()
     }
 }
