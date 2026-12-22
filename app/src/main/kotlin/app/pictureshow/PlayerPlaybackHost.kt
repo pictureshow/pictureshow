@@ -808,6 +808,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.mpvSubtitles = localPreferences.appearance
                 output.skipBackMs = skipBackMs
                 output.skipForwardMs = skipForwardMs
+                output.tuning = localPreferences.tuning
                 // PLAY-35: live TV has no row to see or change it by, so it plays as broadcast.
                 output.setDialogueBoost(
                     if (isLive) app.pictureshow.core.playback.DialogueBoostMode.Off else localPreferences.tuning.dialogueBoost

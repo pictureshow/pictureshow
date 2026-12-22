@@ -62,7 +62,7 @@ class CatalogRevisionPresentationTest {
                         loading = false,
                         filters = LibraryFilters(personId = "person", personName = "Alice Marcolino")
                     ),
-                    {}, {}, { _, _ -> }, {}, onFilters = {}, onDisplayList = {}, onRemoveFilter = {}, onBack = {}
+                    {}, {}, { _, _ -> }, {}, onFilters = {}, onDisplay = {}, onRemoveFilter = {}, onBack = {}
                 )
             }
         }
@@ -80,7 +80,7 @@ class CatalogRevisionPresentationTest {
                     { _, _ -> },
                     {},
                     onFilters = {},
-                    onDisplayList = {}
+                    onDisplay = {}
                 )
             }
         }
@@ -91,7 +91,7 @@ class CatalogRevisionPresentationTest {
         }
         // Round 4: icon controls; the words are their spoken names, and the active filter count shows as a number.
         compose.onNodeWithContentDescription("View: List").assertExists()
-        compose.onNodeWithContentDescription("Filters (1)").assertExists()
+        compose.onNodeWithContentDescription("Filter (1)").assertExists()
         for (tag in listOf("grid:sort:SortName", "grid:display")) {
             compose.onNodeWithTag(tag).assert(
                 SemanticsMatcher("Actions expose neither a selection nor a toggle state") {
@@ -174,8 +174,8 @@ class CatalogRevisionPresentationTest {
         }
         compose.onNodeWithText("No movies match these filters").assertExists()
         compose.onNodeWithText("This library is empty. Items appear here when your server adds them.").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Filters (3)").assertExists()
-        // The visible count is decoration: the chip says "Filters (3)" once (review of Round 4, finding 10).
+        compose.onNodeWithContentDescription("Filter (3)").assertExists()
+        // The visible count is decoration: the chip says "Filter (3)" once (review of Round 4, finding 10).
         compose.onNodeWithTag("grid:filters").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
         compose.onNodeWithTag("grid:filters").assertIsSelected()
         compose.onNodeWithTag("grid:clear-filters").assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
@@ -191,12 +191,12 @@ class CatalogRevisionPresentationTest {
             MaterialTheme {
                 TouchCatalogGrid(
                     CatalogGridState(account, library, loading = false, filters = LibraryFilters(genre = "Animation", unwatched = true)),
-                    {}, {}, { _, _ -> }, {}, onFilters = {}, onDisplayList = {}, onClearFilters = { cleared = true },
+                    {}, {}, { _, _ -> }, {}, onFilters = {}, onDisplay = {}, onClearFilters = { cleared = true },
                     onRemoveFilter = { removed = it }, onBack = {}
                 )
             }
         }
-        compose.onNodeWithText("Filters (2)").assertExists()
+        compose.onNodeWithText("Filter (2)").assertExists()
         compose.onNodeWithText("Animation").performClick()
         compose.runOnIdle { assertEquals("genre", removed) }
         compose.onNodeWithText("No movies match these filters").assertExists()
@@ -242,7 +242,7 @@ class CatalogRevisionPresentationTest {
                     onSort = { _, _ -> },
                     onRetry = {},
                     onFilters = {},
-                    onDisplayList = {},
+                    onDisplay = {},
                     onBack = {}
                 )
             }

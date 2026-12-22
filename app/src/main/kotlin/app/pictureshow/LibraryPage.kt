@@ -249,7 +249,8 @@ class RecommendedLibraryViewModel(val account: Account, private val library: Med
                     if (isTv) {
                         add(
                             async {
-                                when (val r = session.call(account) { libraryNextUp(account, library.id) }) {
+                                val rule = session.homePreferences.saved(account).nextUp
+                                when (val r = session.call(account) { nextUpRow(account, rule, library.id) }) {
                                     is ClientResult.Failure -> r
                                     is ClientResult.Success -> ClientResult.Success(
                                         r.value.items.takeIf { it.isNotEmpty() }
@@ -516,6 +517,41 @@ internal fun TvLibraryPage(
     )
 }
 
+/** The tab of every title reads "All" beside Recommended, Collections and Genres. */
+internal val LibraryTab.title: String get() = if (this == LibraryTab.LIBRARY) "All" else label
+
+/**
+ * A tab, once shown, stays through its own sort, filter or failed reload, so the viewer can clear or retry it there
+ * (review of Round 4, finding 1).
+ */
+internal fun shownLibraryTabs(library: MediaItem, collections: CatalogGridState, genres: CatalogGridState): List<LibraryTab> = libraryTabs(
+    library.collectionType,
+    app.pictureshow.core.libraryTabCount(
+        collections.heldAny,
+        collections.total,
+        collections.items.isNotEmpty() || (!collections.loading && collections.error == null)
+    ),
+    app.pictureshow.core.libraryTabCount(genres.heldAny, genres.total, !genres.loading && genres.error == null)
+)
+
+/** The tab this visit is on: it opens where the viewer's setting says, and where it goes is remembered for next time. */
+@Composable
+internal fun rememberLibraryTab(account: Account, library: MediaItem): androidx.compose.runtime.MutableState<LibraryTab> {
+    val look = appearance()
+    val key = "${account.key}:${library.id}"
+    val saved = rememberSaveable(key) {
+        mutableStateOf(
+            when (look.libraryOpens) {
+                LibraryOpens.Recommended -> LibraryTab.RECOMMENDED
+                LibraryOpens.All -> LibraryTab.LIBRARY
+                LibraryOpens.LastUsed -> LibraryTab.entries.find { it.name == look.lastTab(key) } ?: LibraryTab.RECOMMENDED
+            }
+        )
+    }
+    LaunchedEffect(saved.value) { look.lastTab(key, saved.value.name) }
+    return saved
+}
+
 /** BROWSE-08: the tabbed page itself, apart from where its view models come from. */
 @Composable
 internal fun TabbedLibrary(
@@ -533,26 +569,18 @@ internal fun TabbedLibrary(
     val collectionsState by collections.state.collectAsStateWithLifecycle()
     val genresState by genres.state.collectAsStateWithLifecycle()
     val genreArtwork by genres.artwork.collectAsStateWithLifecycle()
-    // A tab, once shown, stays through its own sort, filter or failed reload, so the viewer can clear or retry it there
-    // (review of Round 4, finding 1).
-    val tabs = libraryTabs(
-        library.collectionType,
-        app.pictureshow.core.libraryTabCount(
-            collectionsState.heldAny,
-            collectionsState.total,
-            collectionsState.items.isNotEmpty() || (!collectionsState.loading && collectionsState.error == null)
-        ),
-        app.pictureshow.core.libraryTabCount(genresState.heldAny, genresState.total, !genresState.loading && genresState.error == null)
-    ).let { all -> if (recommended == null) all.filterNot { it == LibraryTab.RECOMMENDED }.takeIf { it.size > 1 }.orEmpty() else all }
+    val tabs = shownLibraryTabs(library, collectionsState, genresState).let { all ->
+        if (recommended == null) all.filterNot { it == LibraryTab.RECOMMENDED }.takeIf { it.size > 1 }.orEmpty() else all
+    }
     val initialTab = if (LibraryTab.RECOMMENDED in tabs) LibraryTab.RECOMMENDED else LibraryTab.LIBRARY
-    var chosen by rememberSaveable(library.id) { mutableStateOf(initialTab.name) }
-    val tab = LibraryTab.valueOf(chosen).takeIf { it in tabs } ?: initialTab
+    var chosen by rememberLibraryTab(titlesState.account, library)
+    val tab = chosen.takeIf { it in tabs } ?: initialTab
     val tabFocus = remember { LibraryTab.entries.associateWith { FocusRequester() } }
-    val tabItems = remember(tabs) { tabs.map { TvTabItem(it, it.label, "grid:tab:${it.name.lowercase()}") } }
+    val tabItems = remember(tabs) { tabs.map { TvTabItem(it, it.title, "grid:tab:${it.name.lowercase()}") } }
     var tabBarHasFocus by remember { mutableStateOf(false) }
 
     fun selectTab(next: LibraryTab) {
-        chosen = next.name
+        chosen = next
         when (next) {
             LibraryTab.LIBRARY -> titles.refreshUserData()
             LibraryTab.COLLECTIONS -> collections.refreshUserData()
@@ -572,7 +600,7 @@ internal fun TabbedLibrary(
         LibraryTab.RECOMMENDED -> titlesState
     }
     var filtering by remember { mutableStateOf(false) }
-    if (filtering && active != null) LibraryFilterEditor(shown, catalogService, active::filter) { filtering = false }
+    if (filtering && active != null) LibraryFilterEditor(shown, catalogService, active::filter, active::count) { filtering = false }
 
     Box(Modifier.fillMaxSize().background(CatalogBackground)) {
         if (tab == LibraryTab.RECOMMENDED && recommended != null) {
@@ -606,7 +634,7 @@ internal fun TabbedLibrary(
                     stripTitle = tabHeaderTitle,
                     headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
                     onFilters = active?.let { { filtering = true } },
-                    onDisplayList = active?.let { it::displayList },
+                    onDisplay = active?.let { it::display },
                     onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
                     onJump = active?.let { it::jump },
                     onJumpDone = { active?.jumpDone() },
@@ -926,7 +954,7 @@ private fun LibraryGrid(
     onShufflePlay: ((MediaItem) -> Unit)? = null
 ) {
     var filtering by remember { mutableStateOf(false) }
-    if (filtering) LibraryFilterEditor(state, catalogService, vm::filter) { filtering = false }
+    if (filtering) LibraryFilterEditor(state, catalogService, vm::filter, vm::count) { filtering = false }
     val canShuffle = onShufflePlay != null && collectionPlayScope(state.parent.type, state.parent.collectionType) != null
     Box(Modifier.fillMaxSize()) {
         CatalogGrid(
@@ -936,7 +964,7 @@ private fun LibraryGrid(
             vm::sort,
             vm::retry,
             onFilters = { filtering = true },
-            onDisplayList = vm::displayList,
+            onDisplay = vm::display,
             onClearFilters = { vm.filter(LibraryFilters()) },
             onJump = vm::jump,
             onJumpDone = vm::jumpDone,

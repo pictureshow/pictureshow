@@ -56,7 +56,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -103,6 +102,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
@@ -154,7 +154,10 @@ internal fun TouchCatalogHome(
     onDevices: (() -> Unit)? = null,
     devicesActive: Boolean = false,
     /** HOME-24: false when the server has nothing to tune, or this viewer has no Live TV access. */
-    liveTv: Boolean = true
+    liveTv: Boolean = true,
+    /** OFF-15: the viewer's downloads, a card of their own on Libraries. */
+    downloads: DownloadsCard? = null,
+    onDownloads: () -> Unit = {}
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onResume() }
     HomeRefreshOnWindowFocus(onResume)
@@ -174,7 +177,9 @@ internal fun TouchCatalogHome(
                     liveTv
                 },
                 onWatchDownloads,
-                onHeaderSettings
+                onHeaderSettings,
+                downloads,
+                onDownloads
             )
         }
         return
@@ -276,14 +281,18 @@ private fun TouchLibrariesGrid(
     onRetry: () -> Unit,
     onLiveTv: (() -> Unit)?,
     onWatchDownloads: (() -> Unit)?,
-    onHeaderSettings: (() -> Unit)?
+    onHeaderSettings: (() -> Unit)?,
+    downloads: DownloadsCard?,
+    onDownloads: () -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
     val narrowPhone = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 360.dp }
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
+    val tablet = isRailTouchWindow() && !shortWindow
+    val phoneCard = if (narrowPhone) 128.dp else 148.dp
     LazyVerticalGrid(
-        // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down.
-        columns = GridCells.Adaptive(if (narrowPhone) 128.dp else 148.dp),
+        // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down. A tablet has room for big cards.
+        columns = if (tablet) TwoOrMoreAcross(cardMinimum(240.dp)) else GridCells.Adaptive(cardMinimum(phoneCard)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
@@ -316,8 +325,24 @@ private fun TouchLibrariesGrid(
         items(liveOrdinaryLibraries(libraries), key = MediaItem::id) { library ->
             TouchCatalogCard(library, account, true, { onOpen(library) }, Modifier.fillMaxWidth(), reserveLines = false)
         }
+        if (downloads != null) {
+            item(key = "destination:downloads") { TouchDownloadsCard(downloads, account, onDownloads) }
+        }
     }
 }
+
+/** [GridCells.Adaptive], but never a single column of huge cards on a small tablet. */
+private data class TwoOrMoreAcross(val minimum: Dp) : GridCells {
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val count = maxOf(2, (availableSize + spacing) / (minimum.roundToPx() + spacing))
+        val room = availableSize - spacing * (count - 1)
+        return List(count) { room / count + if (it < room % count) 1 else 0 }
+    }
+}
+
+/** Large type gets wider cards, one across on a phone, so a name like Collections isn't broken in the middle. */
+@Composable
+internal fun cardMinimum(usual: Dp): Dp = if (LocalDensity.current.fontScale > 1.3f) usual * 1.6f else usual
 
 /** Preserve the existing catalog call surface for screens and regression harnesses. */
 @Composable
@@ -340,18 +365,20 @@ internal fun TouchCatalogGrid(
     onSort: (String, Boolean) -> Unit,
     onRetry: () -> Unit,
     onFilters: () -> Unit,
-    onDisplayList: (Boolean) -> Unit,
+    onDisplay: (LibraryView) -> Unit,
     onClearFilters: (() -> Unit)? = null,
     onRemoveFilter: ((String) -> Unit)? = null,
     onJump: ((String) -> Unit)? = null,
     onJumpDone: () -> Unit = {},
     onShuffle: (() -> Unit)? = null,
+    noun: String? = null,
     onBack: () -> Unit
 ) {
     TouchMediaGrid(
-        state, onOpen, onNearEnd, onRetry, onBack, onSort = onSort, onFilters = onFilters, onDisplayList = onDisplayList,
+        state, onOpen, onNearEnd, onRetry, onBack, onSort = onSort, onFilters = onFilters, onDisplay = onDisplay,
         onClearFilters = onClearFilters, onRemoveFilter = onRemoveFilter, onJump = onJump, onJumpDone = onJumpDone,
-        onShuffle = onShuffle
+        onShuffle = onShuffle,
+        noun = noun
     )
 }
 
@@ -364,12 +391,14 @@ private fun TouchMediaGrid(
     onBack: () -> Unit,
     onSort: ((String, Boolean) -> Unit)? = null,
     onFilters: (() -> Unit)? = null,
-    onDisplayList: ((Boolean) -> Unit)? = null,
+    onDisplay: ((LibraryView) -> Unit)? = null,
     onClearFilters: (() -> Unit)? = null,
     onRemoveFilter: ((String) -> Unit)? = null,
     onJump: ((String) -> Unit)? = null,
     onJumpDone: () -> Unit = {},
-    onShuffle: (() -> Unit)? = null
+    onShuffle: (() -> Unit)? = null,
+    /** What the titles are called ("movies"), inside a page that has its own title and back button. */
+    noun: String? = null
 ) {
     val shortWindow = isShortTouchWindow()
     val grid = rememberLazyGridState()
@@ -380,37 +409,25 @@ private fun TouchMediaGrid(
     var awaitedLetter by remember { mutableStateOf<String?>(null) }
     val currentNearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val cellMinimum = touchGridCellMinimum(windowWidth, shortWindow)
+    val wide = shortWindow || state.wide
+    val cellMinimum = touchGridCellMinimum(windowWidth, wide) * state.size.scale
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // One artwork height per grid: columns round to different pixels, and an aspect ratio would inherit that wobble.
         val railWidth = if (railRoom) TOUCH_LETTER_RAIL_WIDTH - 12.dp else 0.dp
-        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (shortWindow) 9f / 16f else 3f / 2f)
+        val artHeight = touchGridArtHeight(maxWidth - railWidth, cellMinimum, if (wide) 9f / 16f else 3f / 2f)
         Column(Modifier.fillMaxSize()) {
-            TopAppBar(modifier = Modifier.testTag("touch:library-appbar"), title = {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline(), section = true)
-                    if (state.total > 0) {
-                        val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
-                        Text(
-                            count,
-                            Modifier.alignByBaseline().testTag("touch:count")
-                                .semantics { contentDescription = itemCountLabel(state.total, state.parent, count) },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+            if (noun == null) {
+                TopAppBar(modifier = Modifier.testTag("touch:library-appbar"), title = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TouchCatalogHeading(state.parent.name, Modifier.weight(1f, fill = false).alignByBaseline(), section = true)
+                        TouchCount(state, Modifier.alignByBaseline())
                     }
-                }
-            }, navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
-            }, actions = {
-                if (onShuffle != null && state.items.isNotEmpty()) {
-                    IconButton(onClick = onShuffle, modifier = Modifier.testTag("touch:shuffle")) {
-                        Icon(tvIcon("shuffle"), "Shuffle: play something from here", Modifier.size(24.dp))
-                    }
-                }
-            })
+                }, navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("touch:back")) { Icon(touchActionIcon("back"), "Back") }
+                }, actions = {
+                    if (onShuffle != null) TouchShuffle(state.items.isNotEmpty(), onShuffle)
+                })
+            }
             Box(Modifier.weight(1f)) {
                 LazyVerticalGrid(
                     columns = if (state.list) GridCells.Fixed(1) else GridCells.Adaptive(cellMinimum),
@@ -441,18 +458,8 @@ private fun TouchMediaGrid(
                                         label = { Text(filterChipLabel(state.filters)) }
                                     )
                                 }
-                                if (onDisplayList != null) {
-                                    IconToggleButton(
-                                        checked = state.list,
-                                        onCheckedChange = onDisplayList,
-                                        modifier = Modifier.testTag("touch:display")
-                                    ) {
-                                        Icon(
-                                            touchActionIcon(if (state.list) "list" else "grid"),
-                                            if (state.list) "List view. Switch to grid" else "Grid view. Switch to list"
-                                        )
-                                    }
-                                }
+                                if (onDisplay != null) TouchLibraryViewMenu(state.view, onDisplay)
+                                if (noun != null) TouchCount(state, noun = noun)
                             }
                             if (onRemoveFilter != null && state.filters.active) {
                                 FlowRow(
@@ -493,7 +500,7 @@ private fun TouchMediaGrid(
                         if (state.list) {
                             TouchCatalogListRow(item, state.account, { onOpen(item) })
                         } else {
-                            TouchCatalogCard(item, state.account, shortWindow, {
+                            TouchCatalogCard(item, state.account, wide, {
                                 onOpen(item)
                             }, Modifier.fillMaxWidth(), artHeight = artHeight)
                         }
@@ -559,10 +566,26 @@ private fun TouchMediaGrid(
  * apps show them, and two on the narrowest (320 dp, with the letter rail); a tablet's cells stay larger; a landscape
  * phone (short window) shows wide art.
  */
-internal fun touchGridCellMinimum(windowWidth: Dp, shortWindow: Boolean): Dp = when {
-    shortWindow -> 160.dp
+internal fun touchGridCellMinimum(windowWidth: Dp, wide: Boolean): Dp = when {
+    wide -> 160.dp
     windowWidth < TOUCH_SHELF_ADAPTIVE -> 92.dp
     else -> 120.dp
+}
+
+/** How many titles there are, or how many match what's filtered. */
+@Composable
+private fun TouchCount(state: CatalogGridState, modifier: Modifier = Modifier, noun: String? = null) {
+    if (state.total <= 0) return
+    val count = java.text.NumberFormat.getIntegerInstance().format(state.total)
+    val spoken = itemCountLabel(state.total, state.parent, count)
+    Text(
+        if (noun == null) count else "$count ${if (state.total == 1) noun.removeSuffix("s") else noun}",
+        modifier.testTag("touch:count").semantics { contentDescription = spoken },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        softWrap = false
+    )
 }
 
 /** The same cell count GridCells.Adaptive arrives at, under the grid's 20 dp margins and 12 dp gaps. */

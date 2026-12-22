@@ -62,7 +62,7 @@ internal fun castSenderHost(context: Context, http: HttpClient, identity: Device
     return CastSenderHost(
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         AndroidCastEnvironment(context.applicationContext),
-        ClientCastGateway(http, identity, deviceDisplayName(context)),
+        ClientCastGateway(http, identity) { deviceDisplayName(context) },
         SystemClock::elapsedRealtime
     ).also { host ->
         org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<app.pictureshow.core.ProfileLockStore>()?.let { lock ->
@@ -183,7 +183,7 @@ internal class AndroidCastEnvironment(private val context: Context, private val 
 private const val CAST_DEVICE_ID_LENGTH = 32
 private val REVOKE_FINAL_STATUSES = setOf(403, 404)
 
-internal class ClientCastGateway(private val http: HttpClient, private val identity: DeviceIdentityStore, private val name: String) :
+internal class ClientCastGateway(private val http: HttpClient, private val identity: DeviceIdentityStore, private val name: () -> String) :
     CastMediaGateway {
     private val liveLock = Mutex()
     private val liveSources = mutableMapOf<Account, MutableList<CastLiveSource>>()
@@ -194,7 +194,7 @@ internal class ClientCastGateway(private val http: HttpClient, private val ident
 
     private class CastLiveSource(val decision: PlayDecision)
 
-    private suspend fun clientIdentity() = ClientIdentity(name, identity.getOrCreate(), BuildConfig.VERSION_NAME)
+    private suspend fun clientIdentity() = ClientIdentity(name(), identity.getOrCreate(), BuildConfig.VERSION_NAME)
 
     private suspend fun client() = PlaybackClient(http, clientIdentity())
 

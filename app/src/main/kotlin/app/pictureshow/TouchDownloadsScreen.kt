@@ -139,7 +139,7 @@ internal fun OfflineRowTouch(account: Account, row: OfflineRow, controller: Offl
             row.collection != null -> Modifier.size(96.dp)
             else -> Modifier.size(width = 64.dp, height = 96.dp)
         }
-        Box(artSize.background(Color(0xFF1F2433))) {
+        Box(artSize.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
             if (art != null) AsyncImage(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             // As on the phone's own cards (`CatalogResumeBar`).
             row.watched?.let {
@@ -259,7 +259,7 @@ internal fun OfflineStorageTouchScreen(account: Account, onBack: () -> Unit) {
                 ::offlineBytes
             ) ?: "not set. Choose one to download."}. Used: ${offlineBytes(manifest.budget.usedBytes)}."
         )
-        val steps = offlineCapSteps(android.os.StatFs(engine.files.root.parentFile!!.path).totalBytes)
+        val steps = offlineCapSteps(android.os.StatFs((engine.files.chosenCard() ?: engine.files.root.parentFile!!).path).totalBytes)
         offlineCapChoices(steps, manifest.budget.capBytes).forEach { step ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 RadioButton(selected = manifest.budget.capBytes == step, onClick = {

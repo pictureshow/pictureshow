@@ -152,7 +152,7 @@ class ServerHeadersHardeningTest {
             val prefs = newDataStore()
             val store = ServerHeadersStore(prefs, ServerHeadersCipher { testKey() })
             createApiHttpClient(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV")
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" })
                 val vm = ServerViewModel(service, noDiscovery, store)
                 models.put("connect", vm)
                 vm.addDraftHeader(accessSecret)
@@ -252,7 +252,7 @@ class ServerHeadersHardeningTest {
             val prefs = newDataStore()
             val store = ServerHeadersStore(prefs, ServerHeadersCipher { testKey() })
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val vm = ServerViewModel(service, noDiscovery, store)
                 models.put("connect", vm)
                 vm.addDraftHeader(accessSecret)
@@ -464,7 +464,7 @@ class ServerHeadersHardeningTest {
                 }
             })
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val handle = SavedStateHandle(
                     mapOf(
                         SIGN_IN_HEADERS to store.sealSignInHeaders(SignInHeaders(endpoint, listOf(accessSecret)))
@@ -501,7 +501,7 @@ class ServerHeadersHardeningTest {
             val headers = listOf(accessId, accessSecret)
             val endpoint = server.url("/").toString().trimEnd('/')
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val connect = ServerViewModel(service, noDiscovery, store)
                 models.put("connect", connect)
                 headers.forEach(connect::addDraftHeader)
@@ -580,7 +580,7 @@ class ServerHeadersHardeningTest {
             accounts.load()
             store.load()
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val home = HomeViewModel(target, service, accounts)
                 models.put("home", home)
                 withTimeout(8_000) { home.state.first { it.error != null } }
@@ -783,7 +783,7 @@ class ServerHeadersHardeningTest {
             store.load()
             val sealed = store.sealSignInHeaders(SignInHeaders(origin, listOf(accessSecret)))
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val handle = SavedStateHandle(mapOf(SIGN_IN_HEADERS to sealed))
                 val login = LoginViewModel(target.server, service, accounts, store, handle)
                 models.put("login", login)
@@ -810,7 +810,7 @@ class ServerHeadersHardeningTest {
         val prefs = newDataStore()
         val store = ServerHeadersStore(prefs)
         createApiHttpClient(store).use { http ->
-            val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" })
             val connect = ServerViewModel(service, noDiscovery, store)
             models.put("connect", connect)
             connect.addDraftHeader(accessSecret)
@@ -845,7 +845,7 @@ class ServerHeadersHardeningTest {
             }
             val store = ServerHeadersStore(blockedPreferences, ServerHeadersCipher { key })
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val connect = ServerViewModel(service, noDiscovery, store)
                 models.put("connect", connect)
                 connect.address(endpoint)
@@ -887,7 +887,7 @@ class ServerHeadersHardeningTest {
                 }
             )
             tls.api(store).use { http ->
-                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), "Test TV", tls::api)
+                val service = PersistentIdentityService(http, DeviceIdentityStore(prefs), { "Test TV" }, tls::api)
                 val accounts = AccountStore(AccountPersistence(prefs, store))
                 server.enqueue(MockResponse().setBody("[]"))
                 server.enqueue(MockResponse().setBody("false"))

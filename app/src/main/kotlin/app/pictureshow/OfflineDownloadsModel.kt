@@ -75,6 +75,7 @@ internal const val OFFLINE_PASSWORD_STATUS = "Waiting for your password"
 internal const val OFFLINE_PASSWORD_REASON =
     "This server has Quick Connect off. Downloads need your password once, to get their own sign-in. It isn't saved."
 internal const val OFFLINE_PASSWORD_FAILED = "Could not confirm your password. Check it and your connection, then try again."
+internal const val OFFLINE_CARD_OUT = "On the SD card. Put it back to play this."
 internal const val OFFLINE_RECOVERABLE_TEXT =
     "This list couldn't be read. Nothing was deleted. If a newer version of Pictureshow saved it, updating the app brings it back."
 internal const val OFFLINE_UNREACHABLE_TEXT = app.pictureshow.core.HOME_UNREACHABLE_DOWNLOADS_TEXT
@@ -87,6 +88,13 @@ internal fun OfflineLibrary.passwordNeeded(): Boolean = needsPassword || manifes
 /** Ready downloads this viewer can watch right now; an unreadable list promises nothing. */
 internal fun OfflineLibrary?.hasReadyDownloads(): Boolean =
     this != null && !recoverable && manifest.entries.any { it.job.phase == OfflinePhase.ready }
+
+/** Without what's on a memory card that is out, for whatever wants to play. */
+internal fun OfflineLibrary.within(away: Set<String>?): OfflineLibrary = if (away.isNullOrEmpty()) {
+    this
+} else {
+    copy(manifest = manifest.copy(entries = manifest.entries.filterNot { it.id in away }))
+}
 
 /** Home offers saved films in place of a bare error only when the server is out of reach and nothing else is on the page. */
 internal fun offlineHomeOffersDownloads(state: CatalogHomeState, library: OfflineLibrary?): Boolean =
@@ -178,7 +186,7 @@ internal fun offlineNotDownloadedSummary(tracks: List<OfflineTrack>): String? {
 internal fun offlineBytes(bytes: Long): String {
     val kib = 1024.0
     return when {
-        bytes >= kib * kib * kib -> "%.1f GB".format(bytes / (kib * kib * kib))
+        bytes >= kib * kib * kib -> java.text.DecimalFormat("0.#").format(bytes / (kib * kib * kib)) + " GB"
         bytes >= kib * kib -> "${(bytes / (kib * kib)).roundToInt()} MB"
         bytes >= kib -> "${(bytes / kib).roundToInt()} KB"
         else -> "$bytes bytes"
@@ -302,20 +310,23 @@ internal fun offlineSections(
     /** Albums and playlists whose tracks show below their row. */
     open: Set<String> = emptySet(),
     /** Where the next local viewing of each item starts, in ticks. */
-    places: Map<String, Long> = emptyMap()
+    places: Map<String, Long> = emptyMap(),
+    /** Downloads on a memory card that isn't in the device. */
+    away: Set<String> = emptySet()
 ): OfflineSections {
     val manifest: OfflineManifest = library.manifest
     fun row(entry: OfflineEntry, parent: String? = null): OfflineRow {
         val live = library.progress[entry.id]
+        val out = entry.id in away
         return OfflineRow(
             entry,
             entry.labels.title,
             offlineSubtitle(entry),
-            offlineStatus(entry.job, live, manifest.wifiOnly, network, entry.committedBytes(), tv),
+            if (out) OFFLINE_CARD_OUT else offlineStatus(entry.job, live, manifest.wifiOnly, network, entry.committedBytes(), tv),
             live?.total?.takeIf {
                 it > 0 && entry.job.phase == OfflinePhase.transferring
             }?.let { (live.received.toFloat() / it).coerceIn(0f, 1f) },
-            offlineActions(entry.job, manifest.wifiOnly, network),
+            if (out) listOf(OfflineAction.Delete) else offlineActions(entry.job, manifest.wifiOnly, network),
             entry.tracks.filter { !it.available }.map { "${it.label} (${it.type})" },
             offlineNotDownloadedSummary(entry.tracks),
             offlineIndeterminate(entry.job, live),
@@ -394,8 +405,7 @@ internal fun offlineSections(
 
 /** Cap steps, offered up to what the device can actually hold. */
 internal fun offlineCapSteps(totalBytes: Long?): List<Long> {
-    val gib = 1024L * 1024 * 1024
-    val steps = listOf(2L, 5L, 10L, 20L, 50L, 100L, 200L).map { it * gib }
+    val steps = app.pictureshow.core.offline.OFFLINE_CAP_STEPS
     return if (totalBytes == null) steps else steps.filter { it <= totalBytes }.ifEmpty { listOf(totalBytes / 2) }
 }
 

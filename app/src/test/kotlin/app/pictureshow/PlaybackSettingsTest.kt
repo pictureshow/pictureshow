@@ -2,28 +2,28 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.tv.material3.MaterialTheme
-import app.pictureshow.core.UserConfiguration
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import app.pictureshow.core.SegmentMode
+import app.pictureshow.core.SegmentType
+import app.pictureshow.core.playback.CapabilityOverride
+import app.pictureshow.core.playback.DialogueBoostMode
+import app.pictureshow.core.playback.PassthroughEncoding
+import app.pictureshow.core.playback.PlaybackEngineChoice
+import app.pictureshow.core.playback.PlaybackTuning
+import app.pictureshow.core.playback.PostCredits
+import app.pictureshow.core.playback.StillWatching
+import app.pictureshow.core.playback.SubtitleBurnIn
 import java.nio.file.Files
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,98 +39,6 @@ class PlaybackSettingsTest {
     val timeLimit = PerTestTimeLimit(180)
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun remoteOpensMovesChangesEveryOptionAndBackReturns() {
-        var state by mutableStateOf(
-            PlaybackSettingsState(
-                configuration = UserConfiguration(
-                    Json.parseToJsonElement(
-                        """{"AudioLanguagePreference":"eng","SubtitleLanguagePreference":"eng","SubtitleMode":"Always","RememberAudioSelections":true}"""
-                    ).jsonObject
-                ),
-                loading = false
-            )
-        )
-        var back = false
-        compose.setContent {
-            MaterialTheme {
-                PlaybackSettingsScreen(
-                    state,
-                    "AC-3, E-AC-3",
-                    onLocal = { state = state.copy(local = it(state.local)) },
-                    onServer = { name, value -> state = state.copy(configuration = state.configuration!!.withPreference(name, value)) },
-                    onRetry = {},
-                    onBack = { back = true }
-                )
-            }
-        }
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
-        fun center() {
-            compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-            compose.waitForIdle()
-        }
-        fun chooseNext() {
-            center()
-            compose.onNodeWithTag("tv-settings:panel").performKeyInput {
-                pressKey(Key.DirectionDown)
-                pressKey(Key.DirectionCenter)
-            }
-            compose.waitForIdle()
-        }
-        fun down(tag: String) {
-            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-            compose.onNodeWithTag(tag).assertIsFocused()
-        }
-        // Home limit, passthrough, subtitle size and background live in their groups (T-9), changed in
-        // SettingsShortcutParityTest and AccessibilitySemanticsTest; this walk changes every row on the page itself.
-        down("settings:advanced:Playback")
-        down("settings:conversion-notice")
-        center()
-        assertEquals(false, state.local.conversionNotice)
-        down("settings:music-quality")
-        assertEquals("auto", state.local.musicQuality)
-        chooseNext()
-        assertEquals(musicQualityOptions[1].first, state.local.musicQuality)
-        down("settings:phone-remote")
-        chooseNext()
-        assertEquals("server-allowed", state.local.remoteReceiver)
-        listOf("Subtitle appearance", "Subtitle conversion", "Audio output", "Video output").forEach { down("settings:advanced:$it") }
-        down("settings:this-tv")
-        app.pictureshow.core.SegmentType.entries.filter { it != app.pictureshow.core.SegmentType.Unknown }.forEach { type ->
-            down("settings:segment:$type")
-            chooseNext()
-            assertEquals(app.pictureshow.core.SegmentMode.Automatic, state.local.segmentModes[type])
-        }
-        // SAVER-01: the screensaver rows sit on this page, between skipping segments and the server preferences.
-        val screensaver = ScreensaverSettings.of(compose.activity)
-        val minutes = screensaver.minutes
-        down("settings:screensaver")
-        chooseNext()
-        assertEquals(ScreensaverSettings.MINUTES[ScreensaverSettings.MINUTES.indexOf(minutes) + 1], screensaver.minutes)
-        val ages = listOf<Int?>(null) + ScreensaverSettings.AGES
-        val age = screensaver.maxAge
-        down("settings:screensaver-ratings")
-        chooseNext()
-        assertEquals(ages[ages.indexOf(age) + 1], screensaver.maxAge)
-        screensaver.minutes(minutes)
-        screensaver.maxAge(age)
-        down("settings:audio-language")
-        chooseNext()
-        assertEquals("spa", state.configuration!!.audioLanguage)
-        down("settings:subtitle-language")
-        chooseNext()
-        assertEquals("spa", state.configuration!!.subtitleLanguage)
-        down("settings:subtitle-mode")
-        chooseNext()
-        assertEquals("OnlyForced", state.configuration!!.subtitleMode)
-        compose.runOnIdle {
-            compose.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
-            compose.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
-        }
-        compose.waitForIdle()
-        compose.runOnIdle { assertTrue(back) }
-    }
 
     @Test
     fun localPreferencesSurviveReopenAndEveryBitrateMapsToExplicitProtocolLimit() = runTest {
@@ -169,5 +77,74 @@ class PlaybackSettingsTest {
             scope.coroutineContext[kotlinx.coroutines.Job]!!.join()
             directory.deleteRecursively()
         }
+    }
+
+    /** What 0.3.0-rc73 wrote, key by key: the nine groups only moved these, and a first save must not lose the rest. */
+    @Test
+    fun choicesMadeBeforeTheNineGroupsKeepTheirValues() = runTest {
+        val directory = Files.createTempDirectory("playback-before-groups").toFile()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val preferences = PreferenceDataStoreFactory.create(scope = scope, produceFile = { directory.resolve("settings.preferences_pb") })
+        try {
+            preferences.edit { data ->
+                data[intPreferencesKey("playback_bitrate_mbps")] = 40
+                data[booleanPreferencesKey("playback_passthrough")] = false
+                data[booleanPreferencesKey("playback_conversion_notice")] = false
+                data[stringPreferencesKey("music_quality")] = "original"
+                data[stringPreferencesKey("remote_receiver")] = "off"
+                data[stringPreferencesKey("subtitle_size")] = "ExtraLarge"
+                data[stringPreferencesKey("subtitle_background")] = "Box"
+                data[stringPreferencesKey("subtitle_style")] = """{"foreground":"Yellow","textOpacity":80,"bold":true}"""
+                data[stringPreferencesKey("segment_intro")] = "Automatic"
+                data[stringPreferencesKey("segment_commercial")] = "Off"
+                data[stringPreferencesKey("playback_tuning")] = BEFORE_GROUPS
+            }
+            val store = PlaybackPreferencesStore(preferences)
+            val expected = PlaybackPreferences(
+                bitrateMbps = 40,
+                passthrough = false,
+                conversionNotice = false,
+                musicQuality = "original",
+                remoteReceiver = "off",
+                subtitleSize = SubtitleSize.ExtraLarge,
+                subtitleBackground = SubtitleBackground.Box,
+                subtitleStyle = app.pictureshow.core.playback.SubtitleStyle(foreground = "Yellow", textOpacity = 80, bold = true),
+                segmentModes = (SegmentType.entries - SegmentType.Unknown).associateWith { SegmentMode.Ask } +
+                    mapOf(SegmentType.Intro to SegmentMode.Automatic, SegmentType.Commercial to SegmentMode.Off),
+                tuning = PlaybackTuning(
+                    remoteBitrateMbps = 10,
+                    meteredBitrateMbps = null,
+                    autoAdjustQuality = false,
+                    subtitleBurnIn = SubtitleBurnIn.ImageOnly,
+                    disabledPassthrough = setOf(PassthroughEncoding.DTS),
+                    downmix = true,
+                    maxAudioChannels = 6,
+                    hdr = CapabilityOverride.Disable,
+                    dolbyVision = CapabilityOverride.Force,
+                    preferDolbyVision = true,
+                    rewindSeconds = 15,
+                    postCredits = PostCredits.NextEpisode,
+                    matchFrameRate = true,
+                    nextEpisodeCountdownSeconds = 0,
+                    stillWatching = StillWatching.Off,
+                    engine = PlaybackEngineChoice.Mpv,
+                    dialogueBoost = DialogueBoostMode.Night
+                )
+            )
+            assertEquals(expected, store.read())
+            store.update { it.copy(tuning = it.tuning.copy(skipBackSeconds = 30)) }
+            assertEquals(expected.copy(tuning = expected.tuning.copy(skipBackSeconds = 30)), store.read())
+        } finally {
+            scope.cancel()
+            scope.coroutineContext[kotlinx.coroutines.Job]!!.join()
+            directory.deleteRecursively()
+        }
+    }
+
+    private companion object {
+        const val BEFORE_GROUPS = """{"remoteBitrateMbps":10,"meteredBitrateMbps":null,"autoAdjustQuality":false,""" +
+            """"subtitleBurnIn":"ImageOnly","disabledPassthrough":["DTS"],"downmix":true,"maxAudioChannels":6,"hdr":"Disable",""" +
+            """"dolbyVision":"Force","preferDolbyVision":true,"rewindSeconds":15,"postCredits":"NextEpisode","matchFrameRate":true,""" +
+            """"nextEpisodeCountdownSeconds":0,"stillWatching":"Off","engine":"Mpv","dialogueBoost":"Night"}"""
     }
 }

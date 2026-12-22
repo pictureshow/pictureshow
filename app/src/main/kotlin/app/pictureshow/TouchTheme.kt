@@ -3,8 +3,10 @@
  */
 package app.pictureshow
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,14 +38,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,11 +61,49 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.WindowCompat
 
 @Composable
 internal fun TouchTheme(content: @Composable () -> Unit) {
-    app.pictureshow.ui.PictureshowTheme {
+    val light = when (appearance().theme) {
+        AppTheme.Dark -> false
+        AppTheme.Light -> true
+        AppTheme.System -> !isSystemInDarkTheme()
+    }
+    BarsFollow(light)
+    app.pictureshow.ui.PictureshowTheme(light) {
+        // Shown between pages and behind the keyboard, where the window itself shows.
+        val behind = MaterialTheme.colorScheme.background.toArgb()
+        val window = LocalActivity.current?.window
+        LaunchedEffect(window, behind) { window?.setBackgroundDrawable(behind.toDrawable()) }
         Surface(Modifier.fillMaxSize(), content = content)
+    }
+}
+
+/** SET-28: video and the music player are dark in every theme. */
+@Composable
+internal fun AlwaysDark(content: @Composable () -> Unit) {
+    val lightAround = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    if (!lightAround) return content()
+    BarsFollow(false)
+    app.pictureshow.ui.PictureshowTheme { Surface(Modifier.fillMaxSize(), content = content) }
+}
+
+/** Dark clock and battery on a light page, light ones on a dark page; what was there returns when this page goes. */
+@Composable
+internal fun BarsFollow(light: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    DisposableEffect(window, light) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val before = bars.isAppearanceLightStatusBars
+        bars.isAppearanceLightStatusBars = light
+        bars.isAppearanceLightNavigationBars = light
+        onDispose {
+            bars.isAppearanceLightStatusBars = before
+            bars.isAppearanceLightNavigationBars = before
+        }
     }
 }
 

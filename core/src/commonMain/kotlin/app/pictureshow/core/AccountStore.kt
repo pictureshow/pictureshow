@@ -108,6 +108,18 @@ fun shortServerHost(url: String): String {
     return host.substringBefore('.').ifEmpty { host }
 }
 
+/**
+ * AUTH-22: how a server found on the network is listed: its name and address, or its address alone, without the scheme and
+ * port, when nobody named it (HOME-26). Two unnamed servers at one host keep their ports, so they can be told apart.
+ */
+fun discoveredServerLabel(server: DiscoveredServer, all: List<DiscoveredServer>): String {
+    fun DiscoveredServer.unnamed() = name.isBlank() || isMachineName(name.trim())
+    if (!server.unnamed()) return "${server.name.trim()} · ${server.address}"
+    val host = serverHost(server.address)
+    val shared = all.any { it.id != server.id && it.unnamed() && serverHost(it.address).equals(host, ignoreCase = true) }
+    return if (shared) server.address.trim().substringAfter("://").trimEnd('/') else host
+}
+
 /** Writes commit before publishing state, so failed persistence never pretends a sign-in was saved. */
 class AccountStore(private val persistence: TextPersistence) {
     private val mutex = Mutex()

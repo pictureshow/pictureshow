@@ -1,0 +1,267 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.pictureshow.core.SettingsGroup
+import app.pictureshow.core.settingsGroups
+
+/** Below this a second column would squeeze both; the groups and the open group take turns instead. */
+private val TWO_PANE_WIDTH = 640.dp
+
+private fun SettingsEnv.groups(): List<SettingsGroup> = settingsGroups(downloads = downloads != null)
+
+/**
+ * SET-25 on TV: the groups on one side, the open one on the other. Moving through the groups shows each; Right or OK goes
+ * in, and Left or Back comes out to the group it belongs to.
+ */
+@Composable
+internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.Account, onBack: () -> Unit) {
+    val groups = env.groups()
+    var open by rememberSaveable { mutableStateOf(start) }
+    val returning = rememberSettingsReturn()
+    val rows = remember { SettingsGroup.entries.associateWith { FocusRequester() } }
+    val page = remember { FocusRequester() }
+    var inside by remember { mutableStateOf(false) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val inward = if (rtl) Key.DirectionLeft else Key.DirectionRight
+    val outward = if (rtl) Key.DirectionRight else Key.DirectionLeft
+    fun out() = runCatching { rows.getValue(open).requestFocus() }
+    BackHandler { if (inside) out() else onBack() }
+    Column(
+        Modifier.fillMaxSize().background(AppBackground).padding(start = 36.dp, end = 36.dp, top = 24.dp).onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown) returning.pressed()
+            false
+        }
+    ) {
+        androidx.tv.material3.Text(
+            "Settings",
+            style = androidx.tv.material3.MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.padding(start = 28.dp).semantics { heading() }
+        )
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            TvSettingsList(
+                Modifier.width(272.dp).testTag("settings:groups"),
+                contentTopPadding = 4.dp,
+                fill = AppBackground,
+                spacing = 0.dp
+            ) {
+                // All nine fit above the edge of the screen; larger type takes the height it needs and scrolls.
+                val height = if (LocalDensity.current.fontScale > 1.1f) Modifier else Modifier.height(48.dp)
+                groups.forEach { group ->
+                    TvSettingsRow(
+                        group.title,
+                        null,
+                        height.focusRequester(rows.getValue(group)).testTag("settings:group:${group.name}")
+                            .semantics { role = Role.Tab }
+                            .onFocusChanged { if (it.isFocused && !returning.travelling) open = group }
+                            .onPreviewKeyEvent { event ->
+                                val enter = event.key == inward
+                                if (enter && event.type == KeyEventType.KeyDown) runCatching { page.requestFocus() }
+                                enter
+                            },
+                        selected = group == open,
+                        onClick = { runCatching { page.requestFocus() } },
+                        leading = { androidx.tv.material3.Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp)) }
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalSettingsReturn provides returning, LocalTvChoiceStepping provides false) {
+                key(open) {
+                    TvSettingsList(
+                        Modifier.weight(1f).semantics { paneTitle = open.title }.testTag("settings:page:${open.name}")
+                            .onFocusChanged { inside = it.hasFocus }
+                            .onKeyEvent { event ->
+                                val leave = event.key == outward
+                                if (leave && event.type == KeyEventType.KeyDown) out()
+                                leave
+                            }
+                            .focusRequester(page).focusGroup(),
+                        fill = AppBackground
+                    ) { SettingsGroupPage(open, env, touch = false) }
+                }
+            }
+        }
+    }
+    // A page opened from here lands back on the row that opened it; otherwise the group list has the focus.
+    LaunchedEffect(Unit) { if (!returning.due) out() }
+}
+
+/** SET-25 on phones and tablets: the groups, and the open one beside them where there is room or after them where not. */
+@Composable
+internal fun TouchSettings(env: SettingsEnv, start: SettingsGroup? = null, taps: Int = 0) {
+    val groups = env.groups()
+    var open by rememberSaveable { mutableStateOf(start) }
+    var inner by rememberSaveable { mutableStateOf<String?>(null) }
+    val pages = rememberSaveableStateHolder()
+    var seenTaps by rememberSaveable { mutableIntStateOf(taps) }
+    LaunchedEffect(taps) {
+        if (taps != seenTaps) {
+            open = start
+            inner = null
+            seenTaps = taps
+        }
+    }
+    BackHandler(enabled = inner != null) { inner = null }
+    CompositionLocalProvider(LocalSettingsInnerPage provides { inner = it }) {
+        TouchSettingsPanes(env, groups, open, inner, pages, { inner = null }) {
+            open = it
+            inner = null
+        }
+    }
+}
+
+@Composable
+private fun TouchSettingsPanes(
+    env: SettingsEnv,
+    groups: List<SettingsGroup>,
+    open: SettingsGroup?,
+    inner: String?,
+    pages: SaveableStateHolder,
+    onInnerBack: () -> Unit,
+    onOpen: (SettingsGroup?) -> Unit
+) {
+    @Composable
+    fun Group(group: SettingsGroup, onBack: (() -> Unit)?) = pages.SaveableStateProvider(inner ?: group) {
+        if (inner != null) {
+            TouchPage(inner, onBack = onInnerBack) { Column { TouchSettingsInnerPage(inner, env.state.local, env.onLocal) } }
+        } else {
+            TouchPage(group.title, onBack) { TouchGroupContent(group, env) }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= TWO_PANE_WIDTH) {
+            val shown = open?.takeIf { it in groups } ?: SettingsGroup.Account
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
+                Column(Modifier.width(280.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 20.dp)) {
+                    Text(
+                        "Settings",
+                        Modifier.padding(start = 16.dp, bottom = 12.dp).semantics { heading() },
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    groups.forEach { group -> TouchGroupTab(group, group == shown) { onOpen(group) } }
+                }
+                Box(Modifier.weight(1f, fill = false).widthIn(max = 720.dp).testTag("settings:page:${shown.name}")) {
+                    Group(shown, null)
+                }
+            }
+        } else {
+            val shown = open?.takeIf { it in groups }
+            BackHandler(enabled = shown != null && inner == null) { onOpen(null) }
+            if (shown != null) {
+                Group(shown) { onOpen(null) }
+            } else {
+                pages.SaveableStateProvider("groups") {
+                    TouchPage("Settings") {
+                        Column { groups.forEach { group -> TouchGroupRow(group) { onOpen(group) } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TouchGroupContent(group: SettingsGroup, env: SettingsEnv) {
+    // Rows sit against each other; only a heading opens a gap.
+    Column { SettingsGroupPage(group, env, touch = true) }
+}
+
+@Composable
+private fun TouchGroupRow(group: SettingsGroup, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("touch:settings:group:${group.name}")
+            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(group.title, style = MaterialTheme.typography.bodyLarge)
+            Text(group.inside, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(
+            touchActionIcon("chevron-right"),
+            contentDescription = null,
+            Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun TouchGroupTab(group: SettingsGroup, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .selectable(selected, role = Role.Tab, onClick = onClick).testTag("touch:settings:group:${group.name}")
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(settingsIcon(group), contentDescription = null, Modifier.size(24.dp), tint = ink)
+        Text(group.title, style = MaterialTheme.typography.bodyLarge, color = ink)
+    }
+}

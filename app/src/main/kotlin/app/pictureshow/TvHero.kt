@@ -350,6 +350,10 @@ internal fun HeroBackdrop(
      */
     switch: HeroSwitchState? = null
 ) {
+    if (!appearance().backdrops) {
+        Box(modifier.background(background))
+        return
+    }
     val ref = item?.let(::heroBackdrop)
     if (switch != null) {
         HeroSwitchedBackdrop(item, switch, account, background, modifier)
@@ -707,7 +711,7 @@ internal fun HeroLogoOrTitle(
      */
     switch: HeroSwitchState? = null
 ) {
-    val logo = heroLogo(item)
+    val logo = shownLogo(item)
     val fade = switch?.fade ?: 1f
     // The logo the switch already decoded: drawn straight from it, so it is there in the frame the name would have been.
     val held = logo?.let { switch?.image(it) }

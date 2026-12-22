@@ -3,47 +3,136 @@
  */
 package app.pictureshow
 
+import android.content.Context
+import android.os.Environment
 import app.pictureshow.core.offline.offlineEntryDir
 import app.pictureshow.core.offline.offlineSafePath
 import app.pictureshow.core.offline.offlineSha256Hex
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
-/** Every viewer's private bytes live under one directory named by a hash, in storage excluded from backup. */
-internal class OfflineFiles(private val base: File) {
+/**
+ * Every viewer's private bytes live under one directory named by a hash, in storage excluded from backup. The lists and
+ * places always stay on the device; the media of a download may be on a memory card (OFF-16), and each download remembers
+ * which, so choosing the other place later leaves what's saved where it is.
+ */
+internal class OfflineFiles(
+    private val base: File,
+    /** The app's own folder on each memory card that is in the device now. */
+    private val cards: () -> List<File> = { emptyList() }
+) {
     val root: File get() = File(base, "offline")
     val trash: File get() = File(root, "trash")
+    private val json = Json { ignoreUnknownKeys = true }
+    private val places by lazy {
+        MutableStateFlow(runCatching { json.decodeFromString<OfflinePlaces>(placesFile().readText()) }.getOrDefault(OfflinePlaces()))
+    }
 
-    fun accountDir(accountKey: String) = File(root, "a-" + offlineSha256Hex(accountKey.encodeToByteArray()).take(32))
-    fun accountDirs(): List<File> = root.listFiles()?.filter { it.isDirectory && it.name.startsWith("a-") }.orEmpty()
-    fun mediaDir(accountKey: String) = File(accountDir(accountKey), "media")
+    private fun placesFile() = File(root, "places.json")
+
+    fun mountedCards(): List<File> = cards()
+
+    /** Where new downloads go; the device itself while the chosen card is out. */
+    fun chosenCard(): File? = places.value.chosen?.let { path -> cards().firstOrNull { it.path == path } }
+
+    fun choosePlace(card: File?) = save(places.value.copy(chosen = card?.path))
+
+    private fun save(next: OfflinePlaces) {
+        places.value = next
+        runCatching { placesFile().writeAtomically(json.encodeToString(OfflinePlaces.serializer(), next)) }
+    }
+
+    /** Remembers where a new download goes, before its first byte. */
+    fun place(accountKey: String, entryId: String) {
+        val card = chosenCard()?.path
+        val key = placeKey(accountKey, entryId)
+        if (places.value.entries[key] == card) return
+        save(places.value.copy(entries = if (card == null) places.value.entries - key else places.value.entries + (key to card)))
+    }
+
+    private fun placeKey(accountKey: String, entryId: String) = "${accountDir(accountKey).name}/${offlineEntryDir(entryId)}"
+
+    /** True while this download is on a card that isn't in the device. */
+    fun away(accountKey: String, entryId: String): Boolean {
+        val card = places.value.entries[placeKey(accountKey, entryId)] ?: return false
+        return cards().none { it.path == card }
+    }
+
+    private fun roots(): List<File> = listOf(root) + cards().map { File(it, "offline") }
+
+    private fun accountName(accountKey: String) = "a-" + offlineSha256Hex(accountKey.encodeToByteArray()).take(32)
+
+    fun accountDir(accountKey: String) = File(root, accountName(accountKey))
+    fun accountDirs(): List<File> =
+        roots().flatMap { place -> place.listFiles()?.filter { it.isDirectory && it.name.startsWith("a-") }.orEmpty() }
+
+    private fun mediaDirs(accountKey: String): List<File> = roots().map { File(File(it, accountName(accountKey)), "media") }
     fun manifest(accountKey: String) = File(accountDir(accountKey), "manifest.json")
     fun progress(accountKey: String) = File(accountDir(accountKey), "progress.json")
     fun sessions() = File(root, "sessions.json")
 
+    fun entryDir(accountKey: String, entryId: String): File {
+        val card = places.value.entries[placeKey(accountKey, entryId)]
+        val account = if (card == null) accountDir(accountKey) else File(File(card, "offline"), accountName(accountKey))
+        return File(File(account, "media"), offlineEntryDir(entryId))
+    }
+
     fun resource(accountKey: String, entryId: String, path: String): File {
         require(offlineSafePath(path)) { "Unsafe offline path" }
-        return File(File(mediaDir(accountKey), offlineEntryDir(entryId)), path)
+        return File(entryDir(accountKey, entryId), path)
     }
 
     /** Relative path -> size, as the manifest reconcile expects it. */
-    fun inventory(accountKey: String): Map<String, Long> {
-        val media = mediaDir(accountKey)
-        return media.walkTopDown().filter(File::isFile).associate { it.relativeTo(media).invariantSeparatorsPath to it.length() }
+    fun inventory(accountKey: String): Map<String, Long> = mediaDirs(accountKey).flatMap { media ->
+        media.walkTopDown().filter(File::isFile).map { it.relativeTo(media).invariantSeparatorsPath to it.length() }
+    }.toMap()
+
+    fun deleteMedia(accountKey: String, path: String) = mediaDirs(accountKey).forEach { File(it, path).delete() }
+
+    /** Removes a download's bytes from wherever they are. False when some couldn't be; a card that is out is swept when it's back. */
+    fun deleteEntry(accountKey: String, entryId: String): Boolean {
+        val removed = mediaDirs(accountKey).map { File(it, offlineEntryDir(entryId)).deleteRecursively() }.all { it }
+        val key = placeKey(accountKey, entryId)
+        if (key in places.value.entries) save(places.value.copy(entries = places.value.entries - key))
+        return removed
+    }
+
+    fun entryBytes(accountKey: String, entryId: String): Long =
+        entryDir(accountKey, entryId).walkTopDown().filter(File::isFile).sumOf(File::length)
+
+    fun moveAccountToTrash(accountKey: String) {
+        val name = accountName(accountKey)
+        roots().forEach { moveToTrash(File(it, name)) }
+        val left = places.value.entries.filterKeys { !it.startsWith("$name/") }
+        if (left.size != places.value.entries.size) save(places.value.copy(entries = left))
     }
 
     /** A rename makes the viewer's data unreachable first; the slow delete follows and is retried at next start. */
     fun moveToTrash(dir: File): Boolean {
         if (!dir.exists()) return true
-        trash.mkdirs()
-        return dir.renameTo(File(trash, dir.name + "-" + System.nanoTime()))
+        val bin = File(requireNotNull(dir.parentFile), "trash")
+        bin.mkdirs()
+        return dir.renameTo(File(bin, dir.name + "-" + System.nanoTime()))
     }
 
     fun emptyTrash() {
-        trash.listFiles()?.forEach { it.deleteRecursively() }
+        roots().forEach { place -> File(place, "trash").listFiles()?.forEach { it.deleteRecursively() } }
     }
 }
+
+@Serializable
+private data class OfflinePlaces(val chosen: String? = null, val entries: Map<String, String> = emptyMap())
+
+/** The app's folder on each memory card in [context]'s device. The first place Android lists is the device's own. */
+internal fun memoryCards(context: Context): List<File> = runCatching {
+    context.getExternalFilesDirs(null).drop(1).filterNotNull().filter {
+        Environment.isExternalStorageRemovable(it) && Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED
+    }
+}.getOrDefault(emptyList())
 
 /** A crash leaves the old file or the new one, never a torn one: sync, then rename over. */
 internal fun File.writeAtomically(text: String) {
