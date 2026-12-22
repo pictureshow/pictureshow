@@ -197,10 +197,12 @@ private val TOUCH_BAR_TEXT_INSET = 8.dp
 /** How tall a menu of [rows] may be in a window this high: whole when it fits, else ending half-way through a row. */
 internal fun touchMenuHeight(rows: Int, window: Dp): Dp {
     val row = 48.dp
-    val padding = 8.dp
-    if (row * rows + padding * 2 <= window) return Dp.Unspecified
-    val whole = ((window - padding * 2) / row - 0.5f).toInt().coerceAtLeast(1)
-    return padding + row * (whole + 0.5f)
+    val padding = 16.dp
+    // Far enough into the row to cut through its words, not the space above them.
+    val cut = 0.55f
+    if (row * rows + padding <= window) return Dp.Unspecified
+    val whole = ((window - padding) / row - cut).toInt().coerceAtLeast(1)
+    return padding + row * (whole + cut)
 }
 
 /** The label takes the room of its widest wording, at any font scale, so its neighbours never move when it changes. */

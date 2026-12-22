@@ -170,6 +170,21 @@ class TouchPlaybackHostTest {
         }
     }
 
+    @Test fun aTimerThatRanOutBehindTheLockComesBackPausedAndLit() {
+        launch()
+        compose.runOnIdle {
+            output.player.value!!.play()
+            output.setForeground(false)
+            sleep.timer = sleep.timer.choose(SleepTimerChoice.Minutes30, PlayerSleepState.now() - 30 * 60_000L)
+        }
+        waitUntil { sleep.timer.asleep }
+        compose.runOnIdle { output.setForeground(true) }
+        waitUntil { !sleep.timer.asleep }
+        compose.onNodeWithTag("touch:asleep").assertDoesNotExist()
+        compose.onNodeWithTag("touch:toggle").assertExists()
+        compose.runOnIdle { assertEquals(false, output.player.value!!.playWhenReady) }
+    }
+
     @Test fun aTimerGoesOnlyToTheTitleItsPlayerLeavesFor() {
         val timer = sleep.timer.choose(SleepTimerChoice.Minutes60, 5)
         val carry = PlayerSleepCarry()
