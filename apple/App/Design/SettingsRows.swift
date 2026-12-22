@@ -527,8 +527,11 @@ private struct TVChipBody: View {
 struct TVTabs<Value: Hashable>: View {
     let tabs: [(Value, String)]
     let open: Value
+    /// The page these tabs head, when it has another row of buttons it could open on instead.
+    var page: Namespace.ID?
     let choose: (Value) -> Void
     @FocusState private var focused: Value?
+    @Namespace private var alone
 
     var body: some View {
         HStack(spacing: 10) {
@@ -537,6 +540,7 @@ struct TVTabs<Value: Hashable>: View {
                 Button(name) { choose(value) }
                     .buttonStyle(TVChipStyle(selected: value == open, outlined: false))
                     .focused($focused, equals: value)
+                    .prefersDefaultFocus(value == open, in: page ?? alone)
                     .accessibilityAddTraits(value == open ? .isSelected : [])
             }
         }

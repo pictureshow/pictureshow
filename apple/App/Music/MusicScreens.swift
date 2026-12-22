@@ -93,6 +93,9 @@ struct MusicLibraryView: View {
     @State private var shuffling = false
     @State private var filtering = false
     @State private var sorting = false
+    #if os(tvOS)
+    @Namespace private var top
+    #endif
 
     private var section: MusicSection { MusicSection(rawValue: sectionName) ?? .albums }
 
@@ -137,7 +140,7 @@ struct MusicLibraryView: View {
                         HStack(spacing: 10) {
                             // tvOS pins a navigation title over scrolled content, so the page carries its own.
                             Text(route.name).font(.title3.weight(.bold)).lineLimit(1).padding(.trailing, 18).accessibilityAddTraits(.isHeader)
-                            TVTabs(tabs: MusicSection.allCases.map { ($0, $0.title) }, open: section) { sectionName = $0.rawValue }
+                            TVTabs(tabs: MusicSection.allCases.map { ($0, $0.title) }, open: section, page: top) { sectionName = $0.rawValue }
                         }
                         HStack(spacing: 10) {
                             if section.sorts.count > 1 { Button { sorting = true } label: { Text(sort.label) }.accessibilityLabel("Sort: \(sort.label)") }
@@ -159,6 +162,7 @@ struct MusicLibraryView: View {
             if railShown { LetterRail(letters: starts.keys.sorted(), jump: jump).padding(.trailing, 34).focusSection() }
         }
         .ignoresSafeArea(edges: .horizontal)
+        .focusScope(top)
         .fullScreenCover(isPresented: $sorting) {
             TVPanel("Sort") { TVOptionList(selection: $sort, options: section.sorts.map { ($0, $0.label) }) { sorting = false } }
         }

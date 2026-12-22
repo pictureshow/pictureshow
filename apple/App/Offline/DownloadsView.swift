@@ -346,13 +346,11 @@ struct DownloadSettingsRows: View {
     @ObservedObject var downloads: Downloads
     @State private var askingAll = false
 
-    private static let steps: [Int64] = [2, 5, 10, 20, 50, 100].map { $0 * 1024 * 1024 * 1024 }
-
     var body: some View {
         let usage = downloads.usage(account)
         let saved = !downloads.entries(account).isEmpty
         // The current limit is always a selected option, even when it isn't one of the steps.
-        let cap = usage.cap ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()) ?? Self.steps[2]
+        let cap = usage.cap ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()) ?? OFFLINE_CAP_STEPS[2]
         SettingsBlock {
             SettingsToggle("Download over Wi-Fi only", note: "Off also uses mobile data.",
                            isOn: Binding(get: { downloads.wifiOnly(account) }, set: { downloads.setWifiOnly(account, $0) }))
@@ -360,7 +358,7 @@ struct DownloadSettingsRows: View {
                            note: [saved ? "\(DownloadWords.bytes(usage.used)) used now." : "Nothing saved yet.",
                                   OfflineFiles.freeBytes().map { "\(DownloadWords.bytes($0)) free on this device." }].compactMap { $0 }.joined(separator: " "),
                            selection: Binding(get: { cap }, set: { downloads.setCap(account, $0) }),
-                           options: Array(Set(Self.steps + [cap])).sorted().map { ($0, DownloadWords.bytes($0)) })
+                           options: Array(Set(OFFLINE_CAP_STEPS + [cap])).sorted().map { ($0, DownloadWords.bytes($0)) })
         }
         SettingsBlock {
             SettingsLink("Your downloads", note: "Watch them, or remove some.") { DownloadsView() }

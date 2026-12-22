@@ -81,6 +81,7 @@ Reference: [feature acceptance](../spec/features/catalog.md).
 | CAT-13 | Implemented | [Detail] separates authoritative read, mutation and playback-saving errors. [App] retains a failed session for Retry saving progress and refreshes after retry. Follow-up 4 newest-read publication releases Saving progress without allowing an older report error to replace the new state; seven hosted cases per platform pass. | Held-report/successful-read publication and stale error ordering need adversarial UI tests; failed network writes cannot be called recovered from source alone. |
 | CAT-14 | Implemented | [Search] trims/bounds to 200 characters, requires two, debounces 300 ms, dispatches five kinds and publishes in fixed order with generation guards and partial errors. [SV] search HTTP inputs. Final iPhone search navigation entered a query and displayed the expected result successfully. A later TV case preserved its query and visible result after native Menu keyboard dismissal; input-event limits are recorded below. | Fast typing with late noncancellable responses, partial/all failures and grouped empty states remain failure-path checks. |
 | CAT-15 | Implemented | [Search] native submit, Clear, account-scoped recent queries and separate clear-history action; atomic history failures show useful copy without blocking search. [UI] search/navigation case. The final iPhone account/search/settings/info test passed normal Search entry and navigation. | IME submit dismissal, recent-selection/storage-failure persistence and cross-account history leakage still require dedicated checks. |
+| CAT-38 | Implemented | One row of types over the results (`SearchType`), only when there is more than one kind; the choice holds while the words change. Shared cases. | |
 | CAT-16 | Platform-dependent | [Search] uses native TV text entry and NavigationStack; query state and catalog shelf opener are retained while opening results. | Android release-key/IME handoff is not reproduced. Held Down/Up and exact Person→search opener behavior require TV runtime verification. |
 | CAT-17 | Implemented | [Detail] Person biography/heading plus PersonFilmography pages linked movies/shows, deduplicates, retries and opens titles. [SV] personItems wire cases. | A person fixture, distant filmography scroll and Back-opener runtime evidence are still needed. |
 
@@ -109,7 +110,7 @@ Reference: [feature acceptance](../spec/features/player.md).
 | PLAY-17 | Platform-dependent | [Player] provides credits countdown/physical-end window, Play now/Cancel, paused/buffering/panel/seek gating and VoiceOver manual continuation; native contextual and transport actions present next choices. Follow-up 2 tvOS manual activation before EOS and normal Back/focus pass. | iOS public AVKit APIs do not expose native transport/scrub visibility, so early credits auto-advance is conservatively disabled: Play next is manual during credits, automatic continuation waits for physical EOS unless paused/cancelled/VoiceOver. TV uses its public transport visibility delegate. The isolated TV credits case and independent original-viewing binding pass at `dd5b176`; Opus reads complete Next countdowns 9 → 7 → 5 → 3 and unclipped Cancel. The white Cancel pill stays in the same sampled position; stills do not prove between-frame focus or activation. The full episode name is retained in transport metadata, rather than the narrow contextual label. Cancel activation, speech and the other end paths remain separate checks. |
 | PLAY-18 | Implemented | [Player] completeIfNeeded deduplicates completion, marks played before next, retains one Start/final Stop per viewing and guards repeated advance; ordinary Back uses observed position. [SV] report/end-position and [Hosted lifecycle] physical-EOS idempotence/failure retry pass. The Follow-up 2 manual Next acceptance independently verifies distinct old/new viewing/source reports, one accepted app Start/Stop for each and normal Back. | Server Played changed early during ordinary progress on the short fixture in an independent HTTP control. That flag alone does not prove manual Next, physical EOS or every play-count path; exact activation and report evidence are recorded separately. |
 | PLAY-19 | Implemented | [Player] rejects physical-end continuation while pause intent/pending seek is active; seeking preserves current intent. [SV] end-position cases. | Direct and transcoded paused seek-to-end followed by explicit Play must be verified on AVPlayer; duration is not fabricated into a physical EOS oracle. |
-| PLAY-20 | Implemented | `ViewerPicks`: Start and Progress carry an audio or subtitle index only for a track the viewer chose, here, on the title's page or carried over from the series. A default or an automatic caption is left out. `ViewerPicksTests` reads the requests. | |
+| PLAY-20 | Implemented | `ViewerPicks`: Start and Progress carry an audio or subtitle index only for a track the viewer chose, here, on the title's page or carried over from the series. A default or an automatic caption is left out. Nothing is reported until the stream is at its starting place, and a viewing that never got there sends no stop. A stream that ends before it played is converted once from the same place, then explained; it is never marked watched. `ViewerPicksTests` reads the requests; the shared `stop-report` and `ended-early` cases run in the core tests. | |
 | PLAY-21 | Platform-dependent | [Player] removes observers/current item and stops the specific encoder before replacement; reporting and image cache are bounded. AVFoundation owns actual decoder teardown. | There is no public decoder-release completion fence equivalent to the Android vendor renderer path. No zero-overlap or physical resource stability claim is made; rapid replacements and normal-exit encoder absence require runtime/hardware evidence. |
 | PLAY-22 | Implemented | [Player] retains selected-only cancellable external text loading independent of A/V readiness and errors; the A/V request uses Off and explicit viewer reports keep the text index. `subtitle-select`, `subtitle-loaded` and `subtitle-cues` diagnostics bind logical selection, captured source/index/origin and actually delivered visible cue times without logging text, URL or credentials. Hosted regressions reject stale layout callbacks and preserve pending retries on same-active picks. Shared six external-subtitle-loading cases and both simulator App UnitTests targets pass (tvOS 39/39, iOS 38/38 at `f33266a`). | Automatic indices are omitted from reports under PLAY-20. The app overlay is not embedded in the AirPlay asset; receiver captions and complex authored text remain hardware/content checks. |
 | PLAY-23 | Implemented | Picking the track that already plays reports it at once and opens nothing again. `ViewerPicksTests`. | |
@@ -133,6 +134,11 @@ Reference: [feature acceptance](../spec/features/settings.md).
 | SET-08 | Implemented | [Settings] exposes Default/Always/OnlyForced/None/Smart, absent→Default; None suppresses local caption-language override. [SV] configuration/captions. | As on Android, other modes do not introduce a new full client subtitle policy; real server-mediated indices require runtime checks. |
 | SET-09 | Implemented | [Settings] blocks server edits during load/save, retains the last accepted value on failure and shows Retry; atomic local preference write failure keeps the old selection. | Server Retry reloads accepted configuration rather than automatically repeating the failed desired write; the viewer selects again. Network/local storage failure paths pending runtime. |
 | SET-10 | Implemented | [Settings] offers Accounts, Support, About and Troubleshooting via native navigation; pickers expose current values and explanatory copy. [UI] settings/info case. Final iPhone navigation traversed Settings, device diagnostics, Support, About and licenses successfully. | TV initial focus, child-opener restoration and long choices at large type/short landscape remain pending. |
+| SET-25 | Implemented | The nine groups with Android's names, from the core. Shared cases. | |
+| SET-26 | Platform-dependent | iPhone and iPad: skip lengths and how long the controls stay. | Apple TV plays with the system's player, which sets both itself. |
+| SET-29 | Implemented | "Drop shows from Next up" and "Next up for shows you watch again" on the Home page, kept in the Home document every device shares. Shared cases; `HomeCatalogPolicyTests` checks that an edit keeps what other apps wrote. | |
+| SET-34 | Implemented | "Playback troubleshooting": play files as they are, what the server converts, and to what. | No AV1 row: the server converts AV1 for these devices already. |
+| OFF-17 | Implemented | Until the viewer chooses, downloads may use the largest offered size within a fifth of the storage, 50 GB at most. Shared cases. | |
 
 ## Information and support
 
@@ -327,41 +333,12 @@ Simulator accessibility trees establish native AX labels, values, actions and re
 The director blocked the first visual candidate despite its passing functional gate. The correction uses native tvOS card lift with stationary titles, white unfocused action/selected-choice ink and checkmark selection, one near-white native focus treatment, adaptive native iPad tabs/sidebar, one background token on Forms/sheets, unbroken responsive sort labels, matching destination rows and title-bearing AVKit next actions. Track chooser labels now consume the same Android-derived core policy with58 shared vectors on Kotlin, Swift and TypeScript; stream indexes remain internal. Transport status uses viewer words and technical method names stay in Playback info. Actual screenshot-pixel regression assertions cover resting contrast and focused primary/secondary platters. Final runtime outcomes, round2 captures and any unqualified widths/input paths are recorded in the private leg result; a green test gate alone does not grant design approval.
 
 
-### Main-merge pending contracts (leg132 recovery, 2026-11-12)
+### Shared cases Apple doesn't run
 
-The merged main branch adds **864 cases in 15 suites** whose Apple production ports and native
-integration are still owed. These were never part of the 1,500 previously ported cases. The strict
-runner validates every active and pending envelope, global ID and exact suite/operation contract;
-unknown IDs or mismatched operations still fail. It executes all **1,500 active cases**, including
-all **58 track-label cases**, and prints the active/pending inventory separately. Fifteen named
-`PendingSpecVectorTests` use `XCTSkip` with the exact suite, count and reason. A skipped suite is
-an explicit missing port, not a passing policy test or a claim of launch parity.
-
-| Explicitly pending suite | Cases | Work owed |
-|---|---:|---|
-| frame-rate-match | 6 | Display-mode policy and native display qualification are not ported to Apple. |
-| playback-engine | 29 | PLAY-60 chooses between two Android engines; Apple has one player. |
-| offline-budget | 40 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-fmp4 | 43 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-job | 283 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-manifest | 98 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-next | 14 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-outbox | 83 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-plan | 45 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-reconnect | 16 | The merged offline policy and its Apple runtime integration are not ported. |
-| offline-resume | 78 | The merged offline policy and its Apple runtime integration are not ported. |
-| playback-settings-layout | 7 | These seven measured Android Compose layouts require native Apple UI acceptance; a pure core answer would not prove them. |
-| playback-settings | 68 | The merged playback tuning, network and preference policies are not ported to Apple. |
-| playback-start | 23 | The merged start-origin and rewind policy, PLAY-62 press-time starts, and PLAY-20's stop of a viewing that never played, are not ported to Apple. |
-| player-quality | 14 | The merged per-viewing quality selection policy is not ported to Apple. |
-| settings-presentation | 65 | The merged advanced playback setting labels and consequences are not ported to Apple. |
-
-The 700 offline cases cover durable jobs, budget/resume/manifest/outbox, plans/reconnection/next
-and fragmented-MP4 indexing. The other 164 cover advanced playback preferences, quality and setting
-presentation, frame-rate matching, start provenance and seven measured layout contracts. The layout
-cases require native UI evidence; a core-generated expected answer would not establish their geometry.
-TypeScript's merged main runner exposes the same new suites as individual `it.todo` entries.
-The separate exact pending-ID manifest pins this inventory; new cases require explicit adapter review.
+`PendingSpecCaseManifest.swift` names each one with its reason; a new shared case fails the core tests until it is run or
+listed there. Now 98: 88 measure Android's own screens (pixels, Compose rows, native scrolling), and 10 are rules with
+nothing to act on here: a louder sample of a stream (4; AVPlayer can lower a stream's sound, not raise it) and the names of
+servers found on the network (6; Apple asks for an address).
 
 ### Leg132 round-two simulator verification (2026-11-13)
 
@@ -403,32 +380,6 @@ TV Settings owns the visible native-menu value label: white resting ink and dark
 Server-address guidance is plain text without an example link. Failed authentication appears immediately below Password and before Sign in; reachability errors appear beside the address before Connect. Error changes scroll into view and announce from the shared sign-in root. Actual rejected-password tests verify complete visible errors on phone portrait/landscape, iPad and TV. A closed-listener test verifies the phone landscape address error. All tested address routes contain no Link.
 
 The iPad Home captures wait for actual demo artwork pixels in the first Continue watching card, in portrait and landscape. The screenshot sampler normalizes UIImage orientation before translating main-window coordinates to pixels. Native TV Libraries, Search and Settings are captured after their destination has settled. These are simulator observations, not additional physical pointer, Larger Text or spoken-reader qualification.
-
-### Mandatory main integration for the round-four gate
-
-The current merge includes main `6de3f1e3`. The prior pending table is historical:
-current Apple inventory is **1,500 active contracts and 1,470 explicitly pending contracts in 23 named cohorts**.
-The active manifest is unchanged. Existing active cases in `application` and `reference` still execute;
-only individually pinned pending IDs are omitted from policy execution, with named XCTest skips.
-No previously active case was reclassified to obtain a green gate.
-
-| Newly merged pending cohort | Added cases | Work owed |
-|---|---:|---|
-| home-browse | 142 | Home configuration, library filters and editor policy adapters |
-| live-dvr | 22 | Native Live TV recording policy and mutations |
-| live-guide | 25 | Guide data, freshness and tune policies |
-| live-source | 11 | Observed live player windows; its distinct envelope is validated explicitly |
-| live-presentation | 366 | Native Live TV presentation and input acceptance |
-| player-overlay-layout | 8 | Native transport layout acceptance |
-| offline-plan | 13 | Recording-aware plan policy; 58 total pending in this cohort |
-| reference image additions | 19 | New image policy contracts; existing reference cases remain active |
-| application additions | 11 | New catalog/track-selection contracts; existing application cases remain active |
-
-These 606 added contracts remain owed to their feature ports. The required merge also changed three
-existing active catalog request contracts: Swift now requests hidden UserViews metadata and uses the
-ordinary parent-authorized Items browse query for Latest, matching main's Jellyfin 12 authority rule.
-Those contracts execute rather than being moved to pending. Round-four view composition, existing
-Continue watching artwork requests and the 58 shared track-label cases are unchanged by this transport update.
 
 ## Remote control, Now Playing and AirPlay (leg 155 item 3, 2026-11-16)
 
@@ -474,15 +425,6 @@ title queues it on GroupJoined, also after leaving an earlier group; 437 cases i
 | SYN-09 | Implemented | Auto segment-skip and the next-up countdown are off while grouped; natural end runs `SyncVideoCompletion.plan` on the ended item's own decision (a retired item's late end does nothing): an earlier entry asks NextItem, Repeat One asks SetPlaylistItem, the terminal Repeat Off entry sends SetIgnoreWait, keeps membership, reports Stopped then Played once and closes the player. | — |
 | SYN-10 | Implemented | AirPlay stays off for a grouped viewing. The iPhone/iPad player's AirPlay button asks "Leave {group} to use AirPlay?"; Leave sends one Leave and, only after the server accepts it, enables external playback and opens the route list. Each answer carries its consent's identity and account scope (`SyncRouteConsent`); an older dialog, an account or token change, or a sign-out drops it without routing. An external route that still activates leaves the group (`EXTERNAL_ROUTE`). | Apple TV has no in-app AirPlay route button (the system handles it). Opening the route list programmatically taps `AVRoutePickerView`'s own button (no public API); the simulator shows no route list, so that last step is unobserved. The player's top bar now clears the Dynamic Island in portrait (the group chip under it took no taps) and the chip shortens to name or icon rather than clipping. |
 | SYN-11 | Implemented | Live channels/programs don't offer Watch together; infinite and offline sources are ineligible renderers. | — |
-
-Pending vector suites on Apple, with one reason each in `PendingSpecCaseManifest.swift`: `sync-rate-presentation` and
-`sync-speed-intent-origin` (Apple has no viewer playback-speed selection and no temporary rates); `sync-phone-quality-cue`
-(no adaptive-quality cue); `sync-phone-remote-search` (no SendString search on the phone remote); the remaining
-`sync-group-social-summary-and-picker-role` (8) and `sync-tv-player-coherence` (4) cases, `sync-phone-player-chrome`,
-`sync-phone-remote-chrome`, `sync-phone-surfaces`, `sync-tv-attention`, `sync-tv-rhythm`, `sync-tv-structure-discovery`,
-`sync-tv-surfaces` and `touch-player-director-clearance-paint-edges` (Android layout, paint and focus measurements with no
-Apple measurement harness; `sync-tv-structure-discovery`'s empty-transport cases also assume a presentation without an
-authoritative snapshot); and the `playback-start` SyncPlay case.
 
 Engine behavior beyond the vector text, each with a `SyncSessionEngineTests` case that fails without it (all found in
 the 2026-11-16 two-viewer live check on the demo server: iPhone simulator plus a scripted second viewer):
