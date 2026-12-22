@@ -58,12 +58,65 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
     val frames = remember(account) { c.homeFrames(account) }
     var rowKey by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
     var cardId by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
+    val lost = state.catalog.homeNotice != null
+    val front = LocalWindowInfo.current.isWindowFocused
+    var attempts by remember(account.key) { mutableIntStateOf(0) }
+    var reloads by remember(account.key) { mutableIntStateOf(0) }
+    val pageKey = LocalDesktopPage.current
+    val lastTarget = DesktopUiProbe.lastFocus[pageKey]
+    LaunchedEffect(lost) {
+        if (!lost && lastTarget == "home-notice-retry") {
+            listState.scrollToItem(0)
+            withFrameNanos { }
+            desktopEntryTarget(state)?.let { DesktopUiProbe.requestFocus[it]?.requestFocus() }
+        }
+    }
+    val busy by rememberUpdatedState(state.busy)
+    LaunchedEffect(account.key, lost, front) {
+        if (!front) return@LaunchedEffect
+        if (!lost) {
+            delay(60_000)
+            attempts = 0
+            reloads = 0
+        } else while (true) {
+            delay(homeReachRetryMillis(attempts++))
+            if (busy) continue
+            val answer = c.client.me(account)
+            if ((answer as? ClientResult.Failure)?.error?.kind == ErrorKind.NETWORK) reloads = 0
+            else if (!busy && reloads < 3) {
+                reloads++
+                c.retryHome(account.key)
+            }
+        }
+    }
+    if (lost) LaunchedEffect(account.key) {
+        withFrameNanos { }
+        if (state.homeRows.isEmpty()) DesktopUiProbe.requestFocus["home-notice-retry"]?.requestFocus()
+    }
+    var along by remember(account.key) { mutableStateOf(false) }
+    var seenFirst by rememberSaveable(account.key) { mutableStateOf<String?>(null) }
+    var lastIndex by rememberSaveable(account.key) { mutableIntStateOf(0) }
+    val watching = state.homeRows.firstOrNull { it.key == "watching" || it.key == "resume" }
+    val ids = watching?.items.orEmpty().map { it.id }
+    val place = watchingPlace(seenFirst, ids, cardId, lastIndex, along)
+    LaunchedEffect(ids, along) {
+        if (watching != null && ids.isNotEmpty() && !along) {
+            if (place.fromStart || rowKey == watching.key && cardId !in ids) {
+                if (rowKey == watching.key || rowKey == null) {
+                    rowKey = watching.key
+                    cardId = ids[place.index]
+                    lastIndex = place.index
+                }
+            }
+            seenFirst = ids.first()
+        }
+    }
     val row = state.homeRows.firstOrNull { it.key == rowKey && it.items.any { item -> item.id == cardId } }
         ?: state.homeRows.firstOrNull { it.items.isNotEmpty() && !it.library }
     val card = row?.items?.firstOrNull { it.id == cardId } ?: row?.items?.firstOrNull()
     val hero = card?.let { row?.heroItems?.get(it.id) ?: it }
     LaunchedEffect(account.key, listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.filter { it != "watching" || along }.toSet() }
             .collect { c.homeViewport(account.key, it) }
     }
     DisposableEffect(account.key) { onDispose { c.homeViewport(account.key, emptySet()) } }
@@ -80,10 +133,11 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
                     LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).probe("home"), state = listState,
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (!state.busy && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::refreshHome) }
+                        if (!state.busy && !lost && state.homeRows.isEmpty()) item { Text("Nothing to show yet. Add media in Jellyfin, then refresh."); InlineTextAction("Refresh", "home-refresh", c::refreshHome) }
                         val rows = state.homeRows
                         items(rows, key = { it.key }) { shelf ->
-                            DesktopHomeShelf(state, c, account, shelf, heading.takeIf { shelf.key == rows.first().key }, frames) { item ->
+                            DesktopHomeShelf(state, c, account, shelf, heading.takeIf { shelf.key == rows.first().key }, frames, onAlong = { along = it }) { item ->
+                                if (shelf.key == watching?.key) lastIndex = ids.indexOf(item.id).coerceAtLeast(0)
                                 rowKey = shelf.key
                                 cardId = item.id
                             }
@@ -100,12 +154,39 @@ internal fun HomePage(state: DesktopState, c: DesktopController) {
 @Composable
 private fun DesktopHomeShelf(
     state: DesktopState, c: DesktopController, account: Account, row: HomeRow,
-    up: CatalogHeadingTarget?, frames: DesktopHomeFrames, onSelect: (MediaItem) -> Unit
+    up: CatalogHeadingTarget?, frames: DesktopHomeFrames, onAlong: (Boolean) -> Unit, onSelect: (MediaItem) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HomeRowHeading(row, state, c)
         CatalogLane(row.key, row.items.firstOrNull()?.id, up, Modifier.testTag("row:${row.key}")) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val watching = row.key == "watching" || row.key == "resume"
+            val list = rememberLazyListState()
+            val pageKey = LocalDesktopPage.current
+            var first by rememberSaveable { mutableStateOf<String?>(null) }
+            var focused by remember { mutableStateOf(false) }
+            var pastFirst by remember { mutableStateOf(false) }
+            var hover by remember { mutableStateOf(false) }
+            if (watching) {
+                LaunchedEffect(focused, pastFirst, hover, list.canScrollBackward) {
+                    onAlong((focused && pastFirst) || (hover && list.canScrollBackward))
+                }
+                DisposableEffect(Unit) { onDispose { onAlong(false) } }
+                LaunchedEffect(row.items.firstOrNull()?.id) {
+                    val ids = row.items.map { it.id }
+                    if (watchingPlace(first, ids, null, 0, false).fromStart) {
+                        list.scrollToItem(0)
+                        if (focused || DesktopUiProbe.lastFocus[pageKey]?.startsWith("card:${row.key}:") == true) {
+                            withFrameNanos { }
+                            DesktopUiProbe.requestFocus["card:${row.key}:${ids.first()}"]?.requestFocus()
+                        }
+                    }
+                    first = ids.firstOrNull()
+                }
+            }
+            LazyRow(Modifier.onFocusChanged { focused = it.hasFocus }
+                .onPointerEvent(PointerEventType.Enter) { hover = true }
+                .onPointerEvent(PointerEventType.Exit) { hover = false },
+                state = list, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(row.items, key = { it.id }) { item ->
                     val subtitle = homeSubtitle(row, item)
                     val spoken = catalogAnnouncement(item)
@@ -116,7 +197,7 @@ private fun DesktopHomeShelf(
                     CatalogCard(item, account, wide, { onSelect(item); c.open(item) },
                         Modifier.width(if (wide) 232.dp else 156.dp)
                             .onPointerEvent(PointerEventType.Enter) { onSelect(item) }
-                            .onFocusChanged { if (it.isFocused) onSelect(item) }
+                            .onFocusChanged { if (it.isFocused) { pastFirst = item.id != row.items.firstOrNull()?.id; onSelect(item) } }
                             .catalogLaneItem(item.id).focusOutline().probe("card:${row.key}:${item.id}"),
                         announcement = (listOf(spoken) + extra).joinToString(", "), tag = "card:${row.key}:${item.id}",
                         subtitle = subtitle,

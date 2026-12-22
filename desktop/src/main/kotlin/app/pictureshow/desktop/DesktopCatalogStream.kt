@@ -218,15 +218,16 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val evidence = mutable.value.catalog.watchingEvidence
     val complete = homeWithLibraryNames(g, a, customizedHome(raw, prefs, evidence), libraries)
     currentCoroutineContext().ensureActive()
-    if (!keep) failures.firstOrNull()?.let { failure -> attempt<Unit>(g, a) { failure } }
-    val notice = homeNotice(unreachable, null, keep, hasDownloads = false, serverName = a.server.name)
+    if (!unreachable) failures.firstOrNull()?.let { failure -> attempt<Unit>(g, a) { failure } }
+    val notice = homeNotice(unreachable, failures.firstOrNull { it.error.kind == ErrorKind.NETWORK }?.error?.message,
+        keep || complete.isNotEmpty(), offline.state.value.hasReady, a.server.name)
     publish(g) { s ->
         val visible = catalogSession.homeVisible?.takeIf { it.first == a.key }?.second.orEmpty()
         val settled = if (keep) s else s.settleDesktopHome(complete, visible, progressive, prefs)
         settled.copy(busy = false, catalog = settled.catalog.copy(homeSettling = false, preferences = prefs,
             preferenceStatus = read.status, retrySave = read.retrySave, availableRows = if (keep) s.catalog.availableRows else raw,
             libraries = if (unreachable && views is ClientResult.Failure) s.catalog.libraries else libraries,
-            homeNotice = notice.text.takeIf { notice.kind == HomeNoticeKind.ShowingEarlier }))
+            homeNotice = notice.text.takeIf { unreachable }))
     }
     if (catalogSession.landingAppliedFor != a.key && generation.get() == g) {
         catalogSession.landingAppliedFor = a.key

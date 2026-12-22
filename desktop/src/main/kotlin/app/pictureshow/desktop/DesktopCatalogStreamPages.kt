@@ -37,9 +37,12 @@ internal fun HomeHeadingRow(state: DesktopState, c: DesktopController, heading: 
                 modifier = Modifier.controlFocus().probe("home-customize")) { Text("Customize Home") }
         }
         state.catalog.homeNotice?.let { notice ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val offline by c.offline.state.collectAsState()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("home-notice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                InlineTextAction("Retry", "home-notice-retry", c::refreshHome)
+                if (offline.hasReady) TextButton(onClick = c::downloads, modifier = Modifier.controlFocus()) { Text("Watch downloads") }
+                TextButton(onClick = { state.account?.let { c.retryHome(it.key) } },
+                    modifier = Modifier.controlFocus().probe("home-notice-retry")) { Text(if (state.busy) "Retrying…" else "Retry") }
             }
         }
     }
@@ -92,7 +95,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(homeEditorLabel(key, state), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(homeEditorLabel(key, state))
                         homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     Switch(shown, { c.changeHome { p -> toggleHomeRowVisibility(p, key) } }, enabled = !state.catalog.saving,

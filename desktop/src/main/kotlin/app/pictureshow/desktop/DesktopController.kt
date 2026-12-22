@@ -498,6 +498,10 @@ class DesktopController(
         }
     }
     fun home() = page(DesktopRoute.Home) { g -> synchronized(history) { history.clear() }; loadHome(g) }
+    @Synchronized internal fun retryHome(owner: String) {
+        val s = mutable.value
+        if (s.route == DesktopRoute.Home && s.account?.key == owner && !s.busy && s.catalog.homeNotice != null) refreshHome()
+    }
     fun refreshHome() {
         catalogSession.showDatesRevision.incrementAndGet()
         home()
