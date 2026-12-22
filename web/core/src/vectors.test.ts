@@ -121,6 +121,10 @@ import * as syncProtocol from "./sync-protocol";
 import * as syncPresentation from "./sync-presentation";
 import * as syncDeparture from "./sync-departure";
 import * as syncHost from "./sync-host";
+import * as castCapability from "./cast-capability";
+import * as castQueue from "./cast-queue";
+import * as castSession from "./cast-session";
+import * as castHandoff from "./cast-handoff";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -147,41 +151,33 @@ function expectBand(actual: PictureBand | null, expected: { top: number; bottom:
 const spec =
     process.env.PICTURESHOW_SPEC ??
     fileURLToPath(new URL("../../../spec", import.meta.url));
-// Frozen by the Android reference and owed by this runner: visible as todos, never as passes.
-const pendingPortSuites = new Set([
-    "cast-queue",
-    "frame-rate-match",
-    // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
-    "playback-engine",
-    // Measured Android Compose layout/dialog geometry specs with no core rule function.
-    "playback-settings-layout",
-    // MUS-10 offline music (Android leg 169): web has no in-app offline library at launch (OFF-PD04).
-    "music-offline",
-    "offline-job",
-    "offline-budget",
-    "offline-resume",
-    "offline-manifest",
-    "offline-outbox",
-    "offline-plan",
-    "offline-reconnect",
-    "offline-next",
-    // Web has no in-app downloads at launch (OFF-PD04); owed with OFF-14.
-    "offline-detail-source",
-    "offline-fmp4",
-    "cast-handoff",
-    "cast-capability",
-    "cast-session",
-    "sync-phone-player-chrome",
-    "sync-phone-quality-cue",
-    "sync-phone-remote-chrome",
-    "sync-phone-remote-search",
-    "sync-phone-surfaces",
-    "sync-tv-surfaces",
-    "sync-tv-rhythm",
-    "sync-tv-attention",
-    "sync-tv-structure-discovery",
-    "player-control-affordances",
-]);
+// Suites intentionally excluded on web, each with why a browser cannot or should not run it.
+const browserExcludedSuites: Record<string, string> = {
+    "frame-rate-match": "a browser has no control of the display refresh rate",
+    "playback-engine": "a browser has one HTML5 media engine",
+    "music-offline": "no in-app offline downloads in the browser at launch",
+    "offline-job": "no in-app offline downloads in the browser at launch",
+    "offline-budget": "no in-app offline downloads in the browser at launch",
+    "offline-resume": "no in-app offline downloads in the browser at launch",
+    "offline-manifest": "no in-app offline downloads in the browser at launch",
+    "offline-outbox": "no in-app offline downloads in the browser at launch",
+    "offline-plan": "no in-app offline downloads in the browser at launch",
+    "offline-reconnect": "no in-app offline downloads in the browser at launch",
+    "offline-next": "no in-app offline downloads in the browser at launch",
+    "offline-detail-source": "no in-app offline downloads in the browser at launch",
+    "offline-fmp4": "no in-app offline downloads in the browser at launch",
+    "playback-settings-layout": "Android Compose measured dp/dialog layout profile with no pure rule function",
+    "player-control-affordances": "Android Compose measured pixel-ink and TV overflow profile with no pure rule function",
+    "sync-phone-player-chrome": "Android Compose measured phone player chrome/scrim pixel profile with no pure rule function",
+    "sync-phone-quality-cue": "Android Compose measured phone quality-cue/dialog settle profile with no pure rule function",
+    "sync-phone-remote-chrome": "Android Compose measured phone remote bar/scroll-thumb pixel profile with no pure rule function",
+    "sync-phone-remote-search": "Android Compose measured phone IME/viewport geometry profile with no pure rule function",
+    "sync-phone-surfaces": "Android Compose measured compact phone transport reveal profile with no pure rule function",
+    "sync-tv-surfaces": "Android TV Compose measured focus-mark/divider/IME paint profile with no pure rule function",
+    "sync-tv-rhythm": "Android TV Compose 156 dpi spacing and typography paint profile with no pure rule function",
+    "sync-tv-attention": "Android TV Compose focus contrast and reading-order measurement profile with no pure rule function",
+    "sync-tv-structure-discovery": "Android TV Compose panel scroll-indicator contrast and focus measurement profile with no pure rule function",
+};
 const catalogSuites = new Set([
     "shell",
     "home-hero",
@@ -236,6 +232,12 @@ const syncHostSuites = new Set([
     "sync-speed-intent-origin",
     "sync-group-social-summary-and-picker-role",
     "sync-tv-player-coherence",
+]);
+const castSuites = new Set([
+    "cast-capability",
+    "cast-queue",
+    "cast-session",
+    "cast-handoff",
 ]);
 const homeBrowse: Record<string, (i: any) => unknown> = {
     ...homeVectorOperations,
@@ -322,8 +324,9 @@ for (const file of files) {
             ...remoteSuites,
             ...syncCoreSuites,
             ...syncHostSuites,
+            ...castSuites,
             ...controlSuites,
-            ...pendingPortSuites,
+            ...Object.keys(browserExcludedSuites),
             ...playerSuites,
             "playback-settings",
             "playback-start",
@@ -3134,8 +3137,69 @@ for (const file of files) {
         });
         continue;
     }
-    if (pendingPortSuites.has(suite.suite)) {
-        describe("owed " + file, () => {
+    if (castSuites.has(suite.suite)) {
+        const execCast = (operation: string, state: any, event: any): any => {
+            switch (operation) {
+                case "capability":
+                    return castCapability.castCapability(event);
+                case "controls":
+                    return castCapability.castControls(event);
+                case "reach":
+                    return castCapability.castReach(event);
+                case "profile":
+                    return castCapability.castDeviceProfile(false);
+                case "profile-music":
+                    return castCapability.castDeviceProfile(true);
+                case "media": {
+                    const decision: castCapability.CastPlayDecision = {
+                        itemId: event.itemId,
+                        mediaSource: event.source,
+                        method: event.method,
+                        url: event.url,
+                    };
+                    return {
+                        url: castCapability.castMediaUrl(decision, event.token),
+                        contentType: castCapability.castContentType(decision),
+                        subtitles: castCapability.castSubtitles(
+                            event.serverUrl,
+                            decision,
+                            event.token,
+                        ),
+                    };
+                }
+                case "cast-queue":
+                    return castQueue.castQueue(event);
+                case "track-reload":
+                    return castQueue.castTrackReload(event);
+                case "session":
+                    return castSession.reduceCastSession(state, event);
+                case "reattach":
+                    return castSession.castReattach(event);
+                case "cast":
+                    return castHandoff.reduceCast(state, event);
+                default:
+                    throw new Error("Unknown cast operation: " + operation);
+            }
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases as any[]) {
+                it(c.id, () => {
+                    let state = c.state;
+                    for (const step of c.steps) {
+                        const actual = execCast(c.operation, state, step.event);
+                        expect(controlProjection(actual, step.expected)).toEqual(
+                            step.expected,
+                        );
+                        state = actual;
+                    }
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite in browserExcludedSuites) {
+        const reason = browserExcludedSuites[suite.suite];
+        describe(`excluded (${reason}) ${file}`, () => {
             for (const c of suite.cases) it.todo(c.id);
         });
         continue;
