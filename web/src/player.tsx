@@ -1105,8 +1105,8 @@ export function Player({
         if (panel !== "More") {
             panelOpener.current =
                 opener ?? (document.activeElement as HTMLElement);
-            panelInput.current = currentInput();
         }
+        panelInput.current = currentInput();
         if (value === "Audio" || value === "Subtitles") {
             pendingPanel.current = {
                 value,
@@ -4016,6 +4016,8 @@ export function Player({
             >
                 Playback info
             </button>
+            <Together id={item.Id} player />
+            <Devices id={item.Id} start={position} />
             <div className="volume-control tool-row">
                 <button
                     className="icon-control"
@@ -4442,8 +4444,7 @@ export function Player({
                                         )}
                             </span>
                         </div>
-                        <Together id={item.Id} player />
-                        <Devices id={item.Id} start={position} />
+
                         <button onClick={() => leave()}>
                             Stop and go back
                         </button>
@@ -4613,7 +4614,7 @@ export function Player({
                 onKeyDownCapture={(e) => {
                     if (
                         e.target instanceof HTMLSelectElement &&
-                        e.key.startsWith("Arrow")
+                        (e.key === "ArrowLeft" || e.key === "ArrowRight")
                     )
                         return;
                     if (
@@ -4621,6 +4622,21 @@ export function Player({
                         e.target.closest("dialog") !== e.currentTarget
                     )
                         return;
+                    if (
+                        panel === "More" &&
+                        !e.ctrlKey &&
+                        !e.altKey &&
+                        !e.metaKey &&
+                        ["m", "f"].includes(e.key.toLowerCase())
+                    ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!e.repeat) {
+                            if (e.key.toLowerCase() === "m") toggleMute();
+                            else toggleFullscreen();
+                        }
+                        return;
+                    }
                     if (e.key === "Escape" || e.key === "Backspace") {
                         e.preventDefault();
                         e.stopPropagation();
@@ -4667,7 +4683,7 @@ export function Player({
                         if (e.repeat) return;
                         const nodes = [
                             ...e.currentTarget.querySelectorAll<HTMLElement>(
-                                "button:not([disabled]),input:not([disabled]),[data-scroll],summary",
+                                "button:not([disabled]),input:not([disabled]),select:not([disabled]),[data-scroll],summary",
                             ),
                         ].filter((n) => n.getClientRects().length);
                         const current = nodes.indexOf(
