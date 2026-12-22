@@ -500,6 +500,41 @@ class CastSenderHostTest {
         assertNull(gateway.requests.last().audioStreamIndex)
     }
 
+    @Test fun theNextItemIsReportedOnlyOnceItPlays() = runTest {
+        val host = host()
+        gateway.followingItems = listOf(CastPlayItem("next", "Next episode"))
+        casting(host)
+        gateway.reports.clear()
+        val next = link.request!!.items[1]
+        fun nextStatus(state: String, positionMs: Long) = status(state, positionMs = positionMs, generation = host.generation())
+            .copy(mediaSession = 8, customData = next.customData, contentUrl = next.url, queue = listOf("0:item-1", "1:next"))
+        link.sink!!.onStatus(nextStatus("loading", 0))
+        runCurrent()
+        assertEquals(listOf("stopped:50000000", "encoding:play-session"), gateway.reports, "The old one ended; the next hasn't started")
+        link.sink!!.onStatus(nextStatus("playing", 25))
+        runCurrent()
+        link.sink!!.onStatus(nextStatus("paused", 4_000))
+        runCurrent()
+        assertEquals(listOf("start:250000", "progress:40000000:true"), gateway.reports.drop(2))
+    }
+
+    @Test fun stoppingWhileTheNextItemStillLoadsNeverStartsIt() = runTest {
+        val host = host()
+        gateway.followingItems = listOf(CastPlayItem("next", "Next episode"))
+        casting(host)
+        gateway.reports.clear()
+        val next = link.request!!.items[1]
+        link.sink!!.onStatus(
+            status("loading", positionMs = 0, generation = host.generation())
+                .copy(mediaSession = 8, customData = next.customData, contentUrl = next.url, queue = listOf("0:item-1", "1:next"))
+        )
+        runCurrent()
+        host.stop()
+        link.sink!!.onStatus(status("idle", generation = host.generation(), reason = "cancelled", session = 8))
+        runCurrent()
+        assertTrue(gateway.reports.none { it.startsWith("start") }, gateway.reports.toString())
+    }
+
     @Test fun queueTransitionChangesReportsTitleAndPlayHereIdentityTogether() = runTest {
         gateway.followingItems = listOf(CastPlayItem("next", "Next episode"))
         val host = host()
