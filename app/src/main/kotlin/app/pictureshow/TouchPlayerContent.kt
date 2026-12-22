@@ -293,12 +293,12 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     val foreground by host.output.foreground.collectAsState()
     val speed by host.output.speed.collectAsState()
     val paused = playback.paused || pauseIntent
-    val latestPaused by rememberUpdatedState(paused)
-    // Play from a headset, the notification or the small window wakes the picture as a touch does.
+    val latestPlaying by rememberUpdatedState(!paused && !host.ended)
+    // Play from a headset, the notification or the small window plays, so the picture comes back with it.
     LaunchedEffect(asleep) {
         if (!asleep) return@LaunchedEffect
-        snapshotFlow { latestPaused }.first { it }
-        snapshotFlow { latestPaused }.first { !it }
+        snapshotFlow { latestPlaying }.first { !it }
+        snapshotFlow { latestPlaying }.first { it }
         wake()
     }
     val groupPresentation = host.sync?.state?.collectAsState()?.value
@@ -435,12 +435,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     LaunchedEffect(pip.active, pipPlaying) {
         relock?.pictureInPicture(pip.active, pipPlaying, pipLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
     }
+    var floated by remember { mutableStateOf(false) }
     LaunchedEffect(pip.active) {
         if (pip.active) {
+            floated = true
             ui.sheet = null
             ui.scrubMs = null
             ui.visible = false
-        } else if (!host.exitRequested) {
+        } else if (!host.exitRequested && (floated || !asleep)) {
+            // A player that opens after the timer ran out between two episodes stays dark.
             wake()
         }
     }
