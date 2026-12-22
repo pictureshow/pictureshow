@@ -248,32 +248,68 @@ private fun ColumnScope.TouchSettingsList(onClose: () -> Unit, scroll: ScrollSta
 private fun SubtitleLookRows(
     local: PlaybackPreferences,
     touch: Boolean,
-    firstRow: Modifier,
+    modifier: Modifier,
     onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit
 ) {
     val style = local.subtitleStyle
-    SettingsChoice("Font size", local.subtitleSize, SubtitleSize.entries, touch, { subtitleSizeLabel(it) }, modifier = firstRow) { value ->
+    SettingsChoice(
+        "Font size",
+        local.subtitleSize,
+        SubtitleSize.entries,
+        touch,
+        { subtitleSizeLabel(it) },
+        "settings:Font size",
+        modifier = modifier
+    ) { value ->
         onLocal { it.copy(subtitleSize = value) }
     }
-    SettingsChoice("Text color", style.foreground, SubtitleStyle.COLORS, touch, ::subtitleValueLabel) { value ->
+    SettingsChoice("Text color", style.foreground, SubtitleStyle.COLORS, touch, ::subtitleValueLabel, "settings:Text color") { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(foreground = value)) }
     }
-    SettingsChoice("Text opacity", style.textOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }) { value ->
+    SettingsChoice("Text opacity", style.textOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }, "settings:Text opacity") { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(textOpacity = value)) }
     }
-    SettingsChoice("Edge", style.edge, SubtitleStyle.EDGES, touch, ::subtitleValueLabel) { value ->
+    SettingsChoice("Edge", style.edge, SubtitleStyle.EDGES, touch, ::subtitleValueLabel, "settings:Edge") { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edge = value)) }
     }
-    SettingsChoice("Edge color", style.edgeColor, SubtitleStyle.COLORS.drop(1), touch, ::subtitleValueLabel) { value ->
+    SettingsChoice(
+        "Edge color",
+        style.edgeColor,
+        SubtitleStyle.COLORS.drop(1),
+        touch,
+        ::subtitleValueLabel,
+        "settings:Edge color"
+    ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edgeColor = value)) }
     }
-    SettingsChoice("Background", local.subtitleBackground, SubtitleBackground.entries, touch, { subtitleBackgroundLabel(it) }) { value ->
+    SettingsChoice(
+        "Background",
+        local.subtitleBackground,
+        SubtitleBackground.entries,
+        touch,
+        { subtitleBackgroundLabel(it) },
+        "settings:Background"
+    ) { value ->
         onLocal { it.copy(subtitleBackground = value) }
     }
-    SettingsChoice("Background color", style.backgroundColor, SubtitleStyle.COLORS.drop(1), touch, ::subtitleValueLabel) { value ->
+    SettingsChoice(
+        "Background color",
+        style.backgroundColor,
+        SubtitleStyle.COLORS.drop(1),
+        touch,
+        ::subtitleValueLabel,
+        "settings:Background color"
+    ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundColor = value)) }
     }
-    SettingsChoice("Background opacity", style.backgroundOpacity, listOf(80, 100, 60, 40, 20, 0), touch, { "$it%" }) { value ->
+    SettingsChoice(
+        "Background opacity",
+        style.backgroundOpacity,
+        listOf(80, 100, 60, 40, 20, 0),
+        touch,
+        { "$it%" },
+        "settings:Background opacity"
+    ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundOpacity = value)) }
     }
     SettingsChoice(
@@ -282,23 +318,32 @@ private fun SubtitleLookRows(
         SubtitleStyle.POSITIONS,
         touch,
         ::subtitleValueLabel,
+        "settings:Position",
         supporting = "Image subtitles keep their position from the file."
     ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(position = value)) }
     }
-    SettingsToggle("Bold", style.bold, touch) {
+    SettingsToggle("Bold", style.bold, touch, "settings:Bold") {
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(bold = !it.subtitleStyle.bold)) }
     }
-    SettingsToggle("Italic", style.italic, touch) {
+    SettingsToggle("Italic", style.italic, touch, "settings:Italic") {
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(italic = !it.subtitleStyle.italic)) }
     }
-    SettingsChoice("Image subtitle opacity", style.imageOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }) { value ->
+    SettingsChoice(
+        "Image subtitle opacity",
+        style.imageOpacity,
+        listOf(100, 80, 60, 40, 20, 0),
+        touch,
+        { "$it%" },
+        "settings:Image subtitle opacity"
+    ) { value ->
         onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(imageOpacity = value)) }
     }
     SettingsToggle(
         "Use my style for styled subtitles",
         style.overrideEmbedded,
         touch,
+        "settings:Use my style for styled subtitles",
         supporting = "Replaces fonts and colors in styled (ASS/SSA) subtitles. Subtitles burned into the video " +
             "cannot use these changes."
     ) {

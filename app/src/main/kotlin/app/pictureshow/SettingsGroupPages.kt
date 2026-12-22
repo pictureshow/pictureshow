@@ -928,7 +928,7 @@ private fun HelpSettings(env: SettingsEnv, touch: Boolean) {
 internal fun TroubleshootingRows(
     local: PlaybackPreferences,
     touch: Boolean,
-    firstRow: Modifier,
+    modifier: Modifier,
     onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit
 ) {
     val tuning = local.tuning
@@ -945,7 +945,7 @@ internal fun TroubleshootingRows(
         touch,
         { if (it == PlaybackEngineChoice.Mpv) mpv else automatic },
         "settings:engine",
-        firstRow,
+        modifier,
         supporting = when {
             !available -> stringResource(R.string.engine_unavailable)
             tuning.engine == PlaybackEngineChoice.Mpv -> mpvHelp
