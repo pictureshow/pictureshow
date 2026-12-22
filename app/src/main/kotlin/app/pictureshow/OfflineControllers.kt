@@ -185,6 +185,9 @@ internal class OfflinePreviewController(
     var warning by mutableStateOf<String?>(null)
     var started by mutableStateOf(false)
 
+    /** Why the last Download did nothing. */
+    var notStarted by mutableStateOf<String?>(null)
+
     fun load(itemId: String, seriesId: String?, seasonId: String?, title: String) {
         scope.launch {
             val next = offlineLoadPreview(api(), account, itemId, seriesId, seasonId, title)
@@ -239,8 +242,9 @@ internal class OfflinePreviewController(
         val items = selectedItems()
         if (items.isEmpty() || started) return
         started = true
+        notStarted = null
         scope.launch {
-            items.forEach { item ->
+            val all = items.map { item ->
                 val own = if (preset.isConvertedVideo) {
                     // Each episode's own indexes: a season's files needn't agree on which index is which language.
                     val base = sourceTracks("Audio").filter { it.index in audio }.map { it.language }
@@ -252,8 +256,10 @@ internal class OfflinePreviewController(
                 }
                 val choice = OfflineChoice(item.id, preset, own, subtitles.toList(), cellular)
                 engine.enqueue(account, item, choice, warning.takeIf { preset == OfflinePreset.original })
-            }
-            onDone()
+            }.all { it }
+            if (all) return@launch onDone()
+            started = false
+            notStarted = offlineNotStartedText(engine.libraries.value[account.key])
         }
     }
 }

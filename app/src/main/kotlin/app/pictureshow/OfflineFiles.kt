@@ -28,8 +28,21 @@ internal class OfflineFiles(
     val root: File get() = File(base, "offline")
     val trash: File get() = File(root, "trash")
     private val json = Json { ignoreUnknownKeys = true }
-    private val places by lazy {
-        MutableStateFlow(runCatching { json.decodeFromString<OfflinePlaces>(placesFile().readText()) }.getOrDefault(OfflinePlaces()))
+    private val placesLock = Any()
+    private val places by lazy { MutableStateFlow(readPlaces()) }
+
+    /** An index that can't be read is made again from the cards that are in, so what's on them isn't looked for on the device. */
+    private fun readPlaces(): OfflinePlaces {
+        if (!placesFile().exists()) return OfflinePlaces()
+        return runCatching { json.decodeFromString<OfflinePlaces>(placesFile().readText()) }.getOrElse {
+            OfflinePlaces(
+                entries = cards().flatMap { card ->
+                    File(card, "offline").listFiles().orEmpty().filter { it.name.startsWith("a-") }.flatMap { account ->
+                        File(account, "media").list().orEmpty().map { "${account.name}/$it" to card.path }
+                    }
+                }.toMap()
+            )
+        }
     }
 
     private fun placesFile() = File(root, "places.json")
@@ -39,19 +52,24 @@ internal class OfflineFiles(
     /** Where new downloads go; the device itself while the chosen card is out. */
     fun chosenCard(): File? = places.value.chosen?.let { path -> cards().firstOrNull { it.path == path } }
 
-    fun choosePlace(card: File?) = save(places.value.copy(chosen = card?.path))
+    /** False when it couldn't be written; the choice is then what it was. */
+    fun choosePlace(card: File?): Boolean = changePlaces { it.copy(chosen = card?.path) }
 
-    private fun save(next: OfflinePlaces) {
-        places.value = next
-        runCatching { placesFile().writeAtomically(json.encodeToString(OfflinePlaces.serializer(), next)) }
+    /** One writer at a time, and nothing counts until it's on disk. False leaves everything as it was. */
+    private fun changePlaces(change: (OfflinePlaces) -> OfflinePlaces): Boolean = synchronized(placesLock) {
+        val now = places.value
+        val next = change(now)
+        val saved = next == now ||
+            runCatching { placesFile().writeAtomically(json.encodeToString(OfflinePlaces.serializer(), next)) }.isSuccess
+        if (saved) places.value = next
+        saved
     }
 
-    /** Remembers where a new download goes, before its first byte. */
-    fun place(accountKey: String, entryId: String) {
+    /** Remembers where new downloads go, before their first byte. False when that couldn't be written: they must not start. */
+    fun place(accountKey: String, entryIds: List<String>): Boolean {
         val card = chosenCard()?.path
-        val key = placeKey(accountKey, entryId)
-        if (places.value.entries[key] == card) return
-        save(places.value.copy(entries = if (card == null) places.value.entries - key else places.value.entries + (key to card)))
+        val keys = entryIds.map { placeKey(accountKey, it) }
+        return changePlaces { it.copy(entries = if (card == null) it.entries - keys.toSet() else it.entries + keys.associateWith { card }) }
     }
 
     private fun placeKey(accountKey: String, entryId: String) = "${accountDir(accountKey).name}/${offlineEntryDir(entryId)}"
@@ -97,7 +115,7 @@ internal class OfflineFiles(
     fun deleteEntry(accountKey: String, entryId: String): Boolean {
         val removed = mediaDirs(accountKey).map { File(it, offlineEntryDir(entryId)).deleteRecursively() }.all { it }
         val key = placeKey(accountKey, entryId)
-        if (key in places.value.entries) save(places.value.copy(entries = places.value.entries - key))
+        changePlaces { it.copy(entries = it.entries - key) }
         return removed
     }
 
@@ -107,8 +125,7 @@ internal class OfflineFiles(
     fun moveAccountToTrash(accountKey: String) {
         val name = accountName(accountKey)
         roots().forEach { moveToTrash(File(it, name)) }
-        val left = places.value.entries.filterKeys { !it.startsWith("$name/") }
-        if (left.size != places.value.entries.size) save(places.value.copy(entries = left))
+        changePlaces { places -> places.copy(entries = places.entries.filterKeys { !it.startsWith("$name/") }) }
     }
 
     /** A rename makes the viewer's data unreachable first; the slow delete follows and is retried at next start. */

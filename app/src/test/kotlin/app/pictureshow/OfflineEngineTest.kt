@@ -54,6 +54,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1684,5 +1685,56 @@ class OfflineEngineTest {
         engine.refresh()
         assertEquals(OfflinePhase.ready, engine.entry(viewerA, "1")?.job?.phase)
         assertTrue(film.exists())
+    }
+
+    /** A folder where the index is written makes every write of it fail, as a full disk does. */
+    private fun blockPlaces(engine: OfflineEngine) = File(engine.files.root, "places.json.tmp").also { it.mkdirs() }
+
+    /** OFF-16: a download whose place isn't known to be written would be looked for on the device after a restart. */
+    @Test
+    fun `a download whose place cannot be written does not start and one that started is found after a restart`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        assertTrue(engine.savePlace(card))
+        val blocked = blockPlaces(engine)
+        assertFalse(engine.enqueue(viewerA, item("1"), choice("1")))
+        assertNull(engine.entry(viewerA, "1"))
+        assertFalse(engine.savePlace(null))
+        assertEquals(card, engine.place.value)
+        blocked.delete()
+        assertTrue(engine.enqueue(viewerA, item("1"), choice("1")))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        assertTrue(mediaFile(started(), viewerA, "1").let { it.exists() && it.path.startsWith(card.path) })
+    }
+
+    @Test
+    fun `a card's downloads are found again when the list of places cannot be read`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        File(engine.files.root, "places.json").writeText("not json")
+        assertTrue(mediaFile(started(), viewerA, "1").exists())
+    }
+
+    /** Choosing the other place while a season is being added must lose neither the choice nor any download's own place. */
+    @Test
+    fun `places written from two sides at once all stay`() = runBlocking<Unit> {
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        val files = OfflineFiles(context.noBackupFilesDir) { listOf(card) }
+        files.choosePlace(card)
+        val writers = (1..4).map { writer ->
+            launch(Dispatchers.IO) { repeat(25) { assertTrue(files.place("viewer", listOf("$writer-$it"))) } }
+        }
+        val chooser = launch(Dispatchers.IO) { repeat(50) { assertTrue(files.choosePlace(card)) } }
+        (writers + chooser).forEach { it.join() }
+        val again = OfflineFiles(context.noBackupFilesDir) { listOf(card) }
+        (1..4).forEach { writer -> repeat(25) { assertTrue(again.entryDir("viewer", "$writer-$it").path.startsWith(card.path)) } }
+        assertEquals(card, again.chosenCard())
     }
 }

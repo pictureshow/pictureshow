@@ -41,7 +41,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
@@ -660,6 +662,11 @@ internal fun OfflineDownloadTvContent(controller: OfflinePreviewController, titl
                         withFrameNanos { }
                         // Nothing to start can't take focus: the Wi-Fi control below is the only thing left to reach.
                         runCatching { (if (canStart) first else fallback).requestFocus() }
+                    }
+                }
+                controller.notStarted?.let { why ->
+                    item(key = "not-started") {
+                        Text(why, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("download:not-started"))
                     }
                 }
                 item(key = "cellular") {

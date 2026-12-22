@@ -79,6 +79,12 @@ internal const val OFFLINE_CARD_OUT = "On the SD card. Put it back to play this.
 internal const val OFFLINE_RECOVERABLE_TEXT =
     "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
         "If a newer version saved them, update the app."
+/** Why a download that was asked for isn't there: its list can't be read, or its place couldn't be written. */
+internal fun offlineNotStartedText(library: OfflineLibrary?): String = if (library?.recoverable == true) {
+    OFFLINE_RECOVERABLE_TEXT
+} else {
+    "The download didn't start, because this device couldn't save where to keep it. Free up some space and try again."
+}
 internal const val OFFLINE_UNREACHABLE_TEXT = app.pictureshow.core.HOME_UNREACHABLE_DOWNLOADS_TEXT
 
 private fun OfflineJob.waitingForPassword() = phase == OfflinePhase.failed && failure == OFFLINE_NEEDS_PASSWORD

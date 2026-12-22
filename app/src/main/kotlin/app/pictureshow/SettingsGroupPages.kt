@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import app.pictureshow.core.playback.PlaybackTuning
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.StillWatching
 import app.pictureshow.core.playback.SubtitleBurnIn
+import kotlinx.coroutines.launch
 
 /** What Settings shows and where its rows lead. A null part is something this device or server doesn't have. */
 internal data class SettingsEnv(
@@ -748,6 +750,8 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
         return
     }
     val place by engine.place.collectAsState()
+    val scope = rememberCoroutineScope()
+    var placeFailed by remember { mutableStateOf(false) }
     val cards = remember(view.network) { engine.files.mountedCards() }
     SettingsToggle(
         if (touch) "Download over Wi-Fi only" else "Download over Wi-Fi or Ethernet only",
@@ -771,7 +775,8 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
             },
             "settings:downloads-place",
             supporting = "What's already saved stays where it is."
-        ) { engine.savePlace(it) }
+        ) { chosen -> scope.launch { placeFailed = !engine.savePlace(chosen) } }
+        if (placeFailed) SettingsNote("That couldn't be saved. Free up some space and try again.", touch)
     }
     val room = offlineCapSteps(android.os.StatFs((place ?: requireNotNull(engine.files.root.parentFile)).path).totalBytes)
     SettingsChoice(

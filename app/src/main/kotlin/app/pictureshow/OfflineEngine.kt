@@ -348,9 +348,9 @@ internal class OfflineEngine(
         refresh()
     }
 
-    fun savePlace(card: File?) {
-        files.choosePlace(card)
-        mutablePlace.value = files.chosenCard()
+    /** False when the choice couldn't be written; new downloads then keep going where they went. */
+    suspend fun savePlace(card: File?): Boolean = contained(false) {
+        mutex.withLock { files.choosePlace(card).also { mutablePlace.value = files.chosenCard() } }
     }
 
     private fun retryPendingCleanupLocked(key: String, manifest: OfflineManifest): OfflineManifest {
@@ -448,7 +448,7 @@ internal class OfflineEngine(
         // A second request for the same media is the same download (OFF-01: deduplicated).
         if (library.manifest.entries.any { it.id == id }) return true
         val entry = offlineBuildEntry(item, choice, library.manifest.nextSequence, warning)
-        files.place(account.key, entry.id)
+        if (!files.place(account.key, listOf(entry.id))) return false
         val manifest = library.manifest.copy(entries = library.manifest.entries + entry, nextSequence = library.manifest.nextSequence + 1)
         saveLocked(account.key, manifest)
         item.userData?.let { userData(account, item.id, it.core()) }
@@ -473,11 +473,13 @@ internal class OfflineEngine(
             } ?: return@withLock false
             if (library.recoverable) return@withLock false
             var manifest = library.manifest
-            items.distinctBy(OfflineApiItem::id).forEach { item ->
+            val fresh = items.distinctBy(OfflineApiItem::id).filter { item ->
+                manifest.entries.none { it.id == offlineEntryId(item.id, collection.preset) }
+            }
+            if (!files.place(account.key, fresh.map { offlineEntryId(it.id, collection.preset) })) return@withLock false
+            fresh.forEach { item ->
                 val choice = OfflineChoice(item.id, collection.preset, cellular = cellular)
-                if (manifest.entries.none { it.id == offlineEntryId(item.id, collection.preset) }) {
-                    val entry = offlineBuildEntry(item, choice, manifest.nextSequence)
-                    files.place(account.key, entry.id)
+                offlineBuildEntry(item, choice, manifest.nextSequence).let { entry ->
                     manifest = manifest.copy(entries = manifest.entries + entry, nextSequence = manifest.nextSequence + 1)
                 }
             }

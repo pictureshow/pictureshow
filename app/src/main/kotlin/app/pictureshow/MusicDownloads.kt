@@ -152,9 +152,7 @@ internal class MusicDownloadController(
                 onStarted()
                 null
             } else {
-                MusicDownloadAsk.Notice(
-                    "Downloads can't start until the download list on this device can be read. Open Downloads to see why."
-                )
+                MusicDownloadAsk.Notice(offlineNotStartedText(engine.libraries.value[account.key]))
             }
         }
     }
