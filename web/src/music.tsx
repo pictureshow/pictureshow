@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { encode, Jellyfin, lyricLineAt, type Lyrics } from "@pictureshow/core";
 import {
+    MUSIC_PAGE,
     MUSIC_SECTION_TITLES,
     albumArtistLine,
     trackArtistLine,
@@ -45,13 +46,24 @@ import {
 import { musicCardKey, useMusicEngine, type MusicEngine } from "./music-engine";
 import { PrivateImage, type CatalogDestination } from "./catalog";
 import { Sheet } from "./sheet";
+import { Icon } from "./icons";
+import { ActionFace } from "./title-parts";
 import { spatialKey } from "./navigation";
+import { useLastInput } from "./last-input";
 import "./music.css";
 
 const clock = (s: number) =>
     Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 const artist = (s: Song) =>
     trackArtistLine(s, s.AlbumArtist) ?? albumArtistLine(s);
+const playTime = (songs: Song[]) => {
+    const minutes = Math.round(
+        songs.reduce((sum, s) => sum + (s.RunTimeTicks ?? 0), 0) / 6e8,
+    );
+    return minutes < 60
+        ? `${Math.max(1, minutes)} min`
+        : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
+};
 type Music = {
     client: Jellyfin;
     m: MusicEngine;
@@ -60,7 +72,7 @@ type Music = {
     options: (song: Song) => void;
 };
 const context = createContext<Music>(null!);
-function Art({ song }: { song: Song }) {
+function Art({ song, lazy = true }: { song: Song; lazy?: boolean }) {
     const { client } = useContext(context);
     return (
         <span
@@ -75,7 +87,7 @@ function Art({ song }: { song: Song }) {
                     encode(song.AlbumId || song.Id) +
                     "/Images/Primary?maxWidth=450&quality=85"
                 }
-                lazy
+                lazy={lazy}
             />
         </span>
     );
@@ -97,14 +109,40 @@ function Photo({ song }: { song: Song }) {
         };
     }, [client, song.Id]);
     return (
-        <div className="music-photo">
+        <div className="music-photo" data-cover={path ? undefined : ""}>
             {path ? (
                 <PrivateImage client={client} path={path} />
             ) : (
-                <Art song={song} />
+                <Art song={song} lazy={false} />
             )}
         </div>
     );
+}
+/** A song's or album's heart, saved on the server. */
+function useFavorite(song: Song, failed: (words: string) => void) {
+    const { client } = useContext(context),
+        [favorite, F] = useState(!!song.UserData?.IsFavorite);
+    useEffect(() => F(!!song.UserData?.IsFavorite), [song.Id]);
+    const toggle = async () => {
+        try {
+            await client.request(
+                "UserFavoriteItems/" +
+                    encode(song.Id) +
+                    "?userId=" +
+                    encode(client.account!.user.Id),
+                undefined,
+                favorite ? "DELETE" : "POST",
+            );
+            song.UserData = {
+                ...song.UserData,
+                IsFavorite: !favorite,
+            } as Song["UserData"];
+            F(!favorite);
+        } catch {
+            failed("Could not update favorites.");
+        }
+    };
+    return [favorite, toggle] as const;
 }
 function Words({ song }: { song: Song }) {
     const { client, m } = useContext(context),
@@ -161,11 +199,17 @@ function Words({ song }: { song: Song }) {
     );
 }
 function Queue({ close }: { close: () => void }) {
-    const { m } = useContext(context);
+    const { m } = useContext(context),
+        here = useRef<HTMLButtonElement>(null);
+    // Open on the song that plays, with the ones after it below.
+    React.useLayoutEffect(() => {
+        here.current?.focus({ preventScroll: true });
+        here.current?.scrollIntoView({ block: "center" });
+    }, []);
     return (
         <Sheet close={close} title="Up next">
             <button
-                className="ps-choice"
+                className="queue-clear"
                 onClick={() => {
                     m.clear();
                     close();
@@ -173,57 +217,66 @@ function Queue({ close }: { close: () => void }) {
             >
                 Clear queue
             </button>
-            {m.items.map((s, i) => (
-                <div
-                    className="ps-line"
-                    key={i}
-                    draggable
-                    onDragStart={(e) =>
-                        e.dataTransfer.setData("text/plain", String(i))
-                    }
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                        e.preventDefault();
-                        const from = Number(
-                            e.dataTransfer.getData("text/plain"),
-                        );
-                        if (
-                            Number.isInteger(from) &&
-                            from >= 0 &&
-                            from < m.items.length
-                        )
-                            m.move(from, i);
-                    }}
-                >
-                    <button
-                        aria-current={m.index === i}
-                        onClick={() => m.jump(i)}
+            <div className="queue-list">
+                {m.items.map((s, i) => (
+                    <div
+                        className="ps-line queue-line"
+                        key={i}
+                        draggable
+                        onDragStart={(e) =>
+                            e.dataTransfer.setData("text/plain", String(i))
+                        }
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            const from = Number(
+                                e.dataTransfer.getData("text/plain"),
+                            );
+                            if (
+                                Number.isInteger(from) &&
+                                from >= 0 &&
+                                from < m.items.length
+                            )
+                                m.move(from, i);
+                        }}
                     >
-                        {s.Name}
-                        <small>{artist(s)}</small>
-                    </button>
-                    <button
-                        disabled={!i}
-                        aria-label="Move up"
-                        onClick={() => m.move(i, i - 1)}
-                    >
-                        ↑
-                    </button>
-                    <button
-                        disabled={i === m.items.length - 1}
-                        aria-label="Move down"
-                        onClick={() => m.move(i, i + 1)}
-                    >
-                        ↓
-                    </button>
-                    <button
-                        aria-label={"Remove " + s.Name}
-                        onClick={() => m.remove(i)}
-                    >
-                        ×
-                    </button>
-                </div>
-            ))}
+                        <button
+                            aria-current={m.index === i}
+                            ref={m.index === i ? here : undefined}
+                            onClick={() => m.jump(i)}
+                        >
+                            {s.Name}
+                            <small>{artist(s)}</small>
+                        </button>
+                        <span className="queue-time">
+                            {clock((s.RunTimeTicks ?? 0) / 1e7)}
+                        </span>
+                        <button
+                            disabled={!i}
+                            aria-label="Move up"
+                            title="Move up"
+                            onClick={() => m.move(i, i - 1)}
+                        >
+                            <Icon name="arrow-up" />
+                        </button>
+                        <button
+                            disabled={i === m.items.length - 1}
+                            aria-label="Move down"
+                            title="Move down"
+                            onClick={() => m.move(i, i + 1)}
+                        >
+                            <Icon name="arrow-down" />
+                        </button>
+                        <button
+                            aria-label={"Remove " + s.Name}
+                            title="Remove"
+                            onClick={() => m.remove(i)}
+                        >
+                            <Icon name="close" />
+                        </button>
+                    </div>
+                ))}
+            </div>
         </Sheet>
     );
 }
@@ -232,7 +285,24 @@ function Now({ song, close }: { song: Song; close: () => void }) {
         ref = useRef<HTMLDialogElement>(null),
         [queue, Q] = useState(false),
         [words, W] = useState(false),
-        start = useRef(0);
+        [note, N] = useState(""),
+        [favorite, heart] = useFavorite(song, N),
+        start = useRef(0),
+        loud = useRef(1);
+    const next = m.items[m.index + 1],
+        length = m.duration || 1,
+        at = Math.min(length, m.position);
+    const favoriteButton = (
+        <button
+            className="music-heart"
+            aria-label="Favorite"
+            title="Favorite"
+            aria-pressed={favorite}
+            onClick={heart}
+        >
+            <Icon name={favorite ? "heart" : "heart-outline"} />
+        </button>
+    );
     React.useLayoutEffect(() => {
         const el = ref.current!;
         const previous = document.activeElement;
@@ -274,13 +344,31 @@ function Now({ song, close }: { song: Song; close: () => void }) {
         >
             <Photo song={song} />
             <div className="music-top">
-                <button aria-label="Back to browsing" onClick={close}>
-                    ⌄
+                <button
+                    className="round-button"
+                    aria-label="Back to browsing"
+                    title="Back to browsing"
+                    onClick={close}
+                >
+                    <Icon name="chevron-down" />
                 </button>
-                <button aria-pressed={words} onClick={() => W(!words)}>
-                    Lyrics
+                <button
+                    className="round-button"
+                    aria-label="Lyrics"
+                    title="Lyrics"
+                    aria-pressed={words}
+                    onClick={() => W(!words)}
+                >
+                    <Icon name="lyrics" />
                 </button>
-                <MusicQuality />
+                <button
+                    className="round-button"
+                    aria-label="Song options"
+                    title="Song options"
+                    onClick={() => options(song)}
+                >
+                    <Icon name="more" />
+                </button>
             </div>
             {words && <Words key={song.Id} song={song} />}
             <div className="music-bottom">
@@ -288,65 +376,125 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     <Art song={song} />
                     <div>
                         <h2>{song.Name}</h2>
-                        {artist(song)}
+                        <span className="music-artist">{artist(song)}</span>
                         <small>{song.Album}</small>
                     </div>
-                    <button
-                        aria-label="Song options"
-                        onClick={() => options(song)}
-                    >
-                        •••
-                    </button>
+                    {next && (
+                        <p className="music-next">
+                            <small>Next</small>
+                            {next.Name}
+                        </p>
+                    )}
+                    {favoriteButton}
                 </div>
-                {m.error && <p role="alert">{m.error}</p>}
+                {(m.error || note) && <p role="alert">{m.error || note}</p>}
                 <input
                     type="range"
                     aria-label="Song position"
-                    max={m.duration || 1}
-                    value={Math.min(m.duration || 1, m.position)}
+                    aria-valuetext={`${clock(at)} of ${clock(m.duration)}`}
+                    max={length}
+                    value={at}
                     step=".1"
+                    style={
+                        {
+                            "--played": (at / length) * 100 + "%",
+                        } as React.CSSProperties
+                    }
                     onChange={(e) => m.seek(+e.target.value)}
                 />
                 <div className="music-times">
                     <span>{clock(m.position)}</span>
                     <span>{m.output?.label}</span>
-                    <span>{clock(m.duration)}</span>
+                    <span>-{clock(Math.max(0, m.duration - m.position))}</span>
                 </div>
                 <div className="music-transport">
-                    <button
-                        aria-label="Shuffle"
-                        aria-pressed={m.shuffle}
-                        onClick={m.toggleShuffle}
-                    >
-                        ⤨
-                    </button>
+                    <span className="music-side">
+                        {favoriteButton}
+                        <button
+                            aria-label="Shuffle"
+                            title="Shuffle"
+                            aria-pressed={m.shuffle}
+                            onClick={m.toggleShuffle}
+                        >
+                            <Icon name="shuffle" />
+                        </button>
+                    </span>
                     <button
                         aria-label="Previous song"
+                        title="Previous song"
                         onClick={() => m.step(-1)}
                     >
-                        ◀◀
+                        <Icon name="previous" />
                     </button>
                     <button
                         className="music-play"
                         aria-label={m.playing ? "Pause" : "Play"}
                         onClick={m.toggle}
                     >
-                        {m.playing ? "Ⅱ" : "▶"}
-                    </button>
-                    <button aria-label="Next song" onClick={() => m.step(1)}>
-                        ▶▶
+                        <Icon name={m.playing ? "pause" : "play"} />
                     </button>
                     <button
-                        aria-label={"Repeat " + m.repeat}
-                        aria-pressed={m.repeat !== "off"}
-                        onClick={m.cycleRepeat}
+                        aria-label="Next song"
+                        title="Next song"
+                        onClick={() => m.step(1)}
                     >
-                        {m.repeat === "one" ? "↻¹" : "↻"}
+                        <Icon name="next" />
                     </button>
+                    <span className="music-side">
+                        <button
+                            aria-label={"Repeat " + m.repeat}
+                            title="Repeat"
+                            aria-pressed={m.repeat !== "off"}
+                            onClick={m.cycleRepeat}
+                        >
+                            <Icon
+                                name={
+                                    m.repeat === "one" ? "repeat-one" : "repeat"
+                                }
+                            />
+                        </button>
+                        <span className="music-volume">
+                            <button
+                                aria-label={m.volume ? "Mute" : "Unmute"}
+                                title={m.volume ? "Mute" : "Unmute"}
+                                onClick={() => {
+                                    if (m.volume) loud.current = m.volume;
+                                    m.setVolume(m.volume ? 0 : loud.current);
+                                }}
+                            >
+                                <Icon
+                                    name={m.volume ? "audio" : "volume-off"}
+                                />
+                            </button>
+                            <input
+                                type="range"
+                                aria-label="Volume"
+                                min={0}
+                                max={1}
+                                step={0.05}
+                                value={m.volume}
+                                style={
+                                    {
+                                        "--played": m.volume * 100 + "%",
+                                    } as React.CSSProperties
+                                }
+                                onChange={(e) => m.setVolume(+e.target.value)}
+                            />
+                        </span>
+                        <button
+                            className="music-queue"
+                            aria-label="Up next"
+                            title="Up next"
+                            onClick={() => Q(true)}
+                        >
+                            <Icon name="queue" />
+                        </button>
+                    </span>
                 </div>
                 <button className="music-up" onClick={() => Q(true)}>
-                    Up next　{m.items[m.index + 1]?.Name}
-                    <span>☷</span>
+                    <small>{next ? "Next" : "Up next"}</small>
+                    <span>{next?.Name ?? "Nothing after this song"}</span>
+                    <Icon name="queue" />
                 </button>
             </div>
             {queue && <Queue close={() => Q(false)} />}
@@ -411,7 +559,8 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                     )
                 }
             >
-                Add to playlist<span>›</span>
+                Add to playlist
+                <Icon name="chevron-right" />
             </button>
             {lists && (
                 <>
@@ -443,6 +592,12 @@ function SongMenu({ song, close }: { song: Song; close: () => void }) {
                         </button>
                     ))}
                 </>
+            )}
+            {song.Id === m.track?.Id && (
+                <label className="ps-line">
+                    Music quality
+                    <MusicQuality />
+                </label>
             )}
             {message && <p role="alert">{message}</p>}
         </Sheet>
@@ -517,7 +672,9 @@ export function ListeningCard({
             >
                 <span className="catalog-art">
                     <Art song={m.track} />
-                    <strong aria-hidden="true">{m.playing ? "Ⅱ" : "▶"}</strong>
+                    <strong aria-hidden="true">
+                        <Icon name={m.playing ? "pause" : "play"} />
+                    </strong>
                 </span>
                 <span className="catalog-card-title">{m.track.Name}</span>
                 <span className="catalog-muted">
@@ -540,6 +697,48 @@ export function ListeningCard({
     );
 }
 
+function ReplaceQueue({
+    replace,
+    keep,
+}: {
+    replace: () => void;
+    keep: () => void;
+}) {
+    const ref = useRef<HTMLDialogElement>(null);
+    React.useLayoutEffect(() => {
+        const el = ref.current!;
+        el.showModal();
+        return () => el.close();
+    }, []);
+    return (
+        <dialog
+            ref={ref}
+            className="ask"
+            aria-labelledby="replace-queue"
+            onCancel={(e) => {
+                e.preventDefault();
+                keep();
+            }}
+            onClick={(e) => {
+                if (e.target === ref.current) keep();
+            }}
+            onKeyDown={(e) => {
+                e.stopPropagation();
+                if (!e.defaultPrevented) spatialKey(e.nativeEvent, keep);
+            }}
+        >
+            <h2 id="replace-queue">Replace the queue?</h2>
+            <p>Playing this clears your current queue.</p>
+            <div className="ask-actions">
+                <button onClick={keep}>Keep queue</button>
+                <button className="primary" autoFocus onClick={replace}>
+                    Replace queue
+                </button>
+            </div>
+        </dialog>
+    );
+}
+
 export function MusicHost({
     onError,
     client,
@@ -554,6 +753,7 @@ export function MusicHost({
     const m = useMusicEngine(client, video, onError),
         [full, F] = useState(false),
         [menu, options] = useState<Song>();
+    const before = useRef(false);
     const key = musicCardKey(client.account!);
     const [away, hide] = useState(() => {
         try {
@@ -589,7 +789,16 @@ export function MusicHost({
     }, [video, m.track?.Id]);
     return (
         <context.Provider
-            value={{ client, m, expand: () => F(true), options, putAway }}
+            value={{
+                client,
+                m,
+                expand: () => {
+                    before.current = full;
+                    F(true);
+                },
+                options,
+                putAway,
+            }}
         >
             <listening.Provider value={tv && !!m.track && !away}>
                 {children}
@@ -601,7 +810,7 @@ export function MusicHost({
             )}
             {!video &&
                 m.track &&
-                (full ? (
+                (full && !m.replacing ? (
                     <Now song={m.track} close={() => F(false)} />
                 ) : (
                     <div className="music-mini">
@@ -618,16 +827,36 @@ export function MusicHost({
                             }
                             onClick={m.toggle}
                         >
-                            {m.playing ? "Ⅱ" : "▶"}
+                            <Icon name={m.playing ? "pause" : "play"} />
                         </button>
                         <button
                             aria-label="Next song"
                             onClick={() => m.step(1)}
                         >
-                            ▶▶
+                            <Icon name="next" />
                         </button>
+                        <span
+                            className="music-mini-progress"
+                            aria-hidden="true"
+                            style={{
+                                width:
+                                    Math.min(
+                                        100,
+                                        (m.position / (m.duration || 1)) * 100,
+                                    ) + "%",
+                            }}
+                        />
                     </div>
                 ))}
+            {m.replacing && (
+                <ReplaceQueue
+                    replace={m.replacing}
+                    keep={() => {
+                        F(before.current);
+                        m.keepQueue();
+                    }}
+                />
+            )}
             {menu && <SongMenu song={menu} close={() => options(undefined)} />}
         </context.Provider>
     );
@@ -667,6 +896,8 @@ type Browse = {
     filter: MusicFilter;
     term: string;
     offset: number;
+    /** How many are on the page, so coming back lands among the same covers. */
+    count: number;
 };
 const memo = new WeakMap<Jellyfin, Map<string, Browse>>();
 function Library({ item, open }: { item: Song; open: Open }) {
@@ -679,9 +910,11 @@ function Library({ item, open }: { item: Song; open: Open }) {
                 filter: {},
                 term: "",
                 offset: 0,
+                count: MUSIC_PAGE,
             },
     );
-    const { section, sort, filter, term, offset } = state;
+    const { section, sort, filter, term, offset, count } = state;
+    const input = useLastInput();
     const [items, I] = useState<Song[]>([]),
         [total, T] = useState(0),
         [letters, A] = useState<Record<string, number>>({}),
@@ -689,14 +922,20 @@ function Library({ item, open }: { item: Song; open: Open }) {
         [busy, B] = useState(true),
         [error, E] = useState(""),
         [filtering, F] = useState(false);
-    const patch = (p: Partial<Browse>) => S({ ...state, offset: 0, ...p });
+    const patch = (p: Partial<Browse>) =>
+        S({ ...state, offset: 0, count: MUSIC_PAGE, ...p });
+    const loaded = useRef("");
     useEffect(() => {
         if (!memo.has(client)) memo.set(client, new Map());
         memo.get(client)!.set(item.Id, state);
         let live = true;
+        // The same list, longer: keep the covers and add the next ones after them.
+        const list = JSON.stringify([section, sort, filter, term, offset]),
+            have = loaded.current === list ? items.length : 0;
+        if (have >= count) return;
         B(true);
         E("");
-        I([]);
+        if (!have) I([]);
         const timer = setTimeout(
             async () => {
                 try {
@@ -705,12 +944,16 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         item.Id,
                         sort,
                         filter,
-                        offset,
+                        offset + have,
+                        count - have,
                     );
                     if (term.trim()) r.parameters.searchTerm = term.trim();
                     const page = await musicPage(client, r);
                     if (live) {
-                        I(page.Items);
+                        loaded.current = list;
+                        I((old) =>
+                            have ? [...old, ...page.Items] : page.Items,
+                        );
                         T(page.TotalRecordCount);
                     }
                 } catch {
@@ -740,85 +983,138 @@ function Library({ item, open }: { item: Song; open: Open }) {
             live = false;
         };
     }, [client, item.Id, section, term, sort, filter, total]);
+    const more = !busy && !error && offset + items.length < total;
+    const end = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!more || !end.current) return;
+        const seen = new IntersectionObserver(
+            (found) =>
+                found.some((f) => f.isIntersecting) &&
+                S((now) => ({ ...now, count: items.length + MUSIC_PAGE })),
+            { rootMargin: "900px" },
+        );
+        seen.observe(end.current);
+        return () => seen.disconnect();
+    }, [more, items.length]);
+    const words = MUSIC_SECTION_TITLES[section].toLowerCase();
+    const letterKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+        const upright =
+            e.currentTarget.clientHeight > e.currentTarget.clientWidth;
+        const step =
+            e.key === (upright ? "ArrowDown" : "ArrowRight")
+                ? 1
+                : e.key === (upright ? "ArrowUp" : "ArrowLeft")
+                  ? -1
+                  : 0;
+        const list = [...e.currentTarget.querySelectorAll("button")],
+            to = list[list.indexOf(e.target as HTMLButtonElement) + step];
+        if (!step) return;
+        e.preventDefault();
+        e.stopPropagation();
+        to?.focus();
+    };
     return (
-        <section className="music-library">
-            <div className="music-top">
+        <section className="catalog-library-page music-library">
+            <div className="music-library-head">
                 <h1>{item.Name}</h1>
-                <button
-                    onClick={() =>
-                        musicPage(
-                            client,
-                            musicRandomSongsRequest(item.Id),
-                        ).then(
-                            (r) => {
-                                m.play(playableTracks(r.Items), 0, true);
-                                expand();
-                            },
-                            () => E("Could not shuffle."),
-                        )
-                    }
-                >
-                    Shuffle
-                </button>
+                <div className="catalog-tabs" aria-label="Library views">
+                    {(Object.keys(MUSIC_SECTION_TITLES) as MusicSection[]).map(
+                        (s) => (
+                            <button
+                                key={s}
+                                aria-pressed={section === s}
+                                onClick={() =>
+                                    patch({
+                                        section: s,
+                                        sort: "TITLE",
+                                        filter: {},
+                                        term: "",
+                                    })
+                                }
+                            >
+                                {MUSIC_SECTION_TITLES[s]}
+                            </button>
+                        ),
+                    )}
+                </div>
             </div>
-            <div className="catalog-tabs">
-                {(Object.keys(MUSIC_SECTION_TITLES) as MusicSection[]).map(
-                    (s) => (
-                        <button
-                            key={s}
-                            aria-pressed={section === s}
-                            onClick={() =>
-                                patch({
-                                    section: s,
-                                    sort: "TITLE",
-                                    filter: {},
-                                    term: "",
-                                })
+            <div className="catalog-browse-heading">
+                <p className="catalog-count">
+                    {total > 0 && `${total.toLocaleString()} ${words}`}
+                </p>
+                <span className="sort-field music-search">
+                    <Icon name="search" />
+                    <input
+                        type="search"
+                        aria-label="Search music"
+                        placeholder="Search music"
+                        value={term}
+                        onChange={(e) => patch({ term: e.target.value })}
+                    />
+                </span>
+                <div className="catalog-sort">
+                    <span className="sort-field">
+                        <Icon name="sort" />
+                        <select
+                            aria-label="Sort music"
+                            title="Sort music"
+                            value={sort}
+                            onChange={(e) =>
+                                patch({ sort: e.target.value as MusicSort })
                             }
                         >
-                            {MUSIC_SECTION_TITLES[s]}
-                        </button>
-                    ),
-                )}
-            </div>
-            <div className="ps-options">
-                <input
-                    type="search"
-                    aria-label="Search music"
-                    placeholder="Search music"
-                    value={term}
-                    onChange={(e) => patch({ term: e.target.value })}
-                />
-                <select
-                    aria-label="Sort music"
-                    value={sort}
-                    onChange={(e) =>
-                        patch({ sort: e.target.value as MusicSort })
-                    }
-                >
-                    {musicSorts(section).map((s) => (
-                        <option key={s} value={s}>
-                            {MUSIC_SORT_META[s].title}
-                        </option>
-                    ))}
-                </select>
-                <button
-                    onClick={() => {
-                        F(true);
-                        musicPage(
-                            client,
-                            musicSectionRequest("GENRES", item.Id),
-                        ).then(
-                            (p) => G(p.Items),
-                            () => E("Could not load genres."),
-                        );
-                    }}
-                >
-                    Filter
-                    {musicFilterCount(filter)
-                        ? " · " + musicFilterCount(filter)
-                        : ""}
-                </button>
+                            {musicSorts(section).map((s) => (
+                                <option key={s} value={s}>
+                                    {MUSIC_SORT_META[s].title}
+                                </option>
+                            ))}
+                        </select>
+                    </span>
+                    <button
+                        className={`tool-button${musicFilterCount(filter) ? " catalog-filter-on" : ""}`}
+                        title="Filter"
+                        aria-label={
+                            "Filter" +
+                            (musicFilterCount(filter)
+                                ? ", " + musicFilterCount(filter) + " on"
+                                : "")
+                        }
+                        onClick={() => {
+                            F(true);
+                            musicPage(
+                                client,
+                                musicSectionRequest("GENRES", item.Id),
+                            ).then(
+                                (p) => G(p.Items),
+                                () => E("Could not load genres."),
+                            );
+                        }}
+                    >
+                        <Icon name="filter" />
+                        {musicFilterCount(filter) > 0 && (
+                            <span>{musicFilterCount(filter)}</span>
+                        )}
+                    </button>
+                </div>
+                <div className="catalog-queue-actions">
+                    <button
+                        onClick={() =>
+                            musicPage(
+                                client,
+                                musicRandomSongsRequest(item.Id),
+                            ).then(
+                                (r) => {
+                                    m.play(playableTracks(r.Items), 0, true);
+                                    expand();
+                                },
+                                () => E("Could not shuffle."),
+                            )
+                        }
+                    >
+                        <Icon name="shuffle" />
+                        <span>Shuffle</span>
+                    </button>
+                </div>
             </div>
             {filtering && (
                 <Sheet title="Filter music" close={() => F(false)}>
@@ -892,54 +1188,50 @@ function Library({ item, open }: { item: Song; open: Open }) {
                     </button>
                 </Sheet>
             )}
+            {offset > 0 && !term && (
+                <button
+                    className="text-button"
+                    onClick={() =>
+                        patch({ offset: Math.max(0, offset - MUSIC_PAGE) })
+                    }
+                >
+                    Show earlier {words}
+                </button>
+            )}
+            <Covers items={items} open={open} />
             {busy ? (
-                <p role="status">Loading music…</p>
+                <p role="status" className="music-status">
+                    Loading music…
+                </p>
             ) : error ? (
                 <button onClick={() => S({ ...state })}>{error} Retry</button>
             ) : (
-                <>
-                    <div className="music-times">
-                        <span>
-                            {total}{" "}
-                            {MUSIC_SECTION_TITLES[section].toLowerCase()}
-                        </span>
-                        <span>
-                            {items.length ? offset + 1 : 0} –{" "}
-                            {offset + items.length}
-                        </span>
-                    </div>
-                    <div className="music-letters">
-                        {Object.entries(letters).map(([l, start]) => (
-                            <button
-                                key={l}
-                                onClick={() => patch({ offset: start })}
-                            >
-                                {l}
-                            </button>
-                        ))}
-                    </div>
-                    <Covers items={items} open={open} />
-                    <div className="ps-options">
-                        {offset > 0 && (
-                            <button
-                                onClick={() =>
-                                    patch({ offset: Math.max(0, offset - 60) })
-                                }
-                            >
-                                Previous
-                            </button>
-                        )}
-                        {offset + items.length < total && (
-                            <button
-                                onClick={() =>
-                                    patch({ offset: offset + items.length })
-                                }
-                            >
-                                Next
-                            </button>
-                        )}
-                    </div>
-                </>
+                !items.length && (
+                    <p className="music-status">
+                        {term || musicFilterCount(filter)
+                            ? `No ${words} match.`
+                            : `No ${words} here yet.`}
+                    </p>
+                )
+            )}
+            {more && <div ref={end} aria-hidden="true" />}
+            {Object.keys(letters).length > 0 && (
+                <nav
+                    className="catalog-letter-rail"
+                    aria-label="Jump to letter"
+                    onKeyDown={letterKeys}
+                >
+                    {Object.entries(letters).map(([l, start], i) => (
+                        <button
+                            key={l}
+                            aria-label={"Jump to " + l}
+                            tabIndex={i && input === "keyboard" ? -1 : 0}
+                            onClick={() => patch({ offset: start })}
+                        >
+                            {l}
+                        </button>
+                    ))}
+                </nav>
             )}
         </section>
     );
@@ -979,7 +1271,7 @@ export function MusicPage({
         [editable, D] = useState(false),
         [name, N] = useState(item.Name),
         [renaming, R] = useState(false),
-        [favorite, F] = useState(!!item.UserData?.IsFavorite);
+        [favorite, heart] = useFavorite(item, (words) => E(words));
     useEffect(() => {
         if (item.CollectionType === "music") return;
         let live = true;
@@ -1026,7 +1318,7 @@ export function MusicPage({
     const edit = (operation: Promise<Song[]>) =>
         operation.then(T, () => E("Could not edit this playlist."));
     return (
-        <div className="music-detail">
+        <div className="music-detail title-page">
             <div className="music-hero">
                 <Photo
                     song={
@@ -1039,54 +1331,56 @@ export function MusicPage({
                     <Art song={item} />
                     <div>
                         <h1>{name}</h1>
-                        {artist(item)}
+                        <span className="music-artist">{artist(item)}</span>
                         <small>
                             {[
                                 item.ProductionYear,
-                                tracks && tracks.length + " songs",
+                                tracks?.length &&
+                                    tracks.length +
+                                        (tracks.length === 1
+                                            ? " song"
+                                            : " songs"),
+                                tracks?.length && playTime(tracks),
+                                albums.length > 0 &&
+                                    albums.length +
+                                        (albums.length === 1
+                                            ? " album"
+                                            : " albums"),
                             ]
                                 .filter(Boolean)
                                 .join(" · ")}
                         </small>
                     </div>
                 </div>
-                <div className="ps-options">
+                <div className="catalog-detail-actions">
                     <button
-                        className="music-start"
+                        className="primary music-start"
                         data-autofocus
                         disabled={!songs.length}
                         onClick={() => (active ? expand() : start())}
                     >
-                        {active ? "Now playing" : "▶　Play"}
+                        <Icon name={active ? "music" : "play"} />
+                        <span>{active ? "Now playing" : "Play"}</span>
                     </button>
                     <button
+                        className="action-tile"
                         disabled={!songs.length}
                         onClick={() => start(0, true)}
                     >
-                        Shuffle
+                        <ActionFace icon="shuffle">Shuffle</ActionFace>
                     </button>
                     <button
+                        className="action-tile"
                         aria-pressed={favorite}
                         aria-label="Favorite"
-                        onClick={async () => {
-                            try {
-                                await client.request(
-                                    "UserFavoriteItems/" +
-                                        encode(item.Id) +
-                                        "?userId=" +
-                                        encode(client.account!.user.Id),
-                                    undefined,
-                                    favorite ? "DELETE" : "POST",
-                                );
-                                F(!favorite);
-                            } catch {
-                                E("Could not update favorites.");
-                            }
-                        }}
+                        onClick={heart}
                     >
-                        {favorite ? "♥" : "♡"}
+                        <ActionFace icon={favorite ? "heart" : "heart-outline"}>
+                            Favorite
+                        </ActionFace>
                     </button>
                     <button
+                        className="action-tile"
                         onClick={() =>
                             musicMix(client, item.Id).then(
                                 (v) => {
@@ -1097,10 +1391,12 @@ export function MusicPage({
                             )
                         }
                     >
-                        Instant mix
+                        <ActionFace icon="music">Instant mix</ActionFace>
                     </button>
                     {editable && (
-                        <button onClick={() => R(true)}>Rename</button>
+                        <button className="action-tile" onClick={() => R(true)}>
+                            <ActionFace icon="customize">Rename</ActionFace>
+                        </button>
                     )}
                 </div>
                 {renaming && (
@@ -1142,8 +1438,15 @@ export function MusicPage({
                             disabled={!songs.includes(s)}
                             onClick={() => start(songs.indexOf(s))}
                         >
-                            <span>{i + 1}</span>
-                            <strong>{s.Name}</strong>
+                            <span className="track-number">{i + 1}</span>
+                            <strong>
+                                {s.Name}
+                                {artist(s) &&
+                                    (item.Type !== "MusicAlbum" ||
+                                        artist(s) !== artist(item)) && (
+                                        <small>{artist(s)}</small>
+                                    )}
+                            </strong>
                             <span>{clock((s.RunTimeTicks ?? 0) / 1e7)}</span>
                         </button>
                         {editable && s.PlaylistItemId && (
@@ -1162,7 +1465,7 @@ export function MusicPage({
                                         )
                                     }
                                 >
-                                    ↑
+                                    <Icon name="arrow-up" />
                                 </button>
                                 <button
                                     aria-label="Remove from playlist"
@@ -1176,7 +1479,7 @@ export function MusicPage({
                                         )
                                     }
                                 >
-                                    ×
+                                    <Icon name="close" />
                                 </button>
                             </>
                         )}
@@ -1184,7 +1487,7 @@ export function MusicPage({
                             aria-label={"Options for " + s.Name}
                             onClick={() => options(s)}
                         >
-                            •••
+                            <Icon name="more" />
                         </button>
                     </div>
                 )) ??

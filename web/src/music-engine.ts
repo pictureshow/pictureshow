@@ -69,6 +69,9 @@ type State = {
     position: number;
     duration: number;
     error: string;
+    volume: number;
+    /** Another queue is up: the page asks before this one takes its place. */
+    replacing?: () => void;
     quality: string;
     shuffle: boolean;
     repeat: string;
@@ -201,6 +204,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
         position: 0,
         duration: 0,
         error: "",
+        volume: 1,
         quality: "auto",
         shuffle: false,
         repeat: "off",
@@ -689,7 +693,13 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             void open();
         } else if (current && next?.entry !== following()) void prepareNext();
     }
-    function add(items: MusicItem[], op: string, index = 0, shuffle = false) {
+    function add(
+        items: MusicItem[],
+        op: string,
+        index = 0,
+        shuffle = false,
+        replace = false,
+    ) {
         if (!enabled() || !items.length) return;
         if (
             op === "play-now" &&
@@ -717,11 +727,13 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                 q.order.includes(q.entries[chosen]?.id)
             )
                 return change("jump", { entry: q.entries[chosen].id });
-            if (
-                action === "confirm-replace" &&
-                !window.confirm("Replace the current queue?")
-            )
+            if (action === "confirm-replace" && !replace) {
+                update({
+                    replacing: () => add(items, op, index, shuffle, true),
+                });
                 return;
+            }
+            update({ replacing: undefined });
         }
         if (
             ids.length + (op === "play-now" ? 0 : q.entries.length) >
@@ -849,6 +861,7 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
             add(items, "play-now", index, shuffle),
         enqueue: (items: MusicItem[], next = false) =>
             add(items, next ? "play-next" : "append"),
+        keepQueue: () => update({ replacing: undefined }),
         toggle: () => (q.paused ? resume() : pause()),
         step: (direction: number) =>
             change(direction < 0 ? "previous" : "next"),
@@ -879,6 +892,10 @@ function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
                           Date.now(),
                       ),
                   }),
+        setVolume: (level: number) => {
+            audio.volume = Math.min(1, Math.max(0, level));
+            update({ volume: audio.volume });
+        },
         cycleRepeat: () => {
             if (!enabled()) return;
             const repeat =

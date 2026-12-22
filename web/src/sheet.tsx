@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useLayoutEffect, useRef } from "react";
 import { spatialKey } from "./navigation";
+import { Icon } from "./icons";
 import "./sheet.css";
 export function Sheet({
     title,
@@ -33,7 +34,14 @@ export function Sheet({
         >
             <div className="sheet-top">
                 <h2>{title}</h2>
-                <button onClick={close}>Done</button>
+                <button
+                    className="sheet-close"
+                    aria-label="Done"
+                    title="Close"
+                    onClick={close}
+                >
+                    <Icon name="close" />
+                </button>
             </div>
             {children}
         </dialog>
