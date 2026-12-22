@@ -282,7 +282,7 @@ import PictureshowCore
     }
 
     /// A title's own Play uses its ready download, online or not, unless the viewer chose to stream (OFF-04a).
-    func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false) {
+    func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false, startTicks: Int64? = nil) {
         guard let account, !item.isMissing else { return }
         if ["Season", "Series"].contains(item.type) {
             Task { await playContainer(item, account: account, fromStart: fromStart, stream: stream) }
@@ -295,16 +295,16 @@ import PictureshowCore
         }
         let ready = downloads.local(account, itemID: item.id)
         if offlineDetailPlaySource(ready: ready != nil, server: .unknown, explicitStream: stream) == .local, let ready {
-            playLocal(ready, item: item, fromStart: fromStart)
+            playLocal(ready, item: item, fromStart: fromStart, startTicks: startTicks)
             return
         }
-        player = PlayerRequest(account: account, item: item, fromStart: fromStart)
+        player = PlayerRequest(account: account, item: item, fromStart: fromStart, startTicks: startTicks)
     }
 
     /// Plays a download from this device, whether or not the server is reachable (OFF-04a, OFF-11).
-    func playLocal(_ media: LocalMedia, item: MediaItem? = nil, fromStart: Bool = false) {
+    func playLocal(_ media: LocalMedia, item: MediaItem? = nil, fromStart: Bool = false, startTicks: Int64? = nil) {
         guard let account = accounts.first(where: { $0.key == media.accountKey }) ?? account else { return }
-        player = PlayerRequest(account: account, item: item ?? media.entry.offlineItem, fromStart: fromStart, local: media)
+        player = PlayerRequest(account: account, item: item ?? media.entry.offlineItem, fromStart: fromStart, local: media, startTicks: startTicks)
     }
 
     /// Opened from Home and Settings, and at a cold start with no network when there are downloads to watch.

@@ -67,11 +67,27 @@ struct DetailView: View {
                 if let series = item.seriesId { result.seasons = (try? await client.seasons(account: account, seriesID: series)) ?? [item] }
                 else { result.seasons = [item] }
                 result.episodes = try await client.episodes(account: account, seriesID: item.seriesId ?? item.id, seasonID: item.id)
+            case "Episode":
+                if let series = item.seriesId {
+                    let show = (try? await client.item(account: account, id: series)) ??
+                        MediaItem(id: series, name: item.seriesName ?? "All episodes", type: "Series")
+                    result.children = [show]
+                    if let season = item.seasonId,
+                       let list = try? await client.episodes(account: account, seriesID: series, seasonID: season),
+                       let index = list.firstIndex(where: { $0.id == item.id }) {
+                        result.children += list.dropFirst(index + 1).prefix(20)
+                    }
+                }
             case "BoxSet":
                 result.children = try await client.browsePage(account: account, parentID: item.id, limit: 200, sortBy: "PremiereDate,SortName").items
             default: break
             }
             // CAT-30..32: each row is optional; a failed read leaves its row out rather than failing the page.
+            if ["Movie", "Episode", "Video"].contains(item.type),
+               let extras = try? await client.playbackExtras(account: account, itemID: item.id) {
+                if !extras.chapters.isEmpty { result.item.chapters = extras.chapters }
+                result.item.trickplay = extras.trickplay
+            }
             let reads = Discovery.detailReads(type: item.type)
             async let local = reads.trailers ? ((try? await client.localTrailers(account: account, itemID: item.id)) ?? []) : []
             async let features = reads.extras ? ((try? await client.specialFeatures(account: account, itemID: item.id)) ?? []) : []
@@ -106,7 +122,10 @@ struct DetailPage: View {
                 if item.type == "Season" || item.type == "Series" {
                     SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: item.type == "Season" ? item.id : (content.nextUp?.seasonId))
                 }
-                if !content.children.isEmpty { Shelf(title: "In this collection", items: content.children) }
+                if item.type == "Episode", let show = content.children.first {
+                    Shelf(title: seasonHeading, items: content.children, wide: true, captions: [show.id: "All episodes"])
+                } else if !content.children.isEmpty { Shelf(title: "In this collection", items: content.children) }
+                if playable && !item.isMissing { ChapterShelf(item: item) }
                 if !content.trailers.isEmpty { TrailersShelf(item: item, trailers: content.trailers) }
                 if !content.extras.isEmpty { ExtrasShelf(extras: content.extras) }
                 if !item.people.isEmpty { CastShelf(people: item.people) }
@@ -154,7 +173,56 @@ struct DetailPage: View {
         return Catalog.detailPlayItem(item: item, nextUp: content.nextUp.map { [$0] } ?? [], episodes: content.episodes)
     }
 
-    private var header: some View {
+    private var seasonHeading: String {
+        guard let n = item.parentIndexNumber else { return "More episodes" }
+        if n == 0 { return "More specials" }
+        return n >= 1900 ? "More from \(n)" : "More from Season \(n)"
+    }
+
+    @ViewBuilder private var header: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 12) {
+            ArtworkImage(url: backdrop, placeholderSymbol: item.symbol)
+                .aspectRatio(16/9, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                if let show = content.children.first, item.type == "Episode" {
+                    NavigationLink(value: show.route) { Label(show.name, systemImage: "tv") }
+                }
+                TitleLogo(item: item.type == "Episode" ? nil : item, fallback: item.displayEpisodeTitle)
+                metadataLine
+                if let missing = CatalogPresentation.missingLabel(item) { Text(missing).foregroundStyle(Theme.muted) }
+                actions
+                finishedText
+                mediaFacts
+                if let tagline = CatalogRules.detailTagline(item.taglines) { Text(tagline).font(.headline) }
+                if let overview = item.overview?.nilIfBlank { Text(overview).font(.body) }
+                if let credits = CatalogRules.detailCreditsChoices(item.people).first {
+                    Text(credits).font(.subheadline).foregroundStyle(Theme.muted)
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, -24)
+        }
+        #else
+        televisionHeader
+        #endif
+    }
+
+    @ViewBuilder private var mediaFacts: some View {
+        let facts = DetailMediaFacts(source: item.mediaSources.first,
+                                     preferredLanguage: Locale.current.language.languageCode?.identifier ?? "")
+        let parts = facts.badges + [facts.audio?.text, facts.subtitle?.text].compactMap { $0 }
+        if !parts.isEmpty {
+            Text(parts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Theme.muted)
+                .accessibilityLabel(facts.spoken)
+        }
+    }
+
+    #if os(tvOS)
+    private var televisionHeader: some View {
         ZStack(alignment: .bottomLeading) {
             ArtworkImage(url: backdrop, placeholderSymbol: item.symbol)
                 .frame(maxWidth: .infinity)
@@ -171,6 +239,8 @@ struct DetailPage: View {
                 }
                 TitleLogo(item: item.type == "Episode" ? nil : item, fallback: item.name)
                 metadataLine
+                mediaFacts
+                if let credits = CatalogRules.detailCreditsChoices(item.people).last { Text(credits).font(.caption) }
                 if let overview = item.overview?.nilIfBlank {
                     Text(overview)
                         .font(platformValue(tv: .callout, touch: .subheadline))
@@ -196,6 +266,8 @@ struct DetailPage: View {
         }
     }
 
+    #endif
+
     @ViewBuilder private var finishedText: some View {
         if let finishedLine {
             Text(finishedLine)
@@ -215,7 +287,8 @@ struct DetailPage: View {
     private var metadataLine: some View {
         let parts: [String] = [
             item.type == "Episode" ? Format.episode(item).nilIfBlank : nil,
-            item.productionYear.map(String.init),
+            item.type == "Series" ? item.seriesYears : item.productionYear.map(String.init),
+            item.type == "Series" ? item.seriesNetwork : item.airDateLabel,
             item.officialRating,
             Format.runtime(item.runTimeTicks),
             item.communityRating.map { String(format: "★ %.1f", $0) },
@@ -411,6 +484,10 @@ struct SeasonBrowser: View {
                     #endif
                 } else if let only = seasons.first {
                     SectionHeader(title: only.name).padding(.horizontal, Theme.gutter)
+                }
+                if let overview = seasons.first(where: { $0.id == current })?.overview?.nilIfBlank,
+                   overview != series.overview {
+                    Text(overview).font(.callout).foregroundStyle(Theme.muted).padding(.horizontal, Theme.gutter)
                 }
                 #if os(iOS)
                 if !loading, loadError == nil, let season = seasons.first(where: { $0.id == current }),
@@ -671,10 +748,51 @@ struct MediaInfoSection: View {
 }
 
 /// Everything a person appears in.
+private struct ChapterShelf: View {
+    @EnvironmentObject private var app: AppModel
+    let item: MediaItem
+
+    var body: some View {
+        let cards = Catalog.chapterCards(item.chapters)
+        if !cards.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Chapters").padding(.horizontal, Theme.gutter)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Theme.cardSpacing) {
+                        ForEach(cards, id: \.index) { card in
+                            Button {
+                                app.play(item, startTicks: card.startTicks)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if !item.chapterRowTimesOnly {
+                                        ChapterPicture(item: item, chapter: card, source: item.mediaSources.first?.id,
+                                                       seconds: Ticks.seconds(card.startTicks))
+                                            .aspectRatio(16/9, contentMode: .fit)
+                                            .background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 10))
+                                    }
+                                    Text(card.name).font(.headline).lineLimit(2)
+                                    Text(card.start).monospacedDigit().foregroundStyle(Theme.muted)
+                                }
+                                .frame(width: platformValue(tv: 340, touch: 178), alignment: .leading)
+                            }
+                            .disabled(app.syncPlay.participating)
+                            .accessibilityLabel("Play \(card.name) at \(card.start)")
+                            #if os(iOS)
+                            .buttonStyle(.plain)
+                            #endif
+                        }
+                    }.padding(.horizontal, Theme.gutter)
+                }.scrollClipDisabled()
+            }
+        }
+    }
+}
+
 struct PersonView: View {
     @EnvironmentObject private var app: AppModel
     let personID: String
     let name: String
+    @State private var person: MediaItem?
     @StateObject private var items = Loader<[MediaItem]>()
 
     var body: some View {
@@ -687,20 +805,23 @@ struct PersonView: View {
                     Text(name).font(.largeTitle.weight(.bold))
                 }
                 .padding(.horizontal, Theme.gutter)
+                if let person {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let facts = person.personFacts(today: Date.now.ISO8601Format()) {
+                            Text(facts).font(.headline).foregroundStyle(Theme.muted)
+                        }
+                        if let bio = person.overview?.nilIfBlank {
+                            Text(bio).font(.body).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.padding(.horizontal, Theme.gutter)
+                }
                 switch items.phase {
                 case .loading: ProgressView().padding(.horizontal, Theme.gutter)
                 case .failed(let message): MessageView(symbol: "exclamationmark.triangle", title: "Couldn't load", message: message)
                 case .loaded(let list):
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 248, touch: 108), maximum: platformValue(tv: 260, touch: 180)), spacing: platformValue(tv: 48, touch: 14), alignment: .top)], alignment: .leading, spacing: platformValue(tv: 56, touch: 22)) {
-                        ForEach(list) { item in
-                            #if os(tvOS)
-                            ItemCard(item: item)
-                            #else
-                            NavigationLink(value: item.route) { GridPoster(item: item) }.buttonStyle(.plain)
-                            #endif
-                        }
+                    ForEach(Catalog.filmographyRows(list)) { row in
+                        Shelf(title: row.title, items: row.items, captions: row.captions)
                     }
-                    .padding(.horizontal, Theme.gutter)
                 }
             }
             .padding(.vertical, 24)
@@ -709,7 +830,19 @@ struct PersonView: View {
         #if os(iOS)
         .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         #endif
-        .task { await items.load(app: app) { account, client in try await client.personItems(account: account, personID: personID, limit: 200).items } }
+        .task(id: personID) {
+            await items.load(app: app) { account, client in
+                person = try? await client.item(account: account, id: personID)
+                var films: [MediaItem] = []
+                repeat {
+                    try Task.checkCancellation()
+                    let page = try await client.personItems(account: account, personID: personID, startIndex: films.count, limit: 100)
+                    films += page.items
+                    if page.items.isEmpty || films.count >= page.totalRecordCount { break }
+                } while true
+                return films
+            }
+        }
     }
 }
 

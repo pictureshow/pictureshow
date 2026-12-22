@@ -1106,8 +1106,8 @@ extension PlaybackController {
     fileprivate func startLocal(_ media: LocalMedia) async {
         guard !finished else { return }
         let account = self.account
-        let ticks = fromStart ? 0 : offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
-                                                             lastKnown: app.downloads.lastKnown(account, media.entry.itemId), server: nil)
+        let ticks = requestedStartTicks ?? (fromStart ? 0 : offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
+                                                             lastKnown: app.downloads.lastKnown(account, media.entry.itemId), server: nil))
         localAudio = media.entry.tracks.first { $0.type == "audio" && $0.available && $0.isDefault }?.serverIndex
             ?? media.entry.tracks.first { $0.type == "audio" && $0.available }?.serverIndex
         localSubtitle = media.subtitles.first { sub in media.entry.tracks.contains { $0.serverIndex == sub.serverIndex && ($0.isDefault || $0.isForced) } }?.serverIndex ?? -1
