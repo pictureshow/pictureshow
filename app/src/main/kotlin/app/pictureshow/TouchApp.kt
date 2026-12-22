@@ -890,8 +890,6 @@ internal fun TouchPictureshow(
                             onUpdateServices = settingsContext::openPlayServicesListing.takeIf {
                                 castState.capability.state == "services-update-required"
                             },
-                            onRemote = { nav.navigate("remote") },
-                            onSyncPlay = sync::show,
                             seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
                             onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) },
                             onThisDevice = { nav.navigate("this-device") },

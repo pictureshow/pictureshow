@@ -71,8 +71,6 @@ internal data class SettingsEnv(
     val onCastEnabled: (Boolean) -> Unit = {},
     /** Set while Google Play services need updating before Cast can run. */
     val onUpdateServices: (() -> Unit)? = null,
-    val onRemote: (() -> Unit)? = null,
-    val onSyncPlay: (() -> Unit)? = null,
     /** Null hides the row; otherwise the connected name, or "" when not connected. */
     val seerrUser: String? = null,
     val onSeerr: () -> Unit = {},
@@ -843,8 +841,6 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
         supporting = "From Pictureshow or Jellyfin on another device.",
         optionSupporting = { if (it == "server-allowed") "People your server lets control other devices." else null }
     ) { value -> env.onLocal { it.copy(remoteReceiver = value) } }
-    env.onRemote?.let { SettingsNav("Remote for a TV", touch, "settings:remote", onClick = it) }
-    env.onSyncPlay?.let { SettingsNav(stringResource(R.string.sync_title), touch, "settings:syncplay", onClick = it) }
     env.castEnabled?.let { on ->
         SettingsToggle(
             "Google Cast",

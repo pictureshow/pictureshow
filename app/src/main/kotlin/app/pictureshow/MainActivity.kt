@@ -103,8 +103,8 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
-import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.discoveredServerLabel
+import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.shortServerHost
 import kotlinx.coroutines.awaitCancellation
@@ -1301,7 +1301,6 @@ internal fun Pictureshow(
                         onEditHome = rememberHomeEditor(nav, account, catalog, catalogService),
                         downloads = account.takeIf { offlineEngine != null },
                         onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
-                        onSyncPlay = sync::show,
                         seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
                         onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) },
                         onThisDevice = { nav.navigate("this-tv") },
