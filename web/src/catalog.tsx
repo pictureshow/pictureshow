@@ -2114,8 +2114,6 @@ export function Detail({
                                         )}
                                     </button>
                                 )}
-                                {target && <Together id={target.Id} />}
-                                {target && <Devices id={target.Id} />}
                                 {(playable(shown) || isContainer) &&
                                     (target?.UserData?.PlaybackPositionTicks ??
                                         0) > 0 &&
@@ -2175,6 +2173,8 @@ export function Detail({
                                                   )}
                                         </button>
                                     )}
+                                {target && <Together id={target.Id} />}
+                                {target && <Devices id={target.Id} />}
                                 <button
                                     ref={favoriteRef}
                                     data-focus="favorite"

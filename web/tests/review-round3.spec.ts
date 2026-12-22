@@ -335,7 +335,15 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
                     es.map((e) => (e as HTMLElement).dataset.focus),
                 ),
         )
-        .toEqual(["play", "restart", "favorite", "find-subtitles", "watched"]);
+        .toEqual([
+            "play",
+            "restart",
+            "together",
+            "devices",
+            "favorite",
+            "find-subtitles",
+            "watched",
+        ]);
 });
 for (const [size, width, height] of [
     ["desktop", 1280, 800],
@@ -423,7 +431,9 @@ for (const [size, width, height] of [
                 )
                 .toBeHidden();
             await expect
-                .soft(page.getByRole("button", { name: "More", exact: true }))
+                .soft(
+                    page.getByRole("button", { name: "Options", exact: true }),
+                )
                 .toBeVisible();
         }
         await page.getByRole("button", { name: "Audio", exact: true }).click();
@@ -644,17 +654,17 @@ test("#104: Search Enter before results arrive hands focus to the first result, 
     ).toBeFocused();
 });
 
-test("R3-3: More supports keyboard volume and focuses each nested tool before returning to its keyboard opener", async ({
+test("R3-3: Options supports keyboard volume and focuses each nested tool before returning to its keyboard opener", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 640, height: 400 });
     await fixture(page);
     await play(page);
-    const more = page.getByRole("button", { name: "More", exact: true });
+    const more = page.getByRole("button", { name: "Options", exact: true });
     await more.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", {
-        name: "More controls",
+        name: "Options",
         exact: true,
     });
     await expect(dialog).toBeVisible();
@@ -679,7 +689,7 @@ test("R3-3: More supports keyboard volume and focuses each nested tool before re
     await expect(more).toBeFocused();
     await page.keyboard.press("Enter");
     await page
-        .getByRole("dialog", { name: "More controls" })
+        .getByRole("dialog", { name: "Options" })
         .getByRole("button", { name: "Playback info", exact: true })
         .focus();
     await page.keyboard.press("Enter");
@@ -830,7 +840,7 @@ for (const [width, height] of [
         }
     });
 }
-test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard keeps a visible focus ring", async ({
+test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard keeps a visible focus ring", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -848,9 +858,9 @@ test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard kee
         }),
     );
     await play(page);
-    const more = page.getByRole("button", { name: "More", exact: true });
+    const more = page.getByRole("button", { name: "Options", exact: true });
     await more.click();
-    const dialog = page.getByRole("dialog", { name: "More controls" });
+    const dialog = page.getByRole("dialog", { name: "Options" });
     const quality = dialog.getByRole("button", {
         name: "Quality",
         exact: true,
