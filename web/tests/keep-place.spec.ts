@@ -466,13 +466,11 @@ test("lost reports never come over the film, the next one goes out, and Stop is 
 }) => {
     const f = await fixture(page),
         tried: string[] = [];
+    let connected = false;
     await page.route("https://jellyfin.example/Sessions/Playing**", (route) => {
         const path = new URL(route.request().url()).pathname;
         tried.push(path);
-        // The connection is gone for the start, the first progress and the first Stop.
-        return tried.filter((p) => p === path).length === 1
-            ? route.abort("internetdisconnected")
-            : route.fallback();
+        return connected ? route.fallback() : route.abort();
     });
     await openMovie(page);
     await expect
@@ -489,6 +487,7 @@ test("lost reports never come over the film, the next one goes out, and Stop is 
     await expect.poll(() => clock(page)).toBeGreaterThan(at + 1);
     await expect(feedback(page)).toHaveText("");
     await expect(page.locator(".player-messages button")).toHaveCount(0);
+    connected = true;
     await expect
         .poll(() => reports(f, "/Sessions/Playing/Progress").length, {
             timeout: 20000,
@@ -496,7 +495,10 @@ test("lost reports never come over the film, the next one goes out, and Stop is 
         .toBeGreaterThan(0);
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);
+    connected = false;
     await page.getByRole("button", { name: "Stop and go back" }).click();
+    await expect.poll(() => tried.at(-1)).toBe("/Sessions/Playing/Stopped");
+    connected = true;
     await expect
         .poll(() => reports(f, "/Sessions/Playing/Stopped").length)
         .toBe(1);
