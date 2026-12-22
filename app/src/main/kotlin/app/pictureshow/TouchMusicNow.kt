@@ -352,13 +352,18 @@ private fun MusicNowSong(
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             BoxWithConstraints {
                 val full = musicTitleSize(row.track.title, if (short) 20 else 24)
-                // One long word is drawn smaller rather than broken in two, down to where it would read as the artist's line.
+                // One long word is drawn smaller rather than broken in two, but never below the size of the lines under it.
                 val measurer = rememberTextMeasurer()
                 val style = LocalTextStyle.current.copy(fontSize = full, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-                val word = remember(row.track.title, style) {
-                    row.track.title.split(' ').maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
+                // The measurer is a new one when the screen's density or the text size changes.
+                val word = remember(row.track.title, style, measurer) {
+                    val widths = unbrokenWords(row.track.title).map {
+                        measurer.measure(it, style, maxLines = 1, softWrap = false).size.width
+                    }
+                    widths.maxOrNull() ?: 0
                 }
-                val size = full * ((constraints.maxWidth - 2) / word.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 1f)
+                val fits = full.value * (constraints.maxWidth - 2) / word.coerceAtLeast(1)
+                val size = fits.coerceIn(minOf(MUSIC_TITLE_SMALLEST, full.value), full.value).sp
                 Text(
                     row.track.title,
                     Modifier.testTag("music:now:title").semantics { liveRegion = LiveRegionMode.Polite },

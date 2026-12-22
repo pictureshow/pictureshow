@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
@@ -80,8 +82,8 @@ import coil3.size.Size
  * title's own logo, as on the TV, then Play, one row of small labelled icons, and the description, all on the first screen.
  */
 
-/** From this width, a tablet's, the words and actions keep to the left and the picture leaves room beside the rail. */
-internal val TOUCH_HERO_WIDE = 600.dp
+/** How far across a sideways tablet's picture the words may run: past this its shade is too thin to read them on. */
+internal const val TOUCH_HERO_WORDS = 0.45f
 
 private val TOUCH_HERO_LOGO = 84.dp
 
@@ -98,30 +100,62 @@ private fun heroArt(item: MediaItem): ImageRef? = heroBackdrop(item)
 internal fun touchHeroHeight(width: Dp, height: Dp): Dp = width.coerceAtMost(height * if (width > height) 0.62f else 0.5f)
 
 /** A tablet's picture has no hard edge beside the rail, and held [sideways] it runs out under the words. */
-internal fun touchHeroSide(ground: Color, sideways: Boolean): Brush = if (sideways) {
-    Brush.horizontalGradient(0f to ground, 0.12f to ground.copy(alpha = 0.86f), 0.55f to Color.Transparent)
-} else {
-    Brush.horizontalGradient(0f to ground, 0.1f to Color.Transparent)
+internal fun touchHeroSide(ground: Color, sideways: Boolean, direction: LayoutDirection): Brush {
+    val clear = ground.copy(alpha = 0f)
+    val stops = if (sideways) {
+        arrayOf(0f to ground, 0.12f to ground.copy(alpha = 0.86f), TOUCH_HERO_WORDS to ground.copy(alpha = 0.5f), 0.68f to clear)
+    } else {
+        arrayOf(0f to ground, 0.1f to clear)
+    }
+    // The rail and the words are at the right in a right-to-left language, and a brush doesn't turn by itself.
+    val mirrored = direction == LayoutDirection.Rtl
+    return Brush.horizontalGradient(
+        *stops,
+        startX = if (mirrored) Float.POSITIVE_INFINITY else 0f,
+        endX = if (mirrored) 0f else Float.POSITIVE_INFINITY
+    )
 }
+
+/** A sideways tablet's picture: tall enough for a whole still beside the words, and as wide as that makes it. */
+internal fun touchHeroSidewaysWidth(tall: Dp, width: Dp): Dp = (tall * (16f / 9f)).coerceAtMost(width)
+
+/** The widest a line of the title block may be on such a page, whose words start [edge] from its side. */
+internal fun touchHeroWordsWidth(across: Dp, width: Dp, edge: Dp): Dp = width - across + across * TOUCH_HERO_WORDS - edge
+
+private const val SIDEWAYS_TALL = 0.8f
+
+/** [touchHeroWordsWidth] for a title page, from what the rail leaves of the window; the clock's strip only adds to it. */
+internal fun touchDetailWordsWidth(width: Dp, page: Dp): Dp =
+    touchHeroWordsWidth(touchHeroSidewaysWidth(page * SIDEWAYS_TALL, width), width, 20.dp)
 
 /** Behind the page, from the window's top edge, and leaving with the page as it scrolls. */
 @Composable
-internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyListState, width: Dp, height: Dp, page: Dp, loading: Boolean) {
+internal fun TouchDetailHeroArt(
+    item: MediaItem,
+    account: Account,
+    list: LazyListState,
+    width: Dp,
+    height: Dp,
+    page: Dp,
+    /** The page stands beside the navigation rail. */
+    rail: Boolean,
+    loading: Boolean
+) {
     val art = heroArt(item)
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     val ground = MaterialTheme.colorScheme.background
     val poster = art?.type == "Primary"
-    val wide = width >= TOUCH_HERO_WIDE
-    val sideways = wide && width > page
+    val sideways = rail && width > page
+    val direction = LocalLayoutDirection.current
     val shown = with(LocalDensity.current) { statusBar.toDp() } + when {
         // Beside the words, so it can be as tall as a whole still needs.
-        sideways -> page * 0.8f
+        sideways -> page * SIDEWAYS_TALL
         // The words stand on the page's own ground, so a wide still ends above them and keeps more of its width.
         poster -> height
         else -> height * 0.78f
     }
     // Sideways the whole width would cut a still to a strip, so it stands at the right and runs into the page, as on TV.
-    val across = if (sideways) (shown * (16f / 9f)).coerceAtMost(width) else width
+    val across = if (sideways) touchHeroSidewaysWidth(shown, width) else width
     Box(
         Modifier.padding(start = width - across).fillMaxWidth().height(shown).testTag("touch:detail:hero").graphicsLayer {
             val gone = list.firstVisibleItemIndex > 0
@@ -165,8 +199,8 @@ internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyLis
                 }
             )
         )
-        if (wide) {
-            Box(Modifier.fillMaxSize().background(touchHeroSide(ground, sideways)))
+        if (rail) {
+            Box(Modifier.fillMaxSize().background(remember(ground, sideways, direction) { touchHeroSide(ground, sideways, direction) }))
         }
     }
 }
@@ -193,6 +227,8 @@ internal fun TouchDetailHeroTitle(
     account: Account,
     height: Dp,
     onBack: () -> Unit,
+    /** The widest its lines may be, where the picture beside them is bare. */
+    widest: Dp = Dp.Unspecified,
     /** Opens an episode's show from the name or logo above its title; null on a title that has none. */
     onShow: (() -> Unit)? = null
 ) {
@@ -204,7 +240,10 @@ internal fun TouchDetailHeroTitle(
         ) {
             val logo = heroLogo(item)
             val episode = item.type == "Episode"
+            // The logo is the show's, so an episode and a season still need their own name under it.
+            val part = episode || item.type == "Season"
             val title = episodeTitle(item)
+            val line = Modifier.widthIn(max = widest)
             val toShow = if (onShow == null) {
                 Modifier
             } else {
@@ -217,23 +256,23 @@ internal fun TouchDetailHeroTitle(
                 )
             }
             if (logo != null) {
-                Box(toShow) { TouchHeroLogo(logo, account, if (episode) item.seriesName.orEmpty() else title, heading = !episode) }
+                Box(toShow) { TouchHeroLogo(logo, account, if (part) item.seriesName.orEmpty() else title, heading = !part) }
             }
-            if (logo == null || episode) {
+            if (logo == null || part) {
                 Text(
                     title,
-                    style = if (episode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                    style = if (part) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics { heading() }
+                    modifier = line.semantics { heading() }
                 )
             }
             // The logo already names the series.
-            if (episode && logo == null) {
-                item.seriesName?.takeIf(String::isNotBlank)?.let { Text(it, toShow.heightIn(min = 48.dp).wrapContentHeight()) }
+            if (part && logo == null) {
+                item.seriesName?.takeIf(String::isNotBlank)?.let { Text(it, line.then(toShow).heightIn(min = 48.dp).wrapContentHeight()) }
             }
             val facts = listOfNotNull(episodeCode(item).takeIf { episode }, touchDetailFacts(item).takeIf(String::isNotBlank))
                 .joinToString(" · ")
-            if (facts.isNotEmpty()) Text(facts, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (facts.isNotEmpty()) Text(facts, line, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -280,7 +319,8 @@ internal fun TouchDetailHeroActions(
     val played = actions.first { it.target == "played" }
     val favorite = actions.first { it.target == "favorite" }
     Column(Modifier.fillMaxWidth().testTag("touch:detail:actions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else "play"), fromStart)
+        // One the library doesn't have says so in Play's place, and has nothing to play.
+        TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else primary.icon), fromStart)
         val findSubtitles = androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)
         val offered = listOfNotNull("Download".takeIf { onDownload != null }, "Subtitles".takeIf { onSubtitles != null })
         TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {

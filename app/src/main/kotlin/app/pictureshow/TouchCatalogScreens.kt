@@ -102,6 +102,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -681,13 +682,15 @@ internal fun TouchCatalogDetail(
             ?.takeIf { item != null && subtitleDownloadOffered(item.type) && !item.isMissing }
             ?.let { find -> { item?.let(find) } }
         val heroPage = item != null && item.type in TOUCH_PLAYABLE_DETAILS && !shortWindow
-        val wide = maxWidth >= TOUCH_HERO_WIDE
+        val rail = isRailTouchWindow()
+        val sideways = rail && maxWidth > pageHeight
         // One height whatever art there is: a card can open this page before the read that names its art, and nothing may move.
         val heroHeight = if (heroPage) touchHeroHeight(maxWidth, pageHeight) else 0.dp
         if (heroPage) {
-            TouchDetailHeroArt(requireNotNull(item), state.account, list, maxWidth, heroHeight, pageHeight, state.loading)
+            TouchDetailHeroArt(requireNotNull(item), state.account, list, maxWidth, heroHeight, pageHeight, rail, state.loading)
             TouchDetailHeroStrip(list, heroHeight)
         }
+        val heroWords = if (sideways) touchDetailWordsWidth(maxWidth, pageHeight) else Dp.Unspecified
         val episodeList = rememberTouchEpisodes(state)
         val episodeColumns = if (maxWidth >= TOUCH_EPISODES_TWO_ACROSS) 2 else 1
         LazyColumn(
@@ -711,9 +714,9 @@ internal fun TouchCatalogDetail(
                     }
                     if (heroPage && item != null) {
                         val show = discovery.firstOrNull { it.key == "season" }?.entries?.firstOrNull()
-                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave, show?.let { { onDiscovery(it) } })
+                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave, heroWords, show?.let { { onDiscovery(it) } })
                         // On a tablet Play and the icons keep a hand's width at the left, under the title.
-                        Box(if (wide) Modifier.widthIn(max = 480.dp) else Modifier) { phoneActions() }
+                        Box(if (rail) Modifier.widthIn(max = 480.dp) else Modifier) { phoneActions() }
                         // PLAY-17: under the actions, so the line moves none of them.
                         state.finishedLine?.let { line ->
                             Text(
@@ -733,7 +736,7 @@ internal fun TouchCatalogDetail(
                         }
                         // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
                         app.pictureshow.core.nextCardOverview(item.overview)?.let { summary ->
-                            Box(if (wide) Modifier.widthIn(max = 640.dp) else Modifier) { TouchDetailSummary(summary) }
+                            Box(if (rail) Modifier.widthIn(max = 640.dp) else Modifier) { TouchDetailSummary(summary) }
                         }
                         TouchDetailGenresAndAdditions(item, page.additions)
                         return@Column
@@ -1033,7 +1036,7 @@ private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<Strin
 @Composable
 internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDetailAction?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val half = (maxWidth - 8.dp) / 2
+        val half = ((maxWidth - 8.dp) / 2).coerceAtLeast(0.dp)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
             TouchDetailActionButton(primary.copy(reserve = listOf("Play when ready")), cell.weight(1f))

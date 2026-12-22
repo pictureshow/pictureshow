@@ -5,7 +5,11 @@ package app.pictureshow
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,7 +50,7 @@ class TouchTabletLayoutTest {
         userData = ItemUserData(playbackPositionTicks = 300_000_000)
     )
 
-    private fun showDetail() = compose.setContent {
+    private fun showDetail(movie: MediaItem = this.movie) = compose.setContent {
         MaterialTheme {
             TouchCatalogDetail(
                 CatalogDetailState(account, movie, loading = false),
@@ -88,6 +92,50 @@ class TouchTabletLayoutTest {
         val window = compose.onRoot().getUnclippedBoundsInRoot().bottom
         val text = compose.onNodeWithText(overview).getUnclippedBoundsInRoot()
         assertTrue(text.bottom <= window, "overview ends at ${text.bottom}, below the window's $window")
+    }
+
+    // The logo on a season's page is the show's, so the season has to say which one it is.
+    @Test
+    fun aSeasonUnderItsShowsLogoKeepsItsOwnName() {
+        showDetail(
+            MediaItem(
+                "season",
+                "Season 2",
+                "Season",
+                seriesName = "A Show",
+                parentLogoItemId = "show",
+                parentLogoImageTag = "logo"
+            )
+        )
+        compose.onNodeWithText("Season 2").assertIsDisplayed()
+    }
+
+    // Past this the picture beside the words has next to no shade.
+    @Config(qualifiers = "w880dp-h560dp-land-xhdpi")
+    @Test
+    fun aLongTitleWrapsBeforeTheBarePictureOnASidewaysTablet() {
+        val name = "A Film Whose Name Goes On For Far Longer Than Any Name Needs To"
+        showDetail(movie.copy(name = name))
+        val title = compose.onNodeWithText(name).getUnclippedBoundsInRoot()
+        assertTrue(title.right <= 400.dp, "the title runs to ${title.right}")
+    }
+
+    @Test
+    fun thePlayRowSurvivesAWindowWithNoWidth() {
+        val action = TouchDetailAction("primary", "Resume", listOf("Resume"), enabled = true, state = null, onClick = {})
+        compose.setContent {
+            MaterialTheme { Box(Modifier.width(0.dp)) { TouchDetailPlayRow(action, action.copy(target = "from-start")) } }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun onlyWordsALineCantBreakInsideAreMeasured() {
+        assertEquals(listOf("!Franchesckaar!"), unbrokenWords("!Franchesckaar!"))
+        assertEquals(listOf("Anti-", "Hero", "(Live)"), unbrokenWords("Anti-Hero  (Live)"))
+        assertEquals(listOf("feat.", "Ado"), unbrokenWords("\u591c\u306b\u99c6\u3051\u308b feat. Ado"))
+        assertEquals(emptyList(), unbrokenWords("\u0e23\u0e31\u0e01"))
+        assertEquals(emptyList(), unbrokenWords(""))
     }
 
     @Test fun aPhoneRowKeepsItsFixedCards() {

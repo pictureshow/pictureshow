@@ -481,3 +481,28 @@ internal fun musicTitleSize(title: String, largest: Int) = when {
     title.length <= 80 -> largest - 10
     else -> largest - 14
 }.coerceAtLeast(16).sp
+
+/** A song title is never drawn smaller than this, in sp, to keep a word whole; the album's line under it is this size. */
+internal const val MUSIC_TITLE_SMALLEST = 14f
+
+/**
+ * The parts of [title] a line can't break inside. Chinese, Japanese, Korean, Thai and their like break between letters by
+ * themselves, so a word of those is left out, however long.
+ */
+internal fun unbrokenWords(title: String): List<String> = title.split(Regex("[\\s\u3000\u200B]+|(?<=[-/])"))
+    .filter { word -> word.isNotEmpty() && word.none { breaksAnywhere(Character.UnicodeBlock.of(it)) } }
+
+private fun breaksAnywhere(block: Character.UnicodeBlock?) = block in BREAKS_ANYWHERE
+
+private val BREAKS_ANYWHERE = setOf(
+    Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS,
+    Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A,
+    Character.UnicodeBlock.HIGH_SURROGATES,
+    Character.UnicodeBlock.HIRAGANA,
+    Character.UnicodeBlock.KATAKANA,
+    Character.UnicodeBlock.HANGUL_SYLLABLES,
+    Character.UnicodeBlock.THAI,
+    Character.UnicodeBlock.LAO,
+    Character.UnicodeBlock.KHMER,
+    Character.UnicodeBlock.MYANMAR
+)

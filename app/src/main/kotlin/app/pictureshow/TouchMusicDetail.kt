@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -68,8 +69,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.Account
@@ -127,6 +128,7 @@ internal fun TouchMusicDetail(
     val list = rememberLazyListState()
     val density = LocalDensity.current
     val short = isShortTouchWindow()
+    val rail = isRailTouchWindow()
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val photoHeight = if (short) 210.dp else (windowHeight * 0.36f).coerceIn(230.dp, 420.dp)
     val clock = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -138,9 +140,10 @@ internal fun TouchMusicDetail(
         val columns = musicColumns(maxWidth)
         val edge = if (wide) 24.dp else 16.dp
         // Sideways a photo as wide as the page is a strip that cuts off heads, so it stands beside the title and the buttons.
-        val sideways = wide && !short && maxWidth > windowHeight
+        val sideways = rail && !short && maxWidth > windowHeight
         val tall = if (sideways) photoHeight + 112.dp else photoHeight
-        val across = if (sideways) (tall * (16f / 9f)).coerceAtMost(maxWidth) else maxWidth
+        val across = if (sideways) touchHeroSidewaysWidth(tall, maxWidth) else maxWidth
+        val words = if (sideways) touchHeroWordsWidth(across, maxWidth, edge) else Dp.Unspecified
         val passed = { if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat() }
         MusicPhotoImage(
             photo,
@@ -150,19 +153,22 @@ internal fun TouchMusicDetail(
                     // Slower than the page, and out of the way once the page has covered it.
                     val by = passed()
                     translationY = -minOf(by, size.height) * 0.6f
-                    alpha = (1f - by / (size.height * 0.8f)).coerceIn(0f, 1f)
+                    alpha = (1f - by / (size.height * 0.8f).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 }
-                .drawWithContent {
-                    drawContent()
+                .drawWithCache {
                     // The clock's and the buttons' shade, then the page's own ground, up past however tall the title stands.
-                    drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent))
+                    val shade = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent)
                     val above = if (sideways) size.height else size.height - titleHeight - 40.dp.toPx()
-                    val words = above.coerceIn(0f, size.height * 0.5f) / size.height
-                    val solid = words + (1f - words) * 0.5f
-                    drawRect(
-                        Brush.verticalGradient(words to Color.Transparent, solid to ground.copy(alpha = 0.66f), 1f to ground)
-                    )
-                    if (wide && !short) drawRect(touchHeroSide(ground, sideways))
+                    val from = above.coerceIn(0f, size.height * 0.5f) / size.height.coerceAtLeast(1f)
+                    val solid = from + (1f - from) * 0.5f
+                    val foot = Brush.verticalGradient(from to Color.Transparent, solid to ground.copy(alpha = 0.66f), 1f to ground)
+                    val side = if (rail && !short) touchHeroSide(ground, sideways, layoutDirection) else null
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(shade)
+                        drawRect(foot)
+                        side?.let { drawRect(it) }
+                    }
                 },
             cover = photoSource?.cover
         )
@@ -173,7 +179,8 @@ internal fun TouchMusicDetail(
                         Modifier.fillMaxWidth().heightIn(min = photoHeight - clock).padding(start = edge, end = edge, top = 56.dp),
                         contentAlignment = Alignment.BottomStart
                     ) {
-                        MusicDetailTitle(state, account, photo, short, Modifier.onSizeChanged { titleHeight = it.height }, onOpen)
+                        val title = Modifier.widthIn(max = words).onSizeChanged { titleHeight = it.height }
+                        MusicDetailTitle(state, account, photo, short, title, onOpen)
                     }
                     MusicDetailActions(
                         state,

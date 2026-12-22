@@ -543,7 +543,8 @@ internal fun rememberTouchDetailPresentation(
                     } else {
                         playItem?.let { onPlay(it, resumesOnPress(it, playsAgain)) }
                     }
-                }
+                },
+                icon = "play"
             )
         )
         add(

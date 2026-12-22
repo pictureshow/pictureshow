@@ -67,6 +67,12 @@ internal fun isShortTouchWindow(): Boolean = with(LocalDensity.current) {
     LocalWindowInfo.current.containerSize.height.toDp() < 480.dp
 }
 
+/** The window shows the navigation rail (TOUCH-02), so it is a tablet's. A page measures what the rail leaves, so it can't tell by itself. */
+@Composable
+internal fun isRailTouchWindow(): Boolean = with(LocalDensity.current) {
+    LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp
+}
+
 /** Insets belong to the shell; this page scrolls into the remaining space above the IME. */
 @Composable
 internal fun TouchPage(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
