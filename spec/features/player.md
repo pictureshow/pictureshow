@@ -158,7 +158,7 @@ subtitles (PLAY-11), for this viewing, without a restart. On phone and tablet ea
 in Audio & subtitles: the name, earlier, "In sync" or "+0.3 s", later, and Reset only when there is something to undo.
 On TV each is a row under its list that opens the timing card. Subtitles the server burned in have no delay.
 
-**PLAY-20 (leaving before anything played, Android; owed on web and desktop).** A viewing that never got as far as playing
+**PLAY-20 (leaving before anything played, Android and web; owed on desktop).** A viewing that never got as far as playing
 sends no stop, however it is left: Back, Next, another track, version or quality while it opens, the app sent away or
 killed. The place it was asked to start at is not the viewer's place: it may be SET-18's few seconds earlier, or zero, and
 the server counts a title whose length it doesn't know as watched on any stop. A start that fails is reported as failed,
