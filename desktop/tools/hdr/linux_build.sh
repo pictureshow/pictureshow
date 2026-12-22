@@ -12,8 +12,7 @@ export PKG_CONFIG_PATH="$prefix/share/pkgconfig:$prefix/lib/pkgconfig:$prefix/li
 export LD_LIBRARY_PATH="$prefix/lib:$prefix/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 fetch() {
  local url=$1 digest=$2 name=$3
- curl --fail --location --retry 2 "$url" -o "$build/source/$name"
- echo "$digest  $build/source/$name" | sha256sum -c -
+ bash desktop/tools/packaging/fetch-source.sh "$url" "$digest" "$build/source/$name"
  tar -xf "$build/source/$name" -C "$build/source"
 }
 fetch https://gitlab.freedesktop.org/wayland/wayland-protocols/-/archive/1.46/wayland-protocols-1.46.tar.gz 83afedde1e63751578ba51b5f6c36052802f85634ed68be41ecfcc3a515ab03d protocols.tar.gz

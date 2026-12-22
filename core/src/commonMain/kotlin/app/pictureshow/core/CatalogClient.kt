@@ -28,6 +28,8 @@ interface CatalogService {
 
     suspend fun facets(account: Account, parentId: String): ClientResult<LibraryFacets> = ClientResult.Success(LibraryFacets())
 
+    suspend fun languages(account: Account, library: MediaItem): ClientResult<LibraryLanguages> = ClientResult.Success(LibraryLanguages())
+
     suspend fun namedItems(
         account: Account,
         kind: String,
@@ -148,6 +150,20 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         return request(account, "Items/Filters", mapOf("parentId" to parentId))
     }
 
+    override suspend fun languages(account: Account, library: MediaItem): ClientResult<LibraryLanguages> = request(
+        account,
+        "Items/Filters2",
+        mapOf(
+            "parentId" to library.id,
+            "recursive" to "true",
+            "includeItemTypes" to when (library.collectionType) {
+                "movies" -> "Movie"
+                "tvshows" -> "Series"
+                else -> null
+            }
+        )
+    )
+
     override suspend fun namedItems(
         account: Account,
         kind: String,
@@ -267,7 +283,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "enableUserData" to "true".takeIf { query.fields != null },
                 "fields" to (query.fields ?: if (includesBoxSet(query.includeItemTypes)) "$CARD_FIELDS,Settings" else CARD_FIELDS),
                 "enableImages" to "false".takeIf { query.fields != null }
-            ) + query.filters.parameters()
+            ) + query.filters.parameters(shows = query.seriesPictureFilter)
         }
     )
 
@@ -284,7 +300,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
             "enableImages" to "false",
             "enableUserData" to "false",
             "limit" to SORT_NAME_LIMIT.toString()
-        ) + query.filters.parameters()
+        ) + query.filters.parameters(shows = query.seriesPictureFilter)
     )
 
     override suspend fun item(account: Account, id: String): ClientResult<MediaItem> {

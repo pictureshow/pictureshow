@@ -93,7 +93,8 @@ private val QUEUE_PLAYABLE = setOf("Movie", "Episode", "Video")
 internal fun libraryQuery(library: MediaItem, sortBy: String, descending: Boolean, filters: LibraryFilters, startIndex: Int = 0, limit: Int = 60): BrowseQuery {
     val scope = if (library.type in setOf("CollectionFolder", "UserView")) libraryBrowseScope(library.collectionType) else LibraryBrowseScope(false)
     return BrowseQuery(library.id, includeItemTypes = scope.includeItemTypes, recursive = scope.recursive, sortBy = sortBy,
-        descending = descending, startIndex = startIndex, limit = limit, filters = filters)
+        descending = descending, startIndex = startIndex, limit = limit, filters = filters,
+        seriesPictureFilter = scope.includeItemTypes == "Series")
 }
 
 /**
@@ -218,15 +219,16 @@ internal suspend fun DesktopController.loadCatalogHome(g: Long) = coroutineScope
     val evidence = mutable.value.catalog.watchingEvidence
     val complete = homeWithLibraryNames(g, a, customizedHome(raw, prefs, evidence), libraries)
     currentCoroutineContext().ensureActive()
-    if (!keep) failures.firstOrNull()?.let { failure -> attempt<Unit>(g, a) { failure } }
-    val notice = homeNotice(unreachable, null, keep, hasDownloads = false, serverName = a.server.name)
+    if (!unreachable) failures.firstOrNull()?.let { failure -> attempt<Unit>(g, a) { failure } }
+    val notice = homeNotice(unreachable, failures.firstOrNull { it.error.kind == ErrorKind.NETWORK }?.error?.message,
+        keep || complete.isNotEmpty(), offline.state.value.hasReady, a.server.name)
     publish(g) { s ->
         val visible = catalogSession.homeVisible?.takeIf { it.first == a.key }?.second.orEmpty()
         val settled = if (keep) s else s.settleDesktopHome(complete, visible, progressive, prefs)
         settled.copy(busy = false, catalog = settled.catalog.copy(homeSettling = false, preferences = prefs,
             preferenceStatus = read.status, retrySave = read.retrySave, availableRows = if (keep) s.catalog.availableRows else raw,
             libraries = if (unreachable && views is ClientResult.Failure) s.catalog.libraries else libraries,
-            homeNotice = notice.text.takeIf { notice.kind == HomeNoticeKind.ShowingEarlier }))
+            homeNotice = notice.text.takeIf { unreachable }))
     }
     if (catalogSession.landingAppliedFor != a.key && generation.get() == g) {
         catalogSession.landingAppliedFor = a.key
@@ -450,19 +452,6 @@ fun DesktopController.loadFacets() {
             is ClientResult.Success -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facets = r.value, facetsError = null)) else it }
             is ClientResult.Failure -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facetsError = "Filter choices could not load. ${r.error.message}")) else it }
         }
-    }
-}
-
-/** BROWSE-01 person choices: viewer-scoped people under this library. */
-fun DesktopController.searchPeople(term: String) {
-    val s = mutable.value; val a = s.account ?: return; val library = s.library ?: return
-    catalogSession.pickerJob?.cancel()
-    catalogSession.pickerJob = scope.launch {
-        if (term.isNotBlank()) delay(300)
-        val r = client.namedItems(a, "Persons", library.id, term.trim())
-        ensureActive()
-        updateState { it.copy(catalog = it.catalog.copy(people = (r as? ClientResult.Success)?.value?.items.orEmpty(),
-            peopleError = (r as? ClientResult.Failure)?.error?.message)) }
     }
 }
 

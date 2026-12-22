@@ -33,6 +33,8 @@ permissions:
 concurrency:
   group: desktop-app-${{ github.ref }}
   cancel-in-progress: true
+env:
+  PICTURESHOW_SOURCE_CACHE: desktop/build/source-cache
 jobs:
   desktop:
     strategy:
@@ -43,6 +45,12 @@ jobs:
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Keep the pinned build sources between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop/build/source-cache
+          key: desktop-sources-app-${{ runner.os }}-${{ hashFiles('desktop/tools/**/*.sh', 'desktop/tools/**/*.tsv') }}
+          restore-keys: desktop-sources-app-${{ runner.os }}-
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin

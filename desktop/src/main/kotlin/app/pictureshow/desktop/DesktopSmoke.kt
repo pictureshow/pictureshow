@@ -454,7 +454,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         // The remote/Watch-together socket the app started at launch is attached to this viewer's server session.
         waitFor("watch together socket") { c.together?.remote?.syncSocketReady == true };checks["togetherSocket"]=true
         screenshot("03-home");screenshot("03b-home-minimum",listOf(800 to 600));if(System.getenv("PICTURESHOW_SMOKE_4K")=="1") screenshot("03c-home-4k",listOf(3840 to 2160))
-        val library=firstLibrary();click("nav:library:${library.id}");ready(DesktopRoute.Library);waitFor("library items"){c.state.value.items.isNotEmpty()};checks["library"]=true;screenshot("04-library");screenshot("04b-library-minimum",listOf(800 to 600))
+        val library=firstLibrary();click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY");waitFor("library items"){c.state.value.items.isNotEmpty()};checks["library"]=true;screenshot("04-library");screenshot("04b-library-minimum",listOf(800 to 600))
         click("sort");click("sort:DateCreated");waitFor("sort applied"){c.state.value.sortBy=="DateCreated"&&!c.state.value.busy};checks["sort"]=true
         val movie=c.state.value.items.first{it.name=="Signal One"};click("grid:${movie.id}");ready(DesktopRoute.Detail);checks["detail"]=true;screenshot("05-movie-detail");screenshot("05b-detail-minimum",listOf(800 to 600));if(System.getenv("PICTURESHOW_SMOKE_4K")=="1") screenshot("05c-detail-4k",listOf(3840 to 2160))
         key(KeyEvent.VK_ESCAPE);ready(DesktopRoute.Library)
@@ -485,7 +485,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
             }.toString()+"\n") }
         }
         val audio = c.state.value.playback!!.audioTracks.last()
-        click("audio")
+        click("tracks")
         click("audio:${audio.index}")
         waitFor("audio choice") { c.state.value.playback?.audioIndex == audio.index }
         val nativeAudioId = c.state.value.playback!!.audioTracks.filterNot { it.isExternal }.indexOf(audio) + 1
@@ -502,7 +502,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         checks["audio"] = true
         screenshot("07-audio-selected")
         val sub=c.state.value.playback!!.subtitleTracks.first()
-        click("subtitles");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
+        click("tracks");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
         val deliveredSub=c.state.value.playback!!.subtitleTracks.first { it.index==sub.index }
         val deliveryUrl=requireNotNull(deliveredSub.deliveryUrl) { "Fixture subtitle has no negotiated full-text delivery URL" }
         check(deliveredSub.deliveryMethod==app.pictureshow.core.playback.SubtitleDeliveryMethod.External) { "Fixture subtitle was not negotiated as external delivery" }
@@ -534,18 +534,18 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                 it.positionSeconds?.let { position -> position>=deliveredCueStart && position<deliveredCueEnd }==true &&
                 it.initialSubtitleIndex in setOf(-1, sub.index) }==true }
         val firstSubtitleId=requireNotNull(trackReceipt("subtitle-selection")?.subtitleId)
-        screenshot("08c-subtitles-on");screenshot("08d-subtitles-on-minimum",listOf(800 to 600));click("subtitles");click("subtitles:-1");waitFor("subtitle Off"){c.state.value.playback?.subtitleIndex== -1};waitFor("native subtitle Off") { trackReceipt("subtitle-off")?.let { it.subtitleId==null }==true }
-        click("subtitles");click("subtitles:${sub.index}")
+        screenshot("08c-subtitles-on");screenshot("08d-subtitles-on-minimum",listOf(800 to 600));click("tracks");click("subtitles:-1");waitFor("subtitle Off"){c.state.value.playback?.subtitleIndex== -1};waitFor("native subtitle Off") { trackReceipt("subtitle-off")?.let { it.subtitleId==null }==true }
+        click("tracks");click("subtitles:${sub.index}")
         waitFor("cached subtitle reselect without duplicate native track") { trackReceipt("subtitle-reselected")?.let { it.subtitleId==firstSubtitleId && it.subtitleExternal==true && it.subtitleText.contains("Pictureshow original CC0 subtitle") }==true }
-        click("subtitles");click("subtitles:-1");waitFor("native subtitle Off after reselect") { trackReceipt("subtitle-off-final")?.let { it.subtitleId==null }==true };checks["subtitles"]=true
+        click("tracks");click("subtitles:-1");waitFor("native subtitle Off after reselect") { trackReceipt("subtitle-off-final")?.let { it.subtitleId==null }==true };checks["subtitles"]=true
         click("pause");waitFor("paused"){c.state.value.playback?.paused==true};click("pause");waitFor("unpaused"){c.state.value.playback?.paused==false}
         click("stop");ready(DesktopRoute.Detail)
-        click("nav:library:${library.id}");ready(DesktopRoute.Library)
+        click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
         val archive=c.state.value.items.first{it.name=="Archive Signal"}
         val qualityConversion=com.sun.jna.Platform.isWindows() || System.getenv("PICTURESHOW_SMOKE_FORCE_QUALITY")=="1"
         if(qualityConversion) {
-            click("nav:settings");ready(DesktopRoute.Settings);click("quality");click("quality:4");ready(DesktopRoute.Settings)
-            click("nav:library:${library.id}");ready(DesktopRoute.Library)
+            click("nav:settings");ready(DesktopRoute.Settings);click("jump:Playback");click("quality");click("quality:4");ready(DesktopRoute.Settings)
+            click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
         }
         click("grid:${archive.id}");ready(DesktopRoute.Detail);click("play");ready(DesktopRoute.Player)
         waitFor("converted video decoded",60){c.state.value.playback?.ready==true}
@@ -569,17 +569,17 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         }.toString()+"\n")
         checks["conversion"]=true
         click("stop");ready(DesktopRoute.Detail)
-        if(qualityConversion) { click("nav:settings");ready(DesktopRoute.Settings);click("quality");click("quality:0");ready(DesktopRoute.Settings) }
+        if(qualityConversion) { click("nav:settings");ready(DesktopRoute.Settings);click("jump:Playback");click("quality");click("quality:0");ready(DesktopRoute.Settings) }
         click("nav:home");ready(DesktopRoute.Home)
         val shows=c.state.value.homeRows.first{it.library}.items.first{it.collectionType=="tvshows"||it.name.contains("Show",true)}
-        click("nav:library:${shows.id}");ready(DesktopRoute.Library);waitFor("series"){c.state.value.items.any{it.type=="Series"}}
+        click("nav:library:${shows.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY");waitFor("series"){c.state.value.items.any{it.type=="Series"}}
         val series=c.state.value.items.first{it.type=="Series"};click("grid:${series.id}");ready(DesktopRoute.Detail)
         waitFor("seasons"){c.state.value.seasons.isNotEmpty()};checks["seasons"]=true
         val season=c.state.value.seasons.first();click("season:${season.id}");ready(DesktopRoute.Detail);waitFor("episodes"){c.state.value.episodes.size>=2};checks["episodes"]=true;screenshot("09-series-detail")
         val episode=c.state.value.episodes.first();click("episode:${episode.id}");ready(DesktopRoute.Detail);screenshot("10-episode-detail");click("play");ready(DesktopRoute.Player);waitFor("episode ready",60){c.state.value.playback?.ready==true}
         waitFor("next episode"){c.state.value.playback?.nextEpisode!=null};screenshot("10c-next-episode-minimum",listOf(800 to 600));click("next-episode");ready(DesktopRoute.Player);waitFor("next episode playing",60){c.state.value.playback?.let{it.ready&&it.item.id!=episode.id}==true};checks["nextEpisode"]=true
         click("stop");ready(DesktopRoute.Detail)
-        click("nav:home");ready(DesktopRoute.Home);click("nav:library:${shows.id}");ready(DesktopRoute.Library)
+        click("nav:home");ready(DesktopRoute.Home);click("nav:library:${shows.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
         click("grid:${series.id}");ready(DesktopRoute.Detail);click("season:${season.id}");ready(DesktopRoute.Detail)
         click("episode:${episode.id}");ready(DesktopRoute.Detail)
         if(DesktopUiProbe.bounds["play-start"]!=null) click("play-start") else click("play")
@@ -591,9 +591,9 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         robot.mouseMove(origin.x+((slider.left+slider.width*ratio)/pixelScale).roundToInt(),origin.y+(slider.center.y/pixelScale).roundToInt());robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
         waitFor("natural EOF autoplay",35){c.state.value.playback?.let{it.ready&&it.item.id!=episode.id}==true};checks["autoplayNext"]=true
         click("stop");ready(DesktopRoute.Detail);click("nav:settings");ready(DesktopRoute.Settings);waitFor("Settings entry focuses its first jump chip, at the top") { DesktopUiProbe.focus["jump:Account"]==true };screenshot("11-settings");screenshot("11b-settings-minimum",listOf(800 to 600));if(System.getenv("PICTURESHOW_SMOKE_4K")=="1") screenshot("11c-settings-4k",listOf(3840 to 2160))
-        click("conversion");ready(DesktopRoute.Settings);check(!c.state.value.settings.conversionNotice);click("conversion");ready(DesktopRoute.Settings);checks["settings"]=true
+        click("jump:Help");click("conversion");ready(DesktopRoute.Settings);check(!c.state.value.settings.conversionNotice);click("conversion");ready(DesktopRoute.Settings);checks["settings"]=true
         // D-1: every sidebar destination stays inside the minimum window with Living-room size on.
-        click("large-interface");waitFor("Living-room size on"){c.state.value.settings.largeInterface&&!c.state.value.busy}
+        click("jump:Appearance");click("large-interface");waitFor("Living-room size on"){c.state.value.settings.largeInterface&&!c.state.value.busy}
         SwingUtilities.invokeAndWait { windowState.placement=WindowPlacement.Floating;windowState.size=DpSize(800.dp,600.dp);window.setSize(800,600) }
         waitFor("minimum window"){window.width==800&&window.height==600}
         for(tag in listOf("nav:account","nav:home","nav:settings")) waitFor("$tag inside the 800x600 window with Living-room size") {
@@ -653,7 +653,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         waitFor("Enter opens keyboard help") { DesktopUiProbe.bounds.containsKey("help-close") }
         key(KeyEvent.VK_ESCAPE)
         waitFor("keyboard help closes with Escape") { !DesktopUiProbe.bounds.containsKey("help-close") && c.state.value.route==DesktopRoute.Home }
-        click("nav:library:${library.id}");ready(DesktopRoute.Library)
+        click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
         click("grid:${movie.id}");ready(DesktopRoute.Detail)
         if(c.state.value.detail?.isWatched!=true) { click("watched");waitFor("watched server state") { c.state.value.detail?.isWatched==true } }
         if(c.state.value.detail?.userData?.isFavorite!=true) { click("favorite");waitFor("favorite server state") { c.state.value.detail?.userData?.isFavorite==true } }
@@ -669,7 +669,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         check(successful)
         println("SMOKE all 19 viewer flows passed")
         if(com.sun.jna.Platform.isMac() && System.getenv("PICTURESHOW_SMOKE_NATIVE_CLOSE")=="1") {
-            click("nav:library:${library.id}");ready(DesktopRoute.Library)
+            click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
             click("grid:${movie.id}");ready(DesktopRoute.Detail);click("play");ready(DesktopRoute.Player)
             waitFor("native close source playing",60) { c.state.value.playback?.ready==true }
             Thread.sleep(1500)

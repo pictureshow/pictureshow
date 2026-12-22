@@ -26,7 +26,9 @@ data class DesktopMusicTrack(
     val album: String? = null,
     val albumId: String? = null,
     val artUrl: String? = null,
-    val durationTicks: Long? = null
+    val durationTicks: Long? = null,
+    val albumArtistId: String? = null,
+    val artistId: String? = null
 )
 
 internal fun Account.desktopMusicTrack(item: MediaItem): DesktopMusicTrack = DesktopMusicTrack(
@@ -36,6 +38,8 @@ internal fun Account.desktopMusicTrack(item: MediaItem): DesktopMusicTrack = Des
     album = item.album,
     albumId = item.albumId,
     artUrl = imageUrl(server, item, 512),
+    albumArtistId = item.albumArtists.firstOrNull()?.id,
+    artistId = item.artistItems.firstOrNull()?.id,
     durationTicks = item.runTimeTicks
 )
 

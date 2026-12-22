@@ -140,7 +140,8 @@ data class BrowseQuery(
     val limit: Int = 60,
     val ids: List<String> = emptyList(),
     val filters: LibraryFilters = LibraryFilters(),
-    val fields: String? = null
+    val fields: String? = null,
+    val seriesPictureFilter: Boolean = false
 )
 
 data class HomeRow(

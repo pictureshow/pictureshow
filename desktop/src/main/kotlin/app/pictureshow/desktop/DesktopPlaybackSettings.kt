@@ -4,7 +4,6 @@
 package app.pictureshow.desktop
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -71,28 +70,36 @@ internal data class DesktopServerPreferencesState(
 internal class DesktopServerPreferences(private val service: UserConfigurationService, private val scope: CoroutineScope, private val account: () -> Account?) {
     private val mutable = MutableStateFlow(DesktopServerPreferencesState())
     val state: StateFlow<DesktopServerPreferencesState> = mutable.asStateFlow()
-    private var loadedFor: String? = null
+    @Volatile private var loadedFor: String? = null
 
     fun load(force: Boolean = false) {
         val a = account() ?: return
-        if (!force && loadedFor == a.key && mutable.value.configuration != null) return
+        if (loadedFor == a.key && (mutable.value.loading || mutable.value.saving || !force && mutable.value.configuration != null)) return
         loadedFor = a.key
         mutable.value = DesktopServerPreferencesState(loading = true)
         scope.launch {
-            mutable.value = when (val r = service.configuration(a)) {
+            val result = service.configuration(a)
+            if (loadedFor != a.key) return@launch
+            mutable.value = when (val r = result) {
                 is ClientResult.Success -> DesktopServerPreferencesState(configuration = r.value)
                 is ClientResult.Failure -> DesktopServerPreferencesState(error = "Your server preferences couldn't be loaded. ${r.error.message}")
             }
         }
     }
 
-    fun save(name: String, value: String) {
+    fun save(name: String, value: String) = change { it.withPreference(name, value) }
+    fun save(name: String, value: Boolean) = change { it.withPreference(name, value) }
+
+    private fun change(edit: (UserConfiguration) -> UserConfiguration) {
         val a = account() ?: return
+        if (loadedFor != a.key || mutable.value.saving) return
         val current = mutable.value.configuration ?: return
-        val next = current.withPreference(name, value)
+        val next = edit(current)
         mutable.value = mutable.value.copy(configuration = next, saving = true, error = null)
         scope.launch {
-            mutable.value = when (val r = service.saveConfiguration(a, next)) {
+            val result = service.saveConfiguration(a, next)
+            if (loadedFor != a.key) return@launch
+            mutable.value = when (val r = result) {
                 is ClientResult.Success -> mutable.value.copy(saving = false)
                 is ClientResult.Failure -> mutable.value.copy(configuration = current, saving = false, error = "That change wasn't saved. ${r.error.message}")
             }
@@ -112,42 +119,12 @@ internal fun desktopStillWatchingCaption(value: StillWatching): String {
     val time = when { value.minutes % 60 == 30 -> "$hours½ hours"; hours == 1 -> "1 hour"; else -> "$hours hours" }
     return "Also asks after $time without a key press or click, before the next episode starts."
 }
-private fun bitrateLabel(mbps: Int?) = if (mbps == null) "Original" else "$mbps Mbps"
-
-/** SET-23: the long Settings page opens with its sections; choosing one scrolls to it and focuses its heading. */
-internal val DESKTOP_SETTINGS_SECTIONS = listOf("Account", "Playback", "Subtitles", "Skip segments", "Languages", "Remote control", "Audio", "Interface", "About")
-
-internal class DesktopSettingsAnchors {
-    val views = DESKTOP_SETTINGS_SECTIONS.associateWith { BringIntoViewRequester() }
-    val headings = DESKTOP_SETTINGS_SECTIONS.associateWith { FocusRequester() }
-}
-
-internal val LocalSettingsAnchors = staticCompositionLocalOf<DesktopSettingsAnchors?> { null }
+internal fun bitrateLabel(mbps: Int?) = if (mbps == null) "Original" else "$mbps Mbps"
 
 @Composable
-internal fun SettingsJumpList() {
-    val anchors = LocalSettingsAnchors.current ?: return
-    val scope = rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("On this page", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DESKTOP_SETTINGS_SECTIONS.forEach { section ->
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        anchors.views.getValue(section).bringIntoView()
-                        runCatching { anchors.headings.getValue(section).requestFocus() }
-                    }
-                }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 36.dp).controlFocus().probe("jump:$section")) { Text(section) }
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun <T> ChoiceRow(title: String, caption: String, items: List<Pair<T, String>>, selected: T, tag: String, onChoose: (T) -> Unit) {
+internal fun <T> ChoiceRow(title: String, caption: String, items: List<Pair<T, String>>, selected: T, tag: String, enabled: Boolean = true, onChoose: (T) -> Unit) {
     SettingRow(title, caption) {
-        Choice(title, items, selected, tag, buttonValue = items.firstOrNull { it.first == selected }?.second ?: "Default", buttonWidth = 200.dp, fixedWidth = true, menuMinWidth = 240.dp, onChoose = onChoose)
+        Choice(title, items, selected, tag, buttonValue = items.firstOrNull { it.first == selected }?.second ?: "Default", buttonWidth = 230.dp, fixedWidth = true, menuMinWidth = 240.dp, enabled = enabled, onChoose = onChoose)
     }
 }
 
@@ -157,8 +134,6 @@ internal fun DesktopPlaybackRows(s: DesktopSettings, c: DesktopController) {
     val prefs = s.playback
     val tuning = prefs.tuning
     fun tune(change: (PlaybackTuning) -> PlaybackTuning) = c.saveSettings(s.copy(playback = prefs.copy(tuning = change(tuning).normalized())))
-    val rungs = PlaybackPreferences.BITRATES.map { it to bitrateLabel(it) }
-    ChoiceRow("Quality away from home", "For a server outside your home network. Video quality above applies at home.", rungs, tuning.remoteBitrateMbps, "remote-quality") { v -> tune { it.copy(remoteBitrateMbps = v) } }
     ChoiceRow("Rewind on resume", "Replays a few seconds when you return to a saved position.", listOf(0, 5, 10, 15, 30).map { it to desktopSecondsLabel(it) }, tuning.rewindSeconds, "rewind") { v -> tune { it.copy(rewindSeconds = v) } }
     ChoiceRow("Next episode countdown",
         if (tuning.nextEpisodeCountdownSeconds == 0) "The next episode waits for you to choose Play next." else "How long the next episode card counts down before it plays.",
@@ -178,13 +153,13 @@ private val OPACITY_CHOICES = listOf(0, 25, 50, 75, 80, 100).map { it to "$it%" 
 
 /** SET-03/04/15 and SET-05, SET-06..08, SET-02/19: the sections after Playback. */
 @Composable
-internal fun DesktopPlaybackSections(state: DesktopState, c: DesktopController) {
+internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, c: DesktopController) {
     val s = state.settings
     val prefs = s.playback
     val style = prefs.subtitleStyle
     fun save(next: PlaybackPreferences) = c.saveSettings(s.copy(playback = next))
     fun styled(change: (SubtitleStyle) -> SubtitleStyle) = save(prefs.copy(subtitleStyle = change(style).normalized()))
-    SettingsSection("Subtitles") {
+    if (group == SettingsGroup.Subtitles) SettingsSection("Subtitles") {
         ChoiceRow("Size", "Text subtitles only. Image subtitles keep their size.", SubtitleSize.entries.map { it to PlaybackSettingsPresentation.subtitleSizeLabel(it) }, prefs.subtitleSize, "subtitle-size") { save(prefs.copy(subtitleSize = it)) }
         ChoiceRow("Background", "Behind text subtitles.", SubtitleBackground.entries.map { it to PlaybackSettingsPresentation.subtitleBackgroundLabel(it) }, prefs.subtitleBackground, "subtitle-background") { save(prefs.copy(subtitleBackground = it)) }
         ChoiceRow("Text color", "Default keeps the file's colors.", COLOR_CHOICES, style.foreground, "subtitle-color") { v -> styled { it.copy(foreground = v) } }
@@ -201,29 +176,43 @@ internal fun DesktopPlaybackSections(state: DesktopState, c: DesktopController) 
         SettingSwitch("Override styled subtitles", "Use these choices even for subtitles with their own styling (ASS/SSA).", style.overrideEmbedded, "subtitle-override") { v -> styled { it.copy(overrideEmbedded = v) } }
         Text("Changes apply the next time a video opens. Subtitles the server draws into the video can't be restyled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    SettingsSection("Skip segments") {
+    if (group == SettingsGroup.Playback) SettingsSection("Skip segments") {
         listOf(SegmentType.Intro to "Intros", SegmentType.Recap to "Recaps", SegmentType.Preview to "Previews", SegmentType.Commercial to "Commercials", SegmentType.Outro to "Credits").forEachIndexed { i, (type, title) ->
             ChoiceRow(title, "When your server has marked them.",
                 SegmentMode.entries.map { it to if (it == SegmentMode.Automatic) "Skip automatically" else it.name },
                 prefs.segmentModes[type] ?: SegmentMode.Ask, "segment-${type.name.lowercase()}") { v -> save(prefs.copy(segmentModes = prefs.segmentModes + (type to v))) }
         }
     }
-    SettingsSection("Languages") {
+    if (group == SettingsGroup.Subtitles || group == SettingsGroup.Home) SettingsSection(if (group == SettingsGroup.Home) "On your server" else "Languages") {
         val server by c.serverPreferences.state.collectAsState()
         LaunchedEffect(state.account?.key) { c.serverPreferences.load() }
-        Text("Saved to your account on the server, so every app you sign in to uses them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (group == SettingsGroup.Subtitles) Text("Saved to your account on the server, so every app you sign in to uses them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val config = server.configuration
         when {
             config != null -> {
-                fun current(saved: String) =
-                    app.pictureshow.core.playback.StreamDefaults.languagePreferenceOption(saved, DESKTOP_PREFERENCE_LANGUAGES)
-                fun choices(current: String) =
-                    (DESKTOP_PREFERENCE_LANGUAGES + current).distinct().map { it to desktopLanguageLabel(it) }
-                val audioOption = current(config.audioLanguage)
-                val subtitleOption = current(config.subtitleLanguage)
-                ChoiceRow("Audio language", "Preferred when a title has several.", choices(audioOption), audioOption, "audio-language") { c.serverPreferences.save("AudioLanguagePreference", it) }
-                ChoiceRow("Subtitle language", "Preferred when a title has several.", choices(subtitleOption), subtitleOption, "subtitle-language") { c.serverPreferences.save("SubtitleLanguagePreference", it) }
-                ChoiceRow("Subtitle mode", "When the server turns subtitles on by itself.", DESKTOP_SUBTITLE_MODES.map { it to desktopSubtitleModeLabel(it) }, config.subtitleMode.takeIf { it in DESKTOP_SUBTITLE_MODES } ?: "Default", "subtitle-mode") { c.serverPreferences.save("SubtitleMode", it) }
+                fun saveSwitch(field: String): (Boolean) -> Unit = { c.serverPreferences.save(field, it) }
+                if (group == SettingsGroup.Home) {
+                    SettingSwitch("Hide watched from Latest", "In every Jellyfin app you use.",
+                        config.hidePlayedInLatest, "hide-watched-latest", !server.saving, saveSwitch("HidePlayedInLatest"))
+                    SettingSwitch("Show missing episodes", "Lists the episodes your server doesn't have yet.",
+                        config.displayMissingEpisodes, "missing-episodes", !server.saving, saveSwitch("DisplayMissingEpisodes"))
+                } else {
+                    fun current(saved: String) =
+                        app.pictureshow.core.playback.StreamDefaults.languagePreferenceOption(saved, DESKTOP_PREFERENCE_LANGUAGES)
+                    fun choices(current: String) =
+                        (DESKTOP_PREFERENCE_LANGUAGES + current).distinct().map { it to desktopLanguageLabel(it) }
+                    val audioOption = current(config.audioLanguage)
+                    val subtitleOption = current(config.subtitleLanguage)
+                    ChoiceRow("Audio language", "Preferred when a title has several.", choices(audioOption), audioOption, "audio-language", enabled = !server.saving) { c.serverPreferences.save("AudioLanguagePreference", it) }
+                    ChoiceRow("Subtitle language", "Preferred when a title has several.", choices(subtitleOption), subtitleOption, "subtitle-language", enabled = !server.saving) { c.serverPreferences.save("SubtitleLanguagePreference", it) }
+                    ChoiceRow("Subtitle mode", "When the server turns subtitles on by itself.", DESKTOP_SUBTITLE_MODES.map { it to desktopSubtitleModeLabel(it) }, config.subtitleMode.takeIf { it in DESKTOP_SUBTITLE_MODES } ?: "Default", "subtitle-mode", enabled = !server.saving) { c.serverPreferences.save("SubtitleMode", it) }
+                    SettingSwitch("Use the file's main audio", "Turn off to look for your spoken language first.",
+                        config.playDefaultAudioTrack, "file-audio", !server.saving, saveSwitch("PlayDefaultAudioTrack"))
+                    SettingSwitch("Remember the audio I pick", "For this title and the next episodes of a show.",
+                        config.rememberAudioSelections, "remember-audio", !server.saving, saveSwitch("RememberAudioSelections"))
+                    SettingSwitch("Remember the subtitles I pick", "For this title and the next episodes of a show.",
+                        config.rememberSubtitleSelections, "remember-subtitles", !server.saving, saveSwitch("RememberSubtitleSelections"))
+                }
             }
             server.loading -> Text("Loading your server preferences…")
             else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,11 +223,11 @@ internal fun DesktopPlaybackSections(state: DesktopState, c: DesktopController) 
         server.error?.takeIf { config != null }?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
     // Stream E, REM-07: who may play and control things on this computer from another device.
-    SettingsSection("Remote control") {
+    if (group == SettingsGroup.Devices) SettingsSection("Remote control") {
         ChoiceRow("Control from other devices", "Who can play and control things on this computer from a phone or another Pictureshow while it's open.",
             DESKTOP_REMOTE_RECEIVER_CHOICES, prefs.remoteReceiver, "remote-receiver") { save(prefs.copy(remoteReceiver = it)) }
     }
-    SettingsSection("Audio") {
+    if (group == SettingsGroup.Sound) SettingsSection("Audio") {
         val tuning = prefs.tuning
         fun tune(change: (PlaybackTuning) -> PlaybackTuning) = save(prefs.copy(tuning = change(tuning).normalized()))
         SettingSwitch("Audio passthrough",

@@ -73,10 +73,9 @@ internal fun desktopFinished(p: DesktopPlaybackState?): DesktopFinished? = p
     ?.let { DesktopFinished(it.item.id, app.pictureshow.core.playbackFinishedLine(it.item.name)) }
 
 /** The title page's primary action: "Play again" from the start on the return from its end; otherwise Resume or Play. */
-internal fun desktopDetailPlay(item: MediaItem, finished: DesktopFinished?): Pair<String, Boolean> = when {
-    finished?.itemId == item.id -> "Play again" to true
-    item.userData.playbackPositionTicks > 0 -> resumeLabel(item.userData.playbackPositionTicks) to false
-    else -> "Play" to false
+internal fun desktopDetailPlay(item: MediaItem, finished: DesktopFinished?): Pair<String, Boolean> {
+    val again = detailPlaysAgain(item, finished?.itemId == item.id)
+    return detailPlayLabel(item, item, again) to again
 }
 
 data class DesktopState(
@@ -102,11 +101,15 @@ data class DesktopState(
     val sortBy: String = "SortName",
     val descending: Boolean = false,
     val detail: MediaItem? = null,
+    val seriesNext: MediaItem? = null,
+    val sleep: SleepTimer = SleepTimer(),
     val detailLibrary: String? = null,
     val seasons: List<MediaItem> = emptyList(),
     val episodes: List<MediaItem> = emptyList(),
     val selectedSeason: MediaItem? = null,
     val settings: DesktopSettings = DesktopSettings(),
+    val settingsGroup: SettingsGroup? = null,
+    val settingsNested: Boolean = false,
     val playback: DesktopPlaybackState? = null,
     /** TOUCH-02: the sidebar root this page was opened under, stored when it opens; Detail keeps its opener's root. */
     val root: String? = null,

@@ -10,7 +10,7 @@ scratch=$2
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$script_dir/native-sources.sh"
 mkdir -p "$scratch"
-curl -fsSL --retry 2 "$mpv_url" -o "$scratch/mpv.tar.gz"
+bash "$script_dir/../packaging/fetch-source.sh" "$mpv_url" "$mpv_sha256" "$scratch/mpv.tar.gz"
 printf '%s  %s\n' "$mpv_sha256" "$scratch/mpv.tar.gz" | shasum -a 256 -c
 tar -xf "$scratch/mpv.tar.gz" -C "$scratch"
 patch -d "$scratch/mpv-$mpv_version" -p1 < "$script_dir/render-only-videotoolbox.patch"

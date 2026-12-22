@@ -143,6 +143,8 @@ internal fun desktopOfflineBuildEntry(item: DesktopOfflineItem, choice: DesktopO
                 title = item.name,
                 album = item.album,
                 albumId = item.albumId,
+                albumArtistId = item.albumArtists.firstOrNull()?.id,
+                artistId = item.artistItems.firstOrNull()?.id,
                 artist = item.artists.filter(String::isNotBlank).joinToString(", ").ifBlank { null } ?: item.albumArtist,
                 trackNumber = item.episodeNumber,
                 discNumber = item.seasonNumber,
