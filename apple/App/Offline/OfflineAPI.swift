@@ -69,8 +69,8 @@ struct OfflineAPI {
                          canDownload: d["CanDownload"] as? Bool, isInfinite: source["IsInfiniteStream"] as? Bool ?? false)
     }
 
-    /// A track as an album or playlist download needs it (MUS-02): its source's size and download right, and the names and
-    /// album its saved copy keeps for showing it with no server.
+    /// A track or an episode as a download of several needs it (MUS-02, OFF-01): its source's size and download right, and the
+    /// names and album its saved copy keeps for showing it with no server.
     struct TrackFacts {
         var item: MediaItem
         var album: String?
@@ -78,13 +78,16 @@ struct OfflineAPI {
         var artist: String?
         var size: Int64?
         var canDownload: Bool?
-        /// Whether this device plays the original as it is; one it doesn't is left out and streams as usual.
+        /// Whether this device plays the original song as it is; one it doesn't is left out and streams as usual.
         var playsHere: Bool { OriginalSupport.audioExtension(item.mediaSources.first?.container) != nil }
-        var candidate: OfflineCandidate {
+        var candidate: OfflineCandidate { candidate(canDownload: playsHere ? canDownload : false) }
+        /// An episode's original may not play here and its conversion still does, so the server's own answer stands.
+        var video: OfflineCandidate { candidate(canDownload: canDownload) }
+        private func candidate(canDownload: Bool?) -> OfflineCandidate {
             let source = item.mediaSources.first
             return OfflineCandidate(itemId: item.id, type: item.type, isInfinite: source?.isInfiniteStream ?? false, sizeBytes: size,
                                     bitrate: source?.bitrate.map { Int(clamping: $0) }, runtimeTicks: item.runTimeTicks ?? source?.runTimeTicks,
-                                    canDownload: playsHere ? canDownload : false)
+                                    canDownload: canDownload)
         }
     }
 
@@ -100,16 +103,38 @@ struct OfflineAPI {
                 URLQueryItem(name: "fields", value: "MediaSources,MediaStreams,CanDownload"),
                 URLQueryItem(name: "limit", value: String(batch.count)),
             ], auth: viewer(account)))
-            for raw in body["Items"] as? [[String: Any]] ?? [] {
-                guard let data = try? JSONSerialization.data(withJSONObject: raw), let item = try? JSONDecoder().decode(MediaItem.self, from: data) else { continue }
-                let artists = raw["Artists"] as? [String] ?? []
-                let source = (raw["MediaSources"] as? [[String: Any]])?.first ?? [:]
-                found[item.id] = TrackFacts(item: item, album: raw["Album"] as? String, albumId: raw["AlbumId"] as? String,
-                                            artist: artists.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: ", ").nilIfEmpty ?? raw["AlbumArtist"] as? String,
-                                            size: (source["Size"] as? NSNumber)?.int64Value, canDownload: raw["CanDownload"] as? Bool)
-            }
+            for facts in Self.facts(body) { found[facts.item.id] = facts }
         }
         return unique.compactMap { found[$0] }
+    }
+
+    /// A season's episodes in order, without the ones the library doesn't have (CAT-21).
+    func episodes(_ account: Account, series: String, season: String) async throws -> [TrackFacts] {
+        var found: [TrackFacts] = [], read = 0
+        while true {
+            let body = try object(await call(account.server, "Shows/\(series)/Episodes", query: [
+                URLQueryItem(name: "userId", value: account.userId),
+                URLQueryItem(name: "seasonId", value: season),
+                URLQueryItem(name: "fields", value: "MediaSources,MediaStreams,CanDownload,Overview"),
+                URLQueryItem(name: "startIndex", value: String(read)),
+                URLQueryItem(name: "limit", value: "100"),
+            ], auth: viewer(account)))
+            let page = (body["Items"] as? [Any])?.count ?? 0
+            found += Self.facts(body).filter { !$0.item.isMissing }
+            read += page
+            if page < 100 { return found }
+        }
+    }
+
+    static func facts(_ body: [String: Any]) -> [TrackFacts] {
+        (body["Items"] as? [[String: Any]] ?? []).compactMap { raw in
+            guard let data = try? JSONSerialization.data(withJSONObject: raw), let item = try? JSONDecoder().decode(MediaItem.self, from: data) else { return nil }
+            let artists = raw["Artists"] as? [String] ?? []
+            let source = (raw["MediaSources"] as? [[String: Any]])?.first ?? [:]
+            return TrackFacts(item: item, album: raw["Album"] as? String, albumId: raw["AlbumId"] as? String,
+                              artist: artists.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: ", ").nilIfEmpty ?? raw["AlbumArtist"] as? String,
+                              size: (source["Size"] as? NSNumber)?.int64Value, canDownload: raw["CanDownload"] as? Bool)
+        }
     }
 
     /// A sync writes only after the login proves it is still the same viewer.

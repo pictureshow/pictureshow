@@ -48,11 +48,55 @@ struct KeptServerPlace: Identifiable, Equatable {
 
 /// The quality sheet: what the server allows, what each choice costs, and what fits.
 struct DownloadOptions {
-    var choices: [OfflinePresetChoice]
-    var originalPlaysHere: Bool
+    /// One title, or each episode of a season.
+    struct Title {
+        var item: MediaItem
+        var choices: [OfflinePresetChoice]
+        var originalPlaysHere: Bool
+        /// Already on this device, or on its way.
+        var here = false
+
+        init(_ item: MediaItem, _ candidate: OfflineCandidate, policy: OfflinePolicy, here: Bool = false) {
+            self.item = item
+            self.here = here
+            originalPlaysHere = OriginalSupport.playsHere(item.mediaSources.first)
+            choices = offlinePresets(policy: policy, candidate: candidate, qualified: [.video720, .video1080])
+                .filter { [.original, .video720, .video1080].contains($0.preset) }
+        }
+    }
+
+    /// A quality for the chosen titles together.
+    struct Choice {
+        var preset: OfflinePreset
+        /// Why they can't be had this way: the server's reason, or "original" when this device can't play their files.
+        var refused: String?
+        /// What is known of their size, whether that is all of them, and whether it is the files' own size.
+        var bytes: Int64?
+        var counted = true
+        var exact = true
+    }
+
+    var titles: [Title]
     var freeBytes: Int64?
     var capBytes: Int64?
     var usedBytes: Int64
+
+    /// Each quality for the titles in `chosen`. One that any of them can't have isn't offered, so nothing is left out unsaid.
+    func choices(for chosen: Set<String>) -> [Choice] {
+        let picked = titles.filter { chosen.contains($0.item.id) }
+        let titles = picked.isEmpty ? titles : picked
+        return (titles.first?.choices ?? []).map(\.preset).map { preset in
+            let each = titles.compactMap { title in title.choices.first { $0.preset == preset } }
+            var choice = Choice(preset: preset)
+            if let refused = each.first(where: { !$0.available }) { choice.refused = refused.reason ?? "" }
+            else if preset == .original, titles.contains(where: { !$0.originalPlaysHere }) { choice.refused = "original" }
+            let known = each.compactMap(\.estimateBytes)
+            choice.bytes = known.isEmpty ? nil : known.reduce(0, +)
+            choice.counted = known.count == each.count
+            choice.exact = each.allSatisfy(\.exactSize)
+            return choice
+        }
+    }
 }
 
 /// The download engine (OFF-01..12 on iOS/iPadOS, OFF-PD02). The pure rules — job states, budget, manifest commit,
@@ -316,18 +360,28 @@ struct DownloadOptions {
     // MARK: Choosing a quality
 
     func options(account: Account, item: MediaItem) async throws -> DownloadOptions {
-        let policy = try await api.policy(account)
+        let policy = try await rights(account)
         let facts = try await api.itemFacts(account, itemID: item.id)
         let candidate = OfflineCandidate(itemId: item.id, type: item.type, isInfinite: facts.isInfinite, sizeBytes: facts.size, bitrate: facts.bitrate,
                                          runtimeTicks: item.runTimeTicks, canDownload: facts.canDownload)
-        let qualified: Set<OfflinePreset> = [.video720, .video1080]
-        let choices = offlinePresets(policy: OfflinePolicy(enableDownloads: policy.downloads, enablePlayback: policy.playback,
-                                                           videoTranscoding: policy.video, audioTranscoding: policy.audio),
-                                     candidate: candidate, qualified: qualified)
-            .filter { [.original, .video720, .video1080].contains($0.preset) }
+        return options(account, [DownloadOptions.Title(item, candidate, policy: policy)])
+    }
+
+    /// OFF-01: a season's episodes, each with its own size and rights. One that is here already is said to be.
+    func options(account: Account, series: String, season: String) async throws -> DownloadOptions {
+        let policy = try await rights(account)
+        let episodes = try await api.episodes(account, series: series, season: season)
+        return options(account, episodes.map { DownloadOptions.Title($0.item, $0.video, policy: policy, here: entry(for: account, itemID: $0.item.id) != nil) })
+    }
+
+    private func rights(_ account: Account) async throws -> OfflinePolicy {
+        let policy = try await api.policy(account)
+        return OfflinePolicy(enableDownloads: policy.downloads, enablePlayback: policy.playback, videoTranscoding: policy.video, audioTranscoding: policy.audio)
+    }
+
+    private func options(_ account: Account, _ titles: [DownloadOptions.Title]) -> DownloadOptions {
         let v = viewer(for: account)
-        return DownloadOptions(choices: choices, originalPlaysHere: OriginalSupport.playsHere(item.mediaSources.first),
-                               freeBytes: OfflineFiles.freeBytes(), capBytes: v?.manifest.budget.capBytes ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()),
+        return DownloadOptions(titles: titles, freeBytes: OfflineFiles.freeBytes(), capBytes: v?.manifest.budget.capBytes ?? offlineStartingCap(storageBytes: OfflineFiles.totalBytes()),
                                usedBytes: v?.manifest.budget.usedBytes ?? 0)
     }
 

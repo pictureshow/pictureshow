@@ -116,6 +116,8 @@ struct DetailPage: View {
     #endif
     @State private var showingMore = false
     @State private var watchingTogether = false
+    /// The season the viewer picked on a show's page.
+    @State private var season: String?
     /// True once the header has scrolled under the navigation bar: the bar then gets its material and the title,
     /// so scrolled text never runs under the status bar unprotected.
     @State private var pastHeader = false
@@ -127,7 +129,7 @@ struct DetailPage: View {
                 header
                 SyncStayBanner(sync: app.syncPlay)
                 if item.type == "Season" || item.type == "Series" {
-                    SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: item.type == "Season" ? item.id : (content.nextUp?.seasonId))
+                    SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: firstSeason, selected: $season)
                 }
                 if item.type == "Episode", let show = content.children.first {
                     Shelf(title: seasonHeading, items: Array(content.children.dropFirst()) + [show], wide: true, compactTitle: true, captions: [show.id: "All episodes"])
@@ -194,6 +196,9 @@ struct DetailPage: View {
     private func after(_ open: @escaping () -> Void) { Task { try? await Task.sleep(for: .milliseconds(450)); open() } }
 
     private var playable: Bool { CatalogPresentation.offersPlayback(item) }
+
+    /// Where a show opens: the season a viewer is in.
+    private var firstSeason: String? { item.type == "Season" ? item.id : content.nextUp?.seasonId }
 
     /// What the main button plays: the item itself, or for a series the next episode.
     private var playTarget: MediaItem? {
@@ -430,6 +435,9 @@ struct DetailPage: View {
         favoriteButton
         if let target = playTarget { PlayOnButton(remote: app.remote, item: target) }
         if playable { DownloadControl(item: item) }
+        else if ["Series", "Season"].contains(item.type), let shown = SeasonBrowser.shown(season, first: firstSeason, of: content.seasons) {
+            SeasonDownload(season: shown, series: item.type == "Series" ? item.id : (item.seriesId ?? item.id))
+        }
         if offersMore {
             Button { showingMore = true } label: { Label("More", systemImage: "ellipsis") }.titleIcon()
         }
@@ -485,7 +493,7 @@ struct SeasonBrowser: View {
     let series: MediaItem
     let seasons: [MediaItem]
     let initialSeasonID: String?
-    @State private var selected: String?
+    @Binding var selected: String?
     @State private var read: [MediaItem] = []
     /// The season and catalog revision `read` came from: a stop report that lands after it doesn't apply its answer.
     @State private var readSeason: String?
@@ -570,7 +578,11 @@ struct SeasonBrowser: View {
     /// The rows as read, with the stop the player just reported while its report is on its way.
     private var episodes: [MediaItem] { app.returnStops.shown(read, readRevision: readRevision) }
 
-    private var current: String? { selected ?? initialSeasonID.flatMap { id in seasons.first { $0.id == id }?.id } ?? seasons.first?.id }
+    private var current: String? { Self.shown(selected, first: initialSeasonID, of: seasons)?.id }
+
+    static func shown(_ selected: String?, first: String?, of seasons: [MediaItem]) -> MediaItem? {
+        seasons.first { $0.id == selected } ?? seasons.first { $0.id == first } ?? seasons.first
+    }
 
     @ViewBuilder private var episodeList: some View {
         #if os(tvOS)

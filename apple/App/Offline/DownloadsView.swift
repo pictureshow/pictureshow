@@ -135,7 +135,7 @@ private struct DownloadsList: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("No downloads yet").font(.headline)
-                        Text("Open a movie, an episode, an album or a playlist and choose Download to play it without a connection.")
+                        Text("Open a movie, a show, an album or a playlist and choose Download to play it without a connection.")
                             .font(.subheadline).foregroundStyle(Theme.muted)
                     }
                     .padding(.vertical, 6)
@@ -454,8 +454,29 @@ private struct DownloadControlBody: View {
             } else {
                 Button { choosing = true } label: { Label("Download", systemImage: "arrow.down.circle") }
                     .titleIcon()
-                    .sheet(isPresented: $choosing) { QualitySheet(item: item, account: account).environmentObject(app) }
+                    .sheet(isPresented: $choosing) {
+                        QualitySheet(title: item.name, account: account) { try await app.downloads.options(account: account, item: item) }.environmentObject(app)
+                    }
             }
+        }
+    }
+}
+
+/// A show's Download: the season on screen, episode by episode (OFF-01).
+struct SeasonDownload: View {
+    @EnvironmentObject private var app: AppModel
+    let season: MediaItem
+    let series: String
+    @State private var choosing = false
+
+    var body: some View {
+        if let account = app.account {
+            Button { choosing = true } label: { Label("Download", systemImage: "arrow.down.circle") }
+                .titleIcon()
+                .accessibilityLabel("Download \(season.name)")
+                .sheet(isPresented: $choosing) {
+                    QualitySheet(title: season.name, account: account) { try await app.downloads.options(account: account, series: series, season: season.id) }.environmentObject(app)
+                }
         }
     }
 }
@@ -464,61 +485,98 @@ private struct DownloadControlBody: View {
 struct QualitySheet: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
-    let item: MediaItem
+    let title: String
     let account: Account
+    let load: () async throws -> DownloadOptions
     @State private var options: DownloadOptions?
     @State private var failed = false
     @State private var picked: OfflinePreset?
+    /// The titles to fetch: of a season, the episodes that aren't here yet until the viewer picks.
+    @State private var chosen: Set<String> = []
 
     var body: some View {
         NavigationStack {
             List {
-                if let options {
+                if let options, options.titles.isEmpty {
+                    Text("Nothing here to download.").foregroundStyle(Theme.muted)
+                } else if let options {
                     Section {
-                        ForEach(options.choices, id: \.preset) { choice in choiceRow(choice, options) }
+                        ForEach(options.choices(for: chosen), id: \.preset) { choiceRow($0) }
                     } footer: { footer(options) }
+                    if options.titles.count > 1 || options.titles[0].here { episodes(options.titles) }
                 } else if failed {
                     Text("Couldn't reach the server to check what can be downloaded.").foregroundStyle(Theme.muted)
                 } else {
                     ProgressView()
                 }
             }
-            .navigationTitle("Download \(item.name)")
+            .navigationTitle("Download \(title)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Download") {
-                        if let picked {
-                            app.downloads.download(account: account, item: item, preset: picked, cellular: false)
+                        if let picked, let options {
+                            for title in options.titles where chosen.contains(title.item.id) {
+                                app.downloads.download(account: account, item: title.item, preset: picked, cellular: false)
+                            }
                         }
                         dismiss()
                     }
-                    .disabled(picked == nil)
+                    .disabled(!ready)
                 }
             }
             .task {
                 do {
-                    let loaded = try await app.downloads.options(account: account, item: item)
+                    let loaded = try await load()
+                    chosen = Set(loaded.titles.filter { !$0.here }.map(\.item.id))
+                    picked = loaded.choices(for: chosen).first { $0.refused == nil }?.preset
                     options = loaded
-                    picked = loaded.choices.first { usable($0, loaded) }?.preset
                 } catch { failed = true }
             }
         }
         .presentationDetents([.medium, .large])
     }
 
-    private func usable(_ choice: OfflinePresetChoice, _ options: DownloadOptions) -> Bool {
-        choice.available && (choice.preset != .original || options.originalPlaysHere)
+    private var ready: Bool {
+        guard let options, let picked, !chosen.isEmpty else { return false }
+        return options.choices(for: chosen).contains { $0.preset == picked && $0.refused == nil }
     }
 
-    @ViewBuilder private func choiceRow(_ choice: OfflinePresetChoice, _ options: DownloadOptions) -> some View {
-        let ok = usable(choice, options)
+    private func episodes(_ titles: [DownloadOptions.Title]) -> some View {
+        let open = Set(titles.filter { !$0.here }.map(\.item.id))
+        return Section {
+            ForEach(titles, id: \.item.id) { title in
+                let id = title.item.id, on = chosen.contains(id)
+                Button { if on { chosen.remove(id) } else { chosen.insert(id) } } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text((title.item.indexNumber.map { "\($0). " } ?? "") + title.item.name).foregroundStyle(title.here ? Theme.muted : Color.primary)
+                            if title.here { Text("Already in Downloads").font(.caption).foregroundStyle(Theme.muted) }
+                        }
+                        Spacer()
+                        if !title.here { Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Theme.accent : Theme.muted).accessibilityHidden(true) }
+                    }
+                }
+                .disabled(title.here)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        } header: {
+            HStack {
+                Text("Episodes")
+                Spacer()
+                if open.count > 1 { Button(chosen.isEmpty ? "Choose all" : "Choose none") { chosen = chosen.isEmpty ? open : [] }.font(.footnote).textCase(nil) }
+            }
+        }
+    }
+
+    @ViewBuilder private func choiceRow(_ choice: DownloadOptions.Choice) -> some View {
+        let ok = choice.refused == nil
         Button { if ok { picked = choice.preset } } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title(choice.preset)).foregroundStyle(ok ? Color.primary : Theme.muted)
-                    Text(detail(choice, ok: ok, options)).font(.caption).foregroundStyle(Theme.muted)
+                    Text(name(choice.preset)).foregroundStyle(ok ? Color.primary : Theme.muted)
+                    Text(detail(choice)).font(.caption).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 if picked == choice.preset { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
@@ -527,7 +585,7 @@ struct QualitySheet: View {
         .disabled(!ok)
     }
 
-    private func title(_ preset: OfflinePreset) -> String {
+    private func name(_ preset: OfflinePreset) -> String {
         switch preset {
         case .original: "Original"
         case .video720: "Compatible · up to 720p"
@@ -536,12 +594,11 @@ struct QualitySheet: View {
         }
     }
 
-    private func detail(_ choice: OfflinePresetChoice, ok: Bool, _ options: DownloadOptions) -> String {
-        if choice.preset == .original && choice.available && !options.originalPlaysHere {
-            return "This device can't play the original file. Choose Compatible."
-        }
-        guard choice.available else {
-            switch choice.reason {
+    private func detail(_ choice: DownloadOptions.Choice) -> String {
+        if let refused = choice.refused {
+            switch refused {
+            case "original":
+                return chosen.count > 1 ? "This device can't play all of the original files. Choose Compatible." : "This device can't play the original file. Choose Compatible."
             case "denied": return "Your server account doesn't allow downloads."
             case "no-conversion-right": return "Your server account doesn't allow converting video."
             case "live": return "Live TV can't be downloaded."
@@ -549,9 +606,10 @@ struct QualitySheet: View {
             default: return "Not available for this title."
             }
         }
-        let size = choice.estimateBytes.map { (choice.exactSize ? "" : "About ") + DownloadWords.bytes($0) } ?? "Size unknown"
+        if chosen.isEmpty { return "No episodes chosen" }
+        let size = choice.bytes.map { (!choice.counted ? "At least " : choice.exact ? "" : "About ") + DownloadWords.bytes($0) } ?? "Size unknown"
         switch choice.preset {
-        case .original: return "\(size) · the file as the server has it"
+        case .original: return "\(size) · \(chosen.count > 1 ? "the files as the server has them" : "the file as the server has it")"
         default: return "\(size) · converted by the server, plays anywhere"
         }
     }
