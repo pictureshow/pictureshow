@@ -48,6 +48,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.AuthorizationHeader
+import app.pictureshow.core.Chapter
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.TrickplayTile
 import app.pictureshow.core.trickplaySheetUrl
@@ -252,6 +253,34 @@ private fun decodeTrickplayFallback(open: () -> InputStream, rect: Rect, width: 
     }
 }
 
+/** The chapter a seek to [positionMs] lands in, or -1 before the first. */
+internal fun seekChapterIndex(chapters: List<Chapter>, positionMs: Long): Int =
+    chapters.indexOfLast { it.startMs <= positionMs.coerceAtLeast(0L) }
+
+internal fun seekChapterName(chapters: List<Chapter>, positionMs: Long): String? =
+    chapters.getOrNull(seekChapterIndex(chapters, positionMs))?.name?.trim()?.takeIf(String::isNotEmpty)
+
+/** Where a seek would land: the time, and the chapter's name under it. */
+@Composable
+internal fun SeekPreviewLabel(positionMs: Long, chapterName: String?, modifier: Modifier = Modifier) {
+    Text(
+        playerTime(positionMs),
+        color = Color.White,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier
+    )
+    chapterName?.takeIf(String::isNotBlank)?.let { chapter ->
+        Text(
+            chapter,
+            color = Color(0xFFD0D5E2),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 internal fun TrickplayPreview(
     cache: TrickplayCache,
@@ -281,22 +310,7 @@ internal fun TrickplayPreview(
                 contentScale = ContentScale.Crop
             )
         }
-        Text(
-            playerTime(positionMs),
-            color = Color.White,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = if (bitmap != null) 6.dp else 0.dp)
-        )
-        chapterName?.takeIf(String::isNotBlank)?.let { chapter ->
-            Text(
-                chapter,
-                color = Color(0xFFD0D5E2),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        SeekPreviewLabel(positionMs, chapterName, Modifier.padding(top = if (bitmap != null) 6.dp else 0.dp))
     }
 }
 
@@ -352,22 +366,7 @@ internal fun TvSeekPreviewBubble(
                             .clip(RoundedCornerShape(8.dp))
                     )
                 }
-                Text(
-                    playerTime(positionMs),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = if (hasChapterThumb) 6.dp else 0.dp)
-                )
-                chapterName?.takeIf(String::isNotBlank)?.let { chapter ->
-                    Text(
-                        chapter,
-                        color = Color(0xFFD0D5E2),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                SeekPreviewLabel(positionMs, chapterName, Modifier.padding(top = if (hasChapterThumb) 6.dp else 0.dp))
             }
         }
     }
