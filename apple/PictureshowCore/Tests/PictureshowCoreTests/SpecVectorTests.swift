@@ -94,6 +94,9 @@ final class SpecVectorTests:XCTestCase {
         let castSuites:Set<String>=["cast-capability","cast-session","cast-handoff","cast-queue"]
         let remoteSuites:Set<String>=["remote-wire","remote-targets","remote-receive","remote-reconnect","remote-queue"]
         let offlineSuites = Set(OfflineVectorRunner.operations.keys)
+        func usesStandardAdapter(_ suite: String) -> Bool {
+            suite == "reference" || offlineSuites.contains(suite) || castSuites.contains(suite) || LiveVectorRunner.suites.contains(suite)
+        }
         let traceSuites = controlSuites.union(musicSuites).union(castSuites).union(remoteSuites).union(offlineSuites)
         let pendingSuites = Set(PendingSpecCaseManifest.suites.keys)
         let syncSuites = SyncVectorRunner.suites
@@ -129,8 +132,7 @@ final class SpecVectorTests:XCTestCase {
                     if learnedShape && (vector["operation"] != nil || suite == "live-source") { try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite) }
                     continue
                 }
-                let usesExistingRunner = suite == "reference" || offlineSuites.contains(suite) || castSuites.contains(suite)
-                if !usesExistingRunner, SharedPorts.runner(id) != nil {
+                if !usesStandardAdapter(suite), SharedPorts.runner(id) != nil {
                     guard !id.isEmpty, ids.insert(id).inserted else { throw NSError(domain: "Duplicate case \(id)", code: 1) }
                     try SpecCaseManifest.validate(id: id, suite: suite, operation: vector["operation"] as? String ?? "case")
                     continue
@@ -191,13 +193,21 @@ final class SpecVectorTests:XCTestCase {
             for vector in cases {
                 if pendingIDs.contains(text(vector, "id")) { continue }
                 if let operations, !operations.contains(text(vector,"operation")) { continue }
-                if suite != "reference", !offlineSuites.contains(suite), !castSuites.contains(suite), let run = SharedPorts.runner(text(vector, "id")) {
+                if !usesStandardAdapter(suite), let run = SharedPorts.runner(text(vector, "id")) {
                     let id = text(vector, "id")
                     do {
                         let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)
                         let actual = try json(result)
-                        let expected = try json(vector["expected"] ?? NSNull())
-                        if actual != expected { failures.append("\(id)\n expected: \(expected)\n actual: \(actual)") }
+                        // The rate suite asserts invariants after each callback, without an expected object.
+                        if suite == "sync-rate-presentation" {
+                            guard result is NSNull else { throw ClientError.invalidResponse }
+                        } else {
+                            let value = try XCTUnwrap(vector["expected"])
+                            let expected = try json(value)
+                            let projection = ["music-browse", "music-catalog"].contains(suite) && vector["exact"] == nil
+                            let matches = projection ? MusicVectorTests.projection(value, matches: result) : actual == expected
+                            if !matches { failures.append("\(id)\n expected: \(expected)\n actual: \(actual)") }
+                        }
                     } catch { failures.append("\(id): \(error)") }
                     count += 1
                     counts[suite, default: 0] += 1
@@ -481,7 +491,7 @@ final class SpecVectorTests:XCTestCase {
     }
     func mockClient(_ i:[String:Any],identity:[String:Any])->JellyfinClient{VectorProtocol.responses=i["responses"] as? [[String:Any]] ?? [];VectorProtocol.requests=[];let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[VectorProtocol.self];return JellyfinClient(deviceID:text(identity,"deviceId","install"),session:URLSession(configuration:config),deviceName:text(identity,"deviceName","Fixture TV"),version:text(identity,"version","0.1.0"))}
     func http(_ i:[String:Any],account:Account,identity:[String:Any])async throws->Any{
-        let action=text(i,"action");guard ["catalog.views","catalog.resume","catalog.nextUp","catalog.latest","catalog.seasons","catalog.episodes","catalog.item","catalog.items","catalog.played","catalog.favorite","search","personItems","catalog.localTrailers","catalog.specialFeatures","catalog.similar","catalog.screensaverItems","catalog.parentalRatings","catalog.photos","prepare","configuration","saveConfiguration","stopEncoding","reportStart","reportProgress","reportStopped"].contains(action) else { throw NSError(domain:"Unknown HTTP action \(action)",code:1) };let client=mockClient(i,identity:identity);var result:[String:Any]=["kind":"success"]
+        let action=text(i,"action");guard ["catalog.sortNames","catalog.views","catalog.resume","catalog.nextUp","catalog.latest","catalog.seasons","catalog.episodes","catalog.item","catalog.items","catalog.played","catalog.favorite","search","personItems","catalog.localTrailers","catalog.specialFeatures","catalog.similar","catalog.screensaverItems","catalog.parentalRatings","catalog.photos","prepare","configuration","saveConfiguration","stopEncoding","reportStart","reportProgress","reportStopped"].contains(action) else { throw NSError(domain:"Unknown HTTP action \(action)",code:1) };let client=mockClient(i,identity:identity);var result:[String:Any]=["kind":"success"]
         do {switch action {
         case "catalog.sortNames":
             _ = try await client.sortNames(account: account, parentID: text(i, "parentId"),
