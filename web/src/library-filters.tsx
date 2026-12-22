@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 // BROWSE-01/02: the library Filters dialog. Choices come from the viewer's own
 // library (ACCESS-01: the parent is read first, so a denied library offers none).
+import { Icon } from "./icons";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { spatialKey } from "./navigation";
 import { encode, type Jellyfin } from "@pictureshow/core";
@@ -165,127 +166,159 @@ export function FilterDialog({
                     ref.current?.close();
                 }}
             >
-                <h2 id={`${id}-title`}>Filters</h2>
+                <div className="sheet-top">
+                    <h2 id={`${id}-title`}>Filters</h2>
+                    <button
+                        type="button"
+                        className="sheet-close"
+                        aria-label="Cancel"
+                        title="Close"
+                        onClick={() => ref.current?.close()}
+                    >
+                        <Icon name="close" />
+                    </button>
+                </div>
                 <div className="library-filter-switches">
                     <label>
+                        <span>Unwatched</span>
                         <input
                             type="checkbox"
+                            role="switch"
+                            className="switch"
                             autoFocus
                             checked={!!draft.unwatched}
                             onChange={(e) =>
                                 set({ unwatched: e.target.checked })
                             }
-                        />{" "}
-                        Unwatched
+                        />
                     </label>
                     <label>
+                        <span>Favorites</span>
                         <input
                             type="checkbox"
+                            role="switch"
+                            className="switch"
                             checked={!!draft.favorite}
                             onChange={(e) =>
                                 set({ favorite: e.target.checked })
                             }
-                        />{" "}
-                        Favorites
+                        />
                     </label>
                 </div>
                 <div className="library-filter-fields">
-                    <label htmlFor={`${id}-genre`}>Genre</label>
-                    <select
-                        id={`${id}-genre`}
-                        disabled={disabled}
-                        value={draft.genre ?? ""}
-                        onChange={(e) => set({ genre: e.target.value || null })}
-                    >
-                        <option value="">Any</option>
-                        {[...new Set(facets?.Genres ?? [])].map((g) => (
-                            <option key={g} value={g}>
-                                {g}
-                            </option>
-                        ))}
-                        {draft.genre &&
-                            facets &&
-                            !facets.Genres?.includes(draft.genre) && (
-                                <option value={draft.genre}>
-                                    {draft.genre}
+                    <div className="library-filter-row">
+                        <label htmlFor={`${id}-genre`}>Genre</label>
+                        <select
+                            id={`${id}-genre`}
+                            disabled={disabled}
+                            value={draft.genre ?? ""}
+                            onChange={(e) =>
+                                set({ genre: e.target.value || null })
+                            }
+                        >
+                            <option value="">Any</option>
+                            {[...new Set(facets?.Genres ?? [])].map((g) => (
+                                <option key={g} value={g}>
+                                    {g}
                                 </option>
+                            ))}
+                            {draft.genre &&
+                                facets &&
+                                !facets.Genres?.includes(draft.genre) && (
+                                    <option value={draft.genre}>
+                                        {draft.genre}
+                                    </option>
+                                )}
+                        </select>
+                    </div>
+                    <div className="library-filter-row">
+                        <label htmlFor={`${id}-year`}>Year</label>
+                        <select
+                            id={`${id}-year`}
+                            disabled={disabled}
+                            value={draft.year != null ? String(draft.year) : ""}
+                            onChange={(e) =>
+                                set({
+                                    year: e.target.value
+                                        ? Number(e.target.value)
+                                        : null,
+                                })
+                            }
+                        >
+                            <option value="">Any</option>
+                            {decades.map((decade) => (
+                                <optgroup key={decade} label={`${decade}s`}>
+                                    {years
+                                        .filter(
+                                            (y) =>
+                                                Math.floor(y / 10) * 10 ===
+                                                decade,
+                                        )
+                                        .map((y) => (
+                                            <option key={y} value={y}>
+                                                {y}
+                                            </option>
+                                        ))}
+                                </optgroup>
+                            ))}
+                            {draft.year != null &&
+                                facets &&
+                                !years.includes(draft.year) && (
+                                    <option value={draft.year}>
+                                        {draft.year}
+                                    </option>
+                                )}
+                        </select>
+                    </div>
+                    <div className="library-filter-row">
+                        <label htmlFor={`${id}-rating`}>Rating</label>
+                        <select
+                            id={`${id}-rating`}
+                            disabled={disabled}
+                            value={draft.officialRating ?? ""}
+                            onChange={(e) =>
+                                set({ officialRating: e.target.value || null })
+                            }
+                        >
+                            <option value="">Any</option>
+                            {[...new Set(facets?.OfficialRatings ?? [])].map(
+                                (r) => (
+                                    <option key={r} value={r}>
+                                        {r}
+                                    </option>
+                                ),
                             )}
-                    </select>
-                    <label htmlFor={`${id}-year`}>Year</label>
-                    <select
-                        id={`${id}-year`}
-                        disabled={disabled}
-                        value={draft.year != null ? String(draft.year) : ""}
-                        onChange={(e) =>
-                            set({
-                                year: e.target.value
-                                    ? Number(e.target.value)
-                                    : null,
-                            })
-                        }
-                    >
-                        <option value="">Any</option>
-                        {decades.map((decade) => (
-                            <optgroup key={decade} label={`${decade}s`}>
-                                {years
-                                    .filter(
-                                        (y) =>
-                                            Math.floor(y / 10) * 10 === decade,
-                                    )
-                                    .map((y) => (
-                                        <option key={y} value={y}>
-                                            {y}
-                                        </option>
-                                    ))}
-                            </optgroup>
-                        ))}
-                        {draft.year != null &&
-                            facets &&
-                            !years.includes(draft.year) && (
-                                <option value={draft.year}>{draft.year}</option>
-                            )}
-                    </select>
-                    <label htmlFor={`${id}-rating`}>Rating</label>
-                    <select
-                        id={`${id}-rating`}
-                        disabled={disabled}
-                        value={draft.officialRating ?? ""}
-                        onChange={(e) =>
-                            set({ officialRating: e.target.value || null })
-                        }
-                    >
-                        <option value="">Any</option>
-                        {[...new Set(facets?.OfficialRatings ?? [])].map(
-                            (r) => (
-                                <option key={r} value={r}>
-                                    {r}
+                            {draft.officialRating &&
+                                facets &&
+                                !facets.OfficialRatings?.includes(
+                                    draft.officialRating,
+                                ) && (
+                                    <option value={draft.officialRating}>
+                                        {draft.officialRating}
+                                    </option>
+                                )}
+                        </select>
+                    </div>
+                    <div className="library-filter-row">
+                        <label htmlFor={`${id}-resolution`}>Resolution</label>
+                        <select
+                            id={`${id}-resolution`}
+                            value={draft.resolution ?? "ANY"}
+                            onChange={(e) =>
+                                set({
+                                    resolution: e.target.value as Resolution,
+                                })
+                            }
+                        >
+                            {RESOLUTIONS.map((r) => (
+                                <option key={r.value} value={r.value}>
+                                    {r.range
+                                        ? `${r.summary} (${r.range})`
+                                        : "Any"}
                                 </option>
-                            ),
-                        )}
-                        {draft.officialRating &&
-                            facets &&
-                            !facets.OfficialRatings?.includes(
-                                draft.officialRating,
-                            ) && (
-                                <option value={draft.officialRating}>
-                                    {draft.officialRating}
-                                </option>
-                            )}
-                    </select>
-                    <label htmlFor={`${id}-resolution`}>Resolution</label>
-                    <select
-                        id={`${id}-resolution`}
-                        value={draft.resolution ?? "ANY"}
-                        onChange={(e) =>
-                            set({ resolution: e.target.value as Resolution })
-                        }
-                    >
-                        {RESOLUTIONS.map((r) => (
-                            <option key={r.value} value={r.value}>
-                                {r.range ? `${r.summary} (${r.range})` : "Any"}
-                            </option>
-                        ))}
-                    </select>
+                            ))}
+                        </select>
+                    </div>
                 </div>
                 {!facets && !error && <p role="status">Loading choices…</p>}
                 {error && (
@@ -306,7 +339,8 @@ export function FilterDialog({
                             type="button"
                             onClick={() => set({ studio: null })}
                         >
-                            {draft.studio} ×
+                            {draft.studio}
+                            <Icon name="close" />
                         </button>
                     ) : (
                         <>
@@ -411,9 +445,6 @@ export function FilterDialog({
                     </button>
                     <button type="button" onClick={() => setDraft({})}>
                         Clear all
-                    </button>
-                    <button type="button" onClick={() => ref.current?.close()}>
-                        Cancel
                     </button>
                 </div>
             </form>

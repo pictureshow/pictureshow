@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { Icon } from "./icons";
 import React, { useEffect, useRef, useState } from "react";
 import { type Jellyfin, type Row } from "@pictureshow/core";
 import { Cards, type CatalogItem, type CatalogDestination } from "./catalog";
@@ -167,6 +168,8 @@ export function SearchMicrophone({
         <>
             <button
                 type="button"
+                aria-label={active ? "Stop listening" : "Voice search"}
+                title={active ? "Stop listening" : "Voice search"}
                 aria-pressed={active}
                 onClick={() => {
                     if (ref.current) {
@@ -207,7 +210,7 @@ export function SearchMicrophone({
                     }
                 }}
             >
-                {active ? "Stop listening" : "Voice search"}
+                <Icon name="mic" />
             </button>
             {message && <span role="status">{message}</span>}
         </>
@@ -359,6 +362,11 @@ export function LibrarySections({
             live = false;
         };
     }, [key, enabled, type, tab, attempt, client, prefs]);
+    // Genres opens on one, not on an empty page.
+    useEffect(() => {
+        if (tab === "Genres" && !genre && genres.length)
+            choose("Genres", genres[0].Name);
+    }, [tab, genre, genres]);
     if (!enabled) return <>{renderGrid()}</>;
     function choose(next: string, g?: string) {
         memo.set(key, { tab: next, genre: g });

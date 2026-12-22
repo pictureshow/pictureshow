@@ -18,13 +18,6 @@
     display: flex;
     gap: 1rem;
 }
-.catalog-eyebrow {
-    color: var(--color-app-accent);
-    font-size: 0.9rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    font-weight: 650;
-}
 .catalog-shelf {
     margin: 1.5rem 0 2.4rem;
 }
@@ -84,7 +77,9 @@ html[data-input="keyboard"] .catalog-card:hover {
     color: inherit;
     transform: none;
 }
-.catalog-card:is(:focus-visible, [data-ring]:focus) .catalog-art,
+:where(html[data-input="keyboard"])
+    .catalog-card:is(:focus-visible, [data-ring]:focus)
+    .catalog-art,
 html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     outline: 3px solid white;
     outline-offset: 2px;
@@ -190,54 +185,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
 .catalog-detail-page {
     position: relative;
 }
-.catalog-detail-hero {
-    display: flex;
-    align-items: center;
-    gap: 5vw;
-    min-height: 400px;
-    padding: 2rem 0;
-}
-.catalog-detail-copy {
-    flex: 1;
-    min-width: 0;
-}
-.catalog-detail-copy h1 {
-    font-size: clamp(2.2rem, 4vw, 4rem);
-    margin: 1rem 0;
-}
-.catalog-metadata {
-    color: var(--color-app-muted);
-    margin: 0.9rem 0;
-}
-.catalog-overview {
-    max-width: 820px;
-    white-space: pre-line;
-    line-height: 1.6;
-    margin: 1.2rem 0;
-}
-.catalog-genres {
-    color: var(--color-app-muted);
-}
-.catalog-detail-art {
-    width: 25%;
-    aspect-ratio: 2/3;
-    max-height: 480px;
-    object-fit: contain;
-    border-radius: 0.8rem;
-    font-size: 3rem;
-}
-.catalog-detail-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.8rem;
-    margin-top: 1.8rem;
-}
-.catalog-detail-actions button {
-    min-width: 10rem;
-}
-.catalog-detail-actions [aria-disabled="true"]:not(:disabled) {
-    opacity: 0.75;
-}
 .catalog-detail-status {
     position: static;
     width: fit-content;
@@ -277,12 +224,56 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     max-width: 900px;
 }
 .catalog-search-entry {
+    position: relative;
     display: flex;
-    gap: 0.7rem;
+    align-items: center;
+    gap: 4px;
+    padding-inline: 1.1rem 6px;
+    border-radius: 99px;
+    background: rgb(255 255 255 / 9%);
 }
-.catalog-search-entry input {
-    min-width: 0;
+.catalog-search-entry > .icon {
+    width: 22px;
+    height: 22px;
+    color: var(--muted);
+}
+.catalog-search .catalog-search-entry input[type="search"] {
     flex: 1;
+    min-width: 0;
+    min-height: 56px;
+    margin: 0;
+    padding: 0 0.6rem;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    font-size: 1.0625rem;
+}
+.catalog-search-entry input::-webkit-search-cancel-button {
+    display: none;
+}
+.catalog-search-entry:has(input:focus) {
+    box-shadow: 0 0 0 2px var(--accent);
+}
+.catalog-search-entry button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+}
+.catalog-search-entry button .icon {
+    width: 22px;
+    height: 22px;
+}
+.catalog-search-entry button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--color-app-window);
 }
 .catalog-search .catalog-recent {
     margin: 1.5rem 0;
@@ -321,23 +312,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     .catalog-home-heading nav {
         gap: 0.5rem;
     }
-    .catalog-detail-hero {
-        gap: 1.4rem;
-        align-items: flex-start;
-        min-height: 0;
-    }
-    .catalog-detail-art {
-        width: 28%;
-    }
-    .catalog-detail-copy h1 {
-        font-size: 2rem;
-    }
-    .catalog-detail-actions {
-        gap: 0.7rem;
-    }
-    .catalog-detail-actions button {
-        min-width: 0;
-    }
     .catalog-grid {
         grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
     }
@@ -358,9 +332,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     }
     .catalog-home-heading h1 {
         font-size: 1.8rem;
-    }
-    .catalog-eyebrow {
-        font-size: 0.75rem;
     }
     .catalog-shelf {
         margin: 1.1rem 0 1.6rem;
@@ -389,36 +360,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     .catalog-muted {
         font-size: 0.8rem;
     }
-    .catalog-detail-hero {
-        display: flex;
-        flex-direction: column-reverse;
-        padding: 1rem 0;
-        gap: 1rem;
-    }
-    .catalog-detail-art {
-        width: 100%;
-        height: 190px;
-        aspect-ratio: 16/9;
-        object-fit: cover;
-    }
-    .catalog-detail-copy {
-        width: 100%;
-    }
-    .catalog-detail-copy h1 {
-        margin: 0.7rem 0;
-        font-size: 2rem;
-    }
-    .catalog-detail-actions {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-    }
-    .catalog-detail-actions button {
-        padding: 0.7rem 0.5rem;
-        min-height: 48px;
-    }
-    .catalog-detail-actions button:first-child {
-        grid-column: 1/-1;
-    }
     .catalog-sort {
         width: 100%;
         gap: 0.5rem;
@@ -429,48 +370,10 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     .catalog-sort select {
         flex: 1;
     }
-    .catalog-search-entry {
-        flex-wrap: wrap;
-    }
-    .catalog-search-entry input {
-        flex-basis: 100%;
-    }
-    .catalog-search-entry button {
-        flex: 1;
-    }
     .catalog-detail-status {
         padding: 0.5rem 0.8rem;
         font-size: 0.85rem;
     }
-}
-@media (max-height: 479px) {
-    .catalog-detail-hero {
-        padding: 0.5rem 0;
-    }
-    .catalog-detail-art {
-        max-height: 200px;
-    }
-    .catalog-detail-copy h1 {
-        font-size: 1.7rem;
-        margin: 0.5rem 0;
-    }
-}
-/* Libraries open on their grid; they do not advertise whole-library playback. */
-.catalog-library-page .catalog-detail-hero {
-    min-height: 0;
-    padding: 12px 0;
-}
-.catalog-library-page .catalog-detail-copy {
-    width: 100%;
-}
-.catalog-library-page .catalog-metadata:empty,
-.catalog-library-page .catalog-overview:empty {
-    display: none;
-}
-.catalog-person-page .catalog-detail-art {
-    aspect-ratio: 1;
-    object-fit: cover;
-    max-width: 240px;
 }
 .catalog-resume-shelf .catalog-art {
     aspect-ratio: 16/9;
@@ -488,19 +391,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     }
     .catalog-grid {
         grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    }
-}
-@media (min-width: 1500px) {
-    .catalog-eyebrow {
-        font-size: 24px;
-    }
-}
-@media (min-width: 600px) {
-    .catalog-episode-page .catalog-detail-art {
-        width: min(40%, 600px);
-        aspect-ratio: 16/9;
-        max-height: none;
-        object-fit: cover;
     }
 }
 /* Quiet, interruptible reader cues stay out of stable action geometry. */
@@ -521,7 +411,7 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
 }
 /* Change foreground and background together when focus arrives. A background
    transition with an immediate dark foreground briefly hides the focused label. */
-.catalog-detail-actions button:focus,
+
 .catalog-detail-page .catalog-error button:focus,
 .catalog-loading-detail .catalog-error button:focus {
     transition: none;
@@ -533,34 +423,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     outline: 2px solid var(--focus-tv-fieldRingColor);
     outline-offset: 8px;
     box-shadow: none;
-}
-
-/* The narrow content column uses the same stable action grid as a phone. */
-@media (min-width: 600px) and (max-width: 800px) {
-    .catalog-detail-hero {
-        flex-direction: column-reverse;
-    }
-    .catalog-detail-art {
-        width: 100%;
-        height: 190px;
-        aspect-ratio: 16/9;
-        object-fit: cover;
-    }
-    .catalog-detail-copy {
-        width: 100%;
-    }
-    .catalog-detail-actions {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        width: 100%;
-    }
-    .catalog-detail-actions button {
-        padding: 0.7rem 0.5rem;
-        min-height: 48px;
-    }
-    .catalog-detail-actions button:first-child {
-        grid-column: 1/-1;
-    }
 }
 @media (max-width: 599px) {
     .catalog-error button {
@@ -596,29 +458,8 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
 .catalog-page h1[tabindex="-1"]:focus {
     border-radius: 0.5rem;
 }
-
-/* Keep state qualifiers inside the same target size as ready actions. */
-.catalog-detail-actions button {
-    height: 48px;
-    min-height: 48px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    line-height: 1.1;
-}
 .catalog-error {
     margin-bottom: 2rem;
-}
-@media (max-width: 800px) {
-    .catalog-detail-actions button {
-        padding-inline: 0.35rem;
-    }
-}
-@media (min-width: 1500px) {
-    .catalog-detail-actions button {
-        height: 64px;
-        min-height: 64px;
-        padding: 2px 10px;
-    }
 }
 @media (max-width: 599px) {
     html {
@@ -692,9 +533,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     flex-wrap: wrap;
     align-items: center;
 }
-.catalog-detail-actions .catalog-queue-actions {
-    display: contents;
-}
 .catalog-queue-error {
     flex-basis: 100%;
     margin: 0;
@@ -740,35 +578,132 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     border-color: var(--color-app-accent);
     background: #35425d;
 }
-.library-filters {
-    width: min(560px, calc(100vw - 32px));
+/* Filters: a panel at the side, or from the bottom on a phone, as every sheet. */
+dialog.library-filters {
+    width: min(100%, 27rem);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    margin-inline-start: auto;
+    padding: 0 1.25rem;
+    border: 0;
+    border-radius: 24px 0 0 24px;
+    background: #1b1e2b;
+    box-shadow: -8px 0 40px rgb(0 0 0 / 45%);
+    overscroll-behavior: contain;
+}
+[dir="rtl"] dialog.library-filters {
+    border-radius: 0 24px 24px 0;
 }
 .library-filters form {
-    display: grid;
-    gap: 1.2rem;
-}
-.library-filter-switches {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem 1.6rem;
+    flex-direction: column;
+    min-height: 100%;
+    margin: 0;
+}
+.library-filters .sheet-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.library-filter-switches,
+.library-filter-fields {
+    display: flex;
+    flex-direction: column;
 }
 .library-filter-switches label,
+.library-filter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 56px;
+    font-size: 1rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.library-filter-row label {
+    flex: none;
+    font-size: inherit;
+    font-weight: inherit;
+}
+.library-filter-row select {
+    width: auto;
+    min-width: 0;
+    max-width: 62%;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 99px;
+    background-color: rgb(255 255 255 / 8%);
+    font-size: 0.9375rem;
+    text-overflow: ellipsis;
+}
+.library-filter-people {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    border: 0;
+}
+.library-filter-people legend {
+    padding: 0 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 500;
+}
+.library-filter-people > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.library-filters .library-filter-people input[type="search"] {
+    min-height: 44px;
+    margin: 0;
+    padding: 0 1rem;
+    border: 0;
+    border-radius: 99px;
+    background: rgb(255 255 255 / 8%);
+    font-size: 0.9375rem;
+}
+.library-filter-people button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 44px;
+    border: 0;
+    background: rgb(255 255 255 / 8%);
+}
+.library-filter-people button .icon {
+    width: 18px;
+    height: 18px;
+}
+.library-filter-person-list {
+    max-height: 14rem;
+    overflow: auto;
+}
 .library-filter-person-list label {
     display: flex;
     align-items: center;
     gap: 0.9rem;
     min-height: 44px;
+    padding-inline: 0.4rem;
+    font-size: 0.9375rem;
+    font-weight: 400;
     cursor: pointer;
 }
-/* Beats the app-wide text-field rule for these two native controls. */
-.library-filters .library-filter-switches input,
+/* Beats the app-wide text-field rule for these native controls. */
 .library-filters .library-filter-person-list input {
     flex: none;
-    width: 1.3rem;
-    height: 1.3rem;
+    width: 1.2rem;
+    height: 1.2rem;
     min-height: 0;
-    padding: 0;
     margin: 0;
+    padding: 0;
     border: 0;
     accent-color: var(--color-app-accent);
 }
@@ -777,49 +712,46 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     color: var(--color-app-accent);
     font-weight: 600;
 }
-.library-filter-fields {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 0.8rem 1rem;
-    align-items: center;
-}
-.library-filter-fields select {
-    width: 100%;
-}
-.library-filter-people {
-    border: 1px solid var(--border);
-    border-radius: 1rem;
-    padding: 0.8rem 1rem 1rem;
-    margin: 0;
-    display: grid;
-    gap: 0.6rem;
-}
-.library-filter-people legend {
-    padding: 0 0.4rem;
-}
-.library-filter-person-list {
-    max-height: 14rem;
-    overflow: auto;
-    padding: 0.2rem 0.4rem;
-}
-.library-filters h2 {
-    margin: 0;
-}
-/* Apply stays in reach while the dialog scrolls (short windows, 200% zoom). */
+/* Apply stays in reach while the panel scrolls (short windows, 200% zoom). */
 .library-filter-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.8rem;
     position: sticky;
-    bottom: -32px;
-    margin-bottom: -32px;
-    padding: 1rem 0 32px;
-    background: var(--surface);
-    border-top: 1px solid var(--border);
+    bottom: 0;
+    display: flex;
+    gap: 0.6rem;
+    margin-top: auto;
+    padding: 1rem 0 max(1rem, env(safe-area-inset-bottom));
+    background: #1b1e2b;
 }
-@media (max-width: 650px) {
-    .library-filter-fields {
-        grid-template-columns: minmax(0, 1fr);
+.library-filter-actions button {
+    flex: 1;
+}
+.library-filter-actions button:not(.primary) {
+    flex: 0 0 auto;
+    border: 0;
+    background: rgb(255 255 255 / 8%);
+}
+@media (max-width: 599px) {
+    dialog.library-filters,
+    [dir="rtl"] dialog.library-filters {
+        width: 100%;
+        height: auto;
+        max-height: 90dvh;
+        margin: auto 0 0;
+        border-radius: 28px 28px 0 0;
+    }
+}
+@media (min-width: 1500px) {
+    dialog.library-filters {
+        width: 34rem;
+    }
+    .library-filter-switches label,
+    .library-filter-row {
+        min-height: 68px;
+        font-size: 1.2rem;
+    }
+    .library-filter-row select,
+    .library-filter-person-list label {
+        font-size: 1.1rem;
     }
 }
 
@@ -828,10 +760,6 @@ html[data-input="keyboard"] .catalog-card:focus .catalog-art {
     .catalog-home-heading nav {
         display: none;
     }
-}
-/* A box set without its own art leads directly into the posters below. */
-.catalog-detail-hero:not(:has(> .catalog-detail-art)) {
-    min-height: 0;
 }
 .account-management {
     margin: 1rem 0 1.5rem;

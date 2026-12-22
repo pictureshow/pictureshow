@@ -59,6 +59,16 @@ import {
     searchLibraryName,
 } from "../core/src/catalog-search";
 import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
+import {
+    ActionFace,
+    Overview,
+    TitleBackdrop,
+    TitleLogo,
+    titleArt,
+} from "./title-parts";
+import { Icon } from "./icons";
+import { readPreferences } from "./settings";
+import { useLastInput } from "./last-input";
 import { LibraryArt, PlaylistArt } from "./playlist-art";
 import { presentReturn, ReturnHint, type ReturnStop } from "./return-stop";
 import { Chapters, DiscoveryRows, PhotoViewer } from "./catalog-discovery";
@@ -702,6 +712,14 @@ export function Cards({
                                 {state.length > 0 && (
                                     <span
                                         className="catalog-card-state"
+                                        data-resume-only={
+                                            state.length === 1 &&
+                                            (item.UserData
+                                                ?.PlaybackPositionTicks ?? 0) >
+                                                0
+                                                ? ""
+                                                : undefined
+                                        }
                                         aria-hidden="true"
                                     >
                                         {state.join(" · ")}
@@ -987,6 +1005,7 @@ export function Detail({
         [feedback, setFeedback] = useState(""),
         [focusedAction, setFocusedAction] = useState<string>(),
         [graceElapsed, setGraceElapsed] = useState(false),
+        [logoShown, setLogoShown] = useState<string>(),
         // Created once per visit, only while the stop report is still on its way.
         [hint, setHint] = useState(() =>
             returnStop && reportBarrier && !returnStop.settled
@@ -1766,7 +1785,7 @@ export function Detail({
     if (!shown)
         return (
             <div
-                className="catalog-page catalog-loading-detail"
+                className="catalog-page title-page catalog-loading-detail"
                 ref={root}
                 onKeyDown={detailInput}
                 onFocusCapture={detailFocus}
@@ -1775,7 +1794,11 @@ export function Detail({
                 {readRecovery}
                 {reportRecovery}
                 <div className="catalog-loading-slots">
-                    <h1>
+                    <h1
+                        className={
+                            readError || reportError ? undefined : "sr-only"
+                        }
+                    >
                         {readError && !loading
                             ? "Item unavailable"
                             : "Loading item"}
@@ -1793,11 +1816,13 @@ export function Detail({
                             {...slotState(false)}
                             onClick={() => offer({ kind: "play" })}
                         >
+                            {!queuedActionName("play") && <Icon name="play" />}
                             {actionLabel("play", "Play")}
                         </button>
                         {!finished && (
                             // A finished viewing leaves no resume position (W-20).
                             <button
+                                className="restart-button"
                                 data-focus="restart"
                                 aria-label={pendingName(
                                     "restart",
@@ -1806,11 +1831,15 @@ export function Detail({
                                 {...slotState(false)}
                                 onClick={() => offer({ kind: "restart" })}
                             >
+                                {!queuedActionName("restart") && (
+                                    <Icon name="restart" />
+                                )}
                                 {actionLabel("restart", "Play from start")}
                             </button>
                         )}
                         <button
                             ref={favoriteRef}
+                            className="action-tile"
                             data-focus="favorite"
                             aria-label={pendingName("favorite", "Favorite")}
                             {...slotState(false)}
@@ -1818,9 +1847,15 @@ export function Detail({
                                 offer({ kind: "favorite", desired: true })
                             }
                         >
-                            {actionLabel("favorite", "Favorite")}
+                            <ActionFace
+                                icon="heart-outline"
+                                busy={!!queuedActionName("favorite")}
+                            >
+                                Favorite
+                            </ActionFace>
                         </button>
                         <button
+                            className="action-tile"
                             data-focus="watched"
                             aria-label={pendingName("watched", "Watched")}
                             {...slotState(false)}
@@ -1828,7 +1863,12 @@ export function Detail({
                                 offer({ kind: "watched", desired: true })
                             }
                         >
-                            {actionLabel("watched", "Watched")}
+                            <ActionFace
+                                icon="watched-outline"
+                                busy={!!queuedActionName("watched")}
+                            >
+                                Watched
+                            </ActionFace>
                         </button>
                     </div>
                 </div>
@@ -1880,10 +1920,21 @@ export function Detail({
             isEmptyContainer(current) ||
             (isContainer && view && !view.episodes.length),
         canMark = shown.Type !== "Person" && !empty,
+        look = readPreferences(),
+        picture = titleArt(shown),
+        plain = isLibrary || ["Person", "Playlist"].includes(shown.Type),
+        backdrop = plain || !look.showArtwork ? null : picture.backdrop,
+        logo =
+            plain || !look.showLogo || shown.Type === "BoxSet"
+                ? null
+                : picture.logo,
+        // The page's own name steps back only for a logo that spells it.
+        logoNames =
+            !!logo &&
+            logoShown === logo.tag &&
+            !["Episode", "Season"].includes(shown.Type),
         art = imagePath(shown, 900, shown.Type === "Episode"),
-        primary =
-            (finished && !isContainer ? "▶ " : "") +
-            primaryLabel(shown, target, !!finished),
+        primary = primaryLabel(shown, target, !!finished),
         // With the page's data on screen (a return shows the reported stop),
         // a held page shows what it knows; presses still wait for the read.
         known = ready || !!view,
@@ -1950,7 +2001,7 @@ export function Detail({
         );
     return (
         <div
-            className={`catalog-page catalog-detail-page${isLibrary ? " catalog-library-page" : ""}${shown.Type === "Person" ? " catalog-person-page" : ""}${shown.Type === "Episode" ? " catalog-episode-page" : ""}`}
+            className={`catalog-page catalog-detail-page${isLibrary ? " catalog-library-page" : " title-page"}${backdrop ? " title-pictured" : ""}${shown.Type === "Person" ? " catalog-person-page" : ""}${shown.Type === "Episode" ? " catalog-episode-page" : ""}`}
             ref={root}
             onKeyDown={detailInput}
             onFocusCapture={detailFocus}
@@ -1960,39 +2011,48 @@ export function Detail({
             {reportRecovery}
             {detailStatus}
             <article aria-label={shown.Name}>
-                {shown.Type === "Season" && view && view.seasons.length > 1 && (
-                    <nav aria-label="Seasons" className="catalog-season-chips">
-                        {view.seasons.map((v) => (
-                            <button
-                                key={v.Id}
-                                data-focus={"season-tab:" + v.Id}
-                                aria-current={v.Id === id ? "page" : undefined}
-                                onClick={() => {
-                                    if (v.Id !== id && ready)
-                                        navigate({
-                                            kind: "detail",
-                                            id: v.Id,
-                                            replaceSeason: true,
-                                        });
-                                }}
-                            >
-                                {v.Name}
-                            </button>
-                        ))}
-                    </nav>
-                )}
                 <section className="catalog-detail-hero">
+                    {backdrop && (
+                        <TitleBackdrop
+                            client={client}
+                            item={shown}
+                            art={backdrop}
+                        />
+                    )}
                     <div className="catalog-detail-copy">
-                        <p className="catalog-eyebrow">
-                            {shown.Type === "Episode"
-                                ? [shown.SeriesName, episodeMarker(shown)]
-                                      .filter(Boolean)
-                                      .join(" · ")
-                                : shown.Type === "Season" && seriesContext
-                                  ? `${seriesContext} · Season`
-                                  : libraryLabel(shown)}
-                        </p>
-                        <h1>{episodeTitle(shown)}</h1>
+                        {logo && (
+                            <TitleLogo
+                                client={client}
+                                art={logo}
+                                onShown={setLogoShown}
+                            />
+                        )}
+                        {seriesContext &&
+                            ["Episode", "Season"].includes(shown.Type) && (
+                                <p
+                                    className={
+                                        logo && logoShown === logo.tag
+                                            ? "sr-only"
+                                            : "title-series"
+                                    }
+                                >
+                                    {seriesContext}
+                                </p>
+                            )}
+                        <h1
+                            className={
+                                [
+                                    logoNames && "sr-only",
+                                    ["Episode", "Season"].includes(
+                                        shown.Type,
+                                    ) && "title-part",
+                                ]
+                                    .filter(Boolean)
+                                    .join(" ") || undefined
+                            }
+                        >
+                            {episodeTitle(shown)}
+                        </h1>
                         {shown.Type === "Season" && target && (
                             <h2>
                                 {[episodeMarker(target), episodeTitle(target)]
@@ -2002,6 +2062,9 @@ export function Detail({
                         )}
                         <p className="catalog-metadata">
                             {[
+                                shown.Type === "Episode"
+                                    ? episodeMarker(shown)
+                                    : undefined,
                                 shown.Type === "Person"
                                     ? personFacts(shown)
                                     : seriesYears(headerItem),
@@ -2009,45 +2072,15 @@ export function Detail({
                                     ? seriesNetwork(shown)
                                     : undefined,
                                 shown.OfficialRating,
-                                runtimeLabel(headerItem.RunTimeTicks),
                                 typeof shown.CommunityRating === "number"
                                     ? `★ ${shown.CommunityRating.toFixed(1)}`
                                     : undefined,
+                                runtimeLabel(headerItem.RunTimeTicks),
                             ]
                                 .filter(Boolean)
                                 .join(" · ")}
                         </p>
-                        {tagline(shown) && (
-                            <p className="title-tagline">{tagline(shown)}</p>
-                        )}
-                        <p className="catalog-overview">
-                            {headerItem.Overview}
-                        </p>
-                        {credits && <p>{credits}</p>}
-                        {facts.spoken && (
-                            <div
-                                className="title-formats"
-                                aria-label={facts.spoken}
-                            >
-                                {[
-                                    ...facts.badges,
-                                    facts.audio &&
-                                        "Audio · " + facts.audio.text,
-                                    facts.subtitle &&
-                                        "Subtitles · " + facts.subtitle.text,
-                                ]
-                                    .filter(Boolean)
-                                    .map((f) => (
-                                        <span key={f}>{f}</span>
-                                    ))}
-                            </div>
-                        )}
                         {missing(shown) && <p>{missingLabel(shown)}</p>}
-                        {shown.Genres?.length ? (
-                            <p className="catalog-genres">
-                                {shown.Genres.join(" · ")}
-                            </p>
-                        ) : null}
                         {finished && (
                             // Visible twin of the app's polite "Finished" (PLAY-18 end).
                             <p className="catalog-finished">
@@ -2093,7 +2126,8 @@ export function Detail({
                                     >
                                         {known && !queuedActionName("play") ? (
                                             <>
-                                                {primary}
+                                                <Icon name="play" />
+                                                <span>{primary}</span>
                                                 {remainingTime && (
                                                     <small id="detail-primary-time-left">
                                                         {remainingTime}
@@ -2122,6 +2156,7 @@ export function Detail({
                                         0) > 0 &&
                                     !initial && (
                                         <button
+                                            className="restart-button"
                                             data-focus="restart"
                                             aria-label={
                                                 ready
@@ -2138,6 +2173,9 @@ export function Detail({
                                                 offer({ kind: "restart" })
                                             }
                                         >
+                                            {!queuedActionName("restart") && (
+                                                <Icon name="restart" />
+                                            )}
                                             {ready
                                                 ? "Play from start"
                                                 : actionLabel(
@@ -2151,6 +2189,7 @@ export function Detail({
                                     (target?.UserData?.PlaybackPositionTicks ??
                                         0) > 0 && (
                                         <button
+                                            className="restart-button"
                                             data-focus="restart"
                                             aria-label={
                                                 ready
@@ -2168,6 +2207,9 @@ export function Detail({
                                                 offer({ kind: "restart" })
                                             }
                                         >
+                                            {!queuedActionName("restart") && (
+                                                <Icon name="restart" />
+                                            )}
                                             {ready
                                                 ? "Play from start"
                                                 : actionLabel(
@@ -2178,10 +2220,18 @@ export function Detail({
                                     )}
                                 <button
                                     ref={favoriteRef}
+                                    className="action-tile"
                                     data-focus="favorite"
                                     aria-label={
                                         ready
-                                            ? queuedActionName("favorite")
+                                            ? (queuedActionName("favorite") ??
+                                              (writing &&
+                                              writePending.current?.kind ===
+                                                  "favorite"
+                                                  ? undefined
+                                                  : acceptedFavorite
+                                                    ? "Remove favorite"
+                                                    : "Add favorite"))
                                             : pendingName(
                                                   "favorite",
                                                   "Favorite",
@@ -2198,23 +2248,52 @@ export function Detail({
                                         })
                                     }
                                 >
-                                    {writing &&
-                                    writePending.current?.kind === "favorite"
-                                        ? "Saving favorite…"
-                                        : known && !queuedActionName("favorite")
-                                          ? acceptedFavorite
-                                              ? "Remove favorite"
-                                              : "Add favorite"
-                                          : actionLabel("favorite", "Favorite")}
+                                    <ActionFace
+                                        icon={
+                                            known && acceptedFavorite
+                                                ? "heart"
+                                                : "heart-outline"
+                                        }
+                                        busy={
+                                            !!queuedActionName("favorite") ||
+                                            (writing &&
+                                                writePending.current?.kind ===
+                                                    "favorite")
+                                        }
+                                    >
+                                        {writing &&
+                                        writePending.current?.kind ===
+                                            "favorite" ? (
+                                            <>
+                                                Saving
+                                                <span className="sr-only">
+                                                    {" "}
+                                                    favorite
+                                                </span>
+                                                …
+                                            </>
+                                        ) : (
+                                            "Favorite"
+                                        )}
+                                    </ActionFace>
                                 </button>
                                 {playable(shown) && (
                                     <FindSubtitles
+                                        face={{
+                                            className: "action-tile",
+                                            children: (
+                                                <ActionFace icon="cc">
+                                                    Subtitles
+                                                </ActionFace>
+                                            ),
+                                        }}
                                         client={client}
                                         item={shown}
                                     />
                                 )}
                                 {slots.some((s) => s.target === "trailer") && (
                                     <button
+                                        className="action-tile"
                                         data-focus="trailer"
                                         onClick={() =>
                                             document
@@ -2224,12 +2303,15 @@ export function Detail({
                                                 ?.focus()
                                         }
                                     >
-                                        Trailer
+                                        <ActionFace icon="movies">
+                                            Trailer
+                                        </ActionFace>
                                     </button>
                                 )}
                                 {slots.some((s) => s.target === "shuffle") &&
                                     view && (
                                         <button
+                                            className="action-tile"
                                             data-focus="series-shuffle"
                                             onClick={() => {
                                                 const es =
@@ -2250,14 +2332,24 @@ export function Detail({
                                                 });
                                             }}
                                         >
-                                            Shuffle
+                                            <ActionFace icon="shuffle">
+                                                Shuffle
+                                            </ActionFace>
                                         </button>
                                     )}
                                 <button
+                                    className="action-tile watched-tile"
                                     data-focus="watched"
                                     aria-label={
                                         ready
-                                            ? queuedActionName("watched")
+                                            ? (queuedActionName("watched") ??
+                                              (writing &&
+                                              writePending.current?.kind ===
+                                                  "watched"
+                                                  ? undefined
+                                                  : acceptedWatched
+                                                    ? "Mark unwatched"
+                                                    : "Mark watched"))
                                             : pendingName("watched", "Watched")
                                     }
                                     aria-pressed={
@@ -2277,16 +2369,50 @@ export function Detail({
                                         })
                                     }
                                 >
-                                    {writing &&
-                                    writePending.current?.kind === "watched"
-                                        ? "Saving watched…"
-                                        : known && !queuedActionName("watched")
-                                          ? acceptedWatched
-                                              ? "Mark unwatched"
-                                              : "Mark watched"
-                                          : actionLabel("watched", "Watched")}
+                                    <ActionFace
+                                        icon={
+                                            known && acceptedWatched
+                                                ? "watched"
+                                                : "watched-outline"
+                                        }
+                                        busy={
+                                            !!queuedActionName("watched") ||
+                                            (writing &&
+                                                writePending.current?.kind ===
+                                                    "watched")
+                                        }
+                                    >
+                                        {writing &&
+                                        writePending.current?.kind ===
+                                            "watched" ? (
+                                            <>
+                                                Saving
+                                                <span className="sr-only">
+                                                    {" "}
+                                                    watched
+                                                </span>
+                                                …
+                                            </>
+                                        ) : acceptedWatched ? (
+                                            "Watched"
+                                        ) : (
+                                            "Mark watched"
+                                        )}
+                                    </ActionFace>
                                 </button>
-                                {target && <Devices id={target.Id} />}
+                                {target && (
+                                    <Devices
+                                        id={target.Id}
+                                        face={{
+                                            className: "action-tile",
+                                            children: (
+                                                <ActionFace icon="cast">
+                                                    Devices
+                                                </ActionFace>
+                                            ),
+                                        }}
+                                    />
+                                )}
                             </div>
                         )}
                         {empty && (
@@ -2296,24 +2422,68 @@ export function Detail({
                                     : "This collection is empty."}
                             </p>
                         )}
+                        <div className="title-story" hidden={isLibrary}>
+                            {tagline(shown) && (
+                                <p className="title-tagline">
+                                    {tagline(shown)}
+                                </p>
+                            )}
+                            <Overview text={headerItem.Overview} />
+                            {shown.Genres?.length ? (
+                                <p className="catalog-genres">
+                                    {shown.Genres.join(" · ")}
+                                </p>
+                            ) : null}
+                            {credits && (
+                                <p className="title-credits">{credits}</p>
+                            )}
+                            {facts.spoken && (
+                                <p
+                                    className="title-formats"
+                                    role="img"
+                                    aria-label={facts.spoken}
+                                >
+                                    {[
+                                        ...facts.badges,
+                                        facts.audio && facts.audio.text,
+                                        facts.subtitle &&
+                                            "Subtitles " + facts.subtitle.text,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                </p>
+                            )}
+                        </div>
                     </div>
-                    {!isLibrary &&
-                        shown.Type !== "BoxSet" &&
-                        (art ? (
-                            <PrivateImage
-                                className="catalog-detail-art"
-                                client={client}
-                                path={art}
-                            />
-                        ) : (
-                            <div
-                                className="catalog-detail-art catalog-placeholder"
-                                aria-hidden="true"
-                            >
-                                {shown.Type === "Person" ? "♙" : "▤"}
-                            </div>
-                        ))}
+                    {!isLibrary && !backdrop && art && (
+                        <PrivateImage
+                            className="catalog-detail-art"
+                            client={client}
+                            path={art}
+                        />
+                    )}
                 </section>
+                {shown.Type === "Season" && view && view.seasons.length > 1 && (
+                    <nav aria-label="Seasons" className="catalog-season-chips">
+                        {view.seasons.map((v) => (
+                            <button
+                                key={v.Id}
+                                data-focus={"season-tab:" + v.Id}
+                                aria-current={v.Id === id ? "page" : undefined}
+                                onClick={() => {
+                                    if (v.Id !== id && ready)
+                                        navigate({
+                                            kind: "detail",
+                                            id: v.Id,
+                                            replaceSeason: true,
+                                        });
+                                }}
+                            >
+                                {v.Name}
+                            </button>
+                        ))}
+                    </nav>
+                )}
                 {writeError && (
                     <RetryNotice
                         announce={false}
@@ -2372,6 +2542,7 @@ export function Detail({
                 )}
                 {shown.Type === "Series" && season && (
                     <button
+                        className="text-button"
                         data-focus="season-details"
                         onClick={() => navigate({ kind: "detail", id: season })}
                     >
@@ -2451,6 +2622,7 @@ export function Detail({
                 )}
                 {shown.Type === "Season" && target && (
                     <button
+                        className="text-button"
                         data-focus="episode-details"
                         onClick={() =>
                             navigate({ kind: "detail", id: target.Id })
@@ -2680,14 +2852,16 @@ function QueueButtons({
                 aria-busy={busy === "play" || undefined}
                 onClick={() => void run("play")}
             >
-                {busy === "play" ? "Starting…" : "▶ Play"}
+                <Icon name="play" />
+                <span>{busy === "play" ? "Starting…" : "Play"}</span>
             </button>
             <button
                 data-focus="queue-shuffle"
                 aria-busy={busy === "shuffle" || undefined}
                 onClick={() => void run("shuffle")}
             >
-                {busy === "shuffle" ? "Shuffling…" : "Shuffle"}
+                <Icon name="shuffle" />
+                <span>{busy === "shuffle" ? "Shuffling…" : "Shuffle"}</span>
             </button>
             {error && (
                 <p role="alert" className="catalog-queue-error">
@@ -2726,7 +2900,8 @@ function BrowseGrid({
     person = false,
     initialGenre,
 }: Props & { parent: CatalogItem; person?: boolean; initialGenre?: string }) {
-    const { prefs, change } = useHomePreferences(client, onError);
+    const { prefs, change } = useHomePreferences(client, onError),
+        input = useLastInput();
     const saved = prefs.libraries[parent.Id];
     const [list, setList] = useState(!!saved?.list);
     const saveDisplay = (sortBy: string, descending: boolean, list: boolean) =>
@@ -3044,10 +3219,13 @@ function BrowseGrid({
         const at = available.indexOf(
             (e.target as HTMLElement).dataset.focus?.slice(7) ?? "",
         );
+        // Down the side of the page the letters take Up and Down, and Left goes back to the posters.
+        const upright =
+            e.currentTarget.clientHeight > e.currentTarget.clientWidth;
         const to =
-            e.key === "ArrowRight"
+            e.key === (upright ? "ArrowDown" : "ArrowRight")
                 ? available[Math.min(at + 1, available.length - 1)]
-                : e.key === "ArrowLeft"
+                : e.key === (upright ? "ArrowUp" : "ArrowLeft")
                   ? available[Math.max(at - 1, 0)]
                   : e.key === "Home"
                     ? available[0]
@@ -3156,43 +3334,73 @@ function BrowseGrid({
         >
             {!person && (
                 <div className="catalog-browse-heading">
+                    {library && (
+                        <p className="catalog-count">
+                            {focusedIndex >= 0 && input === "keyboard" ? (
+                                <span
+                                    className="grid-position"
+                                    aria-live="polite"
+                                >
+                                    <span className="sr-only">
+                                        {gridSortLabel(sort, descending)} ·{" "}
+                                    </span>
+                                    {gridPosition(focusedIndex, count)}
+                                    {exact ? "" : "+"}
+                                </span>
+                            ) : (
+                                state.items.length > 0 && (
+                                    <span aria-hidden="true">
+                                        {titleCountLabel(count, exact)}
+                                    </span>
+                                )
+                            )}
+                        </p>
+                    )}
                     <div className="catalog-sort">
-                        <label htmlFor={`sort-${parent.Id}`}>Sort by</label>
-                        <select
-                            id={`sort-${parent.Id}`}
-                            // Not the landing focus: Down on a closed select changes its
-                            // value in Chrome on Windows and Linux. The first poster lands.
-                            data-focus="library-sort"
-                            value={sort}
-                            onChange={(event) => updateSort(event.target.value)}
-                        >
-                            {SORTS.map((v) => (
-                                <option key={v} value={v}>
-                                    {sortLabels[v]}
-                                </option>
-                            ))}
-                        </select>
+                        <span className="sort-field">
+                            <Icon name="sort" />
+                            <select
+                                id={`sort-${parent.Id}`}
+                                aria-label="Sort by"
+                                title="Sort by"
+                                // Not the landing focus: Down on a closed select changes its
+                                // value in Chrome on Windows and Linux. The first poster lands.
+                                data-focus="library-sort"
+                                value={sort}
+                                onChange={(event) =>
+                                    updateSort(event.target.value)
+                                }
+                            >
+                                {SORTS.map((v) => (
+                                    <option key={v} value={v}>
+                                        {sortLabels[v]}
+                                    </option>
+                                ))}
+                            </select>
+                        </span>
                         {sortHasDirection(sort) && (
                             <button
+                                className="tool-button"
                                 data-focus="library-direction"
                                 aria-label={`Sort ${descending ? "descending" : "ascending"}. Change direction`}
+                                title={sortDirectionLabel(descending)}
                                 aria-pressed={descending}
                                 onClick={() => updateSort(sort, !descending)}
                             >
-                                <span className="sort-direction-word">
-                                    {sortDirectionLabel(descending)}{" "}
-                                </span>
-                                <span aria-hidden="true">
-                                    {descending ? "↓" : "↑"}
-                                </span>
+                                <Icon
+                                    name={
+                                        descending ? "arrow-down" : "arrow-up"
+                                    }
+                                />
                             </button>
                         )}
                         {library && (
                             <button
                                 ref={filterButton}
                                 data-focus="library-filters"
-                                className={filtered ? "catalog-filter-on" : ""}
+                                className={`tool-button${filtered ? " catalog-filter-on" : ""}`}
                                 aria-haspopup="dialog"
+                                title="Filters"
                                 aria-label={
                                     filtered
                                         ? `Filters, ${keys.length} on`
@@ -3200,19 +3408,24 @@ function BrowseGrid({
                                 }
                                 onClick={() => setFiltering(true)}
                             >
-                                Filters{filtered ? ` · ${keys.length}` : ""}
+                                <Icon name="filter" />
+                                {filtered && <span>{keys.length}</span>}
                             </button>
                         )}
                         {library && (
                             <button
+                                className="tool-button"
                                 aria-label="List view"
+                                title={
+                                    list ? "Show as posters" : "Show as a list"
+                                }
                                 aria-pressed={list}
                                 onClick={() => {
                                     setList(!list);
                                     saveDisplay(sort, descending, !list);
                                 }}
                             >
-                                {list ? "Grid" : "List"}
+                                <Icon name={list ? "grid" : "list"} />
                             </button>
                         )}
                     </div>
@@ -3228,13 +3441,6 @@ function BrowseGrid({
                         />
                     )}
                 </div>
-            )}
-            {library && focusedIndex >= 0 && (
-                <p className="grid-position" aria-live="polite">
-                    {gridSortLabel(sort, descending)} ·{" "}
-                    {gridPosition(focusedIndex, count)}
-                    {exact ? "" : "+"}
-                </p>
             )}
             {filtered && (
                 <ul
@@ -3673,16 +3879,18 @@ export function Search({ client, navigate, onError }: Props) {
                     }
                 }}
             >
-                <label htmlFor="catalog-search-field">
+                <label htmlFor="catalog-search-field" className="sr-only">
                     Search movies, shows, episodes, collections and people
                 </label>
                 <div className="catalog-search-entry">
+                    <Icon name="search" />
                     <input
                         ref={field}
                         id="catalog-search-field"
                         data-focus="search-field"
                         data-autofocus
                         type="search"
+                        placeholder="Search your library"
                         enterKeyHint="search"
                         autoComplete="off"
                         maxLength={200}
@@ -3712,16 +3920,19 @@ export function Search({ client, navigate, onError }: Props) {
                             }
                         }}
                     />
-                    <button
-                        type="button"
-                        onClick={() => {
-                            changeQuery("");
-                            field.current?.focus();
-                        }}
-                    >
-                        Clear
-                    </button>
-                    <button type="submit">Search</button>
+                    {text && (
+                        <button
+                            type="button"
+                            aria-label="Clear"
+                            title="Clear"
+                            onClick={() => {
+                                changeQuery("");
+                                field.current?.focus();
+                            }}
+                        >
+                            <Icon name="close" />
+                        </button>
+                    )}
                     <SearchMicrophone
                         onQuery={(v) => {
                             changeQuery(v);
