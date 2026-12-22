@@ -154,6 +154,9 @@ struct HomeView: View {
             guard generation == request, app.account == account else { throw CancellationError() }
             home.publish(content)
             let watching = content.visibleRows(preferences: layout).first { ["watching", "resume"].contains($0.id) }
+            #if os(tvOS)
+            if app.player == nil { WatchingShelf.publish(watching?.items ?? [], account: account, app: app) }
+            #endif
             if let watching, app.player == nil {
                 let ids = watching.items.map(\.id)
                 let place = Catalog.watchingPlace(seenFirst: seenFirst, ids: ids, savedID: focusedTitle?.id,

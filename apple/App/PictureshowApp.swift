@@ -98,6 +98,7 @@ struct RootView: View {
                 .environmentObject(app)
         }
         #if os(tvOS)
+        .onOpenURL { url in Task { await WatchingShelf.open(url, app: app) } }
         .fullScreenCover(item: lockedPlayer) { request in
             PlayerScreen(request: request).environmentObject(app)
         }

@@ -319,6 +319,9 @@ import PictureshowCore
 
     private func update(_ next: AccountSnapshot) {
         if next.selected != snapshot.selected { liveTVOffered = true }
+        #if os(tvOS)
+        if AccountBook.selected(in: next) != account { WatchingShelf.clear() }
+        #endif
         snapshot = next
         persist()
         socket.follow(account)

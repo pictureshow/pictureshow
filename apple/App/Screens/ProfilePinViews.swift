@@ -347,7 +347,12 @@ struct ProfilePinSettingsSection: View {
                 ProfilePinSetup(name: account.username, onDone: { pin in
                     // Saved before the sheet closes, while the one-change permission still holds.
                     Task {
-                        do { try await app.pins.set(account.key, pin: pin, askOnStart: askOnStart) }
+                        do {
+                            try await app.pins.set(account.key, pin: pin, askOnStart: askOnStart)
+                            #if os(tvOS)
+                            WatchingShelf.clear()
+                            #endif
+                        }
                         catch { self.error = "The PIN couldn't be saved on this device. Nothing changed; try again." }
                         flow = nil
                     }
