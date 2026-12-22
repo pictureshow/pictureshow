@@ -101,6 +101,7 @@ struct DetailView: View {
 }
 
 struct DetailPage: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     let content: DetailContent
     /// PLAY-17: "Finished. You watched {title} to the end." when a viewing that played to its end returned here.
@@ -309,7 +310,7 @@ struct DetailPage: View {
         }
     }
 
-    private var actions: some View {
+    @ViewBuilder private var actions: some View {
         #if os(tvOS)
         // Labels are never cut short: when the labelled row is wider than the screen, the secondary actions become
         // round icon buttons with their name under them, as on Android TV.
@@ -325,14 +326,34 @@ struct DetailPage: View {
         }
         .focusSection()
         #else
-        // One row when it fits; on a phone the play button takes its own full-width row (From the beginning beside it as
-        // an icon), and the secondary buttons drop their words, then wrap, rather than push the page wider than the
-        // screen (a fixed-width row there shifted the whole page left and cut its edge off).
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { playButtons; secondaryButtons() }
-                .fixedSize(horizontal: true, vertical: false)
-            stackedActions(iconsOnly: false)
-            stackedActions(iconsOnly: true)
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 14) {
+                if let target = playTarget {
+                    Button { play(target) } label: {
+                        Text(playLabel(target)).font(.headline).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    if offersRestart {
+                        Button("From the beginning") { app.play(item, fromStart: true) }
+                            .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 16))
+                    }
+                }
+                WrappingRow(spacing: 8, lineSpacing: 10) { secondaryButtons() }
+                    .labelStyle(.iconOnly)
+            }
+        } else {
+            // One row when it fits; on a phone the play button takes its own full-width row (From the beginning beside it as
+            // an icon), and the secondary buttons drop their words, then wrap, rather than push the page wider than the
+            // screen (a fixed-width row there shifted the whole page left and cut its edge off).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { playButtons; secondaryButtons() }
+                    .fixedSize(horizontal: true, vertical: false)
+                stackedActions(iconsOnly: false)
+                stackedActions(iconsOnly: true)
+            }
         }
         #endif
     }
