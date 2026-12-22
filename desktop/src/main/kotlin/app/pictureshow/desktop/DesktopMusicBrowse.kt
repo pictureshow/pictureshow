@@ -30,7 +30,11 @@ import app.pictureshow.core.music.musicGenreAlbumsRequest
 import app.pictureshow.core.music.musicGenreTracksRequest
 import app.pictureshow.core.music.musicPlaylistItemsRequest
 import app.pictureshow.core.music.musicRandomSongsRequest
-import app.pictureshow.core.music.musicSectionRequest
+import app.pictureshow.core.music.*
+import app.pictureshow.core.JUMP_LETTERS
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import app.pictureshow.core.music.orderTracks
 import app.pictureshow.core.music.playableTracks
 import app.pictureshow.core.music.reducePlaylistEdit
@@ -93,7 +97,10 @@ data class DesktopMusicSectionState(
     val page: MusicPageState = MusicPageState(),
     val loading: Boolean = false,
     val error: ClientError? = null,
-    val artistsRead: Boolean = false
+    val artistsRead: Boolean = false,
+    val sort: MusicSort = MusicSort.TITLE,
+    val filter: MusicFilter = MusicFilter(),
+    val first: Int = 0
 )
 
 data class DesktopMusicLibraryState(
@@ -117,6 +124,7 @@ class DesktopMusicLibrary internal constructor(
     private val mutable = MutableStateFlow(DesktopMusicLibraryState(library))
     val state: StateFlow<DesktopMusicLibraryState> = mutable.asStateFlow()
     private val jobs = mutableMapOf<MusicSection, Job>()
+    private val alphabet = mutableMapOf<MusicSection, Pair<Pair<MusicFilter, Int>, Map<String, Int>>>()
 
     init { load(MusicSection.ALBUMS) }
 
@@ -129,6 +137,41 @@ class DesktopMusicLibrary internal constructor(
     fun nearEnd(index: Int) {
         val current = state.value.current
         if (index >= current.items.size - 12 && current.error == null) load(state.value.section)
+    }
+
+    fun browse(sort: MusicSort, filter: MusicFilter, start: Int = 0) {
+        val section = state.value.section
+        jobs.remove(section)?.cancel()
+        change(section) { DesktopMusicSectionState(sort = sort, filter = filter, first = start,
+            page = MusicPageState(offset = start)) }
+        load(section)
+    }
+
+    suspend fun letters(section: MusicSection, filter: MusicFilter, total: Int): Map<String, Int> = coroutineScope {
+        val key = filter to total
+        alphabet[section]?.takeIf { it.first == key }?.let { return@coroutineScope it.second }
+        val reads = Semaphore(4)
+        val counts = JUMP_LETTERS.drop(1).map { letter -> async {
+            val request = musicLetterRequest(section, state.value.library.id, filter, letter)
+            val page = reads.withPermit { client.musicRead(account, accounts, request) }
+            (page as? ClientResult.Success)?.value?.totalRecordCount
+        } }.awaitAll()
+        if (counts.any { it == null }) emptyMap() else musicLetterStarts(counts.filterNotNull(), total)
+            .also { alphabet[section] = key to it }
+    }
+
+    suspend fun genres(): List<MediaItem> {
+        val choices = mutableListOf<MediaItem>()
+        var page = MusicPageState()
+        do {
+            val request = musicSectionRequest(MusicSection.GENRES, state.value.library.id, start = page.offset, limit = 200)
+            val answer = client.musicRead(account, accounts, request)
+            if (answer !is ClientResult.Success) break
+            val items = answer.value.items
+            choices.addAll(items)
+            page = mergeMusicPage(page, items.map { it.id }, answer.value.totalRecordCount)
+        } while (!page.ended)
+        return choices.distinctBy { it.id }
     }
 
     fun retry() {
@@ -174,16 +217,20 @@ class DesktopMusicLibrary internal constructor(
                     is ClientResult.Success -> artists = answer.value.items
                 }
             }
-            when (val answer = client.musicRead(account, accounts, musicSectionRequest(section, library, start = before.page.offset))) {
-                is ClientResult.Failure -> change(section) { it.copy(loading = false, error = answer.error) }
-                is ClientResult.Success -> change(section) {
-                    it.copy(
+            when (val answer = client.musicRead(account, accounts, musicBrowseRequest(section, library, before.sort, before.filter, start = before.page.offset))) {
+                is ClientResult.Failure -> {
+                    ensureActive()
+                    change(section) { it.copy(loading = false, error = answer.error) }
+                }
+                is ClientResult.Success -> {
+                    ensureActive()
+                    change(section) { it.copy(
                         items = (it.items + artists + answer.value.items).distinctBy(MediaItem::id),
                         page = mergeMusicPage(it.page, answer.value.items.map(MediaItem::id), answer.value.totalRecordCount),
                         loading = false,
                         error = null,
                         artistsRead = true
-                    )
+                    ) }
                 }
             }
         }

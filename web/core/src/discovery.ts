@@ -197,3 +197,66 @@ export function photoRequest(
         },
     };
 }
+
+export type StillWatchingPolicy =
+    | "Off"
+    | "TwoEpisodes"
+    | "ThreeEpisodes"
+    | "FiveEpisodes"
+    | "EightEpisodes";
+
+const STILL_WATCHING_THRESHOLDS: Record<
+    StillWatchingPolicy,
+    { episodes: number; minutes: number }
+> = {
+    Off: { episodes: 0, minutes: 0 },
+    TwoEpisodes: { episodes: 2, minutes: 60 },
+    ThreeEpisodes: { episodes: 3, minutes: 90 },
+    FiveEpisodes: { episodes: 5, minutes: 150 },
+    EightEpisodes: { episodes: 8, minutes: 240 },
+};
+
+export function stillWatchingDue(
+    policy: StillWatchingPolicy,
+    episodesInARow: number,
+    minutesSinceInput: number,
+): boolean {
+    if (policy === "Off") return false;
+    const threshold = STILL_WATCHING_THRESHOLDS[policy];
+    return (
+        episodesInARow >= threshold.episodes ||
+        minutesSinceInput >= threshold.minutes
+    );
+}
+
+export type ScreensaverItem = DiscoveryItem & {
+    BackdropImageTags?: string[];
+    OfficialRating?: string;
+};
+
+export function screensaverArt<T extends ScreensaverItem>(
+    items: T[],
+    maxAge: number | null | undefined,
+    ratingAge: (rating: string) => number | null | undefined,
+): T[] {
+    const seen = new Set<string>();
+    const out: T[] = [];
+    for (const item of items) {
+        if (
+            seen.has(item.Id) ||
+            missing(item) ||
+            !item.BackdropImageTags?.some((t) => t.trim().length > 0)
+        ) {
+            continue;
+        }
+        if (maxAge != null) {
+            const age = item.OfficialRating
+                ? ratingAge(item.OfficialRating)
+                : null;
+            if (age == null || age > maxAge) continue;
+        }
+        seen.add(item.Id);
+        out.push(item);
+    }
+    return out;
+}

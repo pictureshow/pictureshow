@@ -23,6 +23,24 @@ export const PLAYER_SHORTCUTS: ReadonlyArray<{
     },
     { keys: [[{ cap: "F" }]], action: "Full screen" },
     { keys: [[{ cap: "M" }]], action: "Mute or unmute" },
+    {
+        keys: [
+            [
+                { cap: "\u2212", name: "Minus" },
+                { cap: "+", name: "Plus" },
+            ],
+        ],
+        action: "Volume down or up",
+    },
+    {
+        keys: [
+            [
+                { cap: "<", name: "Less than" },
+                { cap: ">", name: "Greater than" },
+            ],
+        ],
+        action: "Slower or faster",
+    },
     { keys: [[{ cap: "Enter" }]], action: "Show the controls" },
     {
         keys: [[{ cap: "Esc", name: "Escape" }]],
@@ -43,7 +61,18 @@ export function playerShortcut(
         editable: boolean;
         range: boolean;
     },
-): "toggle" | "back" | "forward" | "fullscreen" | "mute" | "help" | undefined {
+):
+    | "toggle"
+    | "back"
+    | "forward"
+    | "fullscreen"
+    | "mute"
+    | "louder"
+    | "quieter"
+    | "faster"
+    | "slower"
+    | "help"
+    | undefined {
     if (e.ctrlKey || e.metaKey || e.altKey) return undefined;
     const typing = target.editable && !target.range;
     switch (e.key) {
@@ -73,6 +102,16 @@ export function playerShortcut(
         case "m":
         case "M":
             return typing ? undefined : "mute";
+        case "+":
+        case "=":
+            return typing ? undefined : "louder";
+        case "-":
+        case "_":
+            return typing ? undefined : "quieter";
+        case ">":
+            return typing ? undefined : "faster";
+        case "<":
+            return typing ? undefined : "slower";
         case "?":
             return typing ? undefined : "help";
         default:

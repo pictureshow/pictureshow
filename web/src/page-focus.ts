@@ -44,7 +44,8 @@ export function restorePageFocus(
         // then a control this function placed focus on is kept fully on screen when
         // content (a late error, a loaded row) is inserted above it (WCAG 2.4.11);
         // after it, the viewer's own scrolling and focus are never overridden.
-        acted = false;
+        acted = false,
+        atTop = false;
     const act = () => {
         acted = true;
     };
@@ -67,7 +68,7 @@ export function restorePageFocus(
         const active = document.activeElement as HTMLElement | null;
         const lost = !active || active === document.body || !active.isConnected;
         if (settled) {
-            if (settled.isConnected && active === settled && !acted)
+            if (settled.isConnected && active === settled && !acted && !atTop)
                 keepInView(settled);
             if (settled.isConnected || !lost) return;
             // The focused control went away, as Detail's loading Play does when the
@@ -92,7 +93,15 @@ export function restorePageFocus(
             // A page opened for the first time starts at its top, not where the page
             // before it was scrolled to.
             if (first) window.scrollTo(0, entry.scroll ?? 0);
-            target.scrollIntoView({ block: "nearest", inline: "nearest" });
+            // With a mouse or a finger that is all: a person's page opens on their
+            // name, not on the first of their films. Keys need to see where they are.
+            atTop =
+                first &&
+                entry.scroll === undefined &&
+                document.documentElement.dataset.input !== "keyboard" &&
+                target.getBoundingClientRect().bottom > innerHeight;
+            if (!atTop)
+                target.scrollIntoView({ block: "nearest", inline: "nearest" });
             first = false;
             settled = target;
             holding = undefined;

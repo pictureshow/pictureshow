@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { test, expect } from "@playwright/test";
 import axe from "axe-core";
-import { fixture, signIn, movie, signedInAs } from "./fixtures";
+import {
+    fixture,
+    signIn,
+    movie,
+    signedInAs,
+    openSettings,
+    openGroup,
+} from "./fixtures";
 async function scan(page: any) {
     await page.addScriptTag({ content: axe.source });
     const violations = await page.evaluate(
@@ -24,7 +31,7 @@ test("saved accounts isolate device identities, Cancel restores opener, and loca
         .getByRole("button", { name: "Switch user", exact: true })
         .click();
     await page
-        .getByRole("button", { name: "Sign in another user on Evening Cinema" })
+        .getByRole("button", { name: "Add someone on Evening Cinema" })
         .click();
     await page.route(
         "https://jellyfin.example/Users/AuthenticateByName",
@@ -125,34 +132,29 @@ test("settings preserve unknown server fields and rejected desired writes can re
         },
     );
     await signIn(page);
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Playback");
     await expect(
         page.getByRole("combobox", { name: "Credits", exact: true }),
     ).toHaveValue("Ask");
     await page
-        .getByRole("combobox", { name: "Max streaming bitrate", exact: true })
+        .getByRole("combobox", { name: "At home", exact: true })
         .selectOption("10");
+    await openGroup(page, "Subtitles & languages");
     await page
         .getByRole("combobox", { name: "Subtitle size", exact: true })
         .selectOption("Large");
     await page
-        .getByRole("combobox", { name: "Intro", exact: true })
-        .selectOption("Auto");
-    await page
-        .getByRole("combobox", { name: "Audio language", exact: true })
+        .getByRole("combobox", { name: "Spoken language", exact: true })
         .selectOption("spa");
     await expect(
         page.getByRole("button", { name: "Retry preferences" }),
     ).toBeVisible();
     await expect(
-        page.getByRole("combobox", { name: "Audio language", exact: true }),
+        page.getByRole("combobox", { name: "Spoken language", exact: true }),
     ).toHaveValue("eng");
     await page.getByRole("button", { name: "Retry preferences" }).click();
     await expect(
-        page.getByRole("combobox", { name: "Audio language", exact: true }),
+        page.getByRole("combobox", { name: "Spoken language", exact: true }),
     ).toHaveValue("spa");
     expect(writes[1]).toEqual({
         ...writes[0],
@@ -165,14 +167,15 @@ test("settings preserve unknown server fields and rejected desired writes can re
         page.getByRole("heading", { name: "Settings", exact: true }),
     ).toBeVisible();
     await expect(
+        page.getByRole("combobox", { name: "Subtitle size", exact: true }),
+    ).toHaveValue("Large");
+    await openGroup(page, "Playback");
+    await expect(
         page.getByRole("combobox", {
-            name: "Max streaming bitrate",
+            name: "At home",
             exact: true,
         }),
     ).toHaveValue("10");
-    await expect(
-        page.getByRole("combobox", { name: "Subtitle size", exact: true }),
-    ).toHaveValue("Large");
 });
 test("Settings reads the server language settings, and a failed read says so with its own Retry", async ({
     page,
@@ -181,12 +184,9 @@ test("Settings reads the server language settings, and a failed read says so wit
     await signIn(page);
     // The shared fixture answers the user's configuration, so a healthy Settings
     // shows its server-saved language choices and no error.
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Subtitles & languages");
     await expect(
-        page.getByRole("combobox", { name: "Audio language", exact: true }),
+        page.getByRole("combobox", { name: "Spoken language", exact: true }),
     ).toHaveValue("");
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.goBack();
@@ -215,7 +215,7 @@ test("Settings reads the server language settings, and a failed read says so wit
     fail = false;
     await page.getByRole("button", { name: "Retry loading languages" }).click();
     await expect(
-        page.getByRole("combobox", { name: "Audio language", exact: true }),
+        page.getByRole("combobox", { name: "Spoken language", exact: true }),
     ).toHaveValue("");
     await expect(
         page.getByText("Your language settings could not be loaded."),
@@ -260,10 +260,7 @@ test("an error that renders above Settings' landing focus keeps that focus fully
     await expect(heading).toBeInViewport({ ratio: 1 });
     // The failed read now inserts the app's error banner above the page.
     release();
-    await expect(page.locator("div.error")).toBeVisible();
-    await expect(
-        page.getByText("Your language settings could not be loaded."),
-    ).toBeVisible();
+    await expect(page.getByRole("alert")).toBeVisible();
     // The banner did push the page down, and focus stayed fully in view anyway.
     const pushed = await page.evaluate(() => scrollY);
     expect(pushed).toBeGreaterThan(0);
@@ -293,7 +290,8 @@ test("once the viewer scrolls Settings, a late error does not pull the page back
     await expect(
         page.getByRole("heading", { name: "Settings", exact: true }),
     ).toBeFocused();
-    const select = page.getByLabel("Max streaming bitrate");
+    await openGroup(page, "Playback");
+    const select = page.getByLabel("At home", { exact: true });
     await select.focus();
     await expect(select).toBeFocused();
     await page.mouse.move(400, 400);
@@ -302,9 +300,7 @@ test("once the viewer scrolls Settings, a late error does not pull the page back
     await expect(select).not.toBeInViewport();
     const scrolled = await page.evaluate(() => scrollY);
     release();
-    await expect(
-        page.getByText("Your language settings could not be loaded."),
-    ).toBeVisible();
+    await expect(page.locator("div.error")).toBeVisible();
     await expect(select).toBeFocused();
     // The viewer's place is kept: no jump back up to the focused select.
     await expect(select).not.toBeInViewport();
@@ -315,10 +311,7 @@ test("About, all bundled license text, device JSON and unavailable support are r
 }) => {
     await fixture(page);
     await signIn(page);
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Help & about");
     await page
         .getByRole("button", { name: "About Pictureshow", exact: true })
         .click();
@@ -328,7 +321,7 @@ test("About, all bundled license text, device JSON and unavailable support are r
     await page
         .getByRole("button", { name: "Open-source licenses", exact: true })
         .click();
-    await expect(page.getByText("4 bundled dependencies")).toBeVisible();
+    await expect(page.getByText("5 bundled dependencies")).toBeVisible();
     const hls = page.locator('[data-focus="license:3"]');
     await hls.click();
     await expect(
@@ -345,7 +338,10 @@ test("About, all bundled license text, device JSON and unavailable support are r
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await page
-        .getByRole("button", { name: "Troubleshooting", exact: true })
+        .getByRole("button", {
+            name: "What this browser can play",
+            exact: true,
+        })
         .click();
     await page.getByText("Technical details").click();
     await page
@@ -553,7 +549,9 @@ test("native browser Back restores catalog focus and unwinds player controls bef
     await expect
         .poll(() => f.reports.some((r) => r.path === "/Sessions/Playing"))
         .toBe(true);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.goBack();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.locator("video")).toBeFocused();
@@ -685,4 +683,48 @@ test("an upgraded session sign-in commits persistently before a fresh browser ta
         ),
     ).toBe(oldIdentity);
     await reopened.close();
+});
+
+test("a saved PIN gates reload and failed attempts survive another reload", async ({
+    page,
+}) => {
+    await fixture(page);
+    await signIn(page);
+    await page.locator('[data-root="settings"]:visible').first().click();
+    await page.getByRole("button", { name: /Set a PIN/ }).click();
+    const digits = async (pin: string) => {
+        for (const digit of pin) await page.keyboard.press(digit);
+        await expect(
+            page.getByRole("button", { name: "OK", exact: true }),
+        ).toBeFocused();
+        await page.keyboard.press("Enter");
+    };
+    await digits("2397");
+    await expect(page.getByText("Confirm your PIN")).toBeVisible();
+    await digits("2397");
+    await expect(page.getByText("Change profile PIN")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Enter your PIN")).toBeVisible();
+    await expect(page.locator(".settings-page,.home-page,video")).toHaveCount(
+        0,
+    );
+    await digits("1234");
+    await expect(page.getByText(/Incorrect PIN/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Enter your PIN")).toBeVisible();
+    const failures = () =>
+        page.evaluate(
+            () =>
+                JSON.parse(
+                    localStorage.getItem(
+                        Object.keys(localStorage).find((k) =>
+                            k.startsWith("pictureshow.pin."),
+                        )!,
+                    )!,
+                ).failures,
+        );
+    expect(await failures()).toBe(1);
+    await digits("2397");
+    await expect(page.locator(".settings-page")).toBeVisible();
+    expect(await failures()).toBe(0);
 });

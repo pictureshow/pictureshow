@@ -272,6 +272,7 @@ class DesktopSearchTest {
                 f.failAll = true
                 c.searchQuery("Cloud", immediate = true)
                 waitUntil(timeoutMillis = 8000) { c.state.value.search.allFailed }
+                waitUntil(timeoutMillis = 5000) { onAllNodesWithTag("search-retry").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("search-retry").requestFocus()
                 f.failAll = false
                 onNodeWithTag("search-retry").performKeyInput { pressKey(Key.Enter) }

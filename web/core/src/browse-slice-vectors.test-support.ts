@@ -5,12 +5,18 @@ import {
 } from "../../src/playlist-art";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import * as search from "./catalog-search";
+import * as card from "./catalog-presentation";
 import * as family from "./detail-family";
 import * as discovery from "./discovery";
+import * as gridNav from "./grid-navigation";
+import * as home from "./home";
+import * as musicCatalog from "./music-catalog";
+import * as personal from "./personal-discovery";
+import { SeekPreviewPolicy } from "./seek-previews";
 import { decodeCatalog, serverText } from "./server-text";
 import * as facts from "../../src/detail-facts";
 import * as browse from "../../src/library-browse";
-import { libraryTabs, suggestionItems } from "../../src/catalog-sections";
+import { libraryTabs } from "../../src/catalog-sections";
 import type { Item } from "./index";
 const ids = (items: Item[]) => items.map((i) => i.Id);
 export const browseSliceVectors: Record<
@@ -49,6 +55,10 @@ export const browseSliceVectors: Record<
         "person-credit": (i) => family.credit(i.person),
         "detail-play-label": (i) => family.playLabel(i.item, i.playItem),
         "detail-primary-label": (i) => family.primaryLabel(i.item, i.playItem),
+        "card-caption": (i) => card.cardCaption(i.item),
+        "catalog-announcement": (i) => family.catalogAnnouncement(i.item),
+        "home-card-subtitle": (i) => home.homeSubtitle(i.item),
+        "next-caption": (i) => home.nextCaption(i.item),
         "chapter-cards": (i) =>
             family
                 .chapterCards(i.chapters)
@@ -98,16 +108,121 @@ export const browseSliceVectors: Record<
         },
         trailers: (i) => discovery.trailerChoices(i.local, i.remote),
         "youtube-id": (i) => discovery.youTubeId(i.url),
+        "still-watching": (i) =>
+            discovery.stillWatchingDue(
+                i.policy,
+                i.episodesInARow,
+                i.minutesSinceInput,
+            ),
+        "screensaver-art": (i) =>
+            ids(
+                discovery.screensaverArt(
+                    i.items,
+                    i.maxAge ?? null,
+                    (r) => i.ratings[r] ?? null,
+                ),
+            ),
     },
     "personal-discovery": {
+        "home-row-visible": (i) =>
+            personal.isHomeRowVisible(i.key, i.preferences),
+        "toggle-home-row": (i) => {
+            const updated = personal.toggleHomeRowVisibility(
+                i.preferences,
+                i.key,
+            );
+            return {
+                visible: personal.isHomeRowVisible(i.key, updated),
+                optionalRows: [...(updated.optionalRows ?? [])].sort(),
+                hidden: [...(updated.hidden ?? [])].sort(),
+            };
+        },
+        "movie-recommendation-title": (i) =>
+            personal.movieRecommendationTitle(i.type, i.baseline),
+        "movie-recommendation-rows": (i) =>
+            personal
+                .movieRecommendationRows(
+                    i.recommendations,
+                    "rec:because",
+                    i.maxRows ?? 2,
+                    i.maxItems ?? 12,
+                )
+                .map((r) => ({
+                    key: r.key,
+                    title: r.title,
+                    ids: ids(r.items),
+                })),
+        "top-genres": (i) =>
+            personal.topGenresFromHistory(i.history, i.limit ?? 2),
+        "unwatched-genre-picks": (i) =>
+            ids(personal.unwatchedGenrePicks(i.items, i.excludeIds ?? [])),
+        "continue-series-ids": (i) =>
+            personal.continueSeriesIds(
+                i.nextUp,
+                i.playedEpisodes,
+                i.resume,
+                i.hiddenSeries ?? [],
+            ),
+        "continue-series-items": (i) =>
+            ids(
+                personal.continueSeriesItems(
+                    i.series,
+                    i.activeResumeSeriesIds ?? [],
+                ),
+            ),
+        "top-cast": (i) => {
+            const { people, captions, heroTitles } =
+                personal.topCastFromHistory(
+                    i.history,
+                    i.limit ?? 16,
+                    i.perTitle ?? 2,
+                );
+            return people.map((p) => ({
+                id: p.Id,
+                name: p.Name,
+                caption: captions[p.Id] ?? "",
+                hasImage: Boolean(p.ImageTags?.Primary?.trim()),
+                heroId: heroTitles[p.Id]?.Id ?? "",
+            }));
+        },
         "search-suggestions": (i) =>
             ids(
-                suggestionItems(
+                personal.searchSuggestionItems(
                     i.suggestions ?? [],
                     i.popularUnwatched ?? [],
                     i.nextUp ?? [],
-                    i.limit,
+                    i.limit ?? 16,
                 ),
+            ),
+        "music-most-played-albums": (i) =>
+            personal.musicMostPlayedAlbumIds(i.tracks),
+        "music-most-played-artists": (i) =>
+            personal.musicMostPlayedArtistIds(i.tracks),
+        "music-instant-mix-seed": (i) =>
+            personal.musicInstantMixSeed(
+                i.played,
+                i.favorites,
+                i.recentAlbums,
+            )?.Id ?? null,
+    },
+    "seek-previews": {
+        "library-kind": (i) =>
+            SeekPreviewPolicy.isVideoLibrary(i.collectionType),
+        mode: (i) => SeekPreviewPolicy.mode(i.options, i.libraries),
+        "options-for": (i) =>
+            SeekPreviewPolicy.optionsFor(i.target, i.options, i.currentMode),
+        eligible: (i) => SeekPreviewPolicy.eligible(i.item, i.intervalMs),
+        progress: (i) =>
+            SeekPreviewPolicy.progress(i.items, i.options, i.mode),
+        percent: (i) => SeekPreviewPolicy.percent(i.done, i.total),
+        "days-left": (i) =>
+            SeekPreviewPolicy.daysLeft(i.earlier ?? null, i.now, i.remaining),
+        "kept-snapshot": (i) =>
+            SeekPreviewPolicy.keptSnapshot(
+                i.stored ?? null,
+                i.storedMode ?? null,
+                i.mode,
+                i.now,
             ),
     },
     "browse-cards": {
@@ -127,6 +242,23 @@ export const browseSliceVectors: Record<
         "library-tabs": (i) => ({
             tabs: libraryTabs(i.collectionType, i.collections, i.genres),
         }),
+        "library-tab-count": (i) => ({
+            count: card.libraryTabCount(i.heldAny, i.total, i.settled),
+        }),
+        "music-landing-request": (i) => {
+            const req =
+                i.shelf === "recently-added"
+                    ? musicCatalog.musicRecentlyAddedRequest(i.library)
+                    : i.shelf === "recently-played"
+                      ? musicCatalog.musicRecentlyPlayedRequest(i.library)
+                      : musicCatalog.musicRecentlyReleasedRequest(i.library);
+            return {
+                path: req.path,
+                sortBy: req.parameters.sortBy,
+                sortOrder: req.parameters.sortOrder,
+                includeItemTypes: req.parameters.includeItemTypes,
+            };
+        },
         "letter-rail-shown": (i) => ({
             shown: browse.showLetterRail(i.sortBy, i.available, i.total),
         }),
@@ -156,5 +288,13 @@ export const browseSliceVectors: Record<
             browse.gridPosition(i.focusedIndex, i.total),
         "grid-strip-detail": (i) =>
             browse.gridSortLabel(i.sortBy, i.descending),
+        "fixed-head-collapses": (i) =>
+            gridNav.fixedHeadCollapses(
+                i.fontScale,
+                i.contentFocused,
+                i.assistiveServiceInUse,
+            ),
+        "fixed-head-in-list": (i) =>
+            gridNav.fixedHeadInList(i.fontScale, i.assistiveServiceInUse),
     },
 };

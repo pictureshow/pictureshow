@@ -9,6 +9,15 @@ const clockSettings = (i: Input) => ({
     locale: i.locale,
     hour24: i.twentyFour,
 });
+const toLiveWindow = (w: any): live.ObservedLiveWindowInput | null =>
+    w
+        ? {
+              offsetMs: 100_000,
+              durationMs: w.duration,
+              defaultPositionMs: w.default,
+              seekable: w.seekable,
+          }
+        : null;
 export const livePresentationVectors: Record<string, (i: Input) => unknown> = {
     "schedule-effective-changes": (i) =>
         live.effectiveChanges(i.fields, i.edits),
@@ -110,4 +119,149 @@ export const livePresentationVectors: Record<string, (i: Input) => unknown> = {
         live.programTimeState(i.endDate, i.now),
     "program-relative-time": (i) =>
         live.relativeAiring(i.range, i.start, i.end, Date.parse(i.now)),
+    "channel-monogram": (i) =>
+        live.liveChannelMonogramVisible(i.imageState === "success"),
+    "touch-live-slider": (i) =>
+        live.touchLiveSliderAvailable(toLiveWindow(i.window), i.expired),
+    "live-seek-presentation": () => ({
+        glyphDp: live.LIVE_SEEK_MARK_DP,
+        disabledAlpha: live.LIVE_SEEK_DISABLED_ALPHA,
+        scrimAlpha: live.LIVE_SEEK_SCRIM_ALPHA,
+    }),
+    "tv-review-surface": () => ({
+        minimumRowHeightDp: live.LIVE_REVIEW_SUMMARY_MIN_HEIGHT_DP,
+        disabledFocusBorderDp: live.LIVE_DISABLED_FOCUS_BORDER_DP,
+    }),
+    "review-header-navigation": (i) => ({
+        fullHeadingVisible: live.liveEditorShouldRevealHeader(i.tv, true),
+    }),
+    "review-header-reveal": (i) =>
+        live.liveEditorShouldRevealHeader(i.tv, i.firstActionRowFocused),
+    "quality-overflow-affordance": (i) => {
+        const [above, below] = live.qualityScrollCues(
+            i.offsetDp,
+            i.remainingDp,
+        );
+        return { above, below, dividerDp: live.QUALITY_SCROLL_DIVIDER_DP };
+    },
+    "quality-scroll-cues": (i) =>
+        live.qualityScrollCues(i.offsetDp, i.remainingDp),
+    "recording-label-body": () => live.RECORDING_DETAIL_LABEL_MIN_HEIGHT_DP,
+    "review-summary-focus": (i) => live.liveReviewSummaryFocusable(i.tv),
+    "recording-mutation-slot": () => live.RECORDING_DETAIL_MUTATION_SIZE_DP,
+    "recording-action-order": (i) =>
+        live.recordingDetailActionOrder(i.hasFromStart, i.hasDownload),
+    "disclosure-rotation": (i) => live.liveDisclosureRotation(i.expanded),
+    "touch-parent": (i) => live.touchTabFor(i.route),
+    "library-cards": (i) => [
+        "destination:live-tv",
+        ...live.liveOrdinaryLibraries(i.items).map((item: any) => item.Id),
+    ],
+    "library-destination": (i) =>
+        live.isLiveTvLibrary({
+            Type: i.type,
+            CollectionType: i.collectionType,
+        })
+            ? "live-tv"
+            : "catalog",
+    "visible-error": (i) => live.liveVisibleError(i.message),
+    refresh: (i) =>
+        live.liveRefreshPresentation(i.loading, i.writing, i.tv, i.pulled),
+    "live-readout": (i) =>
+        live.liveTimelineReadout(
+            toLiveWindow(i.window),
+            i.position,
+            i.paused,
+            i.expired,
+            i.canTimeShift,
+        ),
+    "live-forward": (i) =>
+        live.liveForwardSeekAllowed(
+            i.live,
+            toLiveWindow(i.window),
+            i.position,
+            i.expired,
+        ),
+    "live-reader-sequence": (i) =>
+        i.steps.map((step: any) => {
+            const w = toLiveWindow(step)!;
+            const behind =
+                w.durationMs > 0 &&
+                w.defaultPositionMs >= 0 &&
+                w.defaultPositionMs <= w.durationMs &&
+                i.position >= 0 &&
+                i.position <= w.durationMs
+                    ? Math.max(0, w.defaultPositionMs - i.position)
+                    : null;
+            return live.liveTimelineLabel(
+                i.paused,
+                w.seekable && w.durationMs > 0,
+                false,
+                behind,
+            );
+        }),
+    "guide-read-status": (i) => live.liveGuideUnavailable(i.readFailed),
+    "scroll-owner": (i) => live.liveScrollOwner(i.tab, i.linear),
+    "recording-shelf-pivot": (i) =>
+        live.liveRecordingScrollDistance(
+            i.offset,
+            i.size,
+            i.containerSize,
+            i.margin,
+            i.above,
+            i.heading,
+            i.topInset,
+            i.bottomInset,
+        ),
+    "recording-shelf-tail": (i) =>
+        live.liveRecordingTrailingSpace(
+            i.viewportHeight,
+            i.shelfHeight,
+            i.topInset,
+            i.contentPadding,
+        ),
+    "recording-caption-height": (i) =>
+        live.liveRecordingCaptionHeight(
+            i.fontScale,
+            i.titleLineHeight,
+            i.metadataLineHeight,
+        ),
+    "focus-shift": (i) =>
+        live.liveGuideFocusShift(
+            i.x,
+            i.width,
+            i.viewportLeft,
+            i.viewportWidth,
+        ),
+    "live-pause-focus": (i) =>
+        live.livePauseRequestsControlFocus(i.live, i.surfaceFocused),
+    "live-buffer-fill": (i) =>
+        live.liveTrackPositionFraction(
+            toLiveWindow(i.window),
+            i.position,
+            i.expired,
+        ),
+    "live-buffer-thumb": (i) =>
+        live.liveBufferSliderPosition(
+            toLiveWindow(i.window)!,
+            i.position,
+            i.expired,
+        ),
+    "live-buffer-scrub-end": (i) =>
+        live.liveBufferScrubEnd(toLiveWindow(i.window)!),
+    "live-buffer-endpoints": (i) =>
+        live.liveBufferEndpointLabels(
+            toLiveWindow(i.window),
+            i.position,
+            i.expired,
+        ),
+    "live-buffer-status": (i) =>
+        live.liveTimelineVisualStatus(
+            { status: i.status, clock: i.clock },
+            i.behind,
+        ),
+    "program-recording-label": (i) => live.liveProgramRecordingLabel(i.status),
+    "program-record-entry-focus": (i) =>
+        live.liveProgramRecordInitialFocus(i.tv, i.primary),
+    "program-content-inset": (i) => live.liveProgramContentInset(i.tv),
 };

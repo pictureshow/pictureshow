@@ -22,13 +22,7 @@ if [[ "$release" == 1 ]]; then
 fi
 fetch() {
  local url=$1 digest=$2 filename=$3
- curl --fail --location --retry 2 --silent --show-error "$url" -o "$build/source/$filename"
- python3 - "$build/source/$filename" "$digest" <<'PY'
-import hashlib,pathlib,sys
-p=pathlib.Path(sys.argv[1])
-if hashlib.sha256(p.read_bytes()).hexdigest()!=sys.argv[2]:
- raise SystemExit('Pinned native source digest mismatch: '+p.name)
-PY
+ bash desktop/tools/packaging/fetch-source.sh "$url" "$digest" "$build/source/$filename"
  tar -xf "$build/source/$filename" -C "$build/source"
 }
 source desktop/tools/macos/native-sources.sh
@@ -84,7 +78,8 @@ if [[ "$os" == mac ]]; then
   -I"$prefix/include" -L"$prefix/lib" -lmpv -Wl,-rpath,"$prefix/lib" \
   -framework Cocoa -framework OpenGL -framework Metal -framework QuartzCore -framework IOSurface \
   -o "$build/libpictureshow_layer.dylib"
- clang -O2 -fobjc-arc -dynamiclib desktop/src/native/macos_window.m -framework Cocoa -o "$build/libpictureshow_window.dylib"
+ clang -O2 -fobjc-arc -dynamiclib desktop/src/native/macos_window.m -framework Cocoa -framework MediaPlayer \
+  -o "$build/libpictureshow_window.dylib"
  clang -O2 -fobjc-arc desktop/tools/app-smoke/macos-preflight.m \
   -framework Foundation -framework Metal -framework OpenGL -framework CoreGraphics -framework IOSurface \
   -o "$build/macos-native-preflight"

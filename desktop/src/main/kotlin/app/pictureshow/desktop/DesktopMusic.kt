@@ -348,7 +348,7 @@ class DesktopMusic internal constructor(
     }
 
     /** One press of a media key arrives once per route; the stamp lets a second route's copy of it be ignored (MUS-05). */
-    fun acceptKey(stamp: String): Boolean {
+    @Synchronized fun acceptKey(stamp: String): Boolean {
         session = reduceMusicSession(session, MusicSessionEvent("key", stamp))
         return session.effect == "accept"
     }
@@ -913,7 +913,7 @@ class DesktopMusic internal constructor(
         isPaused = effect.paused
     )
 
-    private fun applySession(op: String) { session = reduceMusicSession(session, MusicSessionEvent(op)) }
+    @Synchronized private fun applySession(op: String) { session = reduceMusicSession(session, MusicSessionEvent(op)) }
 
     private suspend fun endOutput(cause: String, ticks: Long = currentTicks()) {
         applySession(cause)

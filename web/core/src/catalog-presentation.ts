@@ -258,3 +258,63 @@ export function resumeFrame(item: PresentationItem, width = 320) {
         row: Math.floor((frame % perSheet) / info.TileWidth),
     };
 }
+
+export function libraryTabCount(
+    heldAny: boolean,
+    total: number,
+    settled: boolean,
+): number | null {
+    if (heldAny) return Math.max(1, total);
+    return settled ? total : null;
+}
+
+export function runtimeLabel(ticks?: number | null): string {
+    if (ticks == null || ticks < 1 || ticks > 864_000_000_000) return "";
+    if (ticks < 6_000_000_000) {
+        const seconds = Math.max(1, Math.floor((ticks + 5_000_000) / 10_000_000));
+        const minutes = Math.floor(seconds / 60);
+        const remainder = seconds % 60;
+        if (minutes === 0) return `${seconds} s`;
+        if (remainder === 0) return `${minutes}m`;
+        return `${minutes}m ${remainder}s`;
+    }
+    const minutes = Math.floor(ticks / 600_000_000);
+    const hours = Math.floor(minutes / 60);
+    return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+export function catalogPlaceholderKind(item: PresentationItem): string | null {
+    const library =
+        item.Type === "CollectionFolder" ||
+        item.Type === "UserView" ||
+        (item.Type === "Folder" && item.CollectionType != null);
+    if (library) {
+        switch (item.CollectionType) {
+            case "movies":
+                return "movies";
+            case "tvshows":
+                return "shows";
+            case "music":
+                return "music";
+            case "musicvideos":
+            case "homevideos":
+                return "videos";
+            case "photos":
+                return "photos";
+            case "books":
+                return "books";
+            case "livetv":
+                return "livetv";
+            case "playlists":
+                return "playlists";
+            case "boxsets":
+                return "collections";
+            default:
+                return "folder";
+        }
+    }
+    if (item.Type === "BoxSet") return "collections";
+    if (item.Type === "Playlist") return "playlists";
+    if (item.Type === "Folder") return "folder";
+    return null;
+}

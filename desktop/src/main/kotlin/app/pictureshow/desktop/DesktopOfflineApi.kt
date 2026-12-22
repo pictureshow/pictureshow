@@ -111,6 +111,8 @@ internal data class DesktopOfflineItem(
     @SerialName("UserData") val userData: DesktopOfflineUserData? = null,
     @SerialName("MediaSources") val sources: List<DesktopOfflineSource> = emptyList(),
     @SerialName("Album") val album: String? = null,
+    @SerialName("AlbumArtists") val albumArtists: List<app.pictureshow.core.NamedItem> = emptyList(),
+    @SerialName("ArtistItems") val artistItems: List<app.pictureshow.core.NamedItem> = emptyList(),
     @SerialName("AlbumId") val albumId: String? = null,
     @SerialName("AlbumArtist") val albumArtist: String? = null,
     @SerialName("Artists") val artists: List<String> = emptyList()

@@ -37,9 +37,12 @@ internal fun HomeHeadingRow(state: DesktopState, c: DesktopController, heading: 
                 modifier = Modifier.controlFocus().probe("home-customize")) { Text("Customize Home") }
         }
         state.catalog.homeNotice?.let { notice ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val offline by c.offline.state.collectAsState()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("home-notice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                InlineTextAction("Retry", "home-notice-retry", c::refreshHome)
+                if (offline.hasReady) TextButton(onClick = c::downloads, modifier = Modifier.controlFocus()) { Text("Watch downloads") }
+                TextButton(onClick = { state.account?.let { c.retryHome(it.key) } },
+                    modifier = Modifier.controlFocus().probe("home-notice-retry")) { Text(if (state.busy) "Retrying…" else "Retry") }
             }
         }
     }
@@ -92,7 +95,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(homeEditorLabel(key, state), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(homeEditorLabel(key, state))
                         homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     Switch(shown, { c.changeHome { p -> toggleHomeRowVisibility(p, key) } }, enabled = !state.catalog.saving,
@@ -203,70 +206,17 @@ private fun NextUpSeriesEditor(state: DesktopState, c: DesktopController, prefs:
 @Composable
 internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
     val library = state.library ?: return
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (collectionPlayScope(library.type, library.collectionType) != null) {
-            Button(onClick = { c.playCollection(false) }, enabled = !state.catalog.queueBusy && state.total > 0, modifier = Modifier.controlFocus().probe("queue-play")) { Text("▶ Play") }
-            OutlinedButton(onClick = { c.playCollection(true) }, enabled = !state.catalog.queueBusy && state.total > 0, modifier = Modifier.controlFocus().probe("queue-shuffle")) { Text("Shuffle") }
-        }
+    DesktopToolRow {
+        if (libraryFiltersOffered(library)) LibraryFilterBar(state, c)
         Choice("Sort", DESKTOP_SORTS, state.sortBy, "sort", buttonWidth = 260.dp) { c.browse(library, it, state.descending) }
         OutlinedButton(onClick = { c.browse(library, state.sortBy, !state.descending) }, modifier = Modifier.controlFocus().probe("sort-direction")
             .semantics { contentDescription = "Sort direction: ${sortDirectionLabel(state.descending)}" }) { Text(if (state.descending) "Descending ↓" else "Ascending ↑") }
         Choice("View", listOf(false to "Grid", true to "List"), state.catalog.listView, "view") { c.setLibraryListView(it) }
-    }
-}
+        if (collectionPlayScope(library.type, library.collectionType) != null) {
+            Button(onClick = { c.playCollection(false) }, enabled = !state.catalog.queueBusy && state.total > 0, modifier = Modifier.controlFocus().probe("queue-play")) { Text("▶ Play") }
+            OutlinedButton(onClick = { c.playCollection(true) }, enabled = !state.catalog.queueBusy && state.total > 0, modifier = Modifier.controlFocus().probe("queue-shuffle")) { Text("Shuffle") }
+        }
 
-/** BROWSE-01..03: combined filters; each change starts a new result set. */
-@Composable
-internal fun LibraryFilterBar(state: DesktopState, c: DesktopController) {
-    val library = state.library ?: return
-    if (!libraryFiltersOffered(library)) return
-    LaunchedEffect(library.id) { c.loadFacets() }
-    val f = state.catalog.filters
-    val facets = state.catalog.facets
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice("Genre", listOf("" to "Any") + facets?.genres.orEmpty().map { it to it }, f.genre.orEmpty(), "filter-genre", buttonWidth = 220.dp) { c.setLibraryFilters(f.copy(genre = it.ifBlank { null })) }
-            Choice("Year", listOf(0 to "Any") + facets?.years.orEmpty().sortedDescending().map { it to it.toString() }, f.year ?: 0, "filter-year", buttonWidth = 160.dp) { c.setLibraryFilters(f.copy(year = it.takeIf { y -> y > 0 })) }
-            Choice("Rating", listOf("" to "Any") + facets?.ratings.orEmpty().map { it to it }, f.officialRating.orEmpty(), "filter-rating", buttonWidth = 180.dp) { c.setLibraryFilters(f.copy(officialRating = it.ifBlank { null })) }
-            Choice("Resolution", VideoResolution.entries.map { it to it.label }, f.resolution, "filter-resolution", buttonValue = "Resolution · ${f.resolution.summary()}", buttonWidth = 220.dp) { c.setLibraryFilters(f.copy(resolution = it)) }
-            PersonFilter(state, c)
-            FilterChip(f.unwatched, { c.setLibraryFilters(f.copy(unwatched = !f.unwatched)) }, { Text("Unwatched") }, Modifier.controlFocus(RoundedCornerShape(8.dp)).probe("filter-unwatched"))
-            FilterChip(f.favorite, { c.setLibraryFilters(f.copy(favorite = !f.favorite)) }, { Text("Favorites") }, Modifier.controlFocus(RoundedCornerShape(8.dp)).probe("filter-favorite"))
-        }
-        state.catalog.facetsError?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-        if (f.active) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            f.constraintKeys().forEach { key ->
-                InputChip(true, { c.setLibraryFilters(f.withoutConstraint(key)) }, { Text(f.constraintLabel(key)) },
-                    trailingIcon = { Text("×") }, modifier = Modifier.controlFocus(RoundedCornerShape(8.dp)).probe("filter-chip:$key")
-                        .semantics { contentDescription = "Remove filter ${f.constraintLabel(key)}" })
-            }
-            TextButton(onClick = { c.setLibraryFilters(LibraryFilters()) }, modifier = Modifier.controlFocus().probe("filter-clear")) { Text("Clear filters") }
-        }
-    }
-}
-
-/** BROWSE-01 person: a searchable menu of people in this library. */
-@Composable
-private fun PersonFilter(state: DesktopState, c: DesktopController) {
-    var expanded by remember { mutableStateOf(false) }
-    var term by remember { mutableStateOf("") }
-    val opener = remember { FocusRequester() }
-    val field = remember { FocusRequester() }
-    val f = state.catalog.filters
-    Box {
-        OutlinedButton(onClick = { expanded = true; term = ""; c.searchPeople("") }, modifier = Modifier.focusRequester(opener).controlFocus(enabled = !expanded).probe("filter-person")) {
-            Text("Person · ${if (f.personId != null) f.constraintLabel("person") else "Any"}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        DesktopDropdownMenu(expanded, { expanded = false }, opener, field, Modifier.widthIn(min = 300.dp, max = 420.dp).probe("filter-person-menu")) {
-            OutlinedTextField(term, { term = it; c.searchPeople(it) }, label = { Text("Search people") }, singleLine = true,
-                modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth().focusRequester(field).probe("filter-person-search"))
-            DropdownMenuItem({ Text("Any") }, { expanded = false; c.setLibraryFilters(f.copy(personId = null, personName = null)) }, Modifier.menuItemFocus().probe("filter-person:any"))
-            state.catalog.peopleError?.let { Text("Could not load people. $it", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
-            state.catalog.people.take(40).forEach { person ->
-                DropdownMenuItem({ Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { expanded = false; c.setLibraryFilters(f.copy(personId = person.id, personName = person.name)) },
-                    Modifier.menuItemFocus().probe("filter-person:${person.id}"), leadingIcon = { RadioButton(f.personId == person.id, null) })
-            }
-        }
     }
 }
 
@@ -275,10 +225,11 @@ private fun PersonFilter(state: DesktopState, c: DesktopController) {
 internal fun LetterRail(state: DesktopState, c: DesktopController, modifier: Modifier = Modifier) {
     if (state.sortBy != "SortName" || state.catalog.railIds.isNullOrEmpty()) return
     val available = remember(state.catalog.railNames) { state.catalog.railNames.map(::jumpLetter).toSet() }
+    if (!letterRailShown(state.sortBy, available.toList(), state.total.takeIf { it > 0 })) return
     // Pilot 172 D5: 27 entries at 22 dp ran past the window at 1280x800. Entries shrink to share the height the page
     // gives the rail, down to [LETTER_MIN] (still a pointer target); below that the rail scrolls, with a visible bar.
     BoxWithConstraints(modifier.width(36.dp).fillMaxHeight()) {
-        val entry = letterEntryHeight(maxHeight, JUMP_LETTERS.size)
+        val entry = letterEntryHeight(maxHeight, JUMP_LETTERS.size).coerceAtLeast(with(androidx.compose.ui.platform.LocalDensity.current) { 16.sp.toDp() })
         val scroll = rememberScrollState()
         val small = entry < 18.dp
         Column(Modifier.width(32.dp).verticalScroll(scroll).probe("letter-rail"), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -350,7 +301,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
             CatalogHeading("Trailers", section = true)
             state.catalog.trailerMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("trailer-message")) }
             CatalogLane("trailers", state.catalog.trailers.firstOrNull()?.key) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DesktopShelf() {
                     items(state.catalog.trailers, key = { it.key }) { t ->
                         val local = t.item
                         if (local != null) CatalogCard(local, account, true, { c.openTrailer(t) }, Modifier.width(232.dp).catalogLaneItem(t.key).focusOutline().probe("trailer:${t.key}"),
@@ -369,7 +320,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
         if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CatalogHeading("Extras", section = true)
             CatalogLane("extras", state.catalog.extras.firstOrNull()?.id) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DesktopShelf() {
                     items(state.catalog.extras, key = { it.id }) { extra ->
                         CatalogCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(232.dp).catalogLaneItem(extra.id).focusOutline().probe("extra:${extra.id}"),
                             announcement = "${extra.name}, ${extraLine(extra)}", tag = "extra:${extra.id}", subtitle = extraLine(extra))
@@ -380,7 +331,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
         if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CatalogHeading("More like this", section = true)
             CatalogLane("similar", state.catalog.similar.firstOrNull()?.id) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DesktopShelf() {
                     items(state.catalog.similar, key = { it.id }) { other ->
                         CatalogCard(other, account, false, { c.open(other) }, Modifier.width(156.dp).catalogLaneItem(other.id).focusOutline().probe("similar:${other.id}"),
                             announcement = catalogAnnouncement(other), tag = "similar:${other.id}")

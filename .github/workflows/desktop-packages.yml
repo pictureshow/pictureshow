@@ -19,6 +19,8 @@ permissions:
 concurrency:
   group: desktop-packages-${{ github.ref }}
   cancel-in-progress: true
+env:
+  PICTURESHOW_SOURCE_CACHE: desktop/build/source-cache
 jobs:
   windows:
     if: github.repository == 'pictureshow/pictureshow'
@@ -85,6 +87,12 @@ jobs:
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Keep the pinned build sources between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop/build/source-cache
+          key: desktop-sources-package-${{ runner.os }}-${{ hashFiles('desktop/tools/**/*.sh', 'desktop/tools/**/*.tsv') }}
+          restore-keys: desktop-sources-package-${{ runner.os }}-
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
       - name: Install the Linux build and smoke tools
         run: |
@@ -151,6 +159,12 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Keep the pinned build sources between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop/build/source-cache
+          key: desktop-sources-smoke-${{ runner.os }}-${{ hashFiles('desktop/tools/**/*.sh', 'desktop/tools/**/*.tsv') }}
+          restore-keys: desktop-sources-smoke-${{ runner.os }}-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pictureshow-linux-unsigned-x86_64

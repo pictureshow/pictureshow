@@ -10,7 +10,7 @@ readonly jobs=${PICTURESHOW_BUILD_JOBS:-4}
 fetch_pin() {
   local filename=$1 digest=$2 url=$3 directory=$4
   if [[ ! -f "$directory/$filename" ]]; then
-    curl -fsSL --retry 2 "$url" -o "$directory/$filename"
+    bash desktop/tools/packaging/fetch-source.sh "$url" "$digest" "$directory/$filename"
   fi
   printf '%s  %s\n' "$digest" "$directory/$filename" | sha256sum -c -
 }

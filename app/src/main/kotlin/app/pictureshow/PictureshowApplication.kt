@@ -478,6 +478,9 @@ internal class PersistentIdentityService(
     override suspend fun saveDisplayPreferences(account: Account, document: kotlinx.serialization.json.JsonObject) =
         call(account.deviceId) { it.saveDisplayPreferences(account, document) }
     override suspend fun facets(account: Account, parentId: String) = call(account.deviceId) { it.facets(account, parentId) }
+
+    override suspend fun languages(account: Account, library: app.pictureshow.core.MediaItem) =
+        call(account.deviceId) { it.languages(account, library) }
     override suspend fun namedItems(account: Account, kind: String, parentId: String, term: String, startIndex: Int) =
         call(account.deviceId) { it.namedItems(account, kind, parentId, term, startIndex) }
 

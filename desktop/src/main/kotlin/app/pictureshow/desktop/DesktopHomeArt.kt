@@ -80,7 +80,7 @@ internal fun DesktopHomeHero(account: Account, item: MediaItem, height: Dp) {
 
 /** A held arrow changes text immediately; image requests start after the selection settles. */
 @Composable
-private fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier) {
+internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier) {
     val ref = heroBackdrop(item) ?: return
     var settled by remember(account) { mutableStateOf(item) }
     LaunchedEffect(account, ref) {

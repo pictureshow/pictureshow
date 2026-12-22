@@ -35,6 +35,7 @@ fun desktopMain(args: Array<String>) {
     application {
         val state = rememberWindowState(width=1280.dp,height=800.dp,position=if(smoke && System.getenv("PICTURESHOW_SMOKE_WINDOW_X")!=null) WindowPosition.Absolute(System.getenv("PICTURESHOW_SMOKE_WINDOW_X").toInt().dp,(System.getenv("PICTURESHOW_SMOKE_WINDOW_Y") ?: "0").toInt().dp) else WindowPosition.PlatformDefault)
         var closing by remember { mutableStateOf(false) }
+        var miniRestore by remember { mutableStateOf<java.awt.Rectangle?>(null) }
         var full by remember { mutableStateOf(false) }
         var macChrome by remember { mutableStateOf(false) }
         val keys = remember { java.util.concurrent.atomic.AtomicReference<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>({ false }) }
@@ -72,7 +73,21 @@ fun desktopMain(args: Array<String>) {
                     }
                 }
             }
+            fun toggleMini() {
+                val previous = miniRestore
+                val bounds = previous ?: java.awt.Rectangle(window.x, window.y, 520, 360)
+                miniRestore = if (previous == null) java.awt.Rectangle(window.bounds) else null
+                window.minimumSize = if (previous == null) Dimension(400, 260) else Dimension(800, 600)
+                if (window.isAlwaysOnTopSupported) window.isAlwaysOnTop = previous == null
+                state.placement = WindowPlacement.Floating
+                state.position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp)
+                state.size = DpSize(bounds.width.dp, bounds.height.dp)
+            }
+            LaunchedEffect(viewer.route) {
+                if (viewer.route != DesktopRoute.Player && miniRestore != null) toggleMini()
+            }
             fun fullscreen() {
+                if (miniRestore != null) { toggleMini(); return }
                 val bounds=if(!full) { restore=java.awt.Rectangle(window.bounds);window.graphicsConfiguration.bounds } else restore ?: window.bounds
                 state.placement=WindowPlacement.Floating
                 state.position=WindowPosition.Absolute(bounds.x.dp,bounds.y.dp)
@@ -113,7 +128,8 @@ fun desktopMain(args: Array<String>) {
                 onDispose { window.removeWindowListener(listener);controller.detachWindow() }
             }
             PictureshowTheme {
-                DesktopApp(controller, ::fullscreen, full, { keys.set(it) }, macChrome, windowFallbackKeys = { fallbackKeys.set(it) }, macShortcuts = mac,
+                DesktopApp(controller, ::fullscreen, full, { keys.set(it) }, macChrome,
+                    mini = miniRestore != null, onMini = { if (full) fullscreen() else toggleMini() }, windowFallbackKeys = { fallbackKeys.set(it) }, macShortcuts = mac,
                     chrome = { content -> WindowDraggableArea(Modifier.fillMaxWidth()) { content() } },
                     windowControls = {
                         if (!macChrome) {

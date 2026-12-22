@@ -6,7 +6,6 @@ import {
     homeRows,
     type HomeItem,
     type Evidence,
-    type HomePrefs,
     type HomeRow,
 } from "../core/src/home";
 import {
@@ -14,6 +13,15 @@ import {
     dateNextEpisodes,
     showDatesFor,
 } from "./home-show-dates";
+import {
+    homeEditorPinLabel,
+    homePinKey,
+    homePinQuery,
+    type HomePin,
+    type HomePreferences,
+} from "../core/src/home-editor";
+import { filterParameters } from "./library-browse";
+import { personalRows, type PersonalRow } from "./personal-rows";
 import { catalogAccountRevision } from "./detail-reads";
 
 const fields =
@@ -26,12 +34,15 @@ type Config = {
 };
 export type HomeData = {
     rows: HomeRow[];
+    raw: HomeRow[];
+    unreachable: boolean;
+    heroTitles: Record<string, HomeItem>;
     errors: string[];
     earlier: boolean;
     settled: boolean;
     resumeIds: Set<string>;
 };
-type Cache = { revision: number; raw: HomeRow[]; data: HomeData };
+type Cache = { data: HomeData };
 const cache = new WeakMap<Jellyfin, Cache>();
 export const cachedHome = (client: Jellyfin) => cache.get(client)?.data;
 const views = new WeakMap<Jellyfin, Promise<HomeItem[]>>();
@@ -172,51 +183,100 @@ async function evidenceFor(
         : [];
     return { series, history };
 }
+async function pinnedRow(client: Jellyfin, pin: HomePin): Promise<HomeRow[]> {
+    const query = homePinQuery(pin);
+    const container = pin.kind === "COLLECTION" || pin.kind === "PLAYLIST";
+    let title = pin.kind === "FAVORITES" ? "Favorites" : pin.value;
+    if (container) {
+        if (!query.parentId) return [];
+        const record = await client.catalog<HomeItem>(
+            "Items/" + encode(query.parentId),
+        );
+        if (record.Id !== query.parentId) return [];
+        title = record.Name;
+    }
+    if (!title?.trim()) return [];
+    const params = new URLSearchParams({
+        ...(query.parentId ? { parentId: query.parentId } : {}),
+        ...(query.includeItemTypes
+            ? { includeItemTypes: query.includeItemTypes }
+            : {}),
+        recursive: String(query.recursive),
+        limit: String(query.limit),
+        fields,
+        ...filterParameters(query.filters),
+    });
+    const { Items } = await client.catalog<Page>("Items?" + params);
+    return Items.length ? [{ key: homePinKey(pin), title, items: Items }] : [];
+}
+
 /** Every read owns its slot. Only a connection failure can keep a prior slot. */
 export async function streamHome(
     client: Jellyfin,
-    prefs: HomePrefs,
+    prefs: HomePreferences,
     retry: boolean,
     live: () => boolean,
     publish: (data: HomeData) => void,
 ) {
     const previous = cache.get(client),
         revision = catalogAccountRevision(client);
-    if (
-        !retry &&
-        previous?.revision === revision &&
-        !previous.data.errors.length &&
-        previous.data.settled
-    ) {
-        publish(previous.data);
-        return;
-    }
     const config = (client.account?.user as { Configuration?: Config })
         ?.Configuration;
-    const raw = new Map<string, HomeRow>();
-    const pending = new Set(["resume", "nextup", "libraries"]);
+    const pins = new Map(
+        (prefs.pins ?? []).map((pin) => [homePinKey(pin), pin]),
+    );
+    const extra = [
+        ...Array.from(pins, ([key, pin]) => ({
+            key,
+            title: homeEditorPinLabel(pin, []),
+            load: () => pinnedRow(client, pin),
+        })),
+        ...personalRows(client, prefs),
+    ];
+    const raw = new Map<string, PersonalRow>();
+    const pending = new Set([
+        "resume",
+        "nextup",
+        "libraries",
+        ...extra.map((r) => r.key),
+    ]);
     const errors: string[] = [];
     if (retry) clearShowDates(client);
     const showWatched = showDatesFor(client);
     let earlier = false,
+        unreachable = false,
         evidence: Evidence = { showWatched },
         finished = false;
     const watchedLabels = new Map<string, string>();
     let libraryRows: HomeRow[] = [
         { key: "libraries", title: "Libraries", items: [], library: true },
     ];
-    const sources = () =>
+    const sources = (): PersonalRow[] =>
         [
             { key: "resume", title: "Continue watching", items: [] },
             { key: "nextup", title: "Next up", items: [] },
             ...libraryRows,
+            ...extra.map(({ key, title }) => ({ key, title, items: [] })),
         ].map((r) => raw.get(r.key) ?? r);
     const emit = () => {
         if (!live()) return;
         const rawRows = sources();
-        const fresh = homeRows(rawRows, prefs, evidence, [...pending]);
+        // An explicitly placed Latest row can precede Continue watching before
+        // UserViews resolves. Hold its slot until we know which libraries exist.
+        const waiting = [...pending];
+        if (pending.has("libraries"))
+            waiting.push(
+                ...(prefs.order ?? []).filter((k) => k.startsWith("latest:")),
+            );
+        const fresh = homeRows(rawRows, prefs, evidence, waiting);
         // A return refresh holds the laid-out cards until all their sources resolve.
-        if (previous && pending.size && !finished) return;
+        if (previous?.data.settled && !finished) return;
+        if (
+            previous &&
+            !finished &&
+            previous.data.rows.some((r) => !fresh.some((f) => f.key === r.key))
+        )
+            return;
         const rows = fresh.map((r) => ({
             ...r,
             items: r.items.map((i) =>
@@ -227,6 +287,9 @@ export async function streamHome(
         }));
         const data = {
             rows,
+            raw: rawRows,
+            unreachable,
+            heroTitles: raw.get("personal:people")?.heroTitles ?? {},
             errors: [...errors],
             earlier,
             settled: finished,
@@ -237,35 +300,42 @@ export async function streamHome(
             (finished || rows.length) &&
             revision === catalogAccountRevision(client)
         )
-            cache.set(client, { revision, raw: rawRows, data });
+            cache.set(client, { data });
     };
     async function read(
         key: string,
         title: string,
-        get: () => Promise<HomeItem[]>,
+        get: () => Promise<HomeItem[] | PersonalRow>,
         onSuccess?: (items: HomeItem[]) => void,
     ) {
         try {
-            const items = await get();
+            const result = await get();
+            const row = Array.isArray(result)
+                ? { key, title, items: result }
+                : result;
+            const { items } = row;
             if (!live()) return;
             if (!Array.isArray(items))
                 throw new Error("The server returned an unreadable row.");
-            raw.set(key, { key, title, items });
+            raw.set(key, row);
             onSuccess?.(items);
         } catch (error) {
             if (!live()) return;
             if (error instanceof ClientError && error.kind === "EXPIRED")
                 throw error;
-            const retained = previous?.raw.find((r) => r.key === key);
+            const retained = previous?.data.raw.find((r) => r.key === key);
+            const offline =
+                error instanceof ClientError && error.kind === "NETWORK";
+            if (offline) unreachable = true;
             if (
-                error instanceof ClientError &&
-                error.kind === "NETWORK" &&
-                retained?.items.length
+                offline &&
+                retained &&
+                (retained.items.length || key === "libraries")
             ) {
                 earlier = true;
                 raw.set(key, retained);
                 if (key === "libraries") {
-                    libraryRows = previous!.raw.filter(
+                    libraryRows = previous!.data.raw.filter(
                         (r) =>
                             r.key.startsWith("latest:") ||
                             r.key === "libraries",
@@ -318,7 +388,7 @@ export async function streamHome(
     const libraryRead = read(
         "libraries",
         "Libraries",
-        () => viewerLibraries(client, retry),
+        () => viewerLibraries(client, retry || !!previous),
         (libs) => {
             libraryRows = applyConfig(libs, {}, config);
             raw.set("libraries", libraryRows.at(-1)!);
@@ -340,7 +410,10 @@ export async function streamHome(
                 });
         },
     ).then(() => Promise.all(latestReads));
-    await Promise.all([libraryRead, evidenceRead]);
+    const extraReads = extra.map(({ key, title, load }) =>
+        read(key, title, async () => (await load())[0] ?? []),
+    );
+    await Promise.all([libraryRead, evidenceRead, ...extraReads]);
     if (!live()) return;
     finished = true;
     emit();

@@ -44,6 +44,7 @@ try {
     --java-options '-Dcompose.accessibility.enable=true' `
     --java-options '-Dspike.mpv.library=$APPDIR/../libmpv-2.dll' `
     --java-options '-Dspike.layer.bridge=$APPDIR/../pictureshow-layer.dll' `
+    --java-options '-Dpictureshow.windows.music.library=$APPDIR/../pictureshow-music.dll' `
     --java-options '-Dpictureshow.playback.sources=$APPDIR/PlaybackSources'
 $image = "$Work/Pictureshow"
 if (!(Select-String -Quiet -Pattern '\bjdk\.httpserver\b' "$image/runtime/release")) {
@@ -57,6 +58,7 @@ Push-Location $Work
 try {
     $layer = (Resolve-Path "$PSScriptRoot/../../src/native/windows_layer.cpp").Path
     & cl /nologo /EHsc /MT /LD /std:c++17 /I native/prefix/include $layer /link d3d11.lib dxgi.lib user32.lib /OUT:pictureshow-layer.dll
+    & cl /nologo /EHsc /MT /LD /std:c++20 "$PSScriptRoot/MusicBridge.cpp" /link windowsapp.lib ole32.lib user32.lib /OUT:pictureshow-music.dll
 } finally { Pop-Location }
 
 $offer = "$image/app/PlaybackSources"
@@ -64,7 +66,7 @@ Copy-Item "$Work/PlaybackSources" -Destination $offer -Recurse
 Copy-Item "$image/runtime/legal/java.base/LICENSE" "$offer/Temurin-LICENSE"
 $python = if ($env:pythonLocation) { "$env:pythonLocation/python.exe" } else { 'python' }
 & $python desktop/tools/packaging/audit.py --target $image --evidence $offer --prefix "$Work/native/prefix/bin" `
-    --supplemental "$Work/native/ucrt64" --binary "$Work/pictureshow-layer.dll"
+    --supplemental "$Work/native/ucrt64" --binary "$Work/pictureshow-layer.dll" --binary "$Work/pictureshow-music.dll"
 & $python desktop/tools/packaging/audit.py --target $image --evidence $offer
 
 # The direct channel uses the standard Windows Installer to register a Start

@@ -145,6 +145,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
     windowFallbackKeys: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean) -> Unit = {},
     /** macOS keeps ⌘, for the app menu's Settings item; elsewhere Ctrl+, is the window shortcut. */
     macShortcuts: Boolean = macChrome,
+    mini: Boolean = false, onMini: () -> Unit = {},
     chrome: @Composable (@Composable () -> Unit) -> Unit = { it() },
     windowControls: @Composable RowScope.() -> Unit = {}) {
     val state by controller.state.collectAsState()
@@ -155,7 +156,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
     val musicUi by controller.music.state.collectAsState()
     val pageKey = state.route.name + when(state.route) {
         DesktopRoute.Home -> ":${state.account?.key.orEmpty()}"
-        DesktopRoute.Library -> ":${state.library?.id}:${state.sortBy}:${state.descending}"
+        DesktopRoute.Library -> ":${state.account?.key}:${state.library?.id}"
         DesktopRoute.Detail -> ":${state.detail?.id}"
         DesktopRoute.Person -> ":${state.person?.id}"
         DesktopRoute.MusicLibrary -> ":${state.library?.id}"
@@ -232,7 +233,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                     ShellAction.Back -> controller.back()
                     ShellAction.Fullscreen -> onFullscreen()
                     ShellAction.TogglePlay -> controller.playerToggle()
-                    ShellAction.ToggleMusic -> controller.music.toggle()
+                    ShellAction.ToggleMusic -> if (e.key != Key.MediaPlayPause || !controller.musicPanel.registered) controller.music.toggle()
                     ShellAction.SeekBack -> controller.seek((state.playback?.positionSeconds ?: 0.0) - 10)
                     ShellAction.SeekForward -> controller.seek((state.playback?.positionSeconds ?: 0.0) + 10)
                     ShellAction.Help -> { modalReturnFocus = DesktopUiProbe.focus.entries.firstOrNull { it.value }?.key; help = true }
@@ -249,11 +250,11 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
             Column(Modifier.fillMaxSize().background(if (state.route == DesktopRoute.Player) Color.Transparent else MaterialTheme.colorScheme.background)) {
                 chrome {
                 Row(Modifier.fillMaxWidth().height(52.dp).background(MaterialTheme.colorScheme.surface).padding(start = if(macChrome) 80.dp else 28.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PICTURESHOW", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    if (!mini) Text("PICTURESHOW", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(20.dp))
                     if (state.route in setOf(DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Detail, DesktopRoute.Player, DesktopRoute.Library, DesktopRoute.LiveTv, DesktopRoute.Settings, DesktopRoute.Search, DesktopRoute.Person, DesktopRoute.HomeEditor, DesktopRoute.MusicLibrary, DesktopRoute.MusicItem, DesktopRoute.MusicNow, DesktopRoute.Downloads, DesktopRoute.WatchTogether, DesktopRoute.Remote) || state.route in DESKTOP_ACCOUNTS_ROUTES || (state.route == DesktopRoute.Accounts && state.account != null)) TextButton(onClick = controller::back, modifier = Modifier.controlFocus().probe("back")) { Icon(DesktopGlyph.Back, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Back") }
                     Spacer(Modifier.weight(1f))
-                    DesktopUtility("Keyboard shortcuts", DesktopGlyph.Keyboard, "shortcuts") { modalReturnFocus = "shortcuts"; help = true }
+                    if (!mini) DesktopUtility("Keyboard shortcuts", DesktopGlyph.Keyboard, "shortcuts") { modalReturnFocus = "shortcuts"; help = true }
                     DesktopUtility(if(fullscreen) "Exit fullscreen" else "Fullscreen", DesktopGlyph.Fullscreen, "fullscreen", onFullscreen)
                     windowControls()
                 }
@@ -264,7 +265,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                 val pinGate by controller.pins.state.collectAsState()
                 if (pinGate.gate != null && pinGate.gate?.key == state.account?.key) DesktopPinGate(controller, Modifier.weight(1f)) else
                 Row(Modifier.weight(1f).directionalFence()) {
-                    if (sidebarAccount != null && state.route !in listOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers)) {
+                    if (sidebarAccount != null && state.route !in listOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.MusicItem, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers)) {
                         DesktopSidebar(
                             account = sidebarAccount,
                             compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 980.dp },
@@ -306,7 +307,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                 DesktopRoute.LiveTv -> DesktopLiveTvPage(controller)
                                 DesktopRoute.Library -> LibraryPage(state, controller)
                                 DesktopRoute.Detail -> DetailPage(state, controller)
-                                DesktopRoute.Player -> PlayerPage(state, controller, onFullscreen)
+                                DesktopRoute.Player -> PlayerPage(state, controller, onFullscreen, mini, onMini, fullscreen)
                                 DesktopRoute.Settings -> SettingsPage(state, controller) { modalReturnFocus = "sign-out"; signOut = state.account }
                                 DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.About, DesktopRoute.Licenses, DesktopRoute.License, DesktopRoute.Supporter, DesktopRoute.ThisComputer -> DesktopAccountsPage(state, controller)
                                 DesktopRoute.HomeEditor -> HomeEditorPage(state, controller)
@@ -357,14 +358,7 @@ internal fun desktopShortcutSheet(mac: Boolean, macChrome: Boolean): List<Shortc
         "?" to "This list"
     )),
     ShortcutSection("Browsing", listOf((if (mac) "⌘F" else "Ctrl+F") to "Search your libraries"), note = "Search opens with the field focused. Down enters results; Escape goes back. Unavailable during playback."),
-    ShortcutSection("During playback", listOf(
-        "Space / K" to "Play or pause",
-        "← → / J L" to "Back or forward 10 seconds",
-        "↑ / ↓" to "Volume up or down",
-        "M" to "Mute or unmute",
-        "F" to "Fullscreen",
-        "Esc" to "Close a panel, hide the controls, then leave the player"
-    ), note = "Space and the arrows act on the video when no button has focus. Playback actions are also in the control bar.")
+    ShortcutSection("During playback", PLAYER_SHORTCUT_ROWS.filterNot { it.first == "?" }, note = "Space and the arrows act on the video when no button has focus. Playback actions are also in the control bar.")
 )
 
 /** Arrow keys never leave this group (D-7); Tab and Shift+Tab still do. */
@@ -396,13 +390,15 @@ internal fun DesktopSidebar(
     together: (@Composable () -> Unit)? = null,
     compact: Boolean = false
 ) {
-    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 620.dp }
+    val scale = LocalDensity.current.fontScale
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 620.dp * scale }
+    val railWidth = maxOf(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp, 144.dp * scale)
     val secondary: @Composable () -> Unit = {
         SidebarItem("Downloads", root == DESKTOP_ROOT_DOWNLOADS, "nav:downloads", onDownloads)
         onRequests?.let { SidebarItem("Requests", root == DESKTOP_ROOT_REQUESTS, "nav:requests", it) }
         together?.invoke()
     }
-    Column(Modifier.width(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
+    Column(Modifier.width(railWidth).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
         DesktopAccountMenu(account, onSettings, onAccounts, onSignOut, Modifier.padding(horizontal = 12.dp))
         Spacer(Modifier.height(8.dp))
         val scroll = rememberScrollState()
