@@ -2,6 +2,7 @@
 // BROWSE-01/02: the library Filters dialog. Choices come from the viewer's own
 // library (ACCESS-01: the parent is read first, so a denied library offers none).
 import React, { useEffect, useId, useRef, useState } from "react";
+import { spatialKey } from "./navigation";
 import { encode, type Jellyfin } from "@pictureshow/core";
 import {
     RESOLUTIONS,
@@ -35,6 +36,40 @@ export function FilterDialog({
     onApply: (filters: LibraryFilters) => void;
     onClose: () => void;
 }) {
+    const [studioTerm, searchStudio] = useState(""),
+        [studios, showStudios] = useState<Person[] | null>();
+    useEffect(() => {
+        if (!studioTerm.trim()) return;
+        let live = true;
+        const t = setTimeout(
+            () =>
+                client
+                    .catalog("Items/" + encode(parentId))
+                    .then(() =>
+                        client.catalog<{ Items: Person[] }>(
+                            "Studios?" +
+                                new URLSearchParams({
+                                    parentId,
+                                    searchTerm: studioTerm.trim(),
+                                    limit: "30",
+                                }),
+                        ),
+                    )
+                    .then(
+                        (r) => {
+                            if (live) showStudios(r.Items ?? []);
+                        },
+                        () => {
+                            if (live) showStudios(null);
+                        },
+                    ),
+            250,
+        );
+        return () => {
+            live = false;
+            clearTimeout(t);
+        };
+    }, [studioTerm, parentId]);
     const ref = useRef<HTMLDialogElement>(null),
         id = useId(),
         [draft, setDraft] = useState<LibraryFilters>(value),
@@ -112,6 +147,10 @@ export function FilterDialog({
         <dialog
             ref={ref}
             className="library-filters"
+            onKeyDown={(e) => {
+                if (!e.defaultPrevented)
+                    spatialKey(e.nativeEvent, () => ref.current?.close());
+            }}
             aria-labelledby={`${id}-title`}
             onClose={onClose}
             onClick={(e) => {
@@ -261,13 +300,64 @@ export function FilterDialog({
                     </div>
                 )}
                 <fieldset className="library-filter-people">
+                    <legend>Studio</legend>
+                    {draft.studio ? (
+                        <button
+                            type="button"
+                            onClick={() => set({ studio: null })}
+                        >
+                            {draft.studio} ×
+                        </button>
+                    ) : (
+                        <>
+                            <input
+                                aria-label="Find a studio"
+                                placeholder="Find a studio"
+                                type="search"
+                                value={studioTerm}
+                                onChange={(e) => {
+                                    showStudios(undefined);
+                                    searchStudio(e.target.value);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") e.preventDefault();
+                                }}
+                            />
+                            {studioTerm.trim() &&
+                                (studios === null ? (
+                                    <p>Could not load studios.</p>
+                                ) : !studios ? (
+                                    <p>Searching…</p>
+                                ) : studios.length ? (
+                                    studios.map((i) => (
+                                        <button
+                                            key={i.Id}
+                                            type="button"
+                                            onClick={() => {
+                                                set({ studio: i.Name });
+                                                searchStudio("");
+                                            }}
+                                        >
+                                            {i.Name}
+                                        </button>
+                                    ))
+                                ) : (
+                                    <p>No matches</p>
+                                ))}
+                        </>
+                    )}
+                </fieldset>
+                <fieldset className="library-filter-people">
                     <legend>Person</legend>
                     <label htmlFor={`${id}-person-search`}>Find a person</label>
                     <input
                         id={`${id}-person-search`}
                         type="search"
                         value={term}
-                        onChange={(e) => setTerm(e.target.value)}
+                        onChange={(e) => {
+                            setPeople(undefined);
+                            setTerm(e.target.value);
+                        }}
                         onKeyDown={(e) => {
                             // Enter searches here; it never applies the form.
                             if (e.key === "Enter") e.preventDefault();

@@ -118,6 +118,7 @@ import {
     withoutConstraint,
     type LibraryFilters,
 } from "./library-browse";
+import { useHomePreferences } from "./home-store";
 import { useReach } from "./reach";
 import { homeNotice } from "../core/src/home";
 import { FilterDialog } from "./library-filters";
@@ -2698,6 +2699,17 @@ function BrowseGrid({
     person = false,
     initialGenre,
 }: Props & { parent: CatalogItem; person?: boolean; initialGenre?: string }) {
+    const { prefs, change } = useHomePreferences(client, onError);
+    const saved = prefs.libraries[parent.Id];
+    const [list, setList] = useState(!!saved?.list);
+    const saveDisplay = (sortBy: string, descending: boolean, list: boolean) =>
+        change((prev) => ({
+            ...prev,
+            libraries: {
+                ...prev.libraries,
+                [parent.Id]: { sortBy, descending, list },
+            },
+        }));
     const key =
             `${accountKey(client)}:${parent.Id}` +
             (initialGenre ? ":" + initialGenre : ""),
@@ -2706,9 +2718,11 @@ function BrowseGrid({
         container = useRef<HTMLElement>(null),
         remembered = rememberedBrowse(key),
         library = !person && isLibraryView(parent),
-        [sort, setSort] = useState(remembered?.sort ?? "SortName"),
+        [sort, setSort] = useState(
+            remembered?.sort ?? saved?.sortBy ?? "SortName",
+        ),
         [descending, setDescending] = useState(
-            remembered?.descending ?? person,
+            remembered?.descending ?? saved?.descending ?? person,
         ),
         [filters, setFilters] = useState<LibraryFilters>(
             library
@@ -2963,8 +2977,10 @@ function BrowseGrid({
             filters: nextFilters,
         });
     }
-    const updateSort = (next: string, direction = defaultDescending(next)) =>
+    const updateSort = (next: string, direction = defaultDescending(next)) => {
         restart(next, direction, filters);
+        if (library) saveDisplay(next, direction, list);
+    };
     const updateFilters = (next: LibraryFilters) =>
         restart(sort, descending, normalizeFilters(next));
     async function jump(target: string) {
@@ -3100,7 +3116,11 @@ function BrowseGrid({
         exact = state.total !== undefined || state.done;
     return (
         <section
-            className="catalog-browser"
+            className={
+                list && library
+                    ? "catalog-browser catalog-list"
+                    : "catalog-browser"
+            }
             ref={container}
             onKeyDown={moveInGrid}
             onFocusCapture={() => {
@@ -3154,6 +3174,18 @@ function BrowseGrid({
                                 onClick={() => setFiltering(true)}
                             >
                                 Filters{filtered ? ` · ${keys.length}` : ""}
+                            </button>
+                        )}
+                        {library && (
+                            <button
+                                aria-label="List view"
+                                aria-pressed={list}
+                                onClick={() => {
+                                    setList(!list);
+                                    saveDisplay(sort, descending, !list);
+                                }}
+                            >
+                                {list ? "Grid" : "List"}
                             </button>
                         )}
                     </div>

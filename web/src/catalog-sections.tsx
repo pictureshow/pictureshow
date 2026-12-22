@@ -2,6 +2,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { type Jellyfin, type Row } from "@pictureshow/core";
 import { Cards, type CatalogItem, type CatalogDestination } from "./catalog";
+import { personalRows, type PersonalRow } from "./personal-rows";
+import { useHomePreferences } from "./home-store";
 import { voiceQuery } from "../core/src/catalog-search";
 import { catalogFields, missing } from "../core/src/discovery";
 type Props = {
@@ -220,6 +222,7 @@ export function LibrarySections({
     parent: CatalogItem;
     renderGrid: (genre?: string) => React.ReactNode;
 }) {
+    const { prefs, ready } = useHomePreferences(client, onError);
     const key = scope(client, parent.Id),
         enabled =
             ["CollectionFolder", "UserView"].includes(parent.Type) &&
@@ -299,36 +302,8 @@ export function LibrarySections({
                 (r) => [r],
             ),
         ];
-        if (type === "Movie")
-            reads.push(
-                client
-                    .catalog<
-                        {
-                            Items: CatalogItem[];
-                            BaselineItemName?: string;
-                            RecommendationType: string;
-                        }[]
-                    >(
-                        scoped("Movies/Recommendations", {
-                            parentId: parent.Id,
-                            categoryLimit: "2",
-                            itemLimit: "12",
-                            fields: catalogFields,
-                        }),
-                    )
-                    .then((categories) =>
-                        categories.map((c, index) => ({
-                            key: "movies:rec:" + index,
-                            title: c.BaselineItemName
-                                ? (c.RecommendationType === "SimilarToLikedItem"
-                                      ? "Because you liked "
-                                      : "Because you watched ") +
-                                  c.BaselineItemName
-                                : "Recommended for you",
-                            items: c.Items ?? [],
-                        })),
-                    ),
-            );
+        for (const source of personalRows(client, prefs, parent))
+            reads.push(source.load());
         const grouped: Row[][] = [];
         let remaining = reads.length;
         reads.forEach((promise, index) =>
@@ -371,11 +346,13 @@ export function LibrarySections({
                         aria-pressed={tab === t}
                         onClick={() => choose(t)}
                     >
-                        {t}
+                        {t === "Library" ? "All" : t}
                     </button>
                 ))}
             </div>
-            {tab === "Library" ? (
+            {!ready ? (
+                <p role="status">Loading library…</p>
+            ) : tab === "Library" ? (
                 renderGrid()
             ) : tab === "Collections" ? (
                 <Cards
@@ -415,6 +392,7 @@ export function LibrarySections({
                         <Cards
                             key={r.key}
                             row={r}
+                            captions={(r as PersonalRow).captions}
                             client={client}
                             navigate={navigate}
                             onError={onError}
