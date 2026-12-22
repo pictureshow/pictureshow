@@ -1354,7 +1354,9 @@ internal class MusicHost(
             publish { it.copy(message = unreachable.message) }
         } else {
             player?.playWhenReady = false
-            commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
+            // Saving a pause asks for the track again. Once paused, a failure asks for nothing, or the two would go round for as
+            // long as the server is away.
+            if (!q.paused) commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
             publish { it.copy(message = if (unreachable.step == "skip") MUSIC_UNREACHABLE_TEXT else unreachable.message) }
         }
         return true
