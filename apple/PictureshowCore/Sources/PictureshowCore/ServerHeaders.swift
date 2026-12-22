@@ -7,9 +7,21 @@ public struct CustomHeader: Codable, Sendable, Equatable, CustomStringConvertibl
     public var description: String { "CustomHeader(name=\(name), value=<redacted>)" }
     public var debugDescription: String { description }
 
-    public enum ValidationError: String, Error {
+    public enum ValidationError: String, LocalizedError {
         case emptyName = "EMPTY_NAME", invalidName = "INVALID_NAME", reserved = "RESERVED_NAME"
         case emptyValue = "EMPTY_VALUE", invalidValue = "INVALID_VALUE", tooMany = "TOO_MANY"
+
+        public var errorDescription: String? {
+            switch self {
+            case .emptyName: return "Enter a header name."
+            case .invalidName: return "Header names can only use letters, numbers and standard symbols (no spaces)."
+            case .reserved: return "That header is managed by Pictureshow."
+            case .emptyValue: return "Enter a header value."
+            case .invalidValue:
+                return "Header values can only use plain letters, numbers and symbols (no accents, smart quotes, non-breaking spaces or line breaks)."
+            case .tooMany: return "You can save up to 16 custom headers per server."
+            }
+        }
     }
 
     private static let reserved: Set<String> = [
@@ -139,7 +151,24 @@ public enum ServerHeaders {
 
     public static func retainedOrigins(_ saved: [String], serverURLs: [String]) -> [String] {
         let active = Set(serverURLs.compactMap(origin))
-        return saved.filter { origin($0).map(active.contains) == true }
+        var retained = Set<String>()
+        return saved.filter { origin($0).map(active.contains) == true && retained.insert($0).inserted }
+    }
+}
+
+/// Only persist a sign-in draft against the same secure origin that authenticated it.
+public struct SignInHeaders: Sendable {
+    public let origin: String
+    public let headers: [CustomHeader]
+
+    public init?(origin: String, headers: [CustomHeader]) {
+        guard ServerHeaders.secureOrigin(origin) == origin, !headers.isEmpty, headers.allSatisfy(\.sendable) else { return nil }
+        self.origin = origin
+        self.headers = headers
+    }
+
+    public func matches(serverURL: String) -> Bool {
+        ServerHeaders.signInMatches(origin: origin, serverURL: serverURL)
     }
 }
 

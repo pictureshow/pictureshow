@@ -93,8 +93,16 @@ public func reduceOfflineOutbox(_ entry: OfflineOutboxEntry?, _ event: OfflineOu
         guard let current = event.current else { throw OfflineError.invalidArgument("\(event.op) needs current") }; return current
     }
     switch event.op {
-    case "viewing": return try offlineLocalChange(entry, event) { $0.positionTicks = event.positionTicks ?? $0.positionTicks; $0.watchedAt = event.watchedAt ?? $0.watchedAt }
-    case "completed": return try offlineLocalChange(entry, event) { $0.played = true; $0.positionTicks = 0; $0.watchedAt = event.watchedAt ?? $0.watchedAt }
+    case "viewing", "completed":
+        return try offlineLocalChange(entry, event) { record in
+            if event.op == "completed" {
+                record.played = true
+                record.positionTicks = 0
+            } else if let ticks = event.positionTicks {
+                record.positionTicks = ticks
+            }
+            if let watchedAt = event.watchedAt { record.watchedAt = watchedAt }
+        }
     case "played-intent":
         return try offlineLocalChange(entry, event) {
             guard let played = event.played else { throw OfflineError.invalidArgument("played-intent needs played") }
