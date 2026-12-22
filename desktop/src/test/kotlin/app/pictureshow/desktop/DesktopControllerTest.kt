@@ -22,6 +22,7 @@ class DesktopControllerTest {
         override suspend fun write(value: String) { if (failure) error("write refused"); this.value = value }
     }
     private class Engine : DesktopPlaybackEngine {
+        private val clock = TestClock()
         var opened = false; var closed = false; var position = 12.0; var paused = false; var ready = true
         var openedAudio: Int? = null; var openedSubtitle: Int? = null
         var formats = DesktopReceivedFormats()
@@ -29,8 +30,8 @@ class DesktopControllerTest {
         var throwOpen = false; var throwSnapshot = false; var throwClose = false
         @Volatile var ended = false; @Volatile var error: String? = null; var muted = false
         override fun attach(window: java.awt.Window) {}
-        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { opened = true; openedAudio = audio; openedSubtitle = subtitle; this.position = position; if (throwOpen) error("startup failed after media opened") }
-        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); return EngineSnapshot(position, 180.0, paused, opened && !closed && ready, ended = ended, error = error, received = formats) }
+        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); opened = true; openedAudio = audio; openedSubtitle = subtitle; this.position = position; if (throwOpen) error("startup failed after media opened") }
+        override fun snapshot(): EngineSnapshot { if (throwSnapshot) error("native property unavailable"); val on = opened && !closed && ready; return EngineSnapshot(clock.at(position, on && !paused), 180.0, paused, on, ended = ended, error = error, received = formats) }
         override fun mute(muted: Boolean) { this.muted = muted }
         override fun togglePause() { paused = !paused }
         override fun seek(seconds: Double) { position = seconds }

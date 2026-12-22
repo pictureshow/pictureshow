@@ -98,7 +98,8 @@ class DesktopLiveTvTest {
         val seeks = CopyOnWriteArrayList<Double>()
         override fun attach(window: java.awt.Window) {}
         override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { opened = true }
-        override fun snapshot() = EngineSnapshot(position, 99999.0, paused, opened && !closed, ended, liveWindow = window)
+        private val clock = TestClock()
+        override fun snapshot() = EngineSnapshot(clock.at(position, opened && !closed && !paused), 99999.0, paused, opened && !closed, ended, liveWindow = window)
         override fun togglePause() { paused = !paused }
         override fun seek(seconds: Double) { seeks += seconds; position = seconds }
         override fun volume(value: Int) {}

@@ -56,7 +56,7 @@ internal fun DesktopHomePicture(account: Account, item: MediaItem, modifier: Mod
     val ground = MaterialTheme.colorScheme.background
     Box(modifier) {
         DesktopHomeBackdrop(account, item, Modifier.fillMaxSize(), Alignment.TopCenter)
-        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to Color(0xC2090A0E), .38f to Color(0x57090A0E), .72f to Color(0x0A090A0E), 1f to Color(0x33090A0E)) }))
+        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to Color(0xD9090A0E), .34f to Color(0xBF090A0E), .56f to Color(0x99090A0E), .82f to Color(0x1F090A0E), 1f to Color(0x24090A0E)) }))
         Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to Color(0x66090A0E), .16f to Color.Transparent, .42f to ground.copy(alpha = 0f), .72f to ground.copy(alpha = .62f), 1f to ground) }))
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = covered().coerceIn(0f, 1f) * .88f }.background(ground))
     }

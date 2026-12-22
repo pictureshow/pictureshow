@@ -27,8 +27,9 @@ class DesktopPlayerExtrasControllerTest {
         val speeds = CopyOnWriteArrayList<Float>(); val delays = CopyOnWriteArrayList<Int>(); val seeks = CopyOnWriteArrayList<Double>()
         var prefs: PlaybackPreferences? = null
         override fun attach(window: java.awt.Window) {}
-        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { openedAt = position; this.position = position }
-        override fun snapshot() = EngineSnapshot(if (pictured) position else 0.0, 60.0, false, pictured && !closed, ended = ended, error = error)
+        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); openedAt = position; this.position = position }
+        private val clock = TestClock(); @Volatile var paused = false
+        override fun snapshot() = EngineSnapshot(if (pictured) clock.at(position, !closed && !paused) else 0.0, 60.0, paused, pictured && !closed, ended = ended, error = error)
         override fun mute(muted: Boolean) {}
         override fun togglePause() {}
         override fun seek(seconds: Double) { seeks += seconds; position = seconds }
@@ -404,6 +405,22 @@ class DesktopPlayerExtrasControllerTest {
                 c.stopPlayback(); c.await { it.playback == null && !it.busy }
                 assertTrue(f.requests.none { it.startsWith("/UserPlayedItems") }, "${f.requests}")
                 assertEquals(emptyList(), f.stops.toList())
+                assertEquals(300_000_000L, c.state.value.detail?.userData?.playbackPositionTicks)
+            }
+        }
+    }
+
+    /** Opened behind another window, or paused before it began: ready, but nothing of it was seen. */
+    @Test fun aFilmThatWasReadyButNeverPlayedKeepsItsPlace(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine().also { it.paused = true }
+            DesktopController(directory(), playbackFactory = { engine }).use { c ->
+                c.login(f)
+                c.play(movie); c.await { it.playback?.ready == true }
+                delay(1500)
+                assertEquals(emptyList(), f.starts.toList(), "nobody sees it as being watched")
+                c.stopPlayback(); c.await { it.playback == null && !it.busy }
+                assertEquals(emptyList(), f.stops.toList(), "the server would take the place it was opened at for the viewer's")
                 assertEquals(300_000_000L, c.state.value.detail?.userData?.playbackPositionTicks)
             }
         }

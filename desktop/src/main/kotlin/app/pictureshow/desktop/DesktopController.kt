@@ -134,6 +134,8 @@ class DesktopController(
         /** The media itself failed (decoder/stream error). Only this is reported to the server as Failed. */
         @Volatile var playbackFailed: Boolean = false,
         @Volatile var muted: Boolean = false,
+        /** PLAY-20: ready isn't played. A film opened paused, or sent away while it loaded, is ready too. */
+        @Volatile var clock: PlayedClock = PlayedClock(),
         /** PLAY-65: the title's saved choice, which follows what the viewer changes here. */
         val saved: PlayChoice? = null,
         /** Where the viewer picked a track that hasn't proved to play yet. */
@@ -1038,16 +1040,17 @@ class DesktopController(
                 var elapsed = 0
                 val start = DesktopStartWait()
                 while (isActive && viewing === v && !v.closing && !v.stopped) {
-                    delay(500)
+                    if (v.startAttempted) delay(500) else { delay(PLAYED_SAMPLE_MS); v.look(player.snapshot()); delay(PLAYED_SAMPLE_MS) }
                     if (v.closing || viewing !== v) break
                     val snap = player.snapshot()
+                    v.look(snap)
                     updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = snap.place(s.playback.positionSeconds), durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
                         paused = snap.paused, ready = snap.ready, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
                     val wait = start.poll(snap.ready, snap.heard != false, v.startAttempted)
                     if (wait.stop != null) { updateState { it.copy(error = wait.stop) }; break }
                     if (viewing === v && mutable.value.playback?.waiting != wait.say) updateState { s -> s.copy(playback = s.playback?.copy(waiting = wait.say)) }
-                    if (snap.ready && !v.startAttempted) v.reports.withLock {
+                    if (snap.ready && v.clock.played && !v.startAttempted) v.reports.withLock {
                         if (!v.closing && !v.startAttempted) {
                             val p = mutable.value.playback
                             if (p != null && viewing === v) {
@@ -1065,6 +1068,8 @@ class DesktopController(
                     if (snap.ready && v.pickedAt?.let { kotlin.math.abs(snap.positionSeconds - it) >= 1 } == true) keepPick(v)
                     elapsed++
                     if (v.startAttempted && elapsed % 10 == 0) sendProgress(v)
+                    // Until it plays nothing is reported, and the server ends a conversion it hasn't heard about for a minute.
+                    if (!v.startAttempted && v.local == null && decision.method == PlayMethod.Transcode && elapsed % 20 == 0) decision.playSessionId?.let { playbackClient.keepEncoding(a, it) }
                     if (snap.exitRequested) { stopPlayback(); break }
                     val timer = mutable.value.sleep
                     if (timer.due(System.nanoTime() / 1_000_000, snap.ended)) {
@@ -1101,6 +1106,9 @@ class DesktopController(
             val next = if (local != null) offline.localNext(a, local, serverAnswered = false, serverNext = null) else attempt(g, a) { extras.nextEpisode(a, item) }
             publish(g) { it.copy(playback = it.playback?.copy(nextEpisode = next)) }
         }
+    }
+    private fun Viewing.look(snap: EngineSnapshot) {
+        if (!startAttempted) clock = clock.next((snap.positionSeconds * 1000).toLong(), snap.ready && !snap.paused && !snap.ended)
     }
     private suspend fun sendProgress(v: Viewing) = v.reports.withLock {
         if (!v.startAttempted || v.stopped || v.closing || viewing !== v) return@withLock
@@ -1620,9 +1628,15 @@ class DesktopController(
                 runCatching { v.engine.close() }.onFailure { cleanupFailures += "close" }
                 if (engine === v.engine) engine = null
                 v.reports.withLock {
-                    if (v.startAttempted) {
-                        // Leaving soon after a pick keeps it, as long as it was ready to play.
-                        if (!v.playbackFailed) keepPick(v)
+                    // Leaving soon after a pick keeps it, as long as it was ready to play.
+                    if (!v.playbackFailed && (v.startAttempted || observed?.ready == true)) keepPick(v)
+                    if (!v.startAttempted) {
+                        // It never played, so the viewer's place is where it was. A channel still lets go of its tuner.
+                        if (v.local == null && PlaybackStops.reports(false, v.playbackFailed, v.decision.isLive || v.item.type == "TvChannel")) runCatching {
+                            playbackClient.reportStopped(v.account, PlaybackReports(v.decision).stopped((v.startMs / 1000.0).seconds, failed = v.playbackFailed))
+                        }
+                        events.log("playback stop item=${v.item.id} played=false")
+                    } else {
                         val seen = observed?.takeIf { it.ready }?.positionSeconds?.takeIf { it > 0 } ?: mutable.value.playback?.positionSeconds ?: 0.0
                         val position = if (v.ended) maxOf(seen, v.endPosition) else seen
                         patchPlaybackData(v.item, position, v.ended)

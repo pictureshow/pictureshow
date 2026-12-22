@@ -3,7 +3,7 @@
  */
 package app.pictureshow.core.playback
 
-/** PLAY-20: leaving a player that never got going leaves the viewer's place alone. */
+/** PLAY-20: leaving a player that never got going leaves the viewer's place alone. [PlayedClock] says what counts as started. */
 object PlaybackStops {
     /** A resume that lands this near the end can honestly finish without playing first. */
     private const val END_TICKS = 100_000_000L
@@ -19,4 +19,27 @@ object PlaybackStops {
     fun endedEarly(played: Boolean, requestedTicks: Long, runtimeTicks: Long?): Boolean = !played &&
         requestedTicks > 0 &&
         (runtimeTicks == null || runtimeTicks <= 0 || requestedTicks < runtimeTicks - END_TICKS)
+}
+
+/** How often a player's clock is looked at until the viewing counts as played. */
+const val PLAYED_SAMPLE_MS = 250L
+
+/**
+ * PLAY-20: a viewing has played once its picture or sound has really moved. Being ready isn't that: a title opened paused, or
+ * sent away while it loaded, is ready too. Fed with the clock every [PLAYED_SAMPLE_MS]; only steps between two looks at a
+ * playing clock count, and one longer than playback can make in that time is a seek.
+ */
+data class PlayedClock(private val atMs: Long? = null, private val movedMs: Long = 0) {
+    val played: Boolean get() = movedMs >= PLAYED_MS
+
+    fun next(positionMs: Long, playing: Boolean): PlayedClock {
+        if (!playing) return copy(atMs = null)
+        val step = atMs?.let { positionMs - it } ?: 0
+        return PlayedClock(positionMs, movedMs + if (step in 1..SEEK_MS) step else 0)
+    }
+
+    private companion object {
+        const val PLAYED_MS = 250L
+        const val SEEK_MS = 2_000L
+    }
 }

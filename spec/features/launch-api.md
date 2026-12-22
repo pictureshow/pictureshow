@@ -42,6 +42,7 @@ Only the methods needed by these subsystems are listed; HEAD variants and unrela
 | `DELETE /Videos/ActiveEncodings` | `StopEncodingProcess` | query `deviceId, playSessionId`; — | 10.10+; hidden from 12 OpenAPI by `IgnoreApi` |
 | `POST /Sessions/Playing` | `ReportPlaybackStart` | JSON `PlaybackStartInfo` | 10.10+ |
 | `POST /Sessions/Playing/Progress` | `ReportPlaybackProgress` | JSON `PlaybackProgressInfo` | 10.10+ |
+| `POST /Sessions/Playing/Ping` | `PingPlaybackSession` | query `playSessionId`; keeps a conversion alive, says nothing about the viewer | 10.10+ |
 | `POST /Sessions/Playing/Stopped` | `ReportPlaybackStopped` | JSON `PlaybackStopInfo` | 10.10+ |
 
 ## Music and persistent playlists

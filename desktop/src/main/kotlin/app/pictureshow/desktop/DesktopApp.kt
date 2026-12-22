@@ -26,6 +26,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.Color
@@ -114,6 +118,14 @@ internal fun Modifier.controlFocus(shape: Shape = RoundedCornerShape(50), allowI
 @Composable
 internal fun Modifier.menuItemFocus(): Modifier = padding(horizontal = 4.dp)
     .controlFocus(RoundedCornerShape(6.dp), allowInModal = true, insetRing = true)
+
+/** The window's own buttons over a picture: a dark corner that fades out before it reads as a shape. */
+private fun Modifier.cornerShade() = drawBehind {
+    val center = Offset(size.width * .62f, 0f); val radius = size.width * 1.2f
+    withTransform({ scale(1f, .62f, Offset(0f, 0f)) }) {
+        drawCircle(Brush.radialGradient(0f to Color.Black.copy(alpha = .64f), .5f to Color.Black.copy(alpha = .5f), 1f to Color.Transparent, center = center, radius = radius), radius, center)
+    }
+}
 
 @Composable
 internal fun ShortcutRow(keys: String, action: String) {
@@ -311,7 +323,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                 if (art) Box(Modifier.weight(1f)) { chrome { Spacer(Modifier.fillMaxWidth().height(40.dp)) } }
                             }
                         }
-                        if (!player) Row(Modifier.align(Alignment.TopEnd).height(HEADER_HEIGHT).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) { windowControls() }
+                        if (!player) Row(Modifier.align(Alignment.TopEnd).then(if (art && !macChrome) Modifier.cornerShade() else Modifier).height(HEADER_HEIGHT).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) { windowControls() }
                         if (state.busy && state.route != DesktopRoute.Search && !player && (state.route != DesktopRoute.Home || state.homeRows.isEmpty()))
                             LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp).semantics { contentDescription = "Loading" }, trackColor = Color.Transparent)
                         state.error?.takeIf { state.errorKind != ErrorKind.INVALID_CREDENTIALS && !player }?.let { error ->

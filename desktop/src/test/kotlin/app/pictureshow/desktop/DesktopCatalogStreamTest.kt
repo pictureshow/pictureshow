@@ -24,8 +24,9 @@ class DesktopCatalogStreamTest {
     private class Engine : DesktopPlaybackEngine {
         @Volatile var opened = 0; @Volatile var ended = false
         override fun attach(window: java.awt.Window) {}
-        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { opened++; ended = false }
-        override fun snapshot() = EngineSnapshot(1.0, 120.0, false, opened > 0, ended = ended)
+        override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); opened++; ended = false }
+        private val clock = TestClock()
+        override fun snapshot() = EngineSnapshot(clock.at(1.0, opened > 0), 120.0, false, opened > 0, ended = ended)
         override fun mute(muted: Boolean) {}
         override fun togglePause() {}
         override fun seek(seconds: Double) {}

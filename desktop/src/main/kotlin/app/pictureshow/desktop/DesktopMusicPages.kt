@@ -803,8 +803,7 @@ private fun ArtistBackground(c: DesktopController, account: Account, id: String,
             AsyncImage(image, null, Modifier.fillMaxSize().then(if (photo) Modifier else Modifier.blur(52.dp)),
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
-        // Dark at the very top too: the window's own buttons and Back stand there, often over a white wall.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .55f), .11f to Color.Black.copy(alpha = .16f),
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .30f), .11f to Color.Black.copy(alpha = .14f),
             .33f to Color.Black.copy(alpha = .20f), .67f to MusicInk.copy(alpha = .93f), 1f to MusicInk)))
     }
 }
