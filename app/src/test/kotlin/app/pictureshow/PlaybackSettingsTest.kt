@@ -112,7 +112,7 @@ class PlaybackSettingsTest {
                 segmentModes = (SegmentType.entries - SegmentType.Unknown).associateWith { SegmentMode.Ask } +
                     mapOf(SegmentType.Intro to SegmentMode.Automatic, SegmentType.Commercial to SegmentMode.Off),
                 tuning = PlaybackTuning(
-                    remoteBitrateMbps = 8,
+                    remoteBitrateMbps = 10,
                     meteredBitrateMbps = null,
                     autoAdjustQuality = false,
                     subtitleBurnIn = SubtitleBurnIn.ImageOnly,
@@ -142,7 +142,7 @@ class PlaybackSettingsTest {
     }
 
     private companion object {
-        const val BEFORE_GROUPS = """{"remoteBitrateMbps":8,"meteredBitrateMbps":null,"autoAdjustQuality":false,""" +
+        const val BEFORE_GROUPS = """{"remoteBitrateMbps":10,"meteredBitrateMbps":null,"autoAdjustQuality":false,""" +
             """"subtitleBurnIn":"ImageOnly","disabledPassthrough":["DTS"],"downmix":true,"maxAudioChannels":6,"hdr":"Disable",""" +
             """"dolbyVision":"Force","preferDolbyVision":true,"rewindSeconds":15,"postCredits":"NextEpisode","matchFrameRate":true,""" +
             """"nextEpisodeCountdownSeconds":0,"stillWatching":"Off","engine":"Mpv","dialogueBoost":"Night"}"""

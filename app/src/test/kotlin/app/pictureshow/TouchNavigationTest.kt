@@ -354,11 +354,17 @@ class TouchNavigationTest {
     fun tappingSettingsFromAScreenOpenedInsideSettingsGoesToSettings() {
         launch(signedIn = true)
         compose.onNodeWithText("Settings").performClick()
-        waitFor("Downloads")
-        compose.onNodeWithText("Accounts").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Downloads").fetchSemanticsNodes().isEmpty() }
+        waitFor("Help & about")
+        compose.onNodeWithText("Account").performClick()
+        waitFor("Switch user")
+        compose.onNodeWithTag("touch:settings:switch-user", useUnmergedTree = true).performClick()
+        waitFor("Accounts")
         compose.onNodeWithText("Settings").performClick()
-        waitFor("Downloads")
+        waitFor("Help & about")
+        compose.onNodeWithText("Account").performClick()
+        waitFor("Switch user")
+        compose.onNodeWithText("Settings").performClick()
+        waitFor("Help & about")
     }
 
     @Test
@@ -442,7 +448,8 @@ class TouchNavigationTest {
         waitFor("private-query result")
         // Selecting Settings saves the old tab's stack; identity replacement must clear that saved stack too.
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Accounts").performScrollTo().performClick()
+        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Switch user").performClick()
         compose.onNodeWithText("Switch to Other viewer").performScrollTo().performClick()
         waitFor("What would you like to watch?")
         compose.runOnIdle {
@@ -495,7 +502,8 @@ class TouchNavigationTest {
         waitFor("old-session result")
         // Settings saves Search and detail with ViewModels that captured the original Account.
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Accounts").performScrollTo().performClick()
+        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithText("Switch user").performClick()
         compose.onNodeWithText("Sign in another user on Test server").performScrollTo().performClick()
         waitFor("Sign in to Test server")
         compose.onNodeWithTag("touch:username").performTextReplacement("Viewer")

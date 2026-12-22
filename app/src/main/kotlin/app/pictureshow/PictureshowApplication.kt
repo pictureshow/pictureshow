@@ -143,8 +143,7 @@ class PictureshowApplication :
                     single {
                         val store = get<DeviceIdentityStore>()
                         val http = get<HttpClient>()
-                        suspend fun identity(account: Account) =
-                            clientIdentity(store.getOrCreate()).forAccount(account)
+                        suspend fun identity(account: Account) = clientIdentity(store.getOrCreate()).forAccount(account)
                         val headers = get<ServerHeadersStore>()
                         // Custom headers ride on the upgrade request (network interceptors don't run for WebSockets);
                         // never follow a redirect with them (OkHttpRemoteSocketFactory enforces this too).

@@ -539,7 +539,7 @@ internal fun shownLibraryTabs(library: MediaItem, collections: CatalogGridState,
 internal fun rememberLibraryTab(account: Account, library: MediaItem): androidx.compose.runtime.MutableState<LibraryTab> {
     val look = appearance()
     val key = "${account.key}:${library.id}"
-    val saved = rememberSaveable(library.id) {
+    val saved = rememberSaveable(key) {
         mutableStateOf(
             when (look.libraryOpens) {
                 LibraryOpens.Recommended -> LibraryTab.RECOMMENDED

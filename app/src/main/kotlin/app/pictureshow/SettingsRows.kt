@@ -41,6 +41,14 @@ internal class SettingsReturn(private val opened: MutableState<String>) {
         due = true
     }
 
+    /** While a page is opening or closing the system focuses whatever is left on screen; that isn't the viewer moving. */
+    val travelling get() = opened.value.isNotEmpty()
+
+    /** A press means the viewer is here, not on the page that was opened. */
+    fun pressed() {
+        if (!due) opened.value = ""
+    }
+
     fun landed() {
         due = false
         opened.value = ""

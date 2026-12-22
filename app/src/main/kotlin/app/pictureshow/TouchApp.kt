@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -237,8 +238,12 @@ internal fun TouchPictureshow(
     val seerrTabs = rememberSeerrConnection(state.snapshot.currentKey) != null
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val covered by remember { derivedStateOf { player.open >= 1f } }
-    TouchShell(showNavigation, rememberTouchLitTab(backStackEntry), {
+    val litTab = rememberTouchLitTab(backStackEntry)
+    // Tapping Settings while in it goes back to the groups, as it leaves any page opened from there.
+    var settingsTaps by remember { mutableIntStateOf(0) }
+    TouchShell(showNavigation, litTab, {
         if (it == "home") landingApplied = true
+        if (it == "settings" && litTab == "settings") settingsTaps++
         selectTouchTab(nav, it)
     }, fullscreen = inPlayer, above = {
         if (!inPlayer) TouchMusicBar(music, player) { player.open() }
@@ -892,7 +897,8 @@ internal fun TouchPictureshow(
                             onThisDevice = { nav.navigate("this-device") },
                             onSupport = { nav.navigate("supporter") },
                             onAbout = { nav.navigate("about") }
-                        )
+                        ),
+                        taps = settingsTaps
                     )
                 }
             }

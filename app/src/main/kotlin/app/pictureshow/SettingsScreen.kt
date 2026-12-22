@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -85,7 +86,12 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
     val outward = if (rtl) Key.DirectionRight else Key.DirectionLeft
     fun out() = runCatching { rows.getValue(open).requestFocus() }
     BackHandler { if (inside) out() else onBack() }
-    Column(Modifier.fillMaxSize().background(AppBackground).padding(start = 36.dp, end = 36.dp, top = 24.dp)) {
+    Column(
+        Modifier.fillMaxSize().background(AppBackground).padding(start = 36.dp, end = 36.dp, top = 24.dp).onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown) returning.pressed()
+            false
+        }
+    ) {
         androidx.tv.material3.Text(
             "Settings",
             style = androidx.tv.material3.MaterialTheme.typography.headlineLarge,
@@ -99,8 +105,7 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
                         null,
                         Modifier.focusRequester(rows.getValue(group)).testTag("settings:group:${group.name}")
                             .semantics { role = Role.Tab }
-                            // Coming back from a page, the system may focus the first group on the way to the row left.
-                            .onFocusChanged { if (it.isFocused && !returning.due) open = group }
+                            .onFocusChanged { if (it.isFocused && !returning.travelling) open = group }
                             .onPreviewKeyEvent { event ->
                                 val enter = event.key == inward
                                 if (enter && event.type == KeyEventType.KeyDown) runCatching { page.requestFocus() }
@@ -135,11 +140,19 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
 
 /** SET-25 on phones and tablets: the groups, and the open one beside them where there is room or after them where not. */
 @Composable
-internal fun TouchSettings(env: SettingsEnv, start: SettingsGroup? = null) {
+internal fun TouchSettings(env: SettingsEnv, start: SettingsGroup? = null, taps: Int = 0) {
     val groups = env.groups()
     var open by rememberSaveable { mutableStateOf(start) }
     var inner by rememberSaveable { mutableStateOf<String?>(null) }
     val pages = rememberSaveableStateHolder()
+    var seenTaps by rememberSaveable { mutableIntStateOf(taps) }
+    LaunchedEffect(taps) {
+        if (taps != seenTaps) {
+            open = start
+            inner = null
+            seenTaps = taps
+        }
+    }
     BackHandler(enabled = inner != null) { inner = null }
     CompositionLocalProvider(LocalSettingsInnerPage provides { inner = it }) {
         TouchSettingsPanes(env, groups, open, inner, pages, { inner = null }) {
