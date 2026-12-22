@@ -155,6 +155,8 @@ import { useHomePreferences } from "./home-store";
 import { useReach } from "./reach";
 import { homeNotice } from "../core/src/home";
 import { FilterDialog } from "./library-filters";
+import { LibraryViewButton, libraryLook } from "./library-view";
+import type { LibraryDisplay } from "../core/src/home-editor";
 
 export type CatalogRoute =
     | { kind: "home" }
@@ -458,6 +460,7 @@ export function Cards({
     client,
     navigate,
     grid = false,
+    wide = false,
     onOpen,
     home,
     photoOrder,
@@ -467,6 +470,8 @@ export function Cards({
 }: Props & {
     row: Row;
     grid?: boolean;
+    /** Wide pictures instead of posters. */
+    wide?: boolean;
     onOpen?: () => void;
     home?: {
         captions?: Record<string, string>;
@@ -525,7 +530,7 @@ export function Cards({
                     const art = imagePath(
                             item,
                             resumeRow ? 640 : 480,
-                            item.Type === "Episode" || resumeRow,
+                            wide || item.Type === "Episode" || resumeRow,
                         ),
                         state = itemState(item);
                     const subtitle =
@@ -677,7 +682,7 @@ export function Cards({
                                 }}
                             >
                                 <span
-                                    className={`catalog-art ${item.Type === "Person" ? "catalog-face" : item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
+                                    className={`catalog-art ${item.Type === "Person" ? "catalog-face" : wide || item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
                                 >
                                     {item.Type === "Playlist" ? (
                                         <PlaylistArt
@@ -3046,13 +3051,12 @@ function BrowseGrid({
     const { prefs, change } = useHomePreferences(client, onError),
         input = useLastInput();
     const saved = prefs.libraries[parent.Id];
-    const [list, setList] = useState(!!saved?.list);
-    const saveDisplay = (sortBy: string, descending: boolean, list: boolean) =>
+    const saveDisplay = (next: LibraryDisplay) =>
         change((prev) => ({
             ...prev,
             libraries: {
                 ...prev.libraries,
-                [parent.Id]: { sortBy, descending, list },
+                [parent.Id]: { ...prev.libraries[parent.Id], ...next },
             },
         }));
     const key =
@@ -3063,6 +3067,7 @@ function BrowseGrid({
         container = useRef<HTMLElement>(null),
         remembered = rememberedBrowse(key),
         library = !person && isLibraryView(parent),
+        look = library ? libraryLook(saved) : undefined,
         [sort, setSort] = useState(
             remembered?.sort ?? saved?.sortBy ?? "SortName",
         ),
@@ -3325,7 +3330,7 @@ function BrowseGrid({
     }
     const updateSort = (next: string, direction = defaultDescending(next)) => {
         restart(next, direction, filters);
-        if (library) saveDisplay(next, direction, list);
+        if (library) saveDisplay({ sortBy: next, descending: direction });
     };
     const updateFilters = (next: LibraryFilters) =>
         restart(sort, descending, normalizeFilters(next));
@@ -3466,10 +3471,12 @@ function BrowseGrid({
     return (
         <section
             className={
-                list && library
+                look === "list"
                     ? "catalog-browser catalog-list"
                     : "catalog-browser"
             }
+            data-look={look}
+            data-size={saved?.size}
             ref={container}
             onKeyDown={moveInGrid}
             onFocusCapture={() => {
@@ -3557,20 +3564,16 @@ function BrowseGrid({
                             </button>
                         )}
                         {library && (
-                            <button
-                                className="tool-button"
-                                aria-label="List view"
-                                title={
-                                    list ? "Show as posters" : "Show as a list"
+                            <LibraryViewButton
+                                view={saved}
+                                change={(next) =>
+                                    saveDisplay({
+                                        sortBy: sort,
+                                        descending,
+                                        ...next,
+                                    })
                                 }
-                                aria-pressed={list}
-                                onClick={() => {
-                                    setList(!list);
-                                    saveDisplay(sort, descending, !list);
-                                }}
-                            >
-                                <Icon name={list ? "grid" : "list"} />
-                            </button>
+                            />
                         )}
                     </div>
                     {library && (
@@ -3676,6 +3679,7 @@ function BrowseGrid({
                         items: state.items,
                     }}
                     grid
+                    wide={look === "wide"}
                     onCardFocus={(i) =>
                         setFocusedIndex(
                             state.items.findIndex((v) => v.Id === i.Id),

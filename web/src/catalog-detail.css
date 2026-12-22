@@ -112,6 +112,78 @@
         grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 }
+/* BROWSE-11: wide pictures, and small or large ones: as many across as Android fits. */
+.catalog-library-page .catalog-browser[data-look="wide"] .catalog-grid {
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(calc(230px * var(--size, 1)), 1fr)
+    );
+}
+.catalog-library-page .catalog-browser[data-size="Small"] {
+    --size: 0.74;
+}
+.catalog-library-page .catalog-browser[data-size="Large"] {
+    --size: 1.45;
+}
+.catalog-library-page
+    .catalog-browser[data-look="posters"]:is(
+        [data-size="Small"],
+        [data-size="Large"]
+    )
+    .catalog-grid {
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(calc(155px * var(--size)), 1fr)
+    );
+}
+@media (max-width: 599px) {
+    .catalog-library-page .catalog-browser[data-look="wide"] .catalog-grid {
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(calc(152px * var(--size, 1)), 1fr)
+        );
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="posters"]:is(
+            [data-size="Small"],
+            [data-size="Large"]
+        )
+        .catalog-grid {
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(calc(98px * var(--size)), 1fr)
+        );
+    }
+}
+@media (min-width: 1200px) {
+    .catalog-library-page .catalog-browser[data-look="wide"] {
+        --across: 4;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="wide"][data-size="Small"] {
+        --across: 5;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="wide"][data-size="Large"] {
+        --across: 3;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="posters"][data-size="Small"] {
+        --across: 8;
+    }
+    .catalog-library-page
+        .catalog-browser[data-look="posters"][data-size="Large"] {
+        --across: 4;
+    }
+    .catalog-library-page
+        .catalog-browser:is(
+            [data-look="wide"],
+            [data-look="posters"]:is([data-size="Small"], [data-size="Large"])
+        )
+        .catalog-grid {
+        grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    }
+}
 .grid-position {
     font-variant-numeric: tabular-nums;
     position: sticky;

@@ -261,3 +261,44 @@ test("a Home tile opens when its artwork arrives during the press", async ({
         release();
     }
 });
+
+test("a sort chosen here keeps the library's view as another device left it", async ({
+    page,
+}) => {
+    await withLibrary(page);
+    const saved: any[] = [];
+    await page.route("**/DisplayPreferences/usersettings?**", (route) => {
+        const headers = { "access-control-allow-origin": "*" };
+        if (route.request().method() === "POST") {
+            saved.push(
+                JSON.parse(
+                    route.request().postDataJSON().CustomPrefs[
+                        "pictureshow.home.v1"
+                    ],
+                ),
+            );
+            return route.fulfill({ status: 204, headers });
+        }
+        if (route.request().method() !== "GET") return route.fallback();
+        return route.fulfill({
+            headers,
+            json: {
+                Id: "usersettings",
+                CustomPrefs: {
+                    "pictureshow.home.v1": JSON.stringify({
+                        libraries: { library: { wide: true, size: "Large" } },
+                    }),
+                },
+            },
+        });
+    });
+    await signIn(page);
+    await page.locator('[data-focus="libraries:library"]').click();
+    await expect(
+        page.getByRole("button", { name: "View: Wide pictures" }),
+    ).toBeVisible();
+    await page.getByLabel("Sort by").selectOption("PremiereDate");
+    await expect
+        .poll(() => saved.at(-1)?.libraries.library)
+        .toMatchObject({ sortBy: "PremiereDate", wide: true, size: "Large" });
+});
