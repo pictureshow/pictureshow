@@ -113,12 +113,7 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                         val current = programs.firstOrNull { canTune(it, now) }
                         val next = programs.firstOrNull { (liveInstant(it.startDate) ?: Long.MIN_VALUE) > now }
                         val focus = "live:channel:${channel.id}"
-                        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        val hovered by interaction.collectIsHoveredAsState()
-                        var rowFocused by remember { mutableStateOf(false) }
-                        Surface(modifier = Modifier.hoverable(interaction).onFocusChanged { rowFocused = it.hasFocus }.focusGroup(),
-                            shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .05f)) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LiveCard { lit ->
                                 LiveChannelMark(channel, account)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(listOfNotNull(channel.number, channel.name).joinToString(" · "), style = MaterialTheme.typography.titleMedium)
@@ -129,10 +124,7 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                                         LinearProgressIndicator(progress = { ((now - start).toFloat() / (end - start)).coerceIn(0f, 1f) }, modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().height(3.dp))
                                     }
                                 }
-                                Button({ tune(channel) }, enabled = fresh, colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (hovered || rowFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = if (hovered || rowFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface),
-                                    modifier = Modifier.controlFocus().probe(focus)) { Icon(DesktopGlyph.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Watch") }
+                                LivePlayButton("Watch", focus, lit, fresh) { tune(channel) }
                                 Box(Modifier.size(40.dp)) { current?.let { p ->
                                     IconButton({ owner.select(p, focus) }, modifier = Modifier.controlFocus().probe("live:details:${p.id}")) { Icon(DesktopGlyph.Info, "Program details") }
                                 } }
@@ -140,7 +132,6 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                                     modifier = Modifier.controlFocus().probe("live:favorite:${channel.id}")) {
                                     Icon(if (channel.userData.isFavorite) DesktopGlyph.Star else DesktopGlyph.StarOutline, "${if (channel.userData.isFavorite) "Remove" else "Add"} ${channel.name} ${if (channel.userData.isFavorite) "from" else "to"} favorites")
                                 }
-                            }
                         }
                     }
                 }
@@ -150,17 +141,23 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                     if (recordings.isEmpty()) LiveEmpty("No recordings", "Finished recordings appear here when your server makes them available.", "Browse guide", { owner.tab(DesktopLiveTab.Guide) })
                     else LiveScroll(scroll) {
                         items(recordings, key = { "recording:${it.id}" }) { item ->
-                            ListItem(headlineContent = { Text(liveRecordingTitle(item)) }, supportingContent = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                item.seriesName?.takeIf { it != liveRecordingTitle(item) }?.let { Text(it) }
-                                liveRecordingMetadata(item, ::liveDay) { liveClock(it) }.takeIf(String::isNotBlank)?.let { Text(it) }
-                                Text(listOfNotNull(if (item.isInProgress || item.recordingStatus == "InProgress") "Recording now" else item.recordingStatus?.let(::recordingStatus) ?: "Recorded", if (item.userData.playbackPositionTicks > 0) "Resume from ${clock(item.userData.playbackPositionTicks / 10_000_000.0)}" else null).joinToString(" · "))
-                                liveRecordingProgress(item)?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.widthIn(max = 260.dp)) }
-                            } },
-                                trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton({ detail(item) }, modifier = Modifier.controlFocus().probe("live:recording-details:${item.id}")) { Text("Details") }
-                                    Button({ play(item) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:recording:${item.id}")) { Text(if (item.userData.playbackPositionTicks > 0) "Resume" else "Play") }
-                                    if (item.canDelete == true || s.policy?.deleteContent == true && item.canDelete != false) TextButton({ confirmation = LiveConfirmation(item = item) }, enabled = fresh, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.controlFocus()) { Text("Delete…") }
-                                } })
+                            LiveCard { lit ->
+                                LiveRecordingPicture(item, account)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(liveRecordingTitle(item), style = MaterialTheme.typography.titleMedium)
+                                    listOfNotNull(item.seriesName?.takeIf { it != liveRecordingTitle(item) }, liveRecordingMetadata(item, ::liveDay) { liveClock(it) }.takeIf(String::isNotBlank)).takeIf { it.isNotEmpty() }
+                                        ?.let { Text(it.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    listOfNotNull(if (item.isInProgress || item.recordingStatus == "InProgress") "Recording now" else item.recordingStatus?.takeIf { it != "Completed" }?.let(::recordingStatus),
+                                        if (item.userData.playbackPositionTicks > 0) "Resume from ${clock(item.userData.playbackPositionTicks / 10_000_000.0)}" else null).takeIf { it.isNotEmpty() }
+                                        ?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    liveRecordingProgress(item)?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().height(3.dp)) }
+                                }
+                                LivePlayButton(if (item.userData.playbackPositionTicks > 0) "Resume" else "Play", "live:recording:${item.id}", lit, fresh) { play(item) }
+                                IconButton({ detail(item) }, modifier = Modifier.controlFocus().probe("live:recording-details:${item.id}")) { Icon(DesktopGlyph.Info, "Details of ${liveRecordingTitle(item)}") }
+                                if (item.canDelete == true || s.policy?.deleteContent == true && item.canDelete != false) IconButton({ confirmation = LiveConfirmation(item = item) }, enabled = fresh, modifier = Modifier.controlFocus()) {
+                                    Icon(DesktopGlyph.Remove, "Delete ${liveRecordingTitle(item)}", Modifier.size(20.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -175,13 +172,15 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                             if (rows.isNotEmpty()) {
                                 item(key = "group:$group") { Text(group, Modifier.padding(top = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge) }
                                 items(rows, key = { "schedule:$series:${it.id}" }) { schedule ->
-                                    ListItem(headlineContent = { Text(schedule.name) }, supportingContent = { Column {
-                                        Text(listOfNotNull(schedule.channelName, liveRange(schedule.startDate, schedule.endDate), if (series) null else recordingStatus(schedule.status)).joinToString(" · "))
-                                        schedule.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    } }, trailingContent = { Row {
-                                        TextButton({ owner.edit(schedule, series) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:schedule:$series:${schedule.id}")) { Text("Edit options") }
+                                    LiveCard {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(schedule.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(listOfNotNull(schedule.channelName, liveRange(schedule.startDate, schedule.endDate).takeIf { it != "Time unavailable" }, if (series) null else recordingStatus(schedule.status)).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            schedule.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                        }
+                                        QuietButton({ owner.edit(schedule, series) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:schedule:$series:${schedule.id}")) { Text("Edit") }
                                         TextButton({ confirmation = LiveConfirmation(schedule = schedule, series = series) }, enabled = fresh, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.controlFocus()) { Text(if (series) "Cancel series…" else "Cancel airing…") }
-                                    } })
+                                    }
                                 }
                             }
                         }
@@ -231,10 +230,28 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
 private data class LiveConfirmation(val item: MediaItem? = null, val schedule: LiveSchedule? = null, val series: Boolean = false)
 
 @Composable private fun ColumnScope.LiveEmpty(title: String, message: String, action: String, click: () -> Unit) {
-    Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.Center) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(message, Modifier.widthIn(max = 560.dp).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        EmptyPage(app.pictureshow.tvIcon("live-tv"), title, message)
         QuietButton(click, modifier = Modifier.controlFocus().probe("live:empty-action")) { Text(action) }
+    }
+}
+/** One channel, recording or schedule. Its main button lights up while the pointer or the keyboard is on the row. */
+@Composable private fun LiveCard(content: @Composable RowScope.(lit: Boolean) -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+    Surface(modifier = Modifier.hoverable(interaction).onFocusChanged { focused = it.hasFocus }.focusGroup(), shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .05f)) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) { content(hovered || focused) }
+    }
+}
+@Composable private fun LivePlayButton(label: String, tag: String, lit: Boolean, enabled: Boolean, click: () -> Unit) = Button(click, enabled = enabled, colors = ButtonDefaults.buttonColors(
+    containerColor = if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = if (lit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface),
+    modifier = Modifier.controlFocus().probe(tag)) { Icon(DesktopGlyph.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(label) }
+@Composable private fun LiveRecordingPicture(item: MediaItem, account: Account?) {
+    Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Icon(app.pictureshow.tvIcon("live-tv"), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (account != null) imageUrl(account.server, item, 320, wide = true)?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 @Composable private fun ColumnScope.LiveScroll(state: LazyListState, content: LazyListScope.() -> Unit) {
@@ -262,7 +279,7 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
     LaunchedEffect(s.start) { if (lastStart != s.start) { horizontal.scrollTo(0); lastStart = s.start } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         QuietButton({ owner.moveWindow(s.start - DesktopLiveTv.WINDOW) }, enabled = !s.loading, modifier = Modifier.controlFocus()) { Text("Earlier") }
-        TextButton({ datePicker = true }, modifier = Modifier.controlFocus().probe("live:guide-date")) { Text(liveDay(s.start) + " · " + liveClock(s.start)) }
+        TextButton({ datePicker = true }, modifier = Modifier.controlFocus().probe("live:guide-date")) { Text(liveNear(s.start) + " · " + liveClock(s.start)) }
         QuietButton({ owner.moveWindow(s.start + DesktopLiveTv.WINDOW) }, enabled = !s.loading, modifier = Modifier.controlFocus()) { Text("Later") }
         Button(owner::jumpNow, enabled = !s.loading, modifier = Modifier.controlFocus().probe("live:now")) { Text("Now") }
         LiveToggle(linear, { linear = !linear }, "List view", Modifier.probe("live:guide:list"))
@@ -311,7 +328,7 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
                                 shape = RoundedCornerShape(6.dp), color = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
                                 Column(Modifier.offset(x = text.inset.dp).width(text.width.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(program.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                    Text(liveRange(program.startDate, program.endDate), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                    Text(liveTimes(program), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -369,13 +386,22 @@ internal fun liveClock(value: Long?): String {
         if (local.zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) " ${local.offset}" else ""
 }
 internal fun liveDay(value: Long): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()))
+/** "Today", "Tomorrow", else the date. */
+private fun liveNear(value: Long): String {
+    val day = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()).toLocalDate(); val today = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
+    return when (day) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> liveDay(value) }
+}
+private fun liveTimes(program: LiveProgram): String {
+    val from = liveInstant(program.startDate); val to = liveInstant(program.endDate)
+    return if (from == null || to == null || to <= from) "Time unavailable" else "${liveClock(from)} – ${liveClock(to)}"
+}
 internal fun liveRange(start: String?, end: String?): String {
     val from = liveInstant(start); val to = liveInstant(end)
     if (from == null || to == null || to <= from) return "Time unavailable"
     val today = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
     val day = Instant.ofEpochMilli(from).atZone(ZoneId.systemDefault()).toLocalDate()
     val endDay = Instant.ofEpochMilli(to).atZone(ZoneId.systemDefault()).toLocalDate()
-    return (if (day != today) "${liveDay(from)} · " else "") + liveClock(from) + " – " + (if (endDay != day) "${liveDay(to)} · " else "") + liveClock(to)
+    return (if (day != today) "${liveDay(from)} · " else "") + liveClock(from) + " – " + (if (endDay != day && to - from >= 86_400_000) "${liveDay(to)} · " else "") + liveClock(to)
 }
 
 @Composable private fun LiveToggle(selected: Boolean, action: () -> Unit, label: String, modifier: Modifier = Modifier) {

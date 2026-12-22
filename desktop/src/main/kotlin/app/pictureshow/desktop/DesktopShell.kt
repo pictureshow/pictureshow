@@ -8,6 +8,8 @@ package app.pictureshow.desktop
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -177,10 +179,15 @@ internal fun SidebarItem(label: String, selected: Boolean, tag: String, icon: Im
     val narrow = LocalNarrowSidebar.current
     var clipped by remember(label) { mutableStateOf(false) }
     val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    // In a low window the page that is open may lie under the fade; it comes up clear of it, or of the top edge.
+    val view = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val clear = with(LocalDensity.current) { 52.dp.toPx() }
+    LaunchedEffect(selected, size) { if (selected && size.height > 0) view.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -clear, size.width.toFloat(), size.height + clear)) }
     // Beside the bar rather than over the item under it.
     DesktopTooltip(label, side = TipSide.Beside, delayMillis = 350, enabled = narrow || clipped) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).controlFocus(SidebarShape, insetRing = true).probe(tag).clip(SidebarShape)
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).bringIntoViewRequester(view).onSizeChanged { size = it }.controlFocus(SidebarShape, insetRing = true).probe(tag).clip(SidebarShape)
                 .background(if (selected) Color.White.copy(alpha = .11f) else Color.Transparent)
                 .selectable(selected, role = Role.Tab, onClick = onClick)
                 .semantics(mergeDescendants = true) { if (narrow) contentDescription = label }
