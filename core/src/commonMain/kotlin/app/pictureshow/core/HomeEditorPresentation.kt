@@ -37,10 +37,19 @@ fun LibraryFilters.constraintKeys(): List<String> = buildList {
     if (year != null) add("year")
     if (!officialRating.isNullOrBlank()) add("rating")
     if (unwatched) add("unwatched")
+    if (inProgress) add("in-progress")
+    if (watched) add("watched")
     if (favorite) add("favorite")
     if (resolution != VideoResolution.ANY) add("resolution")
     if (!personId.isNullOrBlank()) add("person")
     if (!studio.isNullOrBlank()) add("studio")
+    if (!tag.isNullOrBlank()) add("tag")
+    if (audio != null) add("audio")
+    if (subtitles != null) add("subtitles")
+    if (hasSubtitles) add("has-subtitles")
+    if (hasTrailer) add("has-trailer")
+    if (hasExtras) add("has-extras")
+    if (status != null) add("status")
 }
 
 fun LibraryFilters.withoutConstraint(key: String): LibraryFilters = when (key) {
@@ -52,6 +61,15 @@ fun LibraryFilters.withoutConstraint(key: String): LibraryFilters = when (key) {
     "resolution" -> copy(resolution = VideoResolution.ANY)
     "person" -> copy(personId = null, personName = null)
     "studio" -> copy(studio = null)
+    "in-progress" -> copy(inProgress = false)
+    "watched" -> copy(watched = false)
+    "tag" -> copy(tag = null)
+    "audio" -> copy(audio = null)
+    "subtitles" -> copy(subtitles = null)
+    "has-subtitles" -> copy(hasSubtitles = false)
+    "has-trailer" -> copy(hasTrailer = false)
+    "has-extras" -> copy(hasExtras = false)
+    "status" -> copy(status = null)
     else -> this
 }
 
@@ -116,6 +134,15 @@ fun LibraryFilters.constraintLabel(key: String): String = when (key) {
     "resolution" -> resolution.summary()
     "person" -> personName?.takeIf { !personId.isNullOrBlank() && it.isNotBlank() } ?: "Selected person"
     "studio" -> studio ?: "Studio"
+    "in-progress" -> "In progress"
+    "watched" -> "Watched"
+    "tag" -> tag ?: "Tag"
+    "audio" -> "${audio?.name} audio"
+    "subtitles" -> "${subtitles?.name} subtitles"
+    "has-subtitles" -> "Has subtitles"
+    "has-trailer" -> "Has a trailer"
+    "has-extras" -> "Has extras"
+    "status" -> if (status == SeriesStatus.Ended) "Ended" else "Still running"
     else -> "Filter"
 }
 

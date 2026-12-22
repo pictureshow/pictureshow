@@ -14,6 +14,9 @@ class HomePreferencesStore(private val service: CatalogService, private val acco
 
     suspend fun read(account: Account): Read = mutex.withLock { readLocked(account) }
 
+    /** This device's copy, without asking the server: for a request that can't wait for [read]. */
+    suspend fun saved(account: Account): HomePreferences = accounts.load().homePreferences[account.key] ?: HomePreferences()
+
     private suspend fun readLocked(account: Account): Read {
         val snapshot = accounts.load()
         val local = snapshot.homePreferences[account.key] ?: HomePreferences()

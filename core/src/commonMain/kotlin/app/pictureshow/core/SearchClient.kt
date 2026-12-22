@@ -109,3 +109,22 @@ fun searchDuplicateLabels(items: List<SearchLabelItem>): List<String> {
     val counts = items.filter { it.type != "Person" && norm(it.name).isNotEmpty() }.groupingBy(::key).eachCount()
     return items.filter { (counts[key(it)] ?: 0) > 1 }.map { it.id }
 }
+
+/** CAT-38: what a viewer narrows results to. Collections stay under All. */
+enum class SearchType(val label: String, private val kinds: Set<SearchKind>) {
+    All("All", SearchKind.entries.toSet()),
+    Movies("Movies", setOf(SearchKind.MOVIES)),
+    Shows("Shows", setOf(SearchKind.SHOWS)),
+    Episodes("Episodes", setOf(SearchKind.EPISODES)),
+    People("People", setOf(SearchKind.PEOPLE)),
+    Music("Music", setOf(SearchKind.ALBUMS, SearchKind.ARTISTS, SearchKind.SONGS, SearchKind.PLAYLISTS));
+
+    fun holds(row: HomeRow): Boolean = this == All || kinds.any { it.title == row.title }
+}
+
+/** The types these results hold, after All; none when there is nothing to choose between. */
+fun searchTypes(rows: List<HomeRow>): List<SearchType> = SearchType.entries.drop(1).filter { type -> rows.any(type::holds) }
+    .takeIf { it.size > 1 }?.let { listOf(SearchType.All) + it }.orEmpty()
+
+/** The rows of [type]; a type the results no longer hold (a newer query) shows everything again. */
+fun narrowedSearch(rows: List<HomeRow>, type: SearchType): List<HomeRow> = if (type in searchTypes(rows)) rows.filter(type::holds) else rows

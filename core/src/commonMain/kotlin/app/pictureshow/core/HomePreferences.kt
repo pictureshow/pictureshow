@@ -3,6 +3,7 @@
  */
 package app.pictureshow.core
 
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,7 +38,18 @@ data class HomePin(val kind: HomePinKind, val value: String = "") {
 }
 
 @Serializable
-data class LibraryDisplay(val sortBy: String = "SortName", val descending: Boolean = false, val list: Boolean = false)
+data class LibraryDisplay(
+    val sortBy: String = "SortName",
+    val descending: Boolean = false,
+    val list: Boolean = false,
+    /** Wide pictures instead of posters; a list ignores it. */
+    val wide: Boolean = false,
+    val size: PosterSize = PosterSize.Medium
+)
+
+/** How large a library draws its pictures. */
+@Serializable
+enum class PosterSize { Small, Medium, Large }
 
 @Serializable
 data class HomePreferences(
@@ -50,8 +62,27 @@ data class HomePreferences(
     val landing: String = "home",
     val libraries: Map<String, LibraryDisplay> = emptyMap(),
     /** HOME-15: optional personal Home rows the viewer enabled in the Home editor (off by default). */
-    val optionalRows: Set<String> = emptySet()
+    val optionalRows: Set<String> = emptySet(),
+    /** SET-29: which episodes Next up offers. */
+    val nextUp: NextUpRule = NextUpRule()
 )
+
+/**
+ * SET-29: [days] drops a show nobody has watched for longer than that, null keeps every show; [rewatches] also offers the
+ * next episode of a show watched before and started again.
+ */
+@Serializable
+data class NextUpRule(val days: Int? = null, val rewatches: Boolean = false) {
+    /** What Jellyfin's Next up is asked for on top of the usual; nothing when both are as they always were. */
+    fun parameters(now: Instant): Map<String, String?> = buildMap {
+        days?.takeIf { it > 0 }?.let { put("nextUpDateCutoff", (now - it.days).toString()) }
+        if (rewatches) put("enableRewatching", "true")
+    }
+
+    companion object {
+        val DAYS = listOf(null, 30, 90, 180, 365)
+    }
+}
 
 /** Null waits or preserves an already consumed landing; "home" consumes a safe fallback. */
 fun homeLanding(ready: Boolean, applied: Boolean, selection: String, libraryIds: Set<String>): String? {
@@ -377,27 +408,90 @@ data class LibraryFilters(
     val resolution: VideoResolution = VideoResolution.ANY,
     val personId: String? = null,
     val studio: String? = null,
-    val personName: String? = null
+    val personName: String? = null,
+    val inProgress: Boolean = false,
+    val watched: Boolean = false,
+    val tag: String? = null,
+    val audio: FilterLanguage? = null,
+    val subtitles: FilterLanguage? = null,
+    val hasSubtitles: Boolean = false,
+    val hasTrailer: Boolean = false,
+    val hasExtras: Boolean = false,
+    val status: SeriesStatus? = null
 ) {
     val active: Boolean get() = constraintKeys().isNotEmpty()
-    fun parameters(): Map<String, String?> = mapOf(
+
+    /**
+     * BROWSE-06: the query for these choices. A [shows] library asks about picture quality differently: a show has no
+     * width of its own, so the server is asked whether it holds HD or 4K episodes.
+     */
+    fun parameters(shows: Boolean = false): Map<String, String?> = widthParameters(shows) + mapOf(
         "genres" to genre?.takeIf { it.isNotBlank() },
         "years" to year?.toString(),
         "officialRatings" to officialRating?.takeIf { it.isNotBlank() },
-        "isPlayed" to "false".takeIf { unwatched },
+        "isPlayed" to if (watched) "true" else "false".takeIf { unwatched },
+        "filters" to "IsResumable".takeIf { inProgress },
         "isFavorite" to "true".takeIf { favorite },
-        "minWidth" to resolution.minWidth?.toString(),
-        "maxWidth" to resolution.maxWidth?.toString(),
+        "tags" to tag?.takeIf { it.isNotBlank() },
+        "audioLanguages" to audio?.codes?.joinToString(","),
+        "subtitleLanguages" to subtitles?.codes?.joinToString(","),
+        "hasSubtitles" to "true".takeIf { hasSubtitles },
+        "hasTrailer" to "true".takeIf { hasTrailer },
+        "hasSpecialFeature" to "true".takeIf { hasExtras },
+        "seriesStatus" to status?.name,
         "personIds" to personId?.takeIf { it.isNotBlank() },
         "studios" to studio?.takeIf { it.isNotBlank() }
     )
+
+    private fun widthParameters(shows: Boolean): Map<String, String?> = when {
+        !shows -> mapOf("minWidth" to resolution.minWidth?.toString(), "maxWidth" to resolution.maxWidth?.toString())
+        resolution == VideoResolution.ANY -> emptyMap()
+        resolution == VideoResolution.UHD -> mapOf("is4K" to "true")
+        else -> mapOf("isHd" to (resolution != VideoResolution.SD).toString())
+    }
 }
+
+/** A title is one of these at a time, so choosing one lets go of the others. */
+fun LibraryFilters.withWatchState(key: String, on: Boolean): LibraryFilters = copy(
+    unwatched = on && key == "unwatched",
+    inProgress = on && key == "in-progress",
+    watched = on && key == "watched"
+)
+
+/** Whether a show is still being made, by the server's own names. */
+@Serializable
+enum class SeriesStatus { Continuing, Ended }
+
+/** One language as a viewer knows it, with every code this library's files spell it by ("en" and "eng"). */
+@Serializable
+data class FilterLanguage(val name: String, val codes: List<String>)
+
+@Serializable
+data class LanguageFacet(
+    @kotlinx.serialization.SerialName("Name") val name: String = "",
+    @kotlinx.serialization.SerialName("Value") val value: String = ""
+)
+
+/** One choice per language, by name; [label] names a code, else the server's own words without the code after them. */
+fun filterLanguages(facets: List<LanguageFacet>, label: (String) -> String?): List<FilterLanguage> = facets
+    .filter { it.value.isNotBlank() }
+    .groupBy { label(it.value)?.takeIf(String::isNotBlank) ?: it.name.substringBeforeLast(" (").ifBlank { it.value } }
+    .map { (name, spelled) -> FilterLanguage(name, spelled.map(LanguageFacet::value).distinct()) }
+    .sortedBy { it.name.lowercase() }
+
+/** The languages of a library's sound and subtitles; a server that can't say sends none and the choices stay away. */
+@Serializable
+data class LibraryLanguages(
+    @kotlinx.serialization.SerialName("AudioLanguages") val audio: List<LanguageFacet> = emptyList(),
+    @kotlinx.serialization.SerialName("SubtitleLanguages") val subtitles: List<LanguageFacet> = emptyList()
+)
 
 @Serializable
 data class LibraryFacets(
     @kotlinx.serialization.SerialName("Genres") val genres: List<String> = emptyList(),
     @kotlinx.serialization.SerialName("Years") val years: List<Int> = emptyList(),
-    @kotlinx.serialization.SerialName("OfficialRatings") val ratings: List<String> = emptyList()
+    @kotlinx.serialization.SerialName("OfficialRatings") val ratings: List<String> = emptyList(),
+    @kotlinx.serialization.SerialName("Tags") val tags: List<String> = emptyList()
 )
 
 /** User configuration exclusions affect only their respective rows, never the separate library route. */
