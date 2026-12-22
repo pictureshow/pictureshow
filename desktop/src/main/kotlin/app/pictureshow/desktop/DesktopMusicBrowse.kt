@@ -345,6 +345,10 @@ class DesktopMusicDetail internal constructor(
         mutable.update { it.copy(loading = true, error = null) }
         job = scope.launch {
             val before = state.value
+            // "Go to album" and "Go to artist" bring only a name: the cover, the year and the heart come from the server.
+            if (!before.isTrack && !before.isGenre) launch {
+                (client.item(account, before.item.id) as? ClientResult.Success)?.value?.let { read -> mutable.update { it.copy(item = read) } }
+            }
             when {
                 before.isTrack -> mutable.update { it.copy(tracks = listOf(before.item), loading = false) }
                 before.isPlaylist -> {

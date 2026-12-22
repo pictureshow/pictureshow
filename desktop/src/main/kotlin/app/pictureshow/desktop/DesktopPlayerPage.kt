@@ -495,10 +495,22 @@ private fun VolumeControl(p: DesktopPlaybackState, volume: Int, c: DesktopContro
         val source = remember { MutableInteractionSource() }
         Slider(shown.toFloat(), { value -> if (p.muted) c.toggleMute(); c.changeVolume(value.toInt() - c.state.value.settings.volume) },
             Modifier.width(104.dp).controlFocus(CircleShape).probe("volume").semantics { contentDescription = "Volume" }, valueRange = 0f..100f, interactionSource = source,
-            thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
-            track = { Bar(shown / 100f, Color.White, 4.dp) })
+            thumb = { VolumeThumb() }, track = { VolumeTrack(shown) })
     }
 }
+
+@Composable
+internal fun VolumeThumb() = Box(Modifier.size(14.dp).background(Color.White, CircleShape))
+@Composable
+internal fun VolumeTrack(volume: Int) = Bar(volume / 100f, Color.White, 4.dp)
+
+/** The seek bar's handle: thicker under the pointer, and a ring with a white heart when the keyboard is on it. */
+@Composable
+internal fun SeekThumb(ringed: Boolean, held: Boolean) =
+    if (ringed) Box(Modifier.size(24.dp).background(Color.White, CircleShape).padding(3.dp).background(BarInk, CircleShape).padding(3.dp).background(Color.White, CircleShape))
+    else Box(Modifier.size(if (held) DpSize(8.dp, 28.dp) else DpSize(4.dp, 24.dp)).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
+@Composable
+internal fun SeekTrack(fraction: Float, ticks: List<Float> = emptyList()) = Bar(fraction, MaterialTheme.colorScheme.primary, 8.dp, ticks)
 
 /** A rounded track with its filled part, and the places a chapter starts. */
 @Composable
@@ -521,7 +533,6 @@ private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Mod
     val duration = p.durationSeconds.coerceAtLeast(1.0)
     val focus = LocalFocusManager.current
     val ticks = remember(p.extras.chapters, duration) { p.extras.chapters.map { (it.startMs / 1000.0 / duration).toFloat() }.filter { it > .002f && it < .998f } }
-    val primary = MaterialTheme.colorScheme.primary
     Box(modifier.onSizeChanged { width = it.width }.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -542,11 +553,8 @@ private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Mod
                 true
             }.probe("seek").semantics { contentDescription = "Playback position"; stateDescription = "${clock(p.positionSeconds)} of ${clock(p.durationSeconds)}" },
             valueRange = 0f..duration.toFloat(), interactionSource = source,
-            thumb = {
-                if (round) Box(Modifier.size(24.dp).background(Color.White, CircleShape).padding(3.dp).background(BarInk, CircleShape).padding(3.dp).background(Color.White, CircleShape))
-                else Box(Modifier.size(if (hoverX != null || dragged) DpSize(8.dp, 28.dp) else DpSize(4.dp, 24.dp)).background(primary, RoundedCornerShape(4.dp)))
-            },
-            track = { Bar((p.positionSeconds / duration).toFloat(), primary, 8.dp, ticks) })
+            thumb = { SeekThumb(round, hoverX != null || dragged) },
+            track = { SeekTrack((p.positionSeconds / duration).toFloat(), ticks) })
         val x = hoverX
         if (x != null && width > 0 && p.durationSeconds > 0) SeekPreview(p, c, (x / width).coerceIn(0f, 1f), x, width)
     }
