@@ -1,0 +1,464 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import React, { useState, useRef, useEffect } from "react";
+import { type Account, ClientError, type Jellyfin } from "@pictureshow/core";
+import {
+    profilePinNeeded,
+    profilePinChangeAllowed,
+    profilePinAttempt,
+    profilePinAwayRuns,
+    profilePinRelock,
+    profilePinCooldown,
+    profilePinLockedOut,
+    validProfilePin,
+    PROFILE_PIN_MAX,
+    type ProfileLock,
+} from "../core/src/profile-lock";
+import {
+    normalizeQuickConnectCode,
+    validQuickConnectCode,
+    quickConnectApprovalResult,
+    type QuickConnectApprovalResult,
+} from "../core/src/quick-connect";
+import { Sheet } from "./sheet";
+import { accountKey } from "./accounts";
+
+const key = (a: Account) => "pictureshow.pin." + accountKey(a);
+const read = (a: Account): ProfileLock | null =>
+    JSON.parse(localStorage.getItem(key(a)) ?? "null");
+export function forgetPin(a: Account) {
+    localStorage.removeItem(key(a));
+    proof.delete(a);
+}
+export const proof = new WeakSet<Account>();
+export function needsPin(a: Account, switching = false) {
+    const lock = read(a);
+    return (
+        !!lock &&
+        (profilePinLockedOut(lock) ||
+            profilePinNeeded(lock, switching ? "SWITCH" : "START", false))
+    );
+}
+export function useRelock(a: Account | undefined, lock: () => void) {
+    const latest = useRef(lock);
+    latest.current = lock;
+    useEffect(() => {
+        if (!a) return;
+        let away: number | null = null;
+        function check() {
+            const pip = document.pictureInPictureElement;
+            const now = performance.now();
+            if (
+                profilePinAwayRuns(
+                    !document.hidden,
+                    !!pip,
+                    pip instanceof HTMLVideoElement &&
+                        !pip.paused &&
+                        !pip.ended,
+                )
+            ) {
+                away ??= now;
+                return;
+            }
+            if (profilePinRelock(away, now)) {
+                proof.delete(a!);
+                if (needsPin(a!)) latest.current();
+            }
+            away = null;
+        }
+        const events = [
+            "visibilitychange",
+            "leavepictureinpicture",
+            "enterpictureinpicture",
+            "play",
+            "pause",
+            "ended",
+        ];
+        events.forEach((e) => document.addEventListener(e, check, true));
+        check();
+        return () =>
+            events.forEach((e) => document.removeEventListener(e, check, true));
+    }, [a]);
+}
+async function hash(
+    pin: string,
+    salt = btoa(
+        String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))),
+    ),
+) {
+    const encoder = new TextEncoder();
+    const material = await crypto.subtle.importKey(
+        "raw",
+        encoder.encode(pin),
+        "PBKDF2",
+        false,
+        ["deriveBits"],
+    );
+    const bytes = await crypto.subtle.deriveBits(
+        {
+            name: "PBKDF2",
+            salt: encoder.encode(salt),
+            hash: "SHA-256",
+            iterations: 600000,
+        },
+        material,
+        256,
+    );
+    return salt + "." + btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+type Action = "unlock" | "change" | "remove" | "ask";
+export function Pin({
+    account,
+    action,
+    close,
+    done,
+    forgot,
+}: {
+    account: Account;
+    action: Action;
+    close: () => void;
+    done: () => void;
+    forgot: () => void;
+}) {
+    const [old, setOld] = useState(() => read(account)),
+        [verify, setVerify] = useState(
+            () =>
+                action === "unlock" ||
+                !profilePinChangeAllowed(old, false, proof.has(account)),
+        ),
+        [first, setFirst] = useState(""),
+        [pin, setPin] = useState(""),
+        [error, setError] = useState(""),
+        [busy, setBusy] = useState(false),
+        [now, setNow] = useState(() => performance.now());
+    const one = useRef<HTMLButtonElement>(null),
+        ok = useRef<HTMLButtonElement>(null),
+        alive = useRef(false);
+    const locked = verify && old && profilePinLockedOut(old),
+        wait = verify && old ? profilePinCooldown(old, now) : 0;
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+        };
+    }, []);
+    useEffect(() => {
+        if (!wait) {
+            one.current?.focus();
+            return;
+        }
+        if (locked) return;
+        const timer = setInterval(() => setNow(performance.now()), 500);
+        return () => clearInterval(timer);
+    }, [!!wait, locked]);
+    function enter(value: string, typed = false) {
+        if (busy || wait) return;
+        setPin(value.slice(0, PROFILE_PIN_MAX));
+        setError("");
+        if (!value || typed)
+            requestAnimationFrame(() => (value ? ok : one).current?.focus());
+    }
+    async function submit() {
+        if (busy || wait) return;
+        if (!validProfilePin(pin)) {
+            setError("Enter 4 to 8 digits.");
+            return;
+        }
+        setBusy(true);
+        try {
+            if (verify && old) {
+                const correct =
+                    (await hash(pin, old.hash.split(".")[0])) === old.hash;
+                if (!alive.current) return;
+                const latest = read(account);
+                if (!latest || latest.hash !== old.hash) {
+                    close();
+                    return;
+                }
+                const time = performance.now(),
+                    next = profilePinAttempt(latest, time, correct);
+                localStorage.setItem(key(account), JSON.stringify(next));
+                setOld(next);
+                setNow(time);
+                if (!correct || next.failures) {
+                    setError("Incorrect PIN. Try again.");
+                    return;
+                }
+                if (action === "unlock") {
+                    done();
+                    return;
+                }
+                if (action === "change") {
+                    setVerify(false);
+                    return;
+                }
+            }
+            if (action === "change") {
+                if (!first) {
+                    setFirst(pin);
+                    return;
+                }
+                if (first !== pin) {
+                    setFirst("");
+                    setError("The PINs didn’t match. Choose a PIN again.");
+                    return;
+                }
+                const digest = await hash(pin);
+                if (!alive.current) return;
+                localStorage.setItem(
+                    key(account),
+                    JSON.stringify({
+                        hash: digest,
+                        askOnStart: old?.askOnStart ?? true,
+                    }),
+                );
+            } else if (action === "ask" && old)
+                localStorage.setItem(
+                    key(account),
+                    JSON.stringify({
+                        hash: old.hash,
+                        askOnStart: !(old.askOnStart ?? true),
+                    }),
+                );
+            else if (action === "remove") forgetPin(account);
+            proof.delete(account);
+            done();
+        } catch {
+            setError(
+                "PIN storage requires a secure browser connection and access to local storage.",
+            );
+        } finally {
+            setPin("");
+            setBusy(false);
+            requestAnimationFrame(() => one.current?.focus());
+        }
+    }
+    return (
+        <Sheet title={account.user.Name} close={close}>
+            <div
+                className="pin"
+                onKeyDown={(e) => {
+                    if (/^\d$/.test(e.key)) {
+                        e.preventDefault();
+                        enter(pin + e.key, true);
+                    } else if (e.key === "Backspace") {
+                        e.preventDefault();
+                        enter(pin.slice(0, -1), true);
+                    }
+                }}
+            >
+                <h3>
+                    {verify
+                        ? "Enter your PIN"
+                        : first
+                          ? "Confirm your PIN"
+                          : "Choose a PIN"}
+                </h3>
+                <p>
+                    {locked
+                        ? "Too many attempts. Sign in again to set a new PIN."
+                        : wait
+                          ? "Try again in " +
+                            Math.ceil(wait / 1000) +
+                            " seconds."
+                          : "4 to 8 digits · Only on this device"}
+                </p>
+                {!locked && (
+                    <>
+                        <output aria-label={pin.length + " digits entered"}>
+                            {"●".repeat(pin.length) || "—"}
+                        </output>
+                        <div className="pin-pad">
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, "OK"].map(
+                                (n) => (
+                                    <button
+                                        key={n}
+                                        ref={
+                                            n === 1
+                                                ? one
+                                                : n === "OK"
+                                                  ? ok
+                                                  : null
+                                        }
+                                        disabled={
+                                            busy ||
+                                            !!wait ||
+                                            (!pin && typeof n === "string")
+                                        }
+                                        onClick={() =>
+                                            n === "OK"
+                                                ? void submit()
+                                                : enter(
+                                                      n === "⌫"
+                                                          ? pin.slice(0, -1)
+                                                          : pin + n,
+                                                  )
+                                        }
+                                    >
+                                        {n}
+                                    </button>
+                                ),
+                            )}
+                        </div>
+                    </>
+                )}
+                {error && !wait && <p role="alert">{error}</p>}
+                {verify && (
+                    <button onClick={forgot}>Forgot PIN? Sign in again</button>
+                )}
+            </div>
+        </Sheet>
+    );
+}
+export function ProfileSettings({
+    client,
+    forgot,
+}: {
+    client: Jellyfin;
+    forgot: () => void;
+}) {
+    const account = client.account!,
+        lock = read(account);
+    const [action, setAction] = useState<Action>(),
+        [approve, setApprove] = useState(false);
+    useEffect(
+        () => () => {
+            proof.delete(account);
+        },
+        [account],
+    );
+    function change(a: Action) {
+        if (lock && proof.has(account) && a !== "change") {
+            if (a === "remove") forgetPin(account);
+            else
+                localStorage.setItem(
+                    key(account),
+                    JSON.stringify({
+                        ...lock,
+                        askOnStart: !(lock.askOnStart ?? true),
+                    }),
+                );
+            proof.delete(account);
+            setAction(undefined);
+            redraw((v) => v + 1);
+        } else setAction(a);
+    }
+    const [, redraw] = useState(0);
+    return (
+        <>
+            <button className="ps-choice" onClick={() => change("change")}>
+                {lock ? "Change profile PIN" : "Set a PIN"}
+                <span>{lock ? "On" : "Off"}</span>
+            </button>
+            {lock && (
+                <>
+                    <button className="ps-choice" onClick={() => change("ask")}>
+                        Ask when Pictureshow opens
+                        <span>{lock.askOnStart !== false ? "On" : "Off"}</span>
+                    </button>
+                    <button
+                        className="ps-choice"
+                        onClick={() => change("remove")}
+                    >
+                        Remove PIN
+                    </button>
+                </>
+            )}
+            <button className="ps-choice" onClick={() => setApprove(true)}>
+                Approve a TV sign-in<span>Quick Connect</span>
+            </button>
+            {action && (
+                <Pin
+                    action={action}
+                    account={account}
+                    close={() => setAction(undefined)}
+                    done={() => setAction(undefined)}
+                    forgot={forgot}
+                />
+            )}
+            {approve && (
+                <Approval client={client} close={() => setApprove(false)} />
+            )}
+        </>
+    );
+}
+const messages: Record<QuickConnectApprovalResult, string> = {
+    INVALID_INPUT: "Enter the six characters shown on the other screen.",
+    APPROVED: "Approved. The other device can now sign in.",
+    DISABLED: "Quick Connect is off on this server.",
+    WRONG_OR_EXPIRED: "Code incorrect or expired. Get a new code.",
+    SIGN_IN_REQUIRED: "Please sign in again.",
+    OFFLINE: "Couldn’t reach your server.",
+    FAILED: "Couldn’t approve this sign-in. Try again.",
+};
+function Approval({ client, close }: { client: Jellyfin; close: () => void }) {
+    const [code, setCode] = useState(""),
+        [result, setResult] = useState<QuickConnectApprovalResult>(),
+        [busy, setBusy] = useState(false);
+    async function approve() {
+        if (busy) return;
+        if (!validQuickConnectCode(code)) {
+            setResult("INVALID_INPUT");
+            return;
+        }
+        setBusy(true);
+        const enabled = () => client.request<boolean>("QuickConnect/Enabled");
+        try {
+            if (!(await enabled())) {
+                setResult("DISABLED");
+                return;
+            }
+            setResult(
+                quickConnectApprovalResult(
+                    200,
+                    await client.request<boolean>(
+                        "QuickConnect/Authorize?code=" +
+                            normalizeQuickConnectCode(code),
+                        undefined,
+                        "POST",
+                    ),
+                ),
+            );
+        } catch (e) {
+            const status = e instanceof ClientError ? e.status : undefined;
+            setResult(
+                status === 401 && (await enabled().catch(() => true)) === false
+                    ? "DISABLED"
+                    : status
+                      ? quickConnectApprovalResult(status, null)
+                      : "OFFLINE",
+            );
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <Sheet title="Approve a sign-in" close={close}>
+            <p>
+                Only enter a Quick Connect code from a device you trust. It will
+                sign in as {client.account!.user.Name}.
+            </p>
+            {result !== "APPROVED" && (
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void approve();
+                    }}
+                >
+                    <label>
+                        Quick Connect code
+                        <input
+                            autoComplete="off"
+                            disabled={busy}
+                            value={code}
+                            onChange={(e) => setCode(e.target.value)}
+                        />
+                    </label>
+                    <button disabled={busy}>
+                        {busy ? "Approving…" : "Approve"}
+                    </button>
+                </form>
+            )}
+            {result && <p role="status">{messages[result]}</p>}
+        </Sheet>
+    );
+}

@@ -135,3 +135,34 @@ dialog.ps-sheet {
     background: var(--accent);
     color: var(--color-app-window);
 }
+.pin {
+    text-align: center;
+    max-width: 21rem;
+    margin: 2rem auto;
+}
+.pin output {
+    font-size: 1.5rem;
+    letter-spacing: 0.35em;
+}
+.pin-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+    direction: ltr;
+    margin: 1rem 0;
+}
+.pin-pad button {
+    font-size: 1.25rem;
+    min-height: 3.5rem;
+}
+.quick-code {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+.quick-code svg {
+    width: min(10rem, 100%);
+    height: auto;
+}

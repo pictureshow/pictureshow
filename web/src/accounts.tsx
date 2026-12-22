@@ -1,3 +1,5 @@
+import { encodeQrCode } from "../core/src/qr-code";
+import { quickConnectApprovalUrl } from "../core/src/shell";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -487,15 +489,25 @@ export function SignIn({
                         Approve this code on a device that's already signed in
                         to this server:
                     </p>
-                    <output
-                        aria-live="off"
-                        className="code"
-                        aria-label={
-                            code ? code.split("").join(" ") : "Getting a code"
-                        }
-                    >
-                        {code || "Getting a code…"}
-                    </output>
+                    <div className="quick-code">
+                        <output
+                            aria-live="off"
+                            className="code"
+                            aria-label={
+                                code
+                                    ? code.split("").join(" ")
+                                    : "Getting a code"
+                            }
+                        >
+                            {code || "Getting a code…"}
+                        </output>
+                        {code && (
+                            <ApprovalQR
+                                server={client.server.url}
+                                code={code}
+                            />
+                        )}
+                    </div>
                     <ul className="quick-steps">
                         <li>
                             In a Jellyfin app where you're signed in, open your
@@ -509,7 +521,8 @@ export function SignIn({
                         </li>
                     </ul>
                     <p className="muted">
-                        Pictureshow can't approve codes itself yet.
+                        In Pictureshow, choose Settings → Account → Approve a TV
+                        sign-in.
                     </p>
                     <p className="sr-only" role="status">
                         {spoken
@@ -754,5 +767,38 @@ export function SignIn({
                 </>
             )}
         </section>
+    );
+}
+
+function ApprovalQR({ server, code }: { server: string; code: string }) {
+    const qr = React.useMemo(() => {
+        const url = quickConnectApprovalUrl(server, code);
+        return url ? encodeQrCode(url) : null;
+    }, [server, code]);
+    if (!qr) return null;
+    const size = qr.length + 8;
+    return (
+        <svg
+            role="img"
+            aria-label="Scan to approve with Quick Connect"
+            viewBox={"0 0 " + size + " " + size}
+            shapeRendering="crispEdges"
+        >
+            <rect width={size} height={size} fill="white" />
+            <path
+                fill="black"
+                d={qr
+                    .map((row, y) =>
+                        row
+                            .map((on, x) =>
+                                on
+                                    ? "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"
+                                    : "",
+                            )
+                            .join(""),
+                    )
+                    .join("")}
+            />
+        </svg>
     );
 }

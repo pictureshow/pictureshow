@@ -686,3 +686,47 @@ test("an upgraded session sign-in commits persistently before a fresh browser ta
     ).toBe(oldIdentity);
     await reopened.close();
 });
+
+test("a saved PIN gates reload and failed attempts survive another reload", async ({
+    page,
+}) => {
+    await fixture(page);
+    await signIn(page);
+    await page.locator('[data-root="settings"]:visible').first().click();
+    await page.getByRole("button", { name: /Set a PIN/ }).click();
+    const digits = async (pin: string) => {
+        for (const digit of pin) await page.keyboard.press(digit);
+        await expect(
+            page.getByRole("button", { name: "OK", exact: true }),
+        ).toBeFocused();
+        await page.keyboard.press("Enter");
+    };
+    await digits("2397");
+    await expect(page.getByText("Confirm your PIN")).toBeVisible();
+    await digits("2397");
+    await expect(page.getByText("Change profile PIN")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Enter your PIN")).toBeVisible();
+    await expect(page.locator(".settings-page,.home-page,video")).toHaveCount(
+        0,
+    );
+    await digits("1234");
+    await expect(page.getByText(/Incorrect PIN/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Enter your PIN")).toBeVisible();
+    const failures = () =>
+        page.evaluate(
+            () =>
+                JSON.parse(
+                    localStorage.getItem(
+                        Object.keys(localStorage).find((k) =>
+                            k.startsWith("pictureshow.pin."),
+                        )!,
+                    )!,
+                ).failures,
+        );
+    expect(await failures()).toBe(1);
+    await digits("2397");
+    await expect(page.locator(".settings-page")).toBeVisible();
+    expect(await failures()).toBe(0);
+});

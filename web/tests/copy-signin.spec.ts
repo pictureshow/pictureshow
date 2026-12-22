@@ -144,7 +144,7 @@ test("the form comes before the user list; a picked user is shown with Not you?"
     await expect(chip).toHaveAttribute("aria-pressed", "false");
 });
 
-test("Quick Connect says where to approve the code, and not Pictureshow Settings", async ({
+test("Quick Connect says where to approve the code, including Pictureshow Settings", async ({
     page,
 }) => {
     await fixture(page);
@@ -162,7 +162,10 @@ test("Quick Connect says where to approve the code, and not Pictureshow Settings
     await expect(page_).toContainText("https://jellyfin.example");
     await expect(page_).toContainText("Quick Connect");
     await expect(page_).not.toContainText("Settings → Quick Connect");
-    await expect(page_).toContainText("Pictureshow can't approve codes");
+    await expect(page_).toContainText("Approve a TV sign-in");
+    await expect(
+        page_.getByRole("img", { name: /Scan to approve/ }),
+    ).toBeVisible();
 });
 
 test("Settings: jump list, read-only passthrough, Accessibility switch writes screenReader, Sign out in Accounts", async ({

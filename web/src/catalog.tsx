@@ -1,3 +1,4 @@
+import { Devices } from "./devices";
 import { MissingTitles } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { Together } from "./together";
@@ -2104,6 +2105,7 @@ export function Detail({
                                     </button>
                                 )}
                                 {target && <Together id={target.Id} />}
+                                {target && <Devices id={target.Id} />}
                                 {(playable(shown) || isContainer) &&
                                     (target?.UserData?.PlaybackPositionTicks ??
                                         0) > 0 &&

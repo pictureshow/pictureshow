@@ -1,3 +1,9 @@
+import { Devices } from "./devices";
+import {
+    bindRemotePlayer,
+    remoteEnded,
+    type RemoteCommand,
+} from "./remote-engine";
 import { Together, useTogether } from "./together";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import {
@@ -1860,7 +1866,7 @@ export function Player({
             !backgroundPlayAllowed()
         )
             return;
-        if (together.ended()) return;
+        if (together.ended() || remoteEnded(client)) return;
         if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
         const endGeneration = ended.generation;
@@ -3878,6 +3884,74 @@ export function Player({
             if (speedRef.current !== 1) chooseSpeed(1);
         }
     }, [together.host.participating]);
+    const remoteCommand = (c: RemoteCommand) => {
+        const el = video.current;
+        if (!el || leaving.current) return;
+        switch (c.op) {
+            case "play":
+            case "pause":
+                if ((c.op === "play") === pauseIntent.current) toggle();
+                break;
+            case "seek":
+                seek(Number(c.ticks) / 1e7);
+                break;
+            case "stop":
+                void leave();
+                break;
+            case "next":
+                if (!together.host.participating && next)
+                    void complete(next, true);
+                break;
+            case "previous":
+                seek(0);
+                break;
+            case "audio":
+            case "subtitle":
+                panelSource.current = sourceSignature;
+                pickTrack(c.op === "audio" ? "Audio" : "Subtitles", c.index!);
+                break;
+            case "volume":
+                setVolume((el.volume = c.level! / 100));
+                break;
+            case "general":
+                if (c.name === "ToggleMute") toggleMute();
+                else if (c.name === "Mute" || c.name === "Unmute")
+                    el.muted = c.name === "Mute";
+                else if (c.name === "VolumeUp" || c.name === "VolumeDown")
+                    setVolume(
+                        (el.volume = Math.max(
+                            0,
+                            Math.min(
+                                1,
+                                el.volume +
+                                    (c.name === "VolumeUp" ? 0.05 : -0.05),
+                            ),
+                        )),
+                    );
+                break;
+        }
+    };
+    const latestCommand = useRef(remoteCommand);
+    latestCommand.current = remoteCommand;
+    useEffect(
+        () =>
+            bindRemotePlayer(client, {
+                item,
+                command: (c) => latestCommand.current(c),
+                grouped: () => together.host.participating,
+                snapshot: () => {
+                    const s = latestRenderer.current.snapshot();
+                    return {
+                        ready: s.ready,
+                        paused: !s.playWhenReady,
+                        canSeek: s.seekable,
+                        seconds: Number(s.positionTicks) / 1e7,
+                        duration: Number(s.durationTicks) / 1e7,
+                    };
+                },
+            }),
+        [item.Id, client, together],
+    );
     const latestRenderer = useRef(renderer);
     latestRenderer.current = renderer;
     useEffect(
@@ -4369,6 +4443,7 @@ export function Player({
                             </span>
                         </div>
                         <Together id={item.Id} player />
+                        <Devices id={item.Id} start={position} />
                         <button onClick={() => leave()}>
                             Stop and go back
                         </button>

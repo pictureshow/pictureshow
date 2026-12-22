@@ -1,3 +1,5 @@
+import { Pin, proof, needsPin, useRelock, forgetPin } from "./profile";
+import { RemoteHost } from "./devices";
 import { Requests } from "./requests";
 import { forgetRequests } from "./seerr-client";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
@@ -152,6 +154,13 @@ function App() {
         // player returns to (web-kofi F11): readers hear "Finished", and now
         // everyone sees it too. Cleared by the next viewing.
         [finished, setFinished] = useState<{ id: string; name: string }>();
+    const [locked, setLocked] = useState(() =>
+        account && needsPin(account) ? account : undefined,
+    );
+    useRelock(account, () => {
+        setLocked(account);
+        setStack([{ route: { kind: "home" } }]);
+    });
     const ringReturn = useRef(false);
     const device = useRef(
             (() => {
@@ -268,7 +277,13 @@ function App() {
             }
         }
     }
-    function select(a: Account) {
+    function select(a: Account, confirmed = false) {
+        if (!confirmed && needsPin(a, true)) {
+            setLocked(a);
+            return;
+        }
+        if (account) proof.delete(account);
+        setLocked(undefined);
         try {
             commit({ ...saved!, current: accountKey(a) });
             setAccount(a);
@@ -287,6 +302,8 @@ function App() {
         }
     }
     function signedIn(a: Account) {
+        proof.add(a);
+        setLocked(undefined);
         try {
             const others = saved!.accounts.filter(
                 (x) => accountKey(x) !== accountKey(a),
@@ -495,7 +512,7 @@ function App() {
     }, [stack, account, server, restoring, chooser]);
     // Retain safe catalog entries across reloads; never persist an Item DTO or an active player.
     useEffect(() => {
-        if (!account || !verified) return;
+        if (!account || !verified || locked) return;
         try {
             const safe = stack.filter((e) => e.route.kind !== "player");
             sessionStorage.setItem(
@@ -505,7 +522,7 @@ function App() {
         } catch {}
     }, [stack, account, verified]);
     useEffect(() => {
-        if (!account || !verified) return;
+        if (!account || !verified || locked) return;
         let live = true,
             generation = 0;
         // A hash event with an already-consumed URL must not dispose its pending read.
@@ -569,7 +586,7 @@ function App() {
             live = false;
             window.removeEventListener("hashchange", consume);
         };
-    }, [verified, client]);
+    }, [verified, client, locked]);
 
     async function logout() {
         if (busy) return;
@@ -583,9 +600,12 @@ function App() {
                 ),
                 current: undefined,
             });
+            forgetPin(account!);
             forgetHomePreferences(account!);
             forgetMusic(account!);
-            void forgetRequests(account!).catch(()=>setError("Could not clear saved request settings."));
+            void forgetRequests(account!).catch(() =>
+                setError("Could not clear saved request settings."),
+            );
             setAccount(undefined);
             setVerified(false);
             setUsername("");
@@ -602,6 +622,8 @@ function App() {
         }
     }
     function login(s: Server) {
+        if (account) proof.delete(account);
+        setLocked(undefined);
         device.current = newDevice();
         try {
             sessionStorage.setItem("pictureshow.login.device", device.current);
@@ -677,9 +699,12 @@ function App() {
                 setStack([{ route: { kind: "home" } }]);
             }
             for (const a of doomed) {
+                forgetPin(a);
                 forgetHomePreferences(a);
                 forgetMusic(a);
-                void forgetRequests(a).catch(()=>setError("Could not clear saved request settings."));
+                void forgetRequests(a).catch(() =>
+                    setError("Could not clear saved request settings."),
+                );
                 try {
                     sessionStorage.removeItem(
                         "pictureshow.routes." + accountKey(a),
@@ -713,6 +738,11 @@ function App() {
                             );
                             setSaved(recovered);
                             setAccount(selected);
+                            setLocked(
+                                selected && needsPin(selected)
+                                    ? selected
+                                    : undefined,
+                            );
                             setServer(
                                 selected?.server ?? recovered.servers.at(-1),
                             );
@@ -731,6 +761,31 @@ function App() {
                 >
                     Retry saved sign-ins
                 </button>
+            </main>
+        );
+    if (locked)
+        return (
+            <main id="main">
+                <Pin
+                    key={accountKey(locked)}
+                    account={locked}
+                    action="unlock"
+                    close={() => {
+                        if (locked === account) {
+                            setAccount(undefined);
+                            setVerified(false);
+                            setChooser(true);
+                        }
+                        setLocked(undefined);
+                    }}
+                    done={() => {
+                        if (locked === account) {
+                            setLocked(undefined);
+                            setChooser(false);
+                        } else select(locked, true);
+                    }}
+                    forgot={() => login(locked.server)}
+                />
             </main>
         );
     const accounts = (
@@ -1105,6 +1160,7 @@ function App() {
                         />
                     ) : route.kind === "settings" ? (
                         <Settings
+                            forgot={() => login(account.server)}
                             client={client}
                             value={preferences}
                             onChange={setPreferences}
@@ -1269,7 +1325,9 @@ function MusicSession({
             video={video}
         >
             <TogetherHost client={client} open={open}>
-                {children}
+                <RemoteHost client={client} open={open}>
+                    {children}
+                </RemoteHost>
             </TogetherHost>
         </MusicHost>
     ) : (

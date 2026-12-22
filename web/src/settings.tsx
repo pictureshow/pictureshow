@@ -1,3 +1,5 @@
+import { ProfileSettings } from "./profile";
+import { Devices } from "./devices";
 import { Requests } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
@@ -137,12 +139,14 @@ const languages = [
     ["hin", "Hindi"],
 ];
 export function Settings({
+    forgot,
     client,
     value,
     onChange,
     navigate,
     onError,
 }: {
+    forgot: () => void;
     client: Jellyfin;
     value: Preferences;
     onChange: (p: Preferences) => void;
@@ -559,6 +563,8 @@ export function Settings({
                 {busy && <p role="status">Saving…</p>}
             </div>
             <Heading id="account">Account and help</Heading>
+            <ProfileSettings client={client} forgot={forgot} />
+            <Devices settings />
             <Requests client={client} settings />
             <div className="settings-links">
                 <button
