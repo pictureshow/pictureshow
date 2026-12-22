@@ -19,10 +19,17 @@ enum MediaRequests {
 
     /// Where a stream of such a server really is. The system's player follows a redirect wherever it leads and takes the
     /// headers along (OBSERVED on iOS 27), so the app follows it first: an address that leaves the server is opened as
-    /// what it is, another host's, which `asset` gives nothing.
-    static func settled(_ url: URL, fields: [String: String]? = nil) async -> URL {
+    /// what it is, another host's, which `asset` gives nothing. A playlist of this server whose pieces are elsewhere can't
+    /// be opened that way, as one set of headers goes with all of it: that throws. `seconds` is where playback starts.
+    static func settled(_ url: URL, at seconds: Double = 0, fields: [String: String]? = nil) async throws -> URL {
         let fields = fields ?? HeaderStore.fields(for: url)
         guard !fields.isEmpty else { return url }
+        let place = await followed(url, fields: fields)
+        if ServerURLs.isSameOrigin(url, place), !(await keepsItsPieces(place, at: seconds, fields: fields)) { throw ClientError.unsafeStreamURL }
+        return place
+    }
+
+    private static func followed(_ url: URL, fields: [String: String]) async -> URL {
         var request = adding(URLRequest(url: url, timeoutInterval: 10), fields: fields)
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         guard let (bytes, response) = try? await staying.bytes(for: request) else { return url }
@@ -30,6 +37,31 @@ enum MediaRequests {
         guard let answer = response as? HTTPURLResponse, let place = answer.url else { return url }
         guard (300..<400).contains(answer.statusCode), let next = answer.value(forHTTPHeaderField: "Location") else { return place }
         return URL(string: next, relativeTo: place)?.absoluteURL ?? url
+    }
+
+    /// Whether a playlist and the piece playback starts with come from the server itself. An answer that can't be had is
+    /// left to the player, which says what is wrong.
+    static func keepsItsPieces(_ playlist: URL, at seconds: Double, fields: [String: String]) async -> Bool {
+        guard playlist.pathExtension.lowercased() == "m3u8" else { return true }
+        var next: URL? = playlist
+        while let list = next {
+            next = nil
+            guard let (data, response) = try? await staying.data(for: adding(URLRequest(url: list, timeoutInterval: 30), fields: fields)),
+                  let answer = response as? HTTPURLResponse else { return true }
+            if (300..<400).contains(answer.statusCode) { return false }
+            guard answer.statusCode == 200, let place = answer.url else { return true }
+            let pieces = PlaylistPieces(String(decoding: data, as: UTF8.self), at: seconds)
+            func address(_ piece: String) -> URL? { URL(string: piece, relativeTo: place)?.absoluteURL }
+            guard pieces.all.compactMap(address).allSatisfy({ $0.scheme == "data" || ServerURLs.isSameOrigin(playlist, $0) }) else { return false }
+            if let variant = pieces.variant { if list == playlist { next = address(variant) }; continue }
+            guard let first = pieces.first.flatMap(address) else { return true }
+            var request = adding(URLRequest(url: first, timeoutInterval: 30), fields: fields)
+            request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            guard let (bytes, reply) = try? await staying.bytes(for: request) else { return true }
+            bytes.task.cancel()
+            return !(300..<400).contains((reply as? HTTPURLResponse)?.statusCode ?? 200)
+        }
+        return true
     }
     private static let staying = URLSession(configuration: .ephemeral, delegate: OriginRedirects(), delegateQueue: nil)
 
@@ -77,5 +109,29 @@ enum MediaRequests {
         case AF_INET6: return raw.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
         default: return nil
         }
+    }
+}
+
+/// The addresses in an HLS playlist: all of them, the first variant, and the piece that covers a given second.
+struct PlaylistPieces {
+    private(set) var all: [String] = []
+    private(set) var variant: String?
+    private(set) var first: String?
+
+    init(_ text: String, at seconds: Double) {
+        var end = 0.0, variantNext = false
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") {
+                if line.hasPrefix("#EXT-X-STREAM-INF") { variantNext = true }
+                if line.hasPrefix("#EXTINF:") { end += Double(line.dropFirst(8).prefix { $0 != "," }) ?? 0 }
+                if let start = line.range(of: "URI=\""), let close = line[start.upperBound...].firstIndex(of: "\"") { all.append(String(line[start.upperBound..<close])) }
+            } else if !line.isEmpty {
+                all.append(line)
+                if variantNext { variant = variant ?? line; variantNext = false }
+                else if first == nil, end > seconds { first = line }
+            }
+        }
+        if variant == nil, first == nil { first = all.last }
     }
 }

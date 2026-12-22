@@ -78,7 +78,7 @@ final class MediaHeaderTests: XCTestCase {
         let base = "http://127.0.0.1:\(server.port)"
         let player = AVPlayer()
         for path in ["/master.m3u8", "/film.mp4", "/moved.mp4"] {
-            let asked = URL(string: base + path)!, place = await MediaRequests.settled(asked, fields: fields)
+            let asked = URL(string: base + path)!, place = try await MediaRequests.settled(asked, fields: fields)
             player.replaceCurrentItem(with: AVPlayerItem(asset: MediaRequests.asset(place, fields: ServerURLs.isSameOrigin(asked, place) ? fields : [:])))
             player.play()
             await waitFor { server.seen.contains { $0.path == (path == "/master.m3u8" ? "/0.ts" : path) } }
@@ -92,6 +92,49 @@ final class MediaHeaderTests: XCTestCase {
         }
         XCTAssertFalse(elsewhere.seen.isEmpty, "a film the server keeps elsewhere still opens")
         XCTAssertTrue(elsewhere.seen.allSatisfy { $0.header == nil }, "another host was given the header")
+    }
+
+    /// The headers go with every request of an asset, so a server that sends single segments to another host would have
+    /// them passed on there. The first half shows the system player doing it, which is why the second half is needed.
+    @MainActor func testAStreamWhosePiecesAreElsewhereIsNotOpenedWithThem() async throws {
+        let elsewhere = Listener { _ in ("video/mp2t", "404 Not Found", "", "") }
+        await elsewhere.start()
+        let other = elsewhere.port
+        let server = Listener { path in
+            let list = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+            switch path {
+            case "/moved/master.m3u8", "/late/master.m3u8", "/listed/master.m3u8", "/home/master.m3u8":
+                return ("application/vnd.apple.mpegurl", "200 OK", "", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nmain.m3u8\n")
+            case "/moved/main.m3u8": return ("application/vnd.apple.mpegurl", "200 OK", "", list + "#EXTINF:4,\ngone.ts\n#EXTINF:4,\ngone.ts\n#EXT-X-ENDLIST\n")
+            case "/late/main.m3u8": return ("application/vnd.apple.mpegurl", "200 OK", "", list + "#EXTINF:4,\n0.ts\n#EXTINF:4,\ngone.ts\n#EXT-X-ENDLIST\n")
+            case "/listed/main.m3u8": return ("application/vnd.apple.mpegurl", "200 OK", "", list + "#EXTINF:4,\n0.ts\n#EXTINF:4,\nhttp://127.0.0.1:\(other)/1.ts\n#EXT-X-ENDLIST\n")
+            case "/home/main.m3u8": return ("application/vnd.apple.mpegurl", "200 OK", "", list + "#EXTINF:4,\n0.ts\n#EXTINF:4,\n1.ts\n#EXT-X-ENDLIST\n")
+            case let path where path.hasSuffix("/gone.ts"): return ("text/plain", "302 Found", "Location: http://127.0.0.1:\(other)/gone.ts\r\n", "")
+            default: return ("video/mp2t", "200 OK", "", "x")
+            }
+        }
+        await server.start()
+        defer { server.stop(); elsewhere.stop() }
+        func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(server.port)\(path)/master.m3u8")! }
+
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: MediaRequests.asset(url("/moved"), fields: fields)))
+        player.play()
+        await waitFor { !elsewhere.seen.isEmpty }
+        player.replaceCurrentItem(with: nil)
+        XCTAssertEqual(elsewhere.seen.first?.header, "let-me-in", "the system player no longer passes them on: this check can go")
+
+        try await Task.sleep(for: .milliseconds(500))
+        let before = elsewhere.seen.count
+        for (path, second) in [("/moved", 0.0), ("/late", 5.0), ("/listed", 0.0)] {
+            do {
+                _ = try await MediaRequests.settled(url(path), at: second, fields: fields)
+                XCTFail("\(path) would be opened with the headers")
+            } catch { XCTAssertEqual(error as? ClientError, .unsafeStreamURL) }
+        }
+        let home = try await MediaRequests.settled(url("/home"), at: 5, fields: fields)
+        XCTAssertEqual(home, url("/home"))
+        XCTAssertTrue(server.seen.contains { $0.path == "/home/1.ts" }, "the piece playback starts with is the one that is asked")
+        XCTAssertEqual(elsewhere.seen.count, before, "the other host isn't asked at all")
     }
 
     func testOnlyTheServersOwnSecureOriginGetsThem() throws {

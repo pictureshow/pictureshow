@@ -474,8 +474,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // only ever fetches the server's own same-origin URL, so those never apply to it.
         let url: URL
         do {
-            url = await MediaRequests.settled(try ServerPlaybackURL.make(decisionURL: next.url, server: account.server.url, token: account.accessToken,
-                                                                         requiredHeaders: next.isLive ? [:] : next.headers))
+            url = try await MediaRequests.settled(ServerPlaybackURL.make(decisionURL: next.url, server: account.server.url, token: account.accessToken,
+                                                                         requiredHeaders: next.isLive ? [:] : next.headers), at: next.initialSeekSeconds)
         } catch { await discard(next); throw error }
         guard current else { await discard(next); throw CancellationError() }
         #if os(tvOS)

@@ -867,12 +867,22 @@ struct DownloadOptions {
             let hls = OfflineRequest(path: "/Videos/\(entry.itemId)/master.m3u8",
                                      query: request.query.filter { !["static", "container"].contains($0.name) })
             guard let url = try? requestURL(account.server, hls, extra: [URLQueryItem(name: "ApiKey", value: token)]) else { return }
-            let asset = MediaRequests.asset(url)
             var options: [String: Any] = [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: 0]
             if !expensive { options[AVAssetDownloadTaskPrefersHDRKey] = false }
-            guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: entry.labels.title, assetArtworkData: nil, options: options) else { return }
-            task.taskDescription = tag.description
-            begin(task, asking: URLRequest(url: url))
+            func launch(_ fields: [String: String]) {
+                let asset = MediaRequests.asset(url, fields: fields)
+                guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: entry.labels.title, assetArtworkData: nil, options: options) else { return }
+                task.taskDescription = tag.description
+                begin(task, asking: URLRequest(url: url))
+            }
+            let fields = HeaderStore.fields(for: url)
+            guard !fields.isEmpty else { launch([:]); return }
+            // A server that keeps the pieces elsewhere is asked without its headers, and its refusal ends the download.
+            Task {
+                let stays = await MediaRequests.keepsItsPieces(url, at: 0, fields: fields)
+                guard viewers[key]?.manifest.entries.first(where: { $0.id == entry.id })?.job.attempt == entry.job.attempt else { return }
+                launch(stays ? fields : [:])
+            }
         }
         #endif
     }

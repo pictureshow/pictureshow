@@ -551,7 +551,7 @@ struct MusicPrompt: Identifiable {
                 } else {
                     do {
                         var decision = try await gateway.prepare(active, media: id, ceiling: ceiling)
-                        decision.url = await MediaRequests.settled(decision.url)
+                        decision.url = try await MediaRequests.settled(decision.url)
                         guard !Task.isCancelled else { return }
                         // A download that finished while the server was answering wins: it's the same track, from here.
                         prepared[entry] = local?.decision(active, media: id).map { PreparedTrack(decision: $0, media: id, local: true) }
