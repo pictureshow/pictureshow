@@ -1894,7 +1894,7 @@ export function Player({
         setControls(true);
 
         let found: Item | null = null;
-        if (!cancelNext && hasNext) {
+        if (!together.host.participating && !cancelNext && hasNext) {
             setNotice(`Finding next ${nextNoun}…`);
             try {
                 found = (await nextPromise.current) ?? null;
@@ -3048,10 +3048,13 @@ export function Player({
         preferences.postCredits,
     );
     const nextEligible =
-        !!next && !cancelNext && nextCardDue(ended, position * 1000, nextAtMs);
+        !together.host.participating &&
+        !!next &&
+        !cancelNext &&
+        nextCardDue(ended, position * 1000, nextAtMs);
     const willAdvance = automaticNext({
         countdownSeconds,
-        syncParticipating: false,
+        syncParticipating: together.host.participating,
         accessible: reader,
         foreground: backgroundPlayAllowed(),
         pauseLatched: stopLatched.current,
@@ -3949,11 +3952,13 @@ export function Player({
                 void leave();
                 break;
             case "next":
-                if (!together.host.participating && next)
-                    void complete(next, true);
+                if (together.host.participating) together.host.requestNext();
+                else if (next) void complete(next, true);
                 break;
             case "previous":
-                seek(0);
+                if (together.host.participating)
+                    together.host.requestPrevious();
+                else seek(0);
                 break;
             case "audio":
             case "subtitle":
@@ -4229,6 +4234,18 @@ export function Player({
             <style>
                 {".player.player-overlay video::cue{" + cueRules + "}"}
             </style>
+            {together.host.participating && !panel && !noticeVisible && (
+                <span role="status" className="group-phase">
+                    {together.notice ||
+                        [
+                            together.host.membership.group?.name,
+                            together.host.membership.phase,
+                            together.quality.toLowerCase().replaceAll("_", " "),
+                        ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                </span>
+            )}
             <video
                 ref={video}
                 data-autofocus

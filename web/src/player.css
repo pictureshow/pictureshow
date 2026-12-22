@@ -1153,3 +1153,41 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
     touch-action: manipulation;
     user-select: none;
 }
+.group-phase {
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: 1rem;
+    top: 1rem;
+    max-width: min(80%, 40rem);
+    padding: 0.45rem 0.8rem;
+    border-radius: 1rem;
+    background: #10121add;
+    pointer-events: none;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.controls-visible .group-phase {
+    top: 22%;
+}
+.stay-reminder {
+    position: fixed;
+    z-index: 22;
+    top: 1rem;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 94%;
+    background: #181b26;
+    color: white;
+    border-radius: 1rem;
+    padding: 0.45rem 0.8rem;
+}
+[dir="rtl"] .stay-reminder {
+    transform: translateX(50%);
+}
+.stay-reminder span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}

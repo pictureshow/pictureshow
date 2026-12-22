@@ -82,6 +82,23 @@ export function TogetherHost({
     );
     return (
         <context.Provider value={{ engine, client, revision }}>
+            {engine.host.reminder && (
+                <section
+                    className="ps-line stay-reminder"
+                    aria-label="Watch together"
+                >
+                    <span>
+                        {engine.host.reminder.leaveUnconfirmed
+                            ? "Leaving wasn’t confirmed"
+                            : "Still in " +
+                              (engine.host.reminder.groupName || "the group")}
+                    </span>
+                    {engine.host.reminder.rejoin && (
+                        <button onClick={() => engine.watch()}>Watch</button>
+                    )}
+                    <button onClick={() => void engine.leave()}>Leave</button>
+                </section>
+            )}
             {children}
             {error && (
                 <Sheet title="Watch together" close={() => E("")}>
@@ -193,6 +210,30 @@ export function Together({
                                     .toLowerCase()
                                     .replaceAll("_", " ")}
                             </p>
+                            {host.membership.queue &&
+                                host.membership.queue.entries.length > 1 && (
+                                    <div className="ps-line">
+                                        <button
+                                            disabled={
+                                                !host.navigationAuthority()
+                                                    .previous
+                                            }
+                                            onClick={() =>
+                                                host.requestPrevious()
+                                            }
+                                        >
+                                            Previous
+                                        </button>
+                                        <button
+                                            disabled={
+                                                !host.navigationAuthority().next
+                                            }
+                                            onClick={() => host.requestNext()}
+                                        >
+                                            Next
+                                        </button>
+                                    </div>
+                                )}
                             {people.names.map((n, i) => (
                                 <div className="ps-line" key={i}>
                                     {n}

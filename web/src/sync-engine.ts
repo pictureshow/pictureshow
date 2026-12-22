@@ -81,6 +81,8 @@ export class SyncEngine {
     private applied?: SyncCommand;
     private prepared?: SyncCommand;
     private intended = false;
+    private lastDuration = 0n;
+    private applyingUntil = 0;
     private drift = stopSyncDrift();
     private reports = Promise.resolve();
     private readiness: SyncReadinessState = { entryId: null, ready: null };
@@ -122,6 +124,7 @@ export class SyncEngine {
         clearTimeout(this.wake);
         this.wake = undefined;
         this.applied = this.prepared = undefined;
+        this.applyingUntil = 0;
         this.readiness = { entryId: null, ready: null };
         this.drift = stopSyncDrift();
         this.estimate("UNKNOWN");
@@ -239,6 +242,36 @@ export class SyncEngine {
             this.note("Enter a group name of up to 200 characters.");
         }
         if (this.live) this.changed();
+    }
+    watch() {
+        const entry = this.currentEntry;
+        const queue = this.host.membership.queue;
+        if (!entry || !queue || !this.host.resumeViewing()) return;
+        this.following = true;
+        this.opening = entry.playlistItemId;
+        // A stayed player can be minutes past the queue's original start.
+        const cmd = this.timeline;
+        const now = this.anchor?.serverNowTicks(Date.now(), monotonic());
+        const target =
+            now != null &&
+            cmd?.playlistItemId === entry.playlistItemId &&
+            this.lastDuration > 0n
+                ? syncTarget(
+                      cmd.positionTicks ?? queue.startPositionTicks,
+                      cmd.whenMs,
+                      now,
+                      syncScheduledPlaying(
+                          this.intended,
+                          this.host.membership.phase,
+                      ),
+                      this.lastDuration,
+                  )
+                : null;
+        this.open(
+            entry.itemId,
+            Number(target?.positionTicks ?? queue.startPositionTicks) / 1e7,
+        );
+        this.changed();
     }
     async leave() {
         this.reset();
@@ -376,6 +409,7 @@ export class SyncEngine {
         const previous = syncQueueCurrent(before.queue);
         const changed = entry?.playlistItemId !== previous?.playlistItemId;
         if (changed) {
+            this.lastDuration = 0n;
             this.renderer?.apply(null, false, 1);
             this.timeline = undefined;
             this.stopped = undefined;
@@ -514,6 +548,15 @@ export class SyncEngine {
         }
         const ready =
             s.ready && !s.buffering && s.seekable && s.durationTicks > 0n;
+        // A programmatic seek can temporarily drop readyState even within
+        // buffered media. Wait up to two polling intervals for seeked before
+        // announcing a new stall. Never claim readiness while seeking.
+        if (!ready && sample < this.applyingUntil) {
+            this.estimate("UNKNOWN");
+            return;
+        }
+        this.applyingUntil = 0;
+        if (ready) this.lastDuration = s.durationTicks;
         const observation = syncReadinessObserve(
             this.readiness,
             entry.playlistItemId,
@@ -545,7 +588,14 @@ export class SyncEngine {
             !cmd ||
             !ready ||
             cmd.playlistItemId !== entry.playlistItemId ||
-            !["Paused", "Playing"].includes(state.phase)
+            // The server can seek a waiting group and wait for readiness
+            // at that new position before it permits playback again.
+            (!["Paused", "Playing"].includes(state.phase) &&
+                !(
+                    state.phase === "Waiting" &&
+                    this.applied !== cmd &&
+                    (cmd.command === "Seek" || cmd.command === "Pause")
+                ))
         ) {
             this.estimate("UNKNOWN");
             return;
@@ -588,7 +638,8 @@ export class SyncEngine {
             );
             const moved = r.apply(position, playing, rate);
             this.applied = cmd;
-            this.intended = playing;
+            if (state.phase !== "Waiting") this.intended = playing;
+            if (moved) this.applyingUntil = monotonic() + 500;
             this.readiness = syncReadinessAfterPositionApplied(
                 this.readiness,
                 moved,
@@ -632,6 +683,7 @@ export class SyncEngine {
             );
             const moved = r.apply(position, playing, correction.rate);
             this.drift = syncTransportApplied(this.drift, monotonic(), moved);
+            if (moved) this.applyingUntil = monotonic() + 500;
             this.readiness = syncReadinessAfterPositionApplied(
                 this.readiness,
                 moved,
@@ -686,7 +738,10 @@ export class SyncEngine {
             this.host.membership.generation,
             this.currentEntry?.playlistItemId ?? null,
         );
-        if (!consumed) this.following = false;
+        if (!consumed) {
+            this.following = false;
+            this.changed();
+        }
         return consumed;
     }
 }

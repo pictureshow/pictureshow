@@ -26,6 +26,7 @@ import {
 import {
     syncCloseDecision,
     syncStayEndsOnDenial,
+    syncStayReminder,
     type SyncCloseReason,
 } from "./sync-stay";
 import {
@@ -899,6 +900,30 @@ export class SyncPlayHost {
         } else {
             after?.();
         }
+    }
+
+    get reminder() {
+        const m = this.membership;
+        if (this.following) return null;
+        return syncStayReminder({
+            groupId: m.groupId,
+            groupName: m.group?.name ?? null,
+            phase: m.phase,
+            queueEntries: m.queue?.entries.length ?? 0,
+            playerOpen: this.renderer !== null,
+            connected: this.connected,
+            leavePending: this.leavePending,
+        });
+    }
+
+    resumeViewing(): boolean {
+        if (!this.reminder?.rejoin || !syncQueueCurrent(this.membership.queue)) return false;
+        this.following = true;
+        const preference = this.waitPreference;
+        this.sendIfAllowed(syncIgnoreWait(preference), () => {
+            this.ignoreWait = preference;
+        });
+        return true;
     }
 
     closeViewing(reason: SyncCloseReason): void {
