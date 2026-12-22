@@ -262,17 +262,18 @@ struct ThemeMusic: ViewModifier {
         guard free(), let song = (try? await client.themeSongs(account: account, itemID: item.id))?.randomElement(),
               let decision = try? await JellyfinMusicGateway(client: { _ in client }).prepare(account, media: song.id, ceiling: 320_000),
               let place = try? await MediaRequests.settled(decision.url), free() else { return }
-        played = item.id
         #if os(iOS)
-        // As a background sound it keeps to the silent switch. Films and music get their own kind of session back below.
+        // As a background sound it keeps to the silent switch. The session then goes back to what it was, unless music has
+        // taken it over since.
+        let category = session.category, mode = session.mode, options = session.categoryOptions
         try? session.setCategory(.ambient)
-        defer { if session.category == .ambient { try? session.setCategory(.playback, mode: .moviePlayback) } }
+        defer { if session.category == .ambient { try? session.setCategory(category, mode: mode, options: options) } }
         #endif
         let player = AVPlayer(playerItem: AVPlayerItem(asset: MediaRequests.asset(place)))
         player.volume = 0
         player.play()
         while !Task.isCancelled, !app.music.isPlaying, player.currentItem?.status != .failed {
-            if player.timeControlStatus == .playing { player.volume = min(Self.volume, player.volume + 0.02) }
+            if player.timeControlStatus == .playing { if played != item.id { played = item.id }; player.volume = min(Self.volume, player.volume + 0.02) }
             if let length = player.currentItem?.duration.seconds, length.isFinite, length > 0, player.currentTime().seconds >= length - 0.1 { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
