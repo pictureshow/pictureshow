@@ -4,51 +4,58 @@ import SwiftUI
 import PictureshowCore
 
 /// What the server remembers for the viewer (languages, when subtitles show, what Latest hides). Every Jellyfin app the
-/// viewer uses reads the same record, so each change sends it back whole with one field different.
+/// viewer uses reads the same record, so a change is made to what the server has at that moment (`ServerChoices`).
 @MainActor final class AccountChoices: ObservableObject {
     @Published private(set) var configuration: UserConfiguration?
     @Published private(set) var problem: String?
-    @Published private(set) var saving = false
+    @Published private var changes = 0
     private var owner: String?
+    /// As the server last had it, for a change that couldn't be saved.
+    private var kept: UserConfiguration?
 
+    var saving: Bool { changes > 0 }
     var ready: Bool { configuration != nil && !saving }
 
     func load(_ app: AppModel, again: Bool = false) async {
         guard let account = app.account, let client = app.client else { return }
-        if owner != account.key { configuration = nil; owner = account.key }
+        if owner != account.key { configuration = nil; kept = nil; owner = account.key }
         guard configuration == nil || again else { return }
         problem = nil
         do {
-            let fresh = try await client.configuration(account: account)
-            guard owner == account.key else { return }
-            configuration = fresh
+            let fresh = try await ServerChoices.shared.read(client, account: account)
+            guard owner == account.key, !saving else { return }
+            configuration = fresh; kept = fresh
         } catch ClientError.invalidCredentials { app.expire(account) }
         catch is CancellationError {}
         catch { if owner == account.key { problem = "Couldn't read these from your server. \(error.localizedDescription)" } }
     }
 
     /// `redraws` is set for a choice that changes what the library shows.
-    func save(_ app: AppModel, redraws: Bool = false, _ change: (UserConfiguration) -> UserConfiguration?) {
+    func save(_ app: AppModel, redraws: Bool = false, _ change: @escaping @Sendable (UserConfiguration) -> UserConfiguration?) {
         guard let current = configuration, let account = app.account, owner == account.key, let client = app.client,
               let updated = change(current), updated != current else { return }
         configuration = updated
         problem = nil
-        saving = true
+        changes += 1
         Task {
-            defer { saving = false }
             do {
-                try await client.saveConfiguration(account: account, configuration: updated)
+                let saved = try await ServerChoices.shared.change(client, account: account, change)
+                settle(saved, account)
                 if redraws { app.catalogChanged() }
-            } catch ClientError.invalidCredentials { put(back: current, account); app.expire(account) }
-            catch {
-                put(back: current, account)
-                problem = "Couldn't save that. Your earlier choice is kept. \(error.localizedDescription)"
+            } catch {
+                settle(nil, account)
+                if case ClientError.invalidCredentials = error { app.expire(account) }
+                else if owner == account.key { problem = "Couldn't save that. Your earlier choice is kept. \(error.localizedDescription)" }
             }
         }
     }
 
-    private func put(back configuration: UserConfiguration, _ account: Account) {
-        if owner == account.key { self.configuration = configuration }
+    /// The page shows what the viewer picked until the last change is through, then what the server has.
+    private func settle(_ saved: UserConfiguration?, _ account: Account) {
+        changes -= 1
+        guard owner == account.key else { return }
+        if let saved { kept = saved }
+        if !saving, let kept { configuration = kept }
     }
 
     func text(_ app: AppModel, _ field: String, _ value: KeyPath<UserConfiguration, String>) -> Binding<String> {
