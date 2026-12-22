@@ -377,7 +377,7 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
             header()
         }
         Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (wide) .62f else 1f)
-            .background(if (wide) Brush.horizontalGradient(0f to Color.Transparent, .24f to MusicInk.copy(alpha = .80f), 1f to MusicInk.copy(alpha = .86f)) else SolidColor(MusicInk.copy(alpha = .34f))))
+            .background(if (wide) Brush.horizontalGradient(0f to Color.Transparent, .24f to MusicInk.copy(alpha = .80f), 1f to MusicInk.copy(alpha = .86f)) else SolidColor(MusicInk.copy(alpha = .62f))))
         Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (wide) .47f else 1f)) {
         LazyColumn(Modifier.fillMaxSize().probe("music:item"), state = list, contentPadding = PaddingValues(start = 20.dp, end = 28.dp, top = 64.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!wide) item { Spacer(Modifier.height(48.dp)); header() }
