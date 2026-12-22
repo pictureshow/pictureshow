@@ -319,7 +319,7 @@
         --home-inset: 20px;
     }
     .home-hero {
-        height: 340px;
+        height: 358px;
         padding: 96px var(--home-inset) 76px;
     }
     .home-hero::after {
