@@ -224,8 +224,12 @@ struct LibraryView: View {
                     HStack {
                         ForEach(tabs, id: \.self) { value in
                             Button(value == .library ? "All" : value.rawValue) { chosen = value }
+                                #if os(tvOS)
+                                .buttonStyle(TVActionStyle(prominent: value == tab))
+                                #else
                                 .buttonStyle(.bordered)
                                 .tint(value == tab ? Color.accentColor : .secondary)
+                                #endif
                                 .accessibilityAddTraits(value == tab ? .isSelected : [])
                         }
                     }.padding(.horizontal, Theme.gutter).padding(.vertical, 12)
