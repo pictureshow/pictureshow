@@ -22,6 +22,8 @@ data class DesktopPlayerExtras(
     val trickplay: TrickplayInfo? = null,
     val segments: List<MediaSegment> = emptyList(),
     val speed: Float = 1f,
+    val audioDelayMs: Int = 0,
+    val qualityMbps: Int? = null,
     val speedMessage: String? = null,
     val subtitleDelayMs: Int = 0,
     /** Segments already skipped automatically, so Automatic skips each once (PLAY-15). */
@@ -35,11 +37,12 @@ data class DesktopPlayerExtras(
 internal data class DesktopViewingCarry(
     val speed: Float, val subtitleDelayMs: Int, val autoSkipped: Set<String>,
     /** PLAY-63: the band and the viewer's choice, with the watch that found it (same picture, same viewing). */
-    val zoom: DesktopPictureZoom? = null, val pictureWatch: DesktopPictureWatch? = null
+    val zoom: DesktopPictureZoom? = null, val pictureWatch: DesktopPictureWatch? = null,
+    val audioDelayMs: Int = 0, val qualityMbps: Int? = null, val paused: Boolean = false, val muted: Boolean = false
 )
 
 internal fun DesktopPlayerExtras.carry(zoom: DesktopPictureZoom? = null, pictureWatch: DesktopPictureWatch? = null) =
-    DesktopViewingCarry(speed, subtitleDelayMs, autoSkipped, zoom, pictureWatch)
+    DesktopViewingCarry(speed, subtitleDelayMs, autoSkipped, zoom, pictureWatch, audioDelayMs, qualityMbps)
 
 /** PLAY-15: the segment action at this position. */
 internal sealed interface DesktopSegmentAction {

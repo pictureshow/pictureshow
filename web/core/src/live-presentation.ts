@@ -513,3 +513,439 @@ export function reviewSummary(
         ". Recordings you already have stay if you cancel."
     );
 }
+
+export type ObservedLiveWindowInput = {
+    offsetMs: number;
+    durationMs: number;
+    defaultPositionMs: number;
+    seekable: boolean;
+};
+
+export const LIVE_SEEK_MARK_DP = 32;
+export const LIVE_SEEK_DISABLED_ALPHA = 0.38;
+export const LIVE_SEEK_SCRIM_ALPHA = 0.4;
+export const LIVE_REVIEW_SUMMARY_MIN_HEIGHT_DP = 48;
+export const LIVE_DISABLED_FOCUS_BORDER_DP = 2;
+export const QUALITY_SCROLL_DIVIDER_DP = 1;
+export const RECORDING_DETAIL_MUTATION_SIZE_DP = 48;
+export const RECORDING_DETAIL_LABEL_MIN_HEIGHT_DP = 28;
+const FOCUS_SCALE_OVERHANG = 0.05;
+
+export const liveChannelMonogramVisible = (imageLoaded: boolean) => !imageLoaded;
+
+export const liveDisclosureRotation = (expanded: boolean) =>
+    expanded ? -90 : 90;
+
+export const liveEditorShouldRevealHeader = (
+    tv: boolean,
+    firstActionRowFocused: boolean,
+) => tv && firstActionRowFocused;
+
+export const liveReviewSummaryFocusable = (tv: boolean) => tv;
+
+export function qualityScrollCues(
+    offsetDp: number,
+    remainingDp: number,
+): [boolean, boolean] {
+    return [offsetDp > 8, remainingDp > 8];
+}
+
+export function recordingDetailActionOrder(
+    hasFromStart: boolean,
+    hasDownload: boolean,
+): string[] {
+    const out = ["primary"];
+    if (hasFromStart) out.push("from-start");
+    if (hasDownload) out.push("download");
+    out.push("played", "favorite");
+    return out;
+}
+
+export function touchTabFor(route?: string | null): string | null {
+    if (route === "home") return "home";
+    if (route === "libraries" || route === "live-tv") return "libraries";
+    if (route?.startsWith("search?")) return "search";
+    if (route === "seerr") return "seerr";
+    if (route === "seerr-connect") return "settings";
+    if (
+        route === "settings" ||
+        route === "accounts" ||
+        route === "about" ||
+        route === "licenses" ||
+        route === "supporter" ||
+        route?.startsWith("license/")
+    ) {
+        return "settings";
+    }
+    return null;
+}
+
+export function isLiveTvLibrary(item: {
+    Type?: string;
+    CollectionType?: string | null;
+}): boolean {
+    return (
+        (item.Type === "UserView" || item.Type === "CollectionFolder") &&
+        item.CollectionType?.toLowerCase() === "livetv"
+    );
+}
+
+export function liveOrdinaryLibraries<
+    T extends { Type?: string; CollectionType?: string | null },
+>(libraries: T[]): T[] {
+    return libraries.filter((item) => !isLiveTvLibrary(item));
+}
+
+export function liveVisibleError(message: string): string {
+    return /\bhttp\b|\b[45][0-9]{2}\b/i.test(message)
+        ? "Couldn't complete this change. Check your connection and try again."
+        : message;
+}
+
+export function liveRefreshPresentation(
+    loading: boolean,
+    writing: boolean,
+    tv: boolean,
+    pulled: boolean,
+): { pullRefreshing: boolean; headerLoading: boolean } {
+    return {
+        pullRefreshing: loading && pulled && !tv,
+        headerLoading: writing || (loading && (tv || !pulled)),
+    };
+}
+
+export function liveScrollOwner(tab: string, linear: boolean): string {
+    return tab === "Guide" ? (linear ? "Guide:List" : "Guide:Grid") : tab;
+}
+
+export const liveGuideUnavailable = (readFailed: boolean) => readFailed;
+
+export const livePauseRequestsControlFocus = (
+    live: boolean,
+    surfaceFocused: boolean,
+) => live && surfaceFocused;
+
+export const liveProgramRecordInitialFocus = (tv: boolean, primary: boolean) =>
+    tv && primary;
+
+export const liveProgramContentInset = (tv: boolean) => (tv ? 16 : 0);
+
+export function liveRecordingStatus(status: string): string {
+    switch (status) {
+        case "New":
+            return "Scheduled";
+        case "InProgress":
+            return "Recording";
+        case "Completed":
+            return "Completed";
+        case "Cancelled":
+            return "Cancelled";
+        case "ConflictedOk":
+            return "Overlaps";
+        case "ConflictedNotOk":
+            return "Won’t record";
+        case "Error":
+            return "Failed";
+        default:
+            return `Unknown status (${status})`;
+    }
+}
+
+export function liveProgramRecordingLabel(status: string): string {
+    return status === "New"
+        ? "Recording scheduled"
+        : liveRecordingStatus(status);
+}
+
+function windowCanTimeShift(w?: ObservedLiveWindowInput | null): boolean {
+    return Boolean(w && w.seekable && w.durationMs > 0);
+}
+
+function windowContains(
+    w: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+): boolean {
+    return (
+        windowCanTimeShift(w) &&
+        positionMs >= 0 &&
+        positionMs <= w!.durationMs
+    );
+}
+
+function windowGoLive(
+    w: ObservedLiveWindowInput | null | undefined,
+): number | null {
+    if (!w || w.durationMs <= 0) return null;
+    if (w.defaultPositionMs < 0 || w.defaultPositionMs > w.durationMs)
+        return null;
+    return w.defaultPositionMs;
+}
+
+function windowBehindLiveMs(
+    w: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+): number | null {
+    const goLive = windowGoLive(w);
+    if (goLive === null || !w || positionMs < 0 || positionMs > w.durationMs) {
+        return null;
+    }
+    return Math.max(0, goLive - positionMs);
+}
+
+function windowAtLiveEdge(
+    w: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+    expired = false,
+): boolean {
+    if (expired) return false;
+    const behind = windowBehindLiveMs(w, positionMs);
+    return behind !== null && behind <= 2000;
+}
+
+export function touchLiveSliderAvailable(
+    window: ObservedLiveWindowInput | null | undefined,
+    expired: boolean,
+): boolean {
+    return windowCanTimeShift(window) && !expired;
+}
+
+export function liveTrackPositionFraction(
+    window: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+    expired = false,
+): number | null {
+    if (!window || !windowContains(window, positionMs) || expired) return null;
+    const edge = windowGoLive(window);
+    if (edge == null || edge <= 0) return null;
+    if (windowAtLiveEdge(window, positionMs)) return 1;
+    return Math.max(0, Math.min(1, positionMs / edge));
+}
+
+export function liveBufferScrubEnd(window: ObservedLiveWindowInput): number {
+    const edge = windowGoLive(window);
+    return edge != null && edge > 0 ? edge : Math.max(0, window.durationMs);
+}
+
+export function liveBufferSliderPosition(
+    window: ObservedLiveWindowInput,
+    positionMs: number,
+    expired: boolean,
+): number {
+    const end = liveBufferScrubEnd(window);
+    const fraction = liveTrackPositionFraction(window, positionMs, expired);
+    if (fraction !== null) return fraction * end;
+    return Math.max(0, Math.min(end, positionMs));
+}
+
+export function liveBufferEndpointLabels(
+    window: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+    expired: boolean,
+): [string, string] {
+    if (expired) return ["Buffer expired", ""];
+    if (!windowCanTimeShift(window)) return ["Time shift unavailable", ""];
+    if (liveTrackPositionFraction(window, positionMs, expired) !== null) {
+        return ["Available buffer · start", "Live edge"];
+    }
+    return ["Measured buffer", "Live edge unavailable"];
+}
+
+function formatPlayerTime(milliseconds: number): string {
+    const seconds = Math.trunc(Math.max(0, milliseconds) / 1000);
+    const hours = Math.trunc(seconds / 3600);
+    const mins = Math.trunc((seconds % 3600) / 60);
+    const secs = String(seconds % 60).padStart(2, "0");
+    return hours > 0
+        ? `${hours}:${String(mins).padStart(2, "0")}:${secs}`
+        : `${Math.trunc(seconds / 60)}:${secs}`;
+}
+
+export function behindLiveClock(behindMs: number | null | undefined): string {
+    return behindMs != null ? `−${formatPlayerTime(behindMs)}` : "Live";
+}
+
+export function liveBehindDescription(behindMs: number): string {
+    const seconds = Math.trunc(Math.max(0, behindMs) / 1000);
+    const minutes = Math.trunc(seconds / 60);
+    return minutes > 0
+        ? `${minutes} min ${seconds % 60} sec behind live`
+        : `${seconds} sec behind live`;
+}
+
+export type LiveTimelineReadout = { status: string; clock: string };
+
+export function liveTimelineReadout(
+    window: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+    paused: boolean,
+    expired: boolean,
+    canTimeShift: boolean,
+): LiveTimelineReadout {
+    if (expired) return { status: "Paused · Buffer expired", clock: "" };
+    if (!canTimeShift) return { status: "Time shift unavailable", clock: "" };
+    const behind = windowBehindLiveMs(window, positionMs);
+    if (behind === null) {
+        return { status: "Live position unavailable", clock: "" };
+    }
+    if (windowAtLiveEdge(window, positionMs, expired)) {
+        return { status: paused ? "Paused · At live edge" : "Live", clock: "" };
+    }
+    return {
+        status: paused ? "Paused" : "",
+        clock: behindLiveClock(behind),
+    };
+}
+
+export function liveTimelineLabel(
+    paused: boolean,
+    canTimeShift: boolean,
+    expired: boolean,
+    behindMs: number | null | undefined = null,
+): string {
+    if (expired) return "Paused · Buffer expired. Go live to resume.";
+    if (!canTimeShift) return "Live · Time shift unavailable";
+    if (behindMs == null) return "Live position unavailable";
+    if (paused && behindMs > 2000) {
+        return `Paused · ${liveBehindDescription(behindMs)}`;
+    }
+    if (paused) return "Paused · At live edge";
+    if (behindMs > 2000) return liveBehindDescription(behindMs);
+    return "Live";
+}
+
+export function liveTimelineVisualStatus(
+    readout: LiveTimelineReadout,
+    behindMs: number | null | undefined,
+): string {
+    if (readout.clock && behindMs != null) {
+        return [readout.status, liveBehindDescription(behindMs)]
+            .filter((s) => s.trim().length > 0)
+            .join(" · ");
+    }
+    return readout.status;
+}
+
+export function liveForwardSeekAllowed(
+    isLive: boolean,
+    window: ObservedLiveWindowInput | null | undefined,
+    positionMs: number,
+    expired: boolean,
+): boolean {
+    return (
+        !isLive ||
+        (windowContains(window, positionMs) &&
+            !expired &&
+            !windowAtLiveEdge(window, positionMs, expired))
+    );
+}
+
+export function liveGuideFocusShift(
+    x: number,
+    width: number,
+    viewportLeft: number,
+    viewportWidth: number,
+): number {
+    const growth = Math.max(0, width) * 0.05;
+    const minimum = viewportLeft + 8 - (x - growth);
+    const maximum = viewportLeft + viewportWidth - 8 - (x + width + growth);
+    const requested =
+        minimum <= maximum
+            ? Math.max(minimum, Math.min(maximum, 0))
+            : minimum;
+    const limit = growth + 8;
+    return Math.max(-limit, Math.min(limit, requested));
+}
+
+function focusedCardScrollDistance(
+    offset: number,
+    size: number,
+    containerSize: number,
+    margin: number,
+    wanted: number,
+    scrollToTop: number | null = null,
+    topInset = 0,
+): number {
+    const overhang = size * FOCUS_SCALE_OVERHANG + margin;
+    if (size + 2 * overhang + topInset >= containerSize) {
+        return offset - overhang - topInset;
+    }
+    if (
+        scrollToTop !== null &&
+        offset + scrollToTop + size + overhang <= containerSize
+    ) {
+        return -scrollToTop;
+    }
+    const top = offset - wanted;
+    if (top < overhang + topInset) return offset - overhang - topInset;
+    if (top + size + overhang > containerSize) {
+        return offset + size + overhang - containerSize;
+    }
+    return wanted;
+}
+
+function sectionTitleScrollDistance(
+    distance: number,
+    offset: number,
+    size: number,
+    containerSize: number,
+    margin: number,
+    above: number,
+    gap: number,
+): number {
+    const top = offset - distance;
+    if (top >= above || top <= gap) return distance;
+    if (above + size + size * FOCUS_SCALE_OVERHANG + margin <= containerSize) {
+        return offset - above;
+    }
+    const overhang = size * FOCUS_SCALE_OVERHANG;
+    return overhang <= gap
+        ? offset - gap
+        : offset - Math.max(above, overhang);
+}
+
+export function liveRecordingScrollDistance(
+    offset: number,
+    size: number,
+    containerSize: number,
+    margin: number,
+    above: number,
+    heading: number,
+    topInset: number,
+    bottomInset: number,
+): number {
+    const available = Math.max(0, containerSize - topInset - bottomInset);
+    const safeOffset = offset - topInset;
+    const distance = focusedCardScrollDistance(
+        safeOffset,
+        size,
+        available,
+        margin,
+        safeOffset - above,
+    );
+    return sectionTitleScrollDistance(
+        distance,
+        safeOffset,
+        size,
+        available,
+        margin,
+        above,
+        Math.max(0, above - heading),
+    );
+}
+
+export function liveRecordingTrailingSpace(
+    viewportHeight: number,
+    shelfHeight: number,
+    topInset: number,
+    contentPadding: number,
+): number {
+    return Math.max(contentPadding, viewportHeight - shelfHeight - topInset);
+}
+
+export function liveRecordingCaptionHeight(
+    fontScale: number,
+    titleLineHeight: number,
+    metadataLineHeight: number,
+): number {
+    return (titleLineHeight * 2 + metadataLineHeight * 2) * fontScale + 24;
+}

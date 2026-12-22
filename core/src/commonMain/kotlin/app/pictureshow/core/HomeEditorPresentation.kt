@@ -49,6 +49,7 @@ fun LibraryFilters.constraintKeys(): List<String> = buildList {
     if (hasSubtitles) add("has-subtitles")
     if (hasTrailer) add("has-trailer")
     if (hasExtras) add("has-extras")
+    if (videoType != null) add("disc")
     if (status != null) add("status")
 }
 
@@ -69,6 +70,7 @@ fun LibraryFilters.withoutConstraint(key: String): LibraryFilters = when (key) {
     "has-subtitles" -> copy(hasSubtitles = false)
     "has-trailer" -> copy(hasTrailer = false)
     "has-extras" -> copy(hasExtras = false)
+    "disc" -> copy(videoType = null)
     "status" -> copy(status = null)
     else -> this
 }
@@ -142,6 +144,7 @@ fun LibraryFilters.constraintLabel(key: String): String = when (key) {
     "has-subtitles" -> "Has subtitles"
     "has-trailer" -> "Has a trailer"
     "has-extras" -> "Has extras"
+    "disc" -> videoType.orEmpty()
     "status" -> if (status == SeriesStatus.Ended) "Ended" else "Still running"
     else -> "Filter"
 }

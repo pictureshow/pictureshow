@@ -11,14 +11,17 @@ import PictureshowCore
     var value: Value? { if case .loaded(let v) = phase { return v }; return nil }
 
     private var latestLoad = UUID()
+    @Published private(set) var reading = false
 
     func publish(_ value: Value) { phase = .loaded(value) }
 
-    func load(app: AppModel, discardFailedValue: Bool = false, _ work: @escaping (Account, JellyfinClient) async throws -> Value) async {
+    func load(app: AppModel, discardFailedValue: Bool = false, preserveError: Bool = false, _ work: @escaping (Account, JellyfinClient) async throws -> Value) async {
         guard let account = app.account, let client = app.client else { return }
         let request = UUID()
         latestLoad = request
-        if value == nil { phase = .loading }
+        reading = true
+        defer { if latestLoad == request { reading = false } }
+        if value == nil && !preserveError { phase = .loading }
         do {
             let result = try await work(account, client)
             guard latestLoad == request, !Task.isCancelled, app.account == account else { return }
@@ -33,9 +36,53 @@ import PictureshowCore
     }
 }
 
+/// Preserve the same focusable control across a failed retry, including while
+/// the first shelves are still in flight. Disabling it hands focus to the rail.
+struct PageRetryNotice: View {
+    @EnvironmentObject private var app: AppModel
+    let message: String
+    let downloads: Bool
+    let reading: Bool
+    let retry: () -> Void
+    #if os(tvOS)
+    @FocusState private var focused: Bool
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(message).font(.body).fixedSize(horizontal: false, vertical: true)
+            WrappingRow(spacing: 24, lineSpacing: 12) {
+                if downloads {
+                    Button("Watch downloads") { app.showingDownloads = true }
+                }
+                Button(LocalizedStringKey(reading ? "Retrying…" : "Retry")) {
+                    if !reading { retry() }
+                }
+                #if os(tvOS)
+                .buttonStyle(TVActionStyle(prominent: false))
+                .focused($focused)
+                #endif
+            }
+        }
+        .padding(.horizontal, Theme.gutter).padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(tvOS)
+        .focusSection()
+        .task(id: reading) { await Task.yield(); focused = true }
+        #endif
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var home = Loader<HomeContent>()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var retry = HomeReachRetry()
+    @State private var unreachable = false
+    @State private var seenFirst: String?
+    @State private var watchingReset = 0
+    @State private var browsedRow: HomeRow?
+    @State private var returning = false
     @State private var focusedTitle: MediaItem?
     @State private var generation = UUID()
     @State private var focusedShelf: String?
@@ -45,52 +92,70 @@ struct HomeView: View {
     var openLibraries: () -> Void = {}
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if let message = problem {
+                PageRetryNotice(message: message, downloads: unreachable && app.downloads.hasReady(app.account),
+                                reading: home.reading) { Task { await reload(refresh: true, retrying: true) } }
+            }
             switch home.phase {
             case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .failed(let message):
-                #if os(iOS)
-                if message == ClientError.network.localizedDescription && app.downloads.hasReady(app.account) {
-                    // Saved films come first when the server is out of reach: Watch downloads, then Retry.
-                    VStack(spacing: 12) {
-                        MessageView(symbol: "wifi.exclamationmark", title: HomeNotice(unreachable: true, error: message, hasContent: false, hasDownloads: true, serverName: app.account?.server.name).text ?? message,
-                                    actionTitle: "Watch downloads") { app.showingDownloads = true }
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Try again") { Task { await reload(refresh: true) } }.secondaryAction()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload(refresh: true) } }
-                }
-                #else
-                MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your home screen", message: message, actionTitle: "Try again") { Task { await reload(refresh: true) } }
-                #endif
+            case .failed: EmptyView()
             case .loaded(let content):
-                if content.rows.isEmpty && !content.warnings.isEmpty {
-                    MessageView(symbol: "exclamationmark.triangle", title: "Couldn’t load every shelf", message: content.warnings.first, actionTitle: "Try again") { Task { await reload(refresh: true) } }
-                } else if content.rows.isEmpty {
-                    MessageView(symbol: "film.stack", title: "Nothing here yet", message: "Your libraries are empty, or this account can't see any of them.")
-                } else {
+                if !content.rows.isEmpty {
                     rows(content)
+                } else if problem == nil {
+                    MessageView(symbol: "film.stack", title: "Nothing here yet", message: "Your libraries are empty, or this account can't see any of them.")
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .pageBackground()
         #if os(iOS)
         .navigationTitle("Home")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
         #endif
         .task(id: app.catalogRevision) { await reload() }
+        .onChange(of: focusedShelf) { _, id in
+            if let browsedRow, browsedRow.id != id { leaveRow() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, firstLoadSettled, app.player == nil { Task { await reload(refresh: true) } }
+        }
+        .onChange(of: app.player?.id) { _, id in
+            if id != nil { returning = true }
+            else { Task { await reload(refresh: true) } }
+        }
+        .task(id: [scenePhase == .active, unreachable, app.player == nil, app.editingHome]) {
+            guard let account = app.account, let client = app.client else { return }
+            try? await retry.run(inFront: scenePhase == .active && app.player == nil && !app.editingHome,
+                                 unreachable: unreachable) {
+                await client.homeServerAnswers(account.server)
+            } retry: {
+                guard !home.reading, !app.editingHome, app.account == account else { return }
+                await Task { await reload(refresh: true, retrying: true) }.value
+            }
+        }
         .refreshable { await reload(refresh: true) }
         #if os(iOS)
         .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
         #endif
     }
 
-    private func reload(refresh: Bool = false) async {
+    private var problem: String? {
+        if unreachable {
+            return HomeNotice(unreachable: true, error: ClientError.network.localizedDescription,
+                              hasContent: home.value?.rows.isEmpty == false,
+                              hasDownloads: app.downloads.hasReady(app.account), serverName: app.account?.server.name).text
+        }
+        if case .failed(let message) = home.phase { return message }
+        return home.value?.warnings.first
+    }
+
+    private func reload(refresh: Bool = false, retrying: Bool = false) async {
+        guard !app.editingHome, !retrying || !home.reading else { return }
         let request = UUID()
         generation = request
-        await home.load(app: app, discardFailedValue: true) { account, client in
+        await home.load(app: app, discardFailedValue: true, preserveError: problem != nil) { account, client in
             let prior = home.value
             var content: HomeContent
             do {
@@ -106,23 +171,30 @@ struct HomeView: View {
                     if app.homeLayouts[account.key] != nil, snapshot.confirmedLibraries {
                         layoutReady(layout, snapshot.rows.first(where: { $0.library })?.items ?? [])
                     }
-                    if !firstLoadSettled && !rows.isEmpty {
+                    if !firstLoadSettled && problem == nil && !rows.isEmpty {
                         let old = prior.map { $0.visibleRows(preferences: layout) } ?? []
                         if rows.starts(with: old, by: { $0.id == $1.id }) || snapshot.pending.isEmpty { home.publish(snapshot) }
                     }
                 }
             } catch ClientError.network {
                 guard generation == request else { throw CancellationError() }
+                unreachable = true
                 guard let prior, firstLoadSettled else { throw ClientError.network }
-                let notice = HomeNotice(unreachable: true, error: ClientError.network.localizedDescription, hasContent: !prior.rows.isEmpty,
-                                        hasDownloads: app.downloads.hasReady(account), serverName: account.server.displayName(among: app.servers))
-                return HomeContent(rows: prior.rows, warnings: [notice.text ?? ClientError.network.localizedDescription], evidence: prior.evidence)
+                return prior
             } catch {
-                guard generation == request else { throw CancellationError() }
+                guard generation == request, !Task.isCancelled else { throw CancellationError() }
+                unreachable = false
                 throw error
             }
-            guard generation == request, app.account == account else { throw CancellationError() }
+            guard generation == request, app.account == account, !Task.isCancelled else { throw CancellationError() }
+            let recovering = problem != nil
+            unreachable = !content.unavailable.isEmpty
             content = content.restoringUnavailable(from: prior)
+            if recovering && !unreachable && content.warnings.isEmpty {
+                let restored = content.visibleRows(preferences: app.homeLayout)
+                if !restored.contains(where: { $0.id == focusedShelf }) { focusedShelf = nil }
+                initialFocusSent = false
+            }
             home.publish(content)
             firstLoadSettled = true
             let layout = app.homeLayouts[account.key] ?? .init()
@@ -131,6 +203,20 @@ struct HomeView: View {
             }
             guard generation == request, app.account == account else { throw CancellationError() }
             home.publish(content)
+            let watching = content.visibleRows(preferences: layout).first { ["watching", "resume"].contains($0.id) }
+            #if os(tvOS)
+            if app.player == nil { WatchingShelf.publish(watching?.items ?? [], account: account, app: app) }
+            #endif
+            if app.player == nil {
+                if returning || watching?.id != browsedRow?.id { browsedRow = nil }
+                if let watching { placeWatching(watching) }
+                else { seenFirst = nil }
+                returning = false
+            }
+            let suggestions = await client.recommendations(account: account, preferences: layout,
+                resume: content.rows.first { $0.id == "resume" }?.items ?? [],
+                next: content.rows.first { $0.id == "nextup" }?.items ?? [])
+            guard generation == request, app.account == account else { throw CancellationError() }
             let duplicates = Catalog.homeDuplicateIds(rows: content.rows)
             let libraries = content.rows.filter(\.library).flatMap(\.items)
             var names: [String: String] = [:]
@@ -145,14 +231,40 @@ struct HomeView: View {
                         captions: row.captions, libraryNames: names.filter { id, _ in row.items.contains { $0.id == id } })
             }
             guard generation == request else { throw CancellationError() }
-            return HomeContent(rows: rows, warnings: content.warnings, evidence: content.evidence)
+            return HomeContent(rows: rows + suggestions, warnings: content.warnings, evidence: content.evidence)
         }
+    }
+
+    // Retain the visible cards while someone is moving along them. The server may
+    // have sent several updates by the time they move to the next row.
+    private func leaveRow() {
+        guard let previous = browsedRow, app.player == nil else { return }
+        browsedRow = nil
+        if let latest = home.value?.visibleRows(preferences: app.homeLayout).first(where: { $0.id == previous.id }) {
+            placeWatching(latest)
+        }
+    }
+
+    private func placeWatching(_ watching: HomeRow) {
+        let ids = watching.items.map(\.id)
+        let along = browsedRow?.id == watching.id
+        let place = Catalog.watchingPlace(seenFirst: seenFirst, ids: ids, savedID: focusedTitle?.id,
+                                          savedIndex: 0, along: along)
+        if place.fromStart {
+            watchingReset += 1
+            if focusedShelf == watching.id || focusedShelf == nil {
+                focusedTitle = watching.items.first
+                initialFocusSent = false
+            }
+        }
+        if !along { seenFirst = ids.first }
     }
 
     private func rows(_ content: HomeContent) -> some View {
         let named = content.rows.reduce(into: [String: String]()) { $0.merge($1.libraryNames) { first, _ in first } }
         let rows = content.visibleRows(preferences: app.homeLayout).map { row in
-            HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
+            if let browsedRow, browsedRow.id == row.id { return browsedRow }
+            return HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
                     captions: row.captions, libraryNames: named)
         }
         let featured = focusedTitle.flatMap { title in rows.lazy.flatMap(\.items).first { $0.id == title.id } }
@@ -160,7 +272,7 @@ struct HomeView: View {
         #if os(tvOS)
         return VStack(spacing: 0) {
             ZStack(alignment: .topTrailing) {
-                if let featured { HomeHero(item: featured) }
+                if problem == nil, let featured { HomeHero(item: featured) }
                 TimelineView(.periodic(from: .now, by: 60)) { tick in
                     Text(tick.date, style: .time).font(.callout.monospacedDigit())
                         .padding(.horizontal, Theme.gutter).padding(.top, 42)
@@ -186,7 +298,7 @@ struct HomeView: View {
         #else
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.shelfSpacing) {
-                if let featured { HomeHero(item: featured) }
+                if problem == nil, let featured { HomeHero(item: featured) }
                 SyncStayBanner(sync: app.syncPlay)
                 ForEach(rows) { shelf($0, content: content, first: false) }
                 homeFooter(content)
@@ -197,26 +309,31 @@ struct HomeView: View {
 
     @ViewBuilder private func shelf(_ row: HomeRow, content: HomeContent, first: Bool) -> some View {
         if row.library {
-            LibraryShelf(libraries: row.items, openLibraries: openLibraries, initialFocus: first && !initialFocusSent) {
+            LibraryShelf(libraries: row.items, openLibraries: openLibraries, initialFocus: first && focusedShelf == nil && problem == nil && !initialFocusSent) {
                 focusedShelf = row.id; initialFocusSent = true
             }
         } else {
             let library = row.id.hasPrefix("latest:") ? content.rows.first(where: { $0.library })?.items.first(where: { "latest:" + $0.id == row.id }) : nil
             Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames,
-                  isHome: true, headingRoute: library?.route, initialFocus: first && !initialFocusSent,
-                  onFocusItem: { item in focusedTitle = item; focusedShelf = row.id; initialFocusSent = true })
+                  isHome: true, square: row.id.hasPrefix("music:"), headingRoute: library?.route,
+                  initialFocus: (focusedShelf == nil ? first : row.id == focusedShelf) && problem == nil && !initialFocusSent,
+                  restoredFocus: focusedShelf == row.id ? focusedTitle?.id : nil,
+                  onFocusItem: { item in
+                      focusedTitle = item; focusedShelf = row.id; initialFocusSent = true
+                      if ["watching", "resume"].contains(row.id) {
+                          if item.id == row.items.first?.id { leaveRow() }
+                          else { browsedRow = row }
+                      }
+                  }, onBrowse: { along in
+                      guard ["watching", "resume"].contains(row.id) else { return }
+                      if along { browsedRow = row } else { leaveRow() }
+                  })
+                .id(["watching", "resume"].contains(row.id) ? row.id + String(watchingReset) : row.id)
         }
     }
 
     private func homeFooter(_ content: HomeContent) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let warning = content.warnings.first {
-                Text(warning).foregroundStyle(.secondary)
-                Button("Try again") { Task { await reload(refresh: true) } }
-                #if os(iOS)
-                if app.downloads.hasReady(app.account) { Button("Watch downloads") { app.showingDownloads = true } }
-                #endif
-            }
             HStack {
             NavigationLink("Customize Home") { HomeEditor() }
             AccountMenu()
@@ -235,16 +352,18 @@ struct HomeHero: View {
 
     var body: some View {
         let shown = full?.id == item.id ? (full ?? item) : item
-        ZStack(alignment: .bottomLeading) {
+        ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 426, touch: 370))
+                .frame(height: platformValue(tv: 426, touch: 320))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
+                #if os(tvOS)
                 .overlay(
                     LinearGradient(colors: [Theme.background.opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
                 )
+                #endif
                 .accessibilityHidden(true)
                 #if os(tvOS)
                 .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
@@ -287,6 +406,7 @@ struct HomeHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             .heroScrim()
+            .padding(.top, 146)
             #endif
         }
         .task(id: item.id) {
@@ -319,7 +439,9 @@ struct TitleLogo: View {
     var body: some View {
         if let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
-                .frame(maxWidth: platformValue(tv: 640, touch: 300), maxHeight: platformValue(tv: televisionHeight, touch: 96), alignment: .leading)
+                .frame(maxWidth: platformValue(tv: 640, touch: 300), alignment: .leading)
+                .frame(height: platformValue(tv: televisionHeight, touch: 88), alignment: .leading)
+                .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
                 .accessibilityLabel(fallback)
         } else {
             Text(fallback).font(platformValue(tv: .system(size: 64, weight: .bold), touch: .largeTitle.weight(.bold))).lineLimit(2).minimumScaleFactor(0.7)
@@ -361,7 +483,7 @@ struct LibraryShelf: View {
             .scrollClipDisabled()
             #if os(tvOS)
             .focusSection()
-            .task { if initialFocus { focusedID = app.liveTVOffered ? "live" : libraries.first(where: { !$0.isLiveTvLibrary })?.id } }
+            .task(id: initialFocus) { if initialFocus { focusedID = app.liveTVOffered ? "live" : libraries.first(where: { !$0.isLiveTvLibrary })?.id } }
             .onChange(of: focusedID) { _, id in if id != nil { onFocus() } }
             #endif
         }

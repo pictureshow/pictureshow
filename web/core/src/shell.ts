@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { normalizeQuickConnectCode, validQuickConnectCode } from "./quick-connect";
+import { serverHeaderOrigin } from "./server-headers";
 type ServerIdentity = { id: string; url: string; name: string };
 const host = (url: string) => {
     try {
@@ -68,4 +70,14 @@ export function railIcon(collectionType?: string, name?: string) {
             } as Record<string, string>
         )[collectionType?.toLowerCase() ?? ""] ?? "folder"
     );
+}
+export function quickConnectApprovalUrl(
+    serverUrl: string,
+    code: string,
+): string | null {
+    if (serverHeaderOrigin(serverUrl) === null) return null;
+    const normalized = normalizeQuickConnectCode(code);
+    if (!validQuickConnectCode(normalized)) return null;
+    const base = serverUrl.trim().replace(/\/+$/, "");
+    return `${base}/web/#/quickconnect?code=${normalized}`;
 }

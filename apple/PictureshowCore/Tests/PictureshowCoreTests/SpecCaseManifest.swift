@@ -3806,10 +3806,11 @@ enum SpecCaseManifest {
         picture-band.display-aspect-anamorphic|picture-band/display-aspect
         picture-band.display-aspect-unknown|picture-band/display-aspect
         """
-        return Dictionary(uniqueKeysWithValues: rows.split(separator: "\n").map {
+        let original = Dictionary(uniqueKeysWithValues: rows.split(separator: "\n").map {
             let pair = $0.split(separator: "|", maxSplits: 1)
             return (String(pair[0]), String(pair[1]))
         })
+        return Dictionary(uniqueKeysWithValues: Array(original) + SharedPorts.groups.flatMap { Array($0.contracts) })
     }()
     static func validate(id: String, suite: String, operation: String) throws {
         guard contracts[id] == suite + "/" + operation else {

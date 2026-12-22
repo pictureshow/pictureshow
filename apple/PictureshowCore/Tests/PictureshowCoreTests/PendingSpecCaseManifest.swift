@@ -2,54 +2,117 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 
-/// Shared spec cases the Apple core doesn't execute yet: every case in spec/vectors that SpecCaseManifest doesn't list.
-///
-/// Derived when the tests load, so a merge that adds vectors on main needs no edit here: new cases are pending until an
-/// Apple port moves them into SpecCaseManifest. Only the reasons below are written by hand. Expected results stay in
-/// spec/vectors.
+/// Explicit Android-native exclusions. A new vector must be reviewed before the gate passes.
 enum PendingSpecCaseManifest {
     struct Suite {
         let count: Int
         let reason: String
     }
 
-    /// The reason a suite first seen on main gets; SpecVectorTests skips envelope checks it hasn't learned for these.
-    static let defaultReason = "Merged on main after the Apple core was last synced; not ported to Apple yet."
+    private static let exclusions: [(id: String, contract: String, reason: String)] = {
+        let rows = """
+        live-presentation.review-surface-normal|live-presentation/tv-review-surface|Measures Android TV review text alignment and rendered focus contrast.
+        live-presentation.review-surface-large|live-presentation/tv-review-surface|Measures Android TV review text alignment and rendered focus contrast.
+        live-presentation.review-surface-wrapped|live-presentation/tv-review-surface|Measures Android TV review text alignment and rendered focus contrast.
+        playback-settings-layout.subtitle-landscape-360-font1.3|playback-settings-layout/settings-first-row-visible|Checks visible Compose dialog rows, preview centering and dialog count.
+        playback-settings-layout.choice-consequence-target|playback-settings-layout/settings-choice-target|Measures Compose choice hit rectangles and consequence text bounds.
+        playback-settings-layout.radio-first-line-font1.3|playback-settings-layout/settings-radio-first-line|Measures the Android radio control against rendered text baselines.
+        playback-settings-layout.choice-returns-to-scrolled-opener|playback-settings-layout/settings-choice-scroll-return|Checks Compose scroll restoration and focus on the opening control.
+        playback-settings-layout.allocated-portrait-supersedes-stale-window-hint|playback-settings-layout/settings-allocated-viewport-wins|Measures Compose reflow after Android changes the allocated viewport.
+        playback-settings-layout.player-quality-landscape-overflow-font1.3|playback-settings-layout/player-quality-short-window-overflow|Checks Android dialog overflow, scroll and reachable controls in a short window.
+        vod-seeks-white-large-font|player-control-affordances/case|Samples seek control paint over white video in the Android player.
+        landscape-portrait-upright-phone|player-control-affordances/case|Measures orientation control geometry in the Android activity and its native insets.
+        portrait-landscape-sideways-phone|player-control-affordances/case|Measures orientation control geometry in the Android activity and its native insets.
+        tv-action-overflow-large-font|player-control-affordances/case|Measures painted overflow cues and focus on the Android TV action row.
+        phone-empty-one-person|sync-group-social-summary-and-picker-role/case|Measures the Android panel on arrival, including footer clearance and native scrolling.
+        phone-empty-two-people-large-font|sync-group-social-summary-and-picker-role/case|Measures the Android panel on arrival, including footer clearance and native scrolling.
+        phone-empty-count-snapshot-lifecycle|sync-group-social-summary-and-picker-role/case|Measures the Android panel on arrival, including footer clearance and native scrolling.
+        tv-joined-name-count-first-baseline-font10|sync-group-social-summary-and-picker-role/case|Requires Android TV font baselines within one physical pixel at 156 dpi.
+        tv-joined-name-count-first-baseline-font13|sync-group-social-summary-and-picker-role/case|Requires Android TV font baselines within one physical pixel at 156 dpi.
+        phone-joined-shared-playback-scope-font10|sync-group-social-summary-and-picker-role/case|Measures the Android panel on arrival, including footer clearance and native scrolling.
+        phone-joined-shared-playback-scope-font13|sync-group-social-summary-and-picker-role/case|Measures the Android panel on arrival, including footer clearance and native scrolling.
+        scrim-transparent-upper-edge|sync-phone-player-chrome/case|Samples the Android player scrim at physical pixel positions.
+        scrim-opacity-ramp|sync-phone-player-chrome/case|Samples the Android player scrim at physical pixel positions.
+        seek-time-row-font-1-0|sync-phone-player-chrome/case|Requires native Android seek-row baseline and pixel alignment.
+        quality-detail-context-font-1-0|sync-phone-player-chrome/case|Counts persistent Compose notice nodes in the rendered Android player.
+        targets-font-1-0|sync-phone-player-chrome/case|Measures Android tagged controls and touch hit bounds.
+        seek-time-row-font-1-3|sync-phone-player-chrome/case|Requires native Android seek-row baseline and pixel alignment.
+        quality-detail-context-font-1-3|sync-phone-player-chrome/case|Counts persistent Compose notice nodes in the rendered Android player.
+        targets-font-1-3|sync-phone-player-chrome/case|Measures Android tagged controls and touch hit bounds.
+        grouped-centered-transport-blockers-font-1-3|sync-phone-player-chrome/case|Measures Android overlay clearance against rendered controls, system insets and title ink.
+        live-secondary-header-alignment|sync-phone-player-chrome/case|Measures Android overlay clearance against rendered controls, system insets and title ink.
+        quality-detail-reachable|sync-phone-quality-cue/case|Requires scrolling the native Android quality dialog to the Auto detail and dismissing it.
+        remote-contained-status-first-bar|sync-phone-remote-chrome/case|Measures the Android status bar, icon pixels and divider coverage.
+        remote-exit-actions-scroll-reachable|sync-phone-remote-chrome/case|Checks reachable exit hit areas after scrolling the Android remote.
+        group-body-structural-scroll-position|sync-phone-remote-chrome/case|Samples native Android scroll-thumb pixels against the panel background.
+        remote-search-submit-adjacency-and-first-viewport|sync-phone-remote-search/case|Measures helper and submit bounds in the first Android viewport.
+        compact-native-font1|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        compact-native-font13|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        speed-reason-at-point-of-use|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        compact-shorter-window-no-notice-font1|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        compact-shorter-window-no-notice-font13|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        compact-initial-reveal-defers-actionable-recovery|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        compact-initial-reveal-does-not-repeat-for-same-group|sync-phone-surfaces/case|Requires Android compact-window sizing, physical scroll offsets or rendered text placement.
+        create-quiet-rest-focus-font10|sync-tv-attention/case|Compares Android Material color tokens and measured focus fill contrast.
+        create-quiet-rest-focus-font13|sync-tv-attention/case|Compares Android Material color tokens and measured focus fill contrast.
+        create-heading-privacy-before-editor|sync-tv-attention/case|Measures native Android heading gaps, reading order and initial focus.
+        joined-shared-personal-is-group-context|sync-tv-attention/case|Measures native Android heading gaps, reading order and initial focus.
+        tv-actions-one-row-font-one|sync-tv-player-coherence/case|Measures Android TV action geometry, target sizes and painted title edges.
+        tv-actions-one-row-large-font|sync-tv-player-coherence/case|Measures Android TV action geometry, target sizes and painted title edges.
+        tv-safe-edges-font-one|sync-tv-player-coherence/case|Measures Android TV action geometry, target sizes and painted title edges.
+        tv-safe-edges-large-font|sync-tv-player-coherence/case|Measures Android TV action geometry, target sizes and painted title edges.
+        pinned-preview-rule-separation-native-156dpi|sync-tv-rhythm/case|Requires Android TV typography tokens or pixel spacing at 156 dpi.
+        repeat-next-setting-painted-separation-native-156dpi|sync-tv-rhythm/case|Requires Android TV typography tokens or pixel spacing at 156 dpi.
+        repeat-setting-title-hierarchy-native-156dpi|sync-tv-rhythm/case|Requires Android TV typography tokens or pixel spacing at 156 dpi.
+        forward-discovery-font10|sync-tv-structure-discovery/case|Requires Compose scroll indicators, footer paint or reveal after native scrolling.
+        forward-discovery-font13|sync-tv-structure-discovery/case|Requires Compose scroll indicators, footer paint or reveal after native scrolling.
+        create-privacy-to-floating-label-font10|sync-tv-structure-discovery/case|Measures the gap to the floating label of the Android name field.
+        create-privacy-to-floating-label-font13|sync-tv-structure-discovery/case|Measures the gap to the floating label of the Android name field.
+        phone640-discovery-font10|sync-tv-structure-discovery/case|Requires Compose scroll indicators, footer paint or reveal after native scrolling.
+        phone640-discovery-font13|sync-tv-structure-discovery/case|Requires Compose scroll indicators, footer paint or reveal after native scrolling.
+        phone800-discovery-font13|sync-tv-structure-discovery/case|Requires Compose scroll indicators, footer paint or reveal after native scrolling.
+        create-visible-focus-default|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        create-visible-focus-alternate|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        create-footer-during-edit|sync-tv-surfaces/case|Checks the Android IME transition and rendered footer divider.
+        create-footer-after-platform-dismissal|sync-tv-surfaces/case|Checks the Android IME transition and rendered footer divider.
+        whole-row-full-ink-font-1-0|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        whole-row-full-ink-font-1-3|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        empty-status-clearance|sync-tv-surfaces/case|Asserts Android Material typography or measured empty-state spacing.
+        empty-status-hierarchy|sync-tv-surfaces/case|Asserts Android Material typography or measured empty-state spacing.
+        cut-row-full-mask-font-1-0|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        cut-row-full-mask-font-1-3|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        repeat-stable-paint-font-1-0|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        repeat-stable-paint-font-1-3|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        back-after-zero-inset-ime-dismissal|sync-tv-surfaces/case|Exercises Android zero-inset IME and Back dispatch. tvOS uses its own keyboard.
+        back-with-zero-inset-ime-visible|sync-tv-surfaces/case|Exercises Android zero-inset IME and Back dispatch. tvOS uses its own keyboard.
+        whole-repeat-full-ink-native-156dpi|sync-tv-surfaces/case|Samples Android TV focus, fade, text ink or repeat-control paint at native resolution.
+        joined-landscape-free-band-clearance|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        bright-video-whole-seek-target-backing-and-hidden-release|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        quality-and-total-clock-painted-right-edge|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-skip-intro-portrait-normal|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-next-episode-portrait-normal|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-skip-intro-portrait-large-font|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-next-episode-portrait-large-font|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-skip-intro-landscape-guard|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-next-episode-landscape-guard|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-skip-intro-landscape-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-next-episode-landscape-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        group-chip-next-episode-portrait-large-font-rtl|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        conversion-notice-reserved-action-band|touch-player-director-clearance-paint-edges/case|Measures native Android player pixels or bounds against rendered video and overlays.
+        """
+        return rows.split(separator: "\n").map { row in
+            let fields = row.split(separator: "|", maxSplits: 2).map(String.init)
+            return (fields[0], fields[1], fields[2])
+        }
+    }()
 
-    /// Why a suite still waits on Apple, where that is known more precisely than `defaultReason`.
-    static let reasons: [String: String] = [
-        "application": "Additional main contracts lack an Apple executor; existing active contracts in this suite continue to execute.",
-        "cast-capability": "Audio reload capability awaits the Apple sender port.",
-        "cast-handoff": "System commands and receiver intent reconciliation await the Apple sender port.",
-        "cast-queue": "DMR queue identity and audio reload contracts await the Apple sender port.",
-        "cast-session": "Pending audio reload reattachment awaits the Apple sender port.",
-        "frame-rate-match": "Display-mode policy and native display qualification are not ported to Apple.",
-        "live-presentation": "Android-only Compose geometry and constants (guide tick, lane, ruler and channel-column dp; focus-shift and guide-scroll bring-into-view; recording shelf pivot, tail and caption height; compact height; disclosure rotation; content inset; quality-menu scroll cues; seek glyph alphas; review-surface, label and mutation-slot dp), the Android TV review header's Left/Right event script, and Android touch-tab routing. The native Apple Live TV views own these measurements; every logic operation of the suite executes.",
-        "playback-settings": "The merged playback tuning, network and preference policies are not ported to Apple.",
-        "playback-settings-layout": "These eight measured Android Compose layouts require native Apple UI acceptance; a pure core answer would not prove them.",
-        "playback-start": "The merged start-origin and rewind policy is not ported to Apple.",
-        "player-overlay-layout": "Newly merged main policy or presentation contracts are not ported to Apple; native acceptance remains owed.",
-        "player-quality": "The merged per-viewing quality selection policy is not ported to Apple.",
-        "reference": "Additional main contracts lack an Apple executor; existing active contracts in this suite continue to execute.",
-        "seek-previews": "SET-24 seek previews for server admins (Android leg 196): Apple port owed.",
-        "play-choice": "PLAY-65, the version and tracks picked before playing (Android round 26): Apple port owed.",
-        "viewer-settings": "The settings of the nine groups (SET-25 and after, Android round 26): Apple port owed.",
-        "settings-presentation": "The merged advanced playback setting labels and consequences are not ported to Apple.",
-        "sync-group-social-summary-and-picker-role": "Apple executes the five native-direction cases other than none-middle and both picker-role cases (SyncAdapterVectorRunner). Pending: phone-empty-* (3) and phone-joined-shared-playback-scope-* (2) assert Android's measured arrival layout (whole count above the footer, no rescue scroll, 1 px geometry, 48 dp hits, 8 dp footer gap, measured reading order); tv-joined-name-count-first-baseline-* (2) assert a 1 px baseline at 156 dpi and first focus on Ignore wait; native-direction-none-middle asserts TV focus leaving a disabled Next. Apple has no native SwiftUI layout/focus measurement harness for these yet.",
-        "sync-phone-player-chrome": "All ten profiles measure Android's touch player chrome: gradient paint samples, seek-row 1 px alignment, 48 dp targets by Android tag (touch:open:Speed, touch:orientation), the Quality detail row, grouped-overlay clearance against the measured chip and the live header's right edge. Apple's iPhone player has a different SwiftUI chrome (no Speed sheet, no Quality context) and no native measurement harness.",
-        "sync-phone-quality-cue": "Apple's player shows no adaptive-quality fact or changed-quality cue (AVPlayer picks HLS variants internally and the app has no Quality context), so there is no cue lifetime, priority, reset or Quality detail to execute.",
-        "sync-phone-remote-chrome": "Measures Android's phone remote screen (64 dp status bar, 24 dp TV icon, divider coverage, scroll-thumb paint, 48 dp exit targets) and its duplicate-name label 'name (ab12)'. Apple's remote (RemoteViews) has no duplicate-name disambiguation or status bar of that shape and no layout harness.",
-        "sync-phone-remote-search": "Apple's phone remote has no send-text (SendString) search field yet, so the guarded keyboard submit, the 256-character validation and the helper text have nothing to run.",
-        "sync-phone-surfaces": "Compact touch initial-transport reveal: Android's measured window (590 dp wide, 280/360 dp high), fade clearance, scroll offsets and the Speed reason placement in its group panel. Apple's Watch together sheet is a SwiftUI Form with no compact player-panel reveal and no speed control; needs a native layout harness.",
-        "sync-rate-presentation": "Apple's player has no viewer playback-speed selection (PlaybackSpeedState is in the core but no app surface sets a speed) and the engine advertises no temporary 0.97/1.03 rates (drift is corrected by seeking, SYN-04/05), so neither a 1.5x viewer speed nor a temporary rate can occur. Owed with PLAY-25 in the Apple player.",
-        "sync-speed-intent-origin": "Apple's player has no viewer speed selection and AVPlayer gives the app no audio-output maintenance callback that reapplies a native rate (no PCM/encoded output parameters), so neither origin in these profiles exists on Apple. Owed with PLAY-25 in the Apple player.",
-        "sync-tv-attention": "Measured TV paint and focus of Android's chooser (theme tokens, 3:1 focused-versus-rest fill contrast, cold-empty first focus with no implicit keyboard, measured reading order with 12 dp gaps). tvOS draws focus through the system focus engine; Apple has no harness that measures it.",
-        "sync-tv-player-coherence": "Apple executes both native-tv-roster cases (the count text through participant changes, no group commands). Pending: native-tv-actions-one-row-* and native-tv-safe-edges-* measure Android's own TV player action row (one row within 1 px, 48 dp targets and insets, glyph bearing, title ink). Apple TV's transport bar is AVPlayerViewController's system UI, which the app doesn't lay out.",
-        "sync-tv-rhythm": "Pixel measurements at 156 dpi of Android's TV group panel (12 dp preview/rule and setting gaps, plate coverage, typography tokens bodyLarge/titleSmall). No equivalent Apple layout or measurement harness.",
-        "sync-tv-structure-discovery": "Profiles measure Android's panel: personal and group headings with measured reading order and first focus, the forward-scroll indicator's contrast, 12 dp painted gaps, the phone footer divider, Android's Settings order (settings:syncplay before settings:supporter) and empty-transport focus. empty-transport-* also render a presentation without an authoritative snapshot (both directions enabled for one entry); Apple's sheet derives transport only from the engine's snapshot, where one Repeat Off entry disables both directions.",
-        "sync-tv-surfaces": "Pixel paint and IME/back routing of Android's TV chooser and repeat control (focus-mark thickness and contrast, divider channel deltas, glyph ink, 40 dp bottom fade mask, back after a zero-inset IME). tvOS edits text on the system keyboard screen with the system focus engine; no Apple harness.",
-        "touch-player-director-clearance-paint-edges": "Android touch-player geometry and paint: free-band clearance, seek-target backing over white video, ink right edges, chip/skip/next-card clearance in portrait, landscape and RTL, and the conversion notice's action band. Apple's iPhone player is a different SwiftUI layout without a measurement harness.",
-    ]
+    static let contracts = Dictionary(uniqueKeysWithValues: exclusions.map { ($0.id, $0.contract) })
+    static let reasonsByID = Dictionary(uniqueKeysWithValues: exclusions.map { ($0.id, $0.reason) })
+    static let suites = Dictionary(grouping: exclusions) { String($0.contract.prefix { $0 != "/" }) }
+        .mapValues { cases in
+            Suite(count: cases.count, reason: Set(cases.map(\.reason)).sorted().joined(separator: " "))
+        }
+    static let reasons = suites.mapValues(\.reason)
 
     /// Every shared case as `id → suite/operation` (live-source cases are `observed-window`, cases without an operation
     /// are `case`), read from spec/vectors.
@@ -68,11 +131,6 @@ enum PendingSpecCaseManifest {
         }
         return contracts
     }()
-
-    static let contracts: [String: String] = vectorContracts.filter { SpecCaseManifest.contracts[$0.key] == nil }
-
-    static let suites: [String: Suite] = Dictionary(grouping: contracts.values) { String($0.prefix { $0 != "/" }) }
-        .reduce(into: [:]) { result, entry in result[entry.key] = Suite(count: entry.value.count, reason: reasons[entry.key] ?? defaultReason) }
 
     static func validate(id: String, suite: String, operation: String) throws {
         guard contracts[id] == suite + "/" + operation else {

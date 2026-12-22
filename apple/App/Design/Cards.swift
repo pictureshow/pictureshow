@@ -93,6 +93,7 @@ struct WatchBadge: View {
 
 /// A poster card: 2:3 artwork with title and year beneath.
 struct PosterCard: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     var width: CGFloat = Theme.posterWidth
@@ -107,7 +108,7 @@ struct PosterCard: View {
             artwork
             if showsText {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                     if let subtitle = isHome ? (homeSubtitle ?? item.cardCaption) : item.cardSubtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
                 }
                 .frame(width: width, alignment: .leading)
@@ -139,6 +140,7 @@ struct PosterCard: View {
 
 /// A 16:9 card for Continue watching, Next up and episodes.
 struct WideCard: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     var width: CGFloat = Theme.wideWidth
@@ -151,7 +153,7 @@ struct WideCard: View {
         VStack(alignment: .leading, spacing: 8) {
             artwork
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
             }
             .frame(width: width, alignment: .leading)
@@ -236,14 +238,22 @@ struct ItemCard: View {
     var body: some View {
         #if os(tvOS)
         CardLink(route: route ?? item.route, spokenTitle: [item.name, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }.joined(separator: ", ")) {
-            if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
+            if item.type == "Person" {
+                PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
+            } else if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
         } below: {
             CardCaption(item: item, wide: wide, width: width ?? (wide ? Theme.wideWidth : Theme.posterWidth), compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome)
         }
         .contextMenu { ItemActions(item: item) }
         #else
         NavigationLink(value: route ?? item.route) {
-            if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
+            if item.type == "Person" {
+                VStack(alignment: .leading, spacing: 8) {
+                    PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
+                    Text(item.name).font(.headline).lineLimit(2)
+                    if let homeSubtitle { Text(homeSubtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                }.frame(width: width ?? Theme.posterWidth)
+            } else if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
         }
         .buttonStyle(.plain)
         .contextMenu { ItemActions(item: item) }
@@ -349,6 +359,7 @@ struct ItemActions: View {
 
 /// A titled horizontal row of cards.
 struct Shelf: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let title: String
     let items: [MediaItem]
     var wide = false
@@ -360,7 +371,17 @@ struct Shelf: View {
 
     var headingRoute: Route?
     var initialFocus = false
+    var restoredFocus: String?
     var onFocusItem: ((MediaItem) -> Void)?
+    private var cardWidth: CGFloat? {
+        #if os(iOS)
+        if textSize.isAccessibilitySize { return wide ? 290 : 195 }
+        #endif
+        return isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil
+    }
+
+    var onBrowse: ((Bool) -> Void)?
+    @Environment(\.layoutDirection) private var direction
     #if os(tvOS)
     @FocusState private var focusedID: String?
     #endif
@@ -376,7 +397,7 @@ struct Shelf: View {
                 // realised any card, so on Apple TV whole rows (Next up, Libraries) never appeared.
                 HStack(alignment: .top, spacing: Theme.cardSpacing) {
                     ForEach(items) { item in
-                        ItemCard(item: item, wide: wide, width: isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil, compactTitle: compactTitle,
+                        ItemCard(item: item, wide: wide, width: cardWidth, compactTitle: compactTitle,
                                  homeSubtitle: Catalog.homeCardSubtitle(item: item, caption: captions[item.id], library: libraryNames[item.id]),
                                  isHome: isHome, square: square)
                             #if os(tvOS)
@@ -392,9 +413,22 @@ struct Shelf: View {
             .scrollClipDisabled()
             #if os(tvOS)
             .focusSection()
-            .task { if initialFocus { focusedID = items.first?.id } }
+            .task(id: initialFocus) {
+                if initialFocus {
+                    focusedID = items.first(where: { $0.id == restoredFocus })?.id ?? items.first?.id
+                }
+            }
             .onChange(of: focusedID) { _, id in
                 if let item = items.first(where: { $0.id == id }) { onFocusItem?(item) }
+            }
+            #else
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                let left = geometry.contentOffset.x + geometry.contentInsets.leading
+                let right = geometry.contentSize.width + geometry.contentInsets.trailing - geometry.visibleRect.maxX
+                return (direction == .rightToLeft ? right : left) > Theme.gutter
+            } action: { _, along in onBrowse?(along) }
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if !visible { onBrowse?(false) }
             }
             #endif
         }

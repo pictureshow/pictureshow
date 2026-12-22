@@ -40,7 +40,11 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val field = remember { FocusRequester() }
-    val firstTag = search.rows.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "search:${row.key}:${it.id}" } }
+    var type by androidx.compose.runtime.saveable.rememberSaveable(search.query) { mutableStateOf(SearchType.All) }
+    val types = searchTypes(search.rows)
+    val results = narrowedSearch(search.rows, type)
+    LaunchedEffect(type) { list.scrollToItem(0) }
+    val firstTag = results.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "search:${row.key}:${it.id}" } }
     val firstRowIndex = listOf(search.storageError != null, search.completed && (search.someFailed || search.libraryError), search.showingFor != null).count { it }
     val enterResults: () -> Unit = {
         firstTag?.let { tag -> scope.launch {
@@ -61,7 +65,11 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
     CatalogTabScope(Modifier.fillMaxSize().catalogPage()) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CatalogHeading("Search")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    CatalogHeading("Search")
+                    if (types.isNotEmpty()) Choice("Type", types.map { it to it.label },
+                        type.takeIf { it in types } ?: SearchType.All, "search-type") { type = it }
+                }
                 OutlinedTextField(
                     fieldValue, { value ->
                         val text = value.text.take(SEARCH_QUERY_LIMIT)
@@ -119,7 +127,7 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
                     search.showingFor?.let { meant ->
                         item { Text("No results for “${normalizeSearch(search.query)}”. Showing “$meant”.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                     }
-                    items(search.rows, key = { it.key }) { row ->
+                    items(results, key = { it.key }) { row ->
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             CatalogHeading(row.title, section = true)
                             val laneScroll = rememberLazyListState()
@@ -132,7 +140,7 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
                                         val library = search.libraries[item.id]
                                         CatalogCard(item, account, row.wide, { c.openSearchResult(item) },
                                             Modifier.width(if (row.wide) episodeWidth else posterWidth).catalogLaneItem(item.id)
-                                                .focusProperties { if (row == search.rows.first()) up = field }
+                                                .focusProperties { if (row == results.first()) up = field }
                                                 .focusOutline().probe(tag), tag = tag,
                                             announcement = listOfNotNull(catalogAnnouncement(item), library).joinToString(". "),
                                             caption = { SearchCaption(item, library, librarySlot) })

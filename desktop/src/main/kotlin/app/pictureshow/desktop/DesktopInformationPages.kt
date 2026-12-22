@@ -62,14 +62,6 @@ fun DesktopController.openLicense(id: String) { information.openLicense(id); ope
 fun DesktopController.openSupporter() = openPage(DesktopRoute.Supporter)
 fun DesktopController.openThisComputer() = openPage(DesktopRoute.ThisComputer) { information.loadReport() }
 
-/** Settings: PIN, sign-in approval and Seerr for the current viewer (stream C2). */
-@Composable
-internal fun AccountsSettingsSections(state: DesktopState, c: DesktopController) {
-    ProfilePinSettingsSection(state, c)
-    if (state.account?.signedIn == true) SettingsSection("Sign in other devices") { QuickConnectApprovalSection(state, c) }
-    SeerrSettingsSection(state, c)
-}
-
 /** Settings → About (INFO-01..08). */
 @Composable
 internal fun InformationSettingsSection(c: DesktopController) {

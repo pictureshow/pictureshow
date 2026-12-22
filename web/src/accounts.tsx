@@ -1,3 +1,5 @@
+import { encodeQrCode } from "../core/src/qr-code";
+import { quickConnectApprovalUrl } from "../core/src/shell";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -9,6 +11,8 @@ import {
     type Server,
 } from "@pictureshow/core";
 import { serverLabel } from "@pictureshow/core/parity";
+import { displayServer } from "../core/src/shell";
+import { Icon } from "./icons";
 export const accountKey = (a: Account) => a.server.id + ":" + a.user.Id;
 export const newDevice = () =>
     globalThis.crypto?.randomUUID?.() ??
@@ -81,87 +85,115 @@ export function AccountChooser({
         : undefined;
     return (
         <section className="account-page">
-            <h1>{current ? "Accounts" : "Remembered accounts"}</h1>
-            {current && (
-                <section className="current-account">
-                    <p>
-                        Signed in as <strong>{current.user.Name}</strong> on{" "}
-                        {serverLabel(current.server, saved.servers)}.
-                    </p>
-                    <button data-focus="accounts:sign-out" onClick={onSignOut}>
-                        Sign out
-                    </button>
-                </section>
-            )}
-            <p>
-                Choose a viewer or sign in another user. Removing a sign-in only
-                forgets it in this browser.
-            </p>
-            {saved.servers.map((s) => (
-                <section key={s.id}>
-                    <h2>{s.name}</h2>
-                    <p className="muted">{s.url}</p>
-                    <ul className="account-list">
-                        {saved.accounts
-                            .filter((a) => a.server.id === s.id)
-                            .map((a) => (
-                                <li key={accountKey(a)}>
-                                    <button
-                                        className="primary"
-                                        data-autofocus
-                                        data-focus={"account:" + accountKey(a)}
-                                        onClick={() => onSelect(a)}
-                                    >
-                                        Continue as {a.user.Name}
-                                    </button>
-                                </li>
-                            ))}
-                    </ul>
-                    <details className="account-management">
-                        <summary>
-                            Manage saved sign-ins on{" "}
-                            {serverLabel(s, saved.servers)}
-                        </summary>
+            <h1>{current ? "Accounts" : "Who's watching?"}</h1>
+            {saved.servers.map((s) => {
+                // SHELL-01: a machine id is no name, and one server needs none.
+                const name = displayServer(s, saved.servers),
+                    on = name ? " on " + name : "";
+                return (
+                    <section key={s.id}>
+                        <h2>{name ?? "Jellyfin server"}</h2>
+                        <p className="muted">{s.url}</p>
                         <ul className="account-list">
                             {saved.accounts
                                 .filter((a) => a.server.id === s.id)
                                 .map((a) => (
                                     <li key={accountKey(a)}>
                                         <button
-                                            className="account-remove"
+                                            className="account-card"
+                                            data-autofocus
                                             data-focus={
-                                                "remove:" + accountKey(a)
+                                                "account:" + accountKey(a)
                                             }
-                                            onClick={(e) =>
-                                                onRemove(a, e.currentTarget)
-                                            }
+                                            onClick={() => onSelect(a)}
                                         >
-                                            Remove {a.user.Name}
+                                            <span
+                                                className="account-face"
+                                                aria-hidden="true"
+                                            >
+                                                {a.user.Name.trim()
+                                                    .charAt(0)
+                                                    .toUpperCase()}
+                                            </span>
+                                            <span>
+                                                <span className="sr-only">
+                                                    Continue as{" "}
+                                                </span>
+                                                {a.user.Name}
+                                            </span>
+                                            {a === current && (
+                                                <small>Signed in</small>
+                                            )}
                                         </button>
                                     </li>
                                 ))}
+                            <li>
+                                <button
+                                    className="account-card account-add"
+                                    aria-label={"Add someone" + on}
+                                    data-focus={"login:" + s.id}
+                                    onClick={() => onLogin(s)}
+                                >
+                                    <span
+                                        className="account-face"
+                                        aria-hidden="true"
+                                    >
+                                        <Icon name="add" />
+                                    </span>
+                                    Add someone
+                                </button>
+                            </li>
                         </ul>
-                        <button
-                            className="account-remove"
-                            data-focus={"remove-server:" + s.id}
-                            onClick={(e) => onRemoveServer(s, e.currentTarget)}
-                        >
-                            Remove server {serverLabel(s, saved.servers)}
-                        </button>
-                    </details>
-                    <div className="actions">
-                        <button
-                            data-focus={"login:" + s.id}
-                            onClick={() => onLogin(s)}
-                        >
-                            Sign in another user on{" "}
-                            {serverLabel(s, saved.servers)}
-                        </button>
-                    </div>
-                </section>
-            ))}
+                        <details className="account-management">
+                            <summary>Manage saved sign-ins{on}</summary>
+                            <p>
+                                Removing a sign-in only forgets it in this
+                                browser.
+                            </p>
+                            <ul className="account-list">
+                                {saved.accounts
+                                    .filter((a) => a.server.id === s.id)
+                                    .map((a) => (
+                                        <li key={accountKey(a)}>
+                                            <button
+                                                className="account-remove"
+                                                data-focus={
+                                                    "remove:" + accountKey(a)
+                                                }
+                                                onClick={(e) =>
+                                                    onRemove(a, e.currentTarget)
+                                                }
+                                            >
+                                                Remove {a.user.Name}
+                                            </button>
+                                        </li>
+                                    ))}
+                            </ul>
+                            <button
+                                className="account-remove"
+                                data-focus={"remove-server:" + s.id}
+                                onClick={(e) =>
+                                    onRemoveServer(s, e.currentTarget)
+                                }
+                            >
+                                {name
+                                    ? "Remove server " + name
+                                    : "Remove this server"}
+                            </button>
+                        </details>
+                    </section>
+                );
+            })}
             <div className="actions">
-                <button onClick={onAdd}>Add a server</button>
+                <button onClick={onAdd}>
+                    <Icon name="add" />
+                    Add a server
+                </button>
+                {current && (
+                    <button data-focus="accounts:sign-out" onClick={onSignOut}>
+                        Sign out
+                    </button>
+                )}
             </div>
         </section>
     );
@@ -487,15 +519,25 @@ export function SignIn({
                         Approve this code on a device that's already signed in
                         to this server:
                     </p>
-                    <output
-                        aria-live="off"
-                        className="code"
-                        aria-label={
-                            code ? code.split("").join(" ") : "Getting a code"
-                        }
-                    >
-                        {code || "Getting a code…"}
-                    </output>
+                    <div className="quick-code">
+                        <output
+                            aria-live="off"
+                            className="code"
+                            aria-label={
+                                code
+                                    ? code.split("").join(" ")
+                                    : "Getting a code"
+                            }
+                        >
+                            {code || "Getting a code…"}
+                        </output>
+                        {code && (
+                            <ApprovalQR
+                                server={client.server.url}
+                                code={code}
+                            />
+                        )}
+                    </div>
                     <ul className="quick-steps">
                         <li>
                             In a Jellyfin app where you're signed in, open your
@@ -509,7 +551,8 @@ export function SignIn({
                         </li>
                     </ul>
                     <p className="muted">
-                        Pictureshow can't approve codes itself yet.
+                        In Pictureshow, choose Settings → Account → Approve a TV
+                        sign-in.
                     </p>
                     <p className="sr-only" role="status">
                         {spoken
@@ -754,5 +797,38 @@ export function SignIn({
                 </>
             )}
         </section>
+    );
+}
+
+function ApprovalQR({ server, code }: { server: string; code: string }) {
+    const qr = React.useMemo(() => {
+        const url = quickConnectApprovalUrl(server, code);
+        return url ? encodeQrCode(url) : null;
+    }, [server, code]);
+    if (!qr) return null;
+    const size = qr.length + 8;
+    return (
+        <svg
+            role="img"
+            aria-label="Scan to approve with Quick Connect"
+            viewBox={"0 0 " + size + " " + size}
+            shapeRendering="crispEdges"
+        >
+            <rect width={size} height={size} fill="white" />
+            <path
+                fill="black"
+                d={qr
+                    .map((row, y) =>
+                        row
+                            .map((on, x) =>
+                                on
+                                    ? "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"
+                                    : "",
+                            )
+                            .join(""),
+                    )
+                    .join("")}
+            />
+        </svg>
     );
 }

@@ -417,7 +417,8 @@ data class LibraryFilters(
     val hasSubtitles: Boolean = false,
     val hasTrailer: Boolean = false,
     val hasExtras: Boolean = false,
-    val status: SeriesStatus? = null
+    val status: SeriesStatus? = null,
+    val videoType: String? = null
 ) {
     val active: Boolean get() = constraintKeys().isNotEmpty()
 
@@ -439,6 +440,7 @@ data class LibraryFilters(
         "hasTrailer" to "true".takeIf { hasTrailer },
         "hasSpecialFeature" to "true".takeIf { hasExtras },
         "seriesStatus" to status?.name,
+        "videoTypes" to videoType,
         "personIds" to personId?.takeIf { it.isNotBlank() },
         "studios" to studio?.takeIf { it.isNotBlank() }
     )

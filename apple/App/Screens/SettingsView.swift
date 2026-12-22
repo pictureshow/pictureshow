@@ -5,6 +5,15 @@ import PictureshowCore
 
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
+    @AppStorage("remoteBitrateMbps") private var away = 20
+    @AppStorage("meteredBitrateMbps") private var metered = 4
+    @AppStorage("autoAdjustQuality") private var automaticQuality = true
+    @AppStorage("rewindSeconds") private var rewind = 0
+    @AppStorage("maxAudioChannels") private var channels = 0
+    @AppStorage("foreground") private var color = "System"
+    @AppStorage("edge") private var edge = "System"
+    @AppStorage("position") private var position = "Authored"
+    @AppStorage("overrideEmbedded") private var overrideEmbedded = false
     @State private var signOutAccount: Account?
     @ObservedObject private var viewing = ViewingSettings.shared
 
@@ -47,45 +56,44 @@ struct SettingsView: View {
             .task(id: app.account?.key) {
                 await app.retryHomeLayout()
             }
-            playback
-            #if os(tvOS)
+            #if os(iOS)
+            Section("Appearance") {
+                SettingsChoice("Theme", selection: $app.preferences.appearance, options: Appearance.allCases.map { ($0, $0.title) })
+            }
+            #else
             screensaver
             #endif
-            Section("Skip segments") {
-                ForEach([SegmentType.intro, .outro, .recap, .preview, .commercial], id: \.self) { type in
-                    SettingsChoice(segmentTitle(type), selection: segmentBinding(type), options: [
-                        (SegmentMode.ask, "Show a Skip button"), (SegmentMode.automatic, "Skip automatically"), (SegmentMode.off, "Don't skip"),
-                    ])
-                }
-            }
-            MusicQualitySection()
-            LanguageSection()
-            SeerrSettingsSection()
-            Section("Subtitles") {
+            playback
+            Section("Subtitles & languages") {
                 SettingsChoice("Size", selection: $app.preferences.playback.subtitleSize, options: SubtitleSize.allCases.map { ($0, sizeTitle($0)) })
                 SettingsChoice("Background", selection: $app.preferences.playback.subtitleBackground,
                                options: SubtitleBackground.allCases.map { ($0, backgroundTitle($0)) })
+                SettingsChoice("Color", selection: $color, options: ["System", "White", "Yellow", "Green", "Cyan", "Black"].map { ($0, $0) })
+                SettingsChoice("Edge", selection: $edge, options: ["System", "None", "Outline", "Shadow"].map { ($0, $0) })
+                SettingsChoice("Position", selection: $position, options: ["Authored", "Bottom", "Middle", "Top"].map { ($0, $0) })
+                Toggle("Override embedded styles", isOn: $overrideEmbedded)
             }
-            #if os(iOS)
-            Section("Appearance") {
-                Picker("Theme", selection: $app.preferences.appearance) {
-                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
-                }
+            LanguageSection()
+            Section("Sound & picture") {
+                SettingsChoice("Audio channels", selection: $channels, options: [(0, "Automatic"), (2, "Stereo"), (6, "5.1")])
+                LabeledContent("Audio passthrough", value: "Set by \(DeviceIdentity.systemName)")
+                Text(Self.passthroughCaption).font(.footnote).foregroundStyle(Theme.muted)
+                MusicQualitySection()
             }
-            #endif
-            Section {
-                NavigationLink("About Pictureshow") { AboutView() }
-                NavigationLink(DeviceIdentity.thisDevice) { DeviceInfoView() }
-                NavigationLink("Support Pictureshow") { SupportView() }
+            Section("Downloads") {
                 #if os(iOS)
-                NavigationLink("Downloads") { DownloadsView() }
+                NavigationLink("Manage downloads") { DownloadsView() }
                 #else
-                NavigationLink("Downloads") { DownloadsUnsupportedView() }
+                NavigationLink("Downloads on other devices") { DownloadsUnsupportedView() }
                 #endif
-            } header: {
-                Text("Pictureshow")
-            } footer: {
-                Text("\(DeviceIdentity.thisDevice) shows what plays directly here and what the server converts.")
+            }
+            Section("Devices & services") {
+                NavigationLink(DeviceIdentity.thisDevice) { DeviceInfoView() }
+            }
+            SeerrSettingsSection()
+            Section("Help & about") {
+                NavigationLink("About Pictureshow") { AboutView() }
+                NavigationLink("Support Pictureshow") { SupportView() }
             }
         }
         .confirmSignOut(account: $signOutAccount)
@@ -148,20 +156,38 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 28) {
                 Text("Settings").font(.title2.weight(.bold)).foregroundStyle(.primary).textCase(nil)
                     .accessibilityAddTraits(.isHeader)
-                Text("Accounts")
+                Text("Account")
             }
             #else
-            Text("Accounts")
+            Text("Account")
             #endif
         } footer: {
             Text("Each account keeps its own watch history. Switching doesn't sign anyone out, and a signed-out account stays here until you remove it.")
         }
     }
 
+    private var qualityChoices: [(Int, String)] {
+        PlaybackQuality.choices.map { ($0 ?? 0, $0.map { "Up to \($0) Mbps" } ?? "Best available") }
+    }
+
     private var playback: some View {
         Section {
-            SettingsChoice("Streaming quality", selection: $app.preferences.playback.bitrateMbps,
+            SettingsChoice("Home quality", selection: $app.preferences.playback.bitrateMbps,
                            options: PlaybackPreferences.bitrates.map { value in (value, value.map { "Up to \($0) Mbps" } ?? "Best available") })
+            SettingsChoice("Away quality", selection: $away, options: qualityChoices)
+            SettingsChoice("Metered quality", selection: $metered, options: qualityChoices)
+            Toggle("Lower quality on slow connections", isOn: $automaticQuality)
+            SettingsChoice("Rewind on resume", selection: $rewind,
+                           options: [0, 5, 10, 15, 30].map { ($0, $0 == 0 ? "Off" : "\($0) seconds") })
+            NavigationLink("Skip segments") {
+                Form {
+                    ForEach([SegmentType.intro, .outro, .recap, .preview, .commercial], id: \.self) { type in
+                        SettingsChoice(segmentTitle(type), selection: segmentBinding(type), options: [
+                            (SegmentMode.ask, "Show a Skip button"), (SegmentMode.automatic, "Skip automatically"), (SegmentMode.off, "Don't skip")
+                        ])
+                    }
+                }.navigationTitle("Skip segments")
+            }
             // PLAY-30: Off is the old "don't play the next episode automatically".
             VStack(alignment: .leading, spacing: 4) {
                 SettingsChoice("Next episode countdown", selection: Binding(
@@ -177,13 +203,6 @@ struct SettingsView: View {
                                options: StillWatching.allCases.map { ($0, ViewingSettings.stillWatchingTitle($0)) })
                 Text(ViewingSettings.stillWatchingDetail(viewing.stillWatching)).font(.footnote).foregroundStyle(Theme.muted)
             }
-            // Apple devices offer no app-level passthrough switch, so this is a read-only line rather than
-            // a toggle that would do nothing (SET-02).
-            VStack(alignment: .leading, spacing: 4) {
-                LabeledContent("Audio passthrough", value: "Set by \(DeviceIdentity.systemName)")
-                Text(Self.passthroughCaption).font(.footnote).foregroundStyle(Theme.muted)
-            }
-            .accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("Conversion notice", isOn: $app.preferences.playback.showConversionNotice)
                 Text("Shows a short note when the server has to convert a video for this \(DeviceIdentity.name).")
@@ -192,7 +211,7 @@ struct SettingsView: View {
         } header: {
             Text("Playback")
         } footer: {
-            Text("Lower quality only applies when the server has to convert a file. Files this device plays as they are always play at full quality.")
+            Text("Metered quality applies on cellular and low data connections. A quality choice made in the player takes priority.")
         }
     }
 
@@ -206,7 +225,7 @@ struct SettingsView: View {
                            options: ([nil] + Discovery.screensaverAges.map(Optional.some)).map { ($0, ViewingSettings.ageTitle($0)) })
             .disabled(viewing.screensaverMinutes == 0)
         } header: {
-            Text("Screensaver")
+            Text("Appearance")
         } footer: {
             Text("Shows backdrops from your libraries and the time when nothing has been pressed for a while in Pictureshow. With a rating limit, only titles rated for those ages appear. Apple TV's own screensaver still follows Settings > General > Screen Saver.")
         }
@@ -281,7 +300,7 @@ struct LanguageSection: View {
                 LabeledContent("Languages", value: "Loading…")
             }
         } header: {
-            Text("Languages")
+            EmptyView()
         } footer: {
             Text("Saved to your Jellyfin account, so other Jellyfin apps use them too.")
         }
@@ -337,10 +356,10 @@ struct LicenseView: View {
 struct MusicQualitySection: View {
     @State private var quality = MusicSettings.quality
     var body: some View {
-        Section {
+        Group {
             SettingsChoice("Music quality", selection: $quality, options: MusicQuality.choices.map { ($0, MusicSettings.label($0)) })
             .onChange(of: quality) { _, value in MusicSettings.quality = value }
-        } header: { Text("Music") } footer: { Text("Applies from the next track.") }
+        }
     }
 }
 

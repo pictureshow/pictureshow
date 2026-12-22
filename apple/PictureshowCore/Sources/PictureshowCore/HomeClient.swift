@@ -66,12 +66,13 @@ actor HomeShowDateCache {
 
 extension JellyfinClient {
     private enum HomeRead: Sendable {
-        case resume, next, libraries, latest(MediaItem, UserConfiguration), pin(HomePin)
+        case resume, next, libraries, music(MediaItem), latest(MediaItem, UserConfiguration), pin(HomePin)
         var row: HomeRow {
             switch self {
             case .resume: HomeRow(id: "resume", title: "Continue watching", items: [], wide: true)
             case .next: HomeRow(id: "nextup", title: "Next up", items: [], wide: true)
             case .libraries: HomeRow(id: "libraries", title: "Libraries", items: [], library: true)
+            case .music(let view): HomeRow(id: "music:" + view.id, title: "Recently played music", items: [])
             case .latest(let view, _): HomeRow(id: "latest:\(view.id)", title: "Latest in \(view.name)", items: [])
             case .pin(let pin): HomeRow(id: pin.key, title: "Pinned \(pin.kind.lowercased())", items: [])
             }
@@ -170,6 +171,10 @@ extension JellyfinClient {
                         let latest: [HomeRead] = row.items.filter {
                             ["movies", "tvshows"].contains($0.collectionType ?? "") && configuration.allowsLatest($0.id)
                         }.map { .latest($0, configuration) }
+                        if let music = row.items.first(where: { $0.collectionType == "music" }) {
+                            ordered.append(.music(music))
+                            queue.append(.music(music))
+                        }
                         ordered.insert(contentsOf: latest, at: 2)
                         queue.append(contentsOf: latest)
                     }
@@ -190,23 +195,32 @@ extension JellyfinClient {
         case .resume: items = try await resume(account: account)
         case .next: items = try await nextUp(account: account)
         case .libraries: items = try await views(account: account)
+        case .music(let library):
+            let page = try await musicPage(account: account, request: MusicCatalog.landing(.played, library: library.id))
+            items = MusicCatalog.recentlyPlayed(page.items.map(\.track)).map {
+                var tile = MediaItem(id: $0.id, name: $0.name, type: $0.type)
+                if !$0.image.isEmpty { tile.imageTags["Primary"] = $0.image }
+                return tile
+            }
         case .latest(let library, let config): items = try await config.homeLatest(latest(account: account, parentID: library.id))
         case .pin(let pin):
-            let container = ["COLLECTION", "PLAYLIST"].contains(pin.kind)
-            var query = [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "fields", value: "Overview,Genres,Settings,Trickplay")]
-            if container {
-                let parent = try await item(account: account, id: pin.value)
+            let scope = pin.query
+            var query = [URLQueryItem(name: "limit", value: String(scope.limit)),
+                         URLQueryItem(name: "fields", value: "Overview,Genres,Settings,Trickplay")]
+            if !scope.recursive {
+                let parent = try await item(account: account, id: scope.parentID)
                 guard parent.type == (pin.kind == "COLLECTION" ? "BoxSet" : "Playlist") else { return base }
                 title = parent.name
-                query.append(URLQueryItem(name: "parentId", value: pin.value))
+                query.append(URLQueryItem(name: "parentId", value: scope.parentID))
             } else {
-                query += [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: "Movie,Series")]
                 switch pin.kind {
-                case "FAVORITES": title = "Favorites"; query.append(URLQueryItem(name: "isFavorite", value: "true"))
-                case "GENRE": title = pin.value; query.append(URLQueryItem(name: "genres", value: pin.value))
-                case "STUDIO": title = pin.value; query.append(URLQueryItem(name: "studios", value: pin.value))
+                case "FAVORITES": title = "Favorites"
+                case "GENRE", "STUDIO": title = pin.value
                 default: return base
                 }
+                query += [URLQueryItem(name: "recursive", value: "true"),
+                          URLQueryItem(name: "includeItemTypes", value: scope.itemTypes)]
+                query += scope.filters.query
             }
             items = try JSONDecoder().decode(ItemPage.self, from: await request(account: account, path: "Items", query: query)).items
         }
@@ -292,5 +306,61 @@ extension UserConfiguration {
     func homeLibraries(_ items: [MediaItem]) -> [MediaItem] {
         let hidden = excluded("MyMediaExcludes")
         return items.filter { !hidden.contains($0.id) }
+    }
+}
+
+extension JellyfinClient {
+    /// Each optional shelf can fail independently. Library requests keep their parent scope.
+    public func recommendations(account: Account, library: MediaItem? = nil, preferences: HomePreferences? = nil,
+                                resume: [MediaItem] = [], next: [MediaItem] = []) async -> [HomeRow] {
+        let because = "personal:because-you-watched", genre = "personal:top-genres"
+        let series = "personal:continue-series", cast = "personal:people"
+        func wants(_ id: String) -> Bool { preferences?.isHomeRowVisible(id) ?? true }
+        guard HomePreferences.optionalHomeRows.contains(where: { wants($0.0) }) else { return [] }
+        let shows = library?.collectionType == "tvshows"
+        let kind = shows ? "Episode" : library == nil ? "Movie,Episode" : "Movie"
+        func query(_ parameters: [String: String]) -> [URLQueryItem] {
+            var params = parameters
+            if let library { params["parentId"] = library.id }
+            return params.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        func items(_ parameters: [String: String]) async -> [MediaItem] {
+            guard !Task.isCancelled else { return [] }
+            return (try? await page(account: account, path: "Items", query: query(parameters),
+                                    fieldList: "Overview,Genres,People,UserData,ChildCount").items) ?? []
+        }
+        let history = await items(["recursive":"true", "includeItemTypes":kind, "filters":"IsPlayed",
+                                   "sortBy":"DatePlayed", "sortOrder":"Descending", "limit":"40"])
+        var rows: [HomeRow] = []
+        if wants(because), !shows, let data = try? await request(account: account, path: "Movies/Recommendations",
+                query: query(["categoryLimit":"5", "itemLimit":"16"])),
+           let groups = try? JSONDecoder().decode([MovieRecommendation].self, from: data) {
+            rows = Catalog.movieRecommendationRows(groups, keyPrefix: because, maxRows: preferences == nil ? 2 : 1)
+        }
+        if wants(because), rows.isEmpty, let seed = (history + resume).first,
+           let matches = try? await similar(account: account, itemID: seed.seriesId ?? seed.id) {
+            let picks = Catalog.unwatchedGenrePicks(matches, excluding: [seed.seriesId ?? seed.id])
+            rows.append(HomeRow(id: because, title: Catalog.movieRecommendationTitle(type: "", baseline: seed.seriesName ?? seed.name), items: picks))
+        }
+        if wants(series), shows || library == nil {
+            let ids = Catalog.continueSeriesIDs(nextUp: next, played: history, resume: resume, hidden: Set(preferences?.hiddenSeries ?? []))
+            if !ids.isEmpty {
+                let found = await items(["recursive":"true", "ids":ids.joined(separator: ","), "includeItemTypes":"Series"])
+                rows.append(HomeRow(id: series, title: "Continue this series", items: Catalog.continueSeriesItems(found)))
+            }
+        }
+        if wants(genre), let name = Catalog.topGenresFromHistory(history).first {
+            let picks = await items(["recursive":"true", "genres":name, "filters":"IsUnplayed", "limit":"32",
+                                     "includeItemTypes":shows ? "Series" : library == nil ? "Movie,Series" : "Movie",
+                                     "sortBy":"CommunityRating", "sortOrder":"Descending"])
+            rows.append(HomeRow(id: genre, title: "Unwatched in " + name,
+                                items: Catalog.unwatchedGenrePicks(picks, excluding: Set(rows.flatMap(\.items).map(\.id)))))
+        }
+        if wants(cast) {
+            let people = Catalog.topCastFromHistory(history)
+            rows.append(HomeRow(id: cast, title: "Cast you watch", items: people.map(\.person),
+                                captions: Dictionary(uniqueKeysWithValues: people.map { ($0.person.id, $0.caption) })))
+        }
+        return rows.filter { !$0.items.isEmpty }
     }
 }

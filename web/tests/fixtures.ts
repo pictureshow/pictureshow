@@ -305,3 +305,18 @@ export async function signIn(page: Page, quick = false) {
     );
     await expect(page.locator(".home-hero")).toBeVisible();
 }
+
+/** Opens Settings and, when named, one of its groups. */
+export async function openSettings(page: Page, group?: string) {
+    await page
+        .getByRole("navigation", { name: "Main navigation" })
+        .getByRole("button", { name: "Settings", exact: true })
+        .click();
+    if (group) await openGroup(page, group);
+}
+export async function openGroup(page: Page, group: string) {
+    await page
+        .getByRole("navigation", { name: "Settings sections" })
+        .getByRole("button", { name: group, exact: true })
+        .click();
+}

@@ -29,7 +29,7 @@ public enum CastPolicies {
         let tracks = try CastJSON.objects(d["tracks"]).map { raw -> [String:Any] in
             let t = try CastJSON.normalize(raw, defaults:["id":0,"type":"","label":"","available":true], required:["id","type","label"])
             let id = t["id"] as! Int, available = t["available"] as! Bool
-            return ["id":id,"type":t["type"]!,"label":t["label"]!,"selectable":available && commands.contains("tracks"),"selected":available && active.contains(id)]
+            return ["id":id,"type":t["type"]!,"label":t["label"]!,"selectable":available && (t["type"] as? String == "audio" || commands.contains("tracks")),"selected":available && active.contains(id)]
         }
         return ["pause":commands.contains("pause"),"seek":seek,"stop":commands.contains("stop"),"volume":volume,"volumeReason":volume ? NSNull() : "receiver-fixed-volume", "timeline":live ? "live":"vod", "seekStartTicks":seek ? String(live ? start! : 0) as Any : NSNull(),"seekEndTicks":seek ? String(live ? end! : duration!) as Any : NSNull(),"tracks":tracks]
     }
@@ -69,10 +69,20 @@ public enum CastPolicies {
         let d = try CastJSON.normalize(input,defaults:["record":NSNull(),"server":"","viewer":"","mediaSession":"-1","playerState":"idle","customData":[String:Any](),"contentUrl":NSNull(),"route":NSNull(),"idleReason":NSNull(),"emptyBefore":false],required:["server","viewer"])
         func result(_ decision:String,_ reason:String? = nil,_ generation:Any = NSNull(),_ entry:Any = NSNull()) -> [String:Any] { ["decision":decision,"reason":reason as Any? ?? NSNull(),"generation":generation,"entry":entry] }
         if d["record"] is NSNull { return result("foreign","no-record") }
-        let raw = try CastJSON.object(d["record"])
-        let r = try CastJSON.normalize(raw,defaults:["nonce":"","server":"","viewer":"","route":"","device":"","session":"","generation":"0","items":[Any](),"title":NSNull(),"deviceName":NSNull()],required:["nonce","server","viewer","route","device","session","generation","items"])
-        let items = try CastJSON.objects(r["items"]).map { try CastJSON.normalize($0,defaults:["entry":"","itemId":"","mediaSourceId":NSNull(),"playSessionId":NSNull(),"method":"DirectPlay","url":""],required:["entry","itemId"]) }
+        let stored = try CastJSON.object(d["record"])
         let custom = try CastJSON.object(d["customData"])
+        let previous = stored["previous"] as? [String: Any]
+        let raw: [String: Any]
+        if let previous, let nonce = previous["nonce"] as? String, nonce == custom["nonce"] as? String {
+            raw = previous
+        } else {
+            raw = stored
+        }
+        let r = try CastJSON.normalize(raw,defaults:["nonce":"","server":"","viewer":"","route":"","device":"","session":"","generation":"0","items":[Any](),"title":NSNull(),"deviceName":NSNull(),
+            "previous":NSNull(),"order":[String](),"shuffled":false,"repeat":"off","currentEntry":NSNull(),"ticks":"0","paused":false],required:["nonce","server","viewer","route","device","session","generation","items"])
+        let items = try CastJSON.objects(r["items"]).map { try CastJSON.normalize($0,defaults:["entry":"","itemId":"","mediaSourceId":NSNull(),"playSessionId":NSNull(),"method":"DirectPlay","url":"",
+            "liveStreamId":NSNull(),"ownedLiveStreamId":NSNull(),"title":NSNull(),"imageUrl":NSNull(),"music":false,
+            "artist":NSNull(),"album":NSNull(),"audioStreamIndex":NSNull(),"tracks":[Any]()],required:["entry","itemId"]) }
         for value in custom.values { guard value is String else { throw CastJSON.error("customData values must be strings") } }
         if r["server"] as? String != d["server"] as? String || r["viewer"] as? String != d["viewer"] as? String { return result("foreign","other-account") }
         if (r["route"] as! String).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || r["route"] as? String != d["route"] as? String { return result("foreign","route") }

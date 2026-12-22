@@ -93,19 +93,21 @@ struct RootView: View {
             }
             .environmentObject(app)
         }
-        .sheet(isPresented: $app.addingAccount) {
-            NavigationStack { SignInFlowView(isAddingAccount: true) }
-                .environmentObject(app)
-        }
         #if os(tvOS)
-        .fullScreenCover(item: lockedPlayer) { request in
-            PlayerScreen(request: request).environmentObject(app)
-        }
+        // The compact TV sheet clips the code and instructions when adding a second viewer.
+        .fullScreenCover(isPresented: $app.addingAccount) { accountSignIn }
+        .onOpenURL { url in Task { await WatchingShelf.open(url, app: app) } }
         #else
+        .sheet(isPresented: $app.addingAccount) { accountSignIn }
+        #endif
         .fullScreenCover(item: lockedPlayer) { request in
             PlayerScreen(request: request).environmentObject(app)
         }
-        #endif
+    }
+
+    private var accountSignIn: some View {
+        NavigationStack { SignInFlowView(isAddingAccount: true) }
+            .environmentObject(app)
     }
 
     /// AUTH-16: the player is shown only for the viewer past the PIN gate, whatever route set the request.
@@ -115,6 +117,27 @@ struct RootView: View {
 }
 
 enum MainTab: Hashable { case home, libraries, requests, search, downloads, settings, accounts, customize, live, library(String) }
+
+private struct MainTabStyle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        // At accessibility sizes the iPad sidebar can break each label across individual
+        // letters. Keep the standard tab bar and give the page its full reading width.
+        if width == .regular && textSize.isAccessibilitySize {
+            content.tabViewStyle(.tabBarOnly)
+        } else {
+            content.tabViewStyle(.sidebarAdaptable)
+        }
+        #else
+        content.tabViewStyle(.sidebarAdaptable)
+        #endif
+    }
+}
 
 /// Tab bar on iPhone and Apple TV; on iPad the same tabs adapt into a sidebar.
 struct MainShell: View {
@@ -184,7 +207,7 @@ struct MainShell: View {
                 RoutedStack { SettingsView() }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .modifier(MainTabStyle())
         #if os(iOS)
         .modifier(RemoteSheets(remote: app.remote))
         // With no network at all, a cold start goes straight to what still plays (OFF-04).

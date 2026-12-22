@@ -54,7 +54,11 @@ test("a navigation press opens the root's top page from anywhere, and Back retur
     await nav(page, "Libraries").click();
     await expect(heading(page, "Libraries")).toBeVisible();
     await openFilmsThenMovie(page);
+    // The place you're in: the library's own icon in the side bar, Libraries in the bottom bar.
+    await expect(lit(page)).toHaveText("Films");
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(lit(page)).toHaveText("Libraries");
+    await page.setViewportSize({ width: 1280, height: 720 });
     // Leaving and coming back does not restore the inner page.
     await nav(page, "Home").click();
     await expect(page.locator(".home-hero")).toBeVisible();
@@ -65,10 +69,10 @@ test("a navigation press opens the root's top page from anywhere, and Back retur
     await openFilmsThenMovie(page);
     await nav(page, "Libraries").click();
     await expect(heading(page, "Libraries")).toBeVisible();
-    await expect(page.getByRole("button", { name: "← Back" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
     await page.goBack();
     await expect(heading(page, "The Test Picture")).toBeVisible();
-    await expect(lit(page)).toHaveText("Libraries");
+    await expect(lit(page)).toHaveText("Films");
     await page.goBack();
     await expect(heading(page, "Films")).toBeVisible();
     // Pressing the root already at its top page adds no history entry.
@@ -79,13 +83,13 @@ test("a navigation press opens the root's top page from anywhere, and Back retur
     await expect(heading(page, "Libraries")).toBeVisible();
     expect(await page.evaluate(() => history.length)).toBe(depth);
 });
-test("a page opened from Home stays under Home, and pressing Home returns to Home", async ({
+test("a library opened from Home is lit while you are in it, and pressing Home returns to Home", async ({
     page,
 }) => {
     await withLibrary(page);
     await signIn(page);
     await openFilmsThenMovie(page);
-    await expect(lit(page)).toHaveText("Home");
+    await expect(lit(page)).toHaveText("Films");
     await nav(page, "Home").click();
     await expect(page.locator(".home-hero")).toBeVisible();
     await expect(lit(page)).toHaveText("Home");
@@ -163,9 +167,7 @@ for (const zoom of [1, 2])
         await page.keyboard.press("Enter");
         await expect.poll(focused).toBe("main");
         await page.keyboard.press("Tab");
-        await expect(
-            page.getByRole("button", { name: "← Back" }),
-        ).toBeFocused();
+        await expect(page.getByRole("button", { name: "Back" })).toBeFocused();
         await context.close();
     });
 // Down from a newly opened library reaches its posters; it never changes the sort.

@@ -185,7 +185,12 @@ function defaultState(operation: string, input: unknown): Dict {
             generation = int64(s.generation ?? owner.generation, "owner state.generation", false);
         return {
             owner,
-            local: s.local === undefined ? (owner.kind === "local" ? clone(owner) : null) : identity(s.local, "owner state.local"),
+            local:
+                s.local == null
+                    ? owner.kind === "local"
+                        ? clone(owner)
+                        : null
+                    : identity(s.local, "owner state.local"),
             candidate: s.candidate == null ? null : identity(s.candidate, "owner state.candidate"),
             phase: s.phase ?? "active",
             generation,
@@ -264,17 +269,19 @@ function defaultState(operation: string, input: unknown): Dict {
 
 function ownerEvent(state: Dict, event: Dict): Dict {
     const op = event.op;
+    const s: Dict = { ...state, effect: "none", reason: null };
     if (op === "replace" || op === "viewer-switch") {
+        if (event.identity == null) return { ...s, reason: "invalid-owner" };
         const next = identity(event.identity, "owner event.identity");
-        if (BigInt(next.generation) <= BigInt(state.generation))
-            return { ...state, effect: "none", reason: "stale-generation" };
+        if (BigInt(next.generation) <= BigInt(s.generation))
+            return { ...s, reason: "stale-generation" };
         return {
             owner: next,
-            local: next.kind === "local" ? clone(next) : state.local,
+            local: clone(next),
             candidate: null,
             phase: "active",
             generation: next.generation,
-            intent: intent(),
+            intent: event.intent ? intent(event.intent) : intent(),
             route: "native",
             reportSequence: "-1",
             effect: "none",
@@ -284,75 +291,134 @@ function ownerEvent(state: Dict, event: Dict): Dict {
     if (op === "report") {
         const who = identity(event.identity, "owner event.identity"),
             sequence = int64(event.sequence, "owner event.sequence", false);
-        if (!sameIdentity(who, state.owner))
-            return { ...state, effect: "none", reason: "stale-report" };
-        if (!(["active", "preparing"].includes(state.phase)) || BigInt(sequence) <= BigInt(state.reportSequence))
-            return { ...state, effect: "none", reason: "stale-report" };
-        return { ...state, reportSequence: sequence, effect: "report", reason: null };
+        if (!sameIdentity(who, s.owner))
+            return { ...s, reason: "stale-report" };
+        if (
+            !["active", "selecting", "connecting", "preparing", "awaiting-ready"].includes(s.phase) ||
+            BigInt(sequence) <= BigInt(s.reportSequence)
+        )
+            return { ...s, reason: "stale-report" };
+        return { ...s, reportSequence: sequence, effect: "report", reason: null };
     }
     if (op === "airplay" || op === "native-route") {
         const who = identity(event.identity, "owner event.identity");
-        if (!sameIdentity(who, state.owner) || state.owner.kind !== "local")
-            return { ...state, effect: "none" };
-        return { ...state, route: op === "airplay" ? "airplay" : "native", effect: "none", reason: null };
+        if (!sameIdentity(who, s.owner) || s.owner.kind !== "local" || s.phase !== "active")
+            return { ...s, reason: "stale-owner" };
+        return { ...s, route: op === "airplay" ? "airplay" : "native", effect: "none", reason: null };
     }
     if (op === "select") {
+        if (event.identity == null) return { ...s, reason: "invalid-owner" };
         const candidate = identity(event.identity, "owner event.identity");
         if (
-            candidate.server !== state.owner.server ||
-            candidate.viewer !== state.owner.viewer ||
+            !["active", "failed", "disconnected"].includes(s.phase) ||
+            candidate.server !== s.owner.server ||
+            candidate.viewer !== s.owner.viewer ||
             candidate.kind === "local" ||
-            BigInt(candidate.generation) <= BigInt(state.generation)
+            BigInt(candidate.generation) <= BigInt(s.generation)
         )
-            return { ...state, candidate: null, effect: "none", reason: "invalid-target" };
-        return { ...state, candidate, intent: intent(event.intent ?? state.intent), phase: "selecting", effect: "none", reason: null };
+            return { ...s, reason: "invalid-target" };
+        return {
+            ...s,
+            candidate,
+            generation: candidate.generation,
+            intent: intent(event.intent ?? s.intent),
+            phase: "selecting",
+            effect: "none",
+            reason: null,
+        };
     }
     if (["connect", "prepare", "local-paused", "ready", "fail", "timeout", "cancel"].includes(op)) {
-        const who = identity(event.identity, "owner event.identity");
-        if (!sameIdentity(who, state.candidate)) return { ...state, effect: "none", reason: "not-ready" };
-        if (op === "connect" && state.phase === "selecting") return { ...state, phase: "connecting", effect: "none", reason: null };
-        if (op === "prepare" && state.phase === "connecting") return { ...state, phase: "preparing", effect: "pause-local", reason: null };
-        if (op === "local-paused" && state.phase === "preparing") return { ...state, phase: "awaiting-ready", effect: "request-remote", reason: null };
-        if (op === "ready" && state.phase === "awaiting-ready" && int64(event.ticks, "ready.ticks", false) === state.intent.ticks) {
-            return { ...state, owner: clone(state.candidate), generation: state.candidate.generation, phase: "active", candidate: null, effect: "none", reason: null };
+        const who = event.identity == null ? null : identity(event.identity, "owner event.identity");
+        if (op === "connect") {
+            return !sameIdentity(who, s.candidate) || s.phase !== "selecting"
+                ? { ...s, reason: "stale-target" }
+                : { ...s, phase: "connecting", effect: "none", reason: null };
         }
-        if (["fail", "timeout", "cancel"].includes(op) && ["selecting", "connecting", "preparing", "awaiting-ready"].includes(state.phase))
-            return { ...state, candidate: null, phase: "failed", intent: { ...state.intent, paused: true }, effect: "resume-here", reason: null };
-        return { ...state, effect: "none", reason: "not-ready" };
+        if (op === "prepare") {
+            return !sameIdentity(who, s.candidate) || s.phase !== "connecting"
+                ? { ...s, reason: "stale-target" }
+                : { ...s, phase: "preparing", effect: "pause-local", reason: null };
+        }
+        if (op === "local-paused") {
+            return !sameIdentity(who, s.candidate) || s.phase !== "preparing"
+                ? { ...s, reason: "stale-target" }
+                : { ...s, phase: "awaiting-ready", effect: "request-remote", reason: null };
+        }
+        if (op === "ready") {
+            if (
+                !sameIdentity(who, s.candidate) ||
+                s.phase !== "awaiting-ready" ||
+                event.ticks == null ||
+                int64(event.ticks, "ready.ticks", false) !== s.intent.ticks
+            ) {
+                return { ...s, reason: "not-ready" };
+            }
+            return {
+                ...s,
+                owner: clone(s.candidate),
+                generation: s.candidate.generation,
+                phase: "active",
+                candidate: null,
+                reportSequence: "-1",
+                effect: "none",
+                reason: null,
+            };
+        }
+        if (!sameIdentity(who, s.candidate) || s.candidate === null) {
+            return { ...s, reason: "stale-target" };
+        }
+        return {
+            ...s,
+            candidate: null,
+            phase: "failed",
+            intent: { ...s.intent, paused: true },
+            effect: "resume-here",
+            reason: null,
+        };
     }
     if (op === "disconnect") {
-        const who = identity(event.identity, "owner event.identity");
-        if (!sameIdentity(who, state.owner)) return { ...state, effect: "none" };
-        return { ...state, phase: "disconnected", effect: "refresh", reason: null };
+        const who = event.identity == null ? null : identity(event.identity, "owner event.identity");
+        if (!sameIdentity(who, s.owner)) return { ...s, reason: "stale-owner" };
+        return { ...s, phase: "disconnected", effect: "refresh", reason: null };
     }
     if (op === "return") {
-        const who = identity(event.identity, "owner event.identity");
-        if (!sameIdentity(who, state.owner) || state.owner.kind === "local") return { ...state, effect: "none" };
-        return { ...state, phase: "returning", effect: "stop-remote", reason: null };
+        const who = event.identity == null ? null : identity(event.identity, "owner event.identity");
+        if (!sameIdentity(who, s.owner) || s.owner.kind === "local") return { ...s, reason: "stale-owner" };
+        return { ...s, phase: "returning", effect: "stop-remote", reason: null };
     }
     if (op === "remote-stopped") {
-        const who = identity(event.identity, "owner event.identity");
-        if (!sameIdentity(who, state.owner) || state.phase !== "returning") return { ...state, effect: "none" };
+        const who = event.identity == null ? null : identity(event.identity, "owner event.identity");
+        if (!sameIdentity(who, s.owner) || s.phase !== "returning") return { ...s, reason: "stale-owner" };
         return event.confirmed
-            ? { ...state, phase: "return-ready", effect: "resume-here", reason: null }
-            : { ...state, phase: "return-uncertain", effect: "require-choice", reason: null };
+            ? { ...s, phase: "return-ready", effect: "resume-here", reason: null }
+            : { ...s, phase: "return-uncertain", effect: "require-choice", reason: "remote-may-continue" };
     }
     if (op === "resume-here") {
+        if (
+            !["failed", "return-ready", "return-uncertain"].includes(s.phase) ||
+            (s.phase === "return-uncertain" && event.confirmed !== true)
+        )
+            return { ...s, reason: "explicit-choice-required" };
+        if (event.identity == null) return { ...s, reason: "invalid-owner" };
         const local = identity(event.identity, "owner event.identity");
-        if (local.kind !== "local" || BigInt(local.generation) <= BigInt(state.generation))
-            return { ...state, effect: "none", reason: "stale-generation" };
-        if (state.phase === "return-uncertain" && event.confirmed !== true)
-            return { ...state, effect: "none", reason: "explicit-choice-required" };
-        if (!["failed", "return-ready", "return-uncertain"].includes(state.phase))
-            return { ...state, effect: "none", reason: "not-ready" };
+        if (
+            local.kind !== "local" ||
+            (s.local &&
+                (local.server !== s.local.server ||
+                    local.viewer !== s.local.viewer ||
+                    local.device !== s.local.device)) ||
+            BigInt(local.generation) <= BigInt(s.generation)
+        )
+            return { ...s, reason: "stale-generation" };
         return {
-            ...state,
+            ...s,
             owner: local,
             local: clone(local),
             generation: local.generation,
             candidate: null,
             phase: "active",
-            intent: { ...state.intent, paused: false },
+            intent: { ...s.intent, paused: false },
+            reportSequence: "-1",
             route: "native",
             effect: "play-local",
             reason: null,
@@ -362,74 +428,89 @@ function ownerEvent(state: Dict, event: Dict): Dict {
 }
 
 function binding(value: unknown, label: string): Dict {
-    const b = keys(value, ["server", "viewer", "device", "sender", "generation"], label);
+    const b = keys(value, ["server", "viewer", "device", "sender", "generation", "phase", "secretRef"], label);
     for (const field of ["server", "viewer", "device", "sender"]) string(b[field], `${label}.${field}`);
     int64(b.generation, `${label}.generation`, false);
-    return b;
+    return {
+        server: b.server,
+        viewer: b.viewer,
+        device: b.device,
+        sender: b.sender,
+        generation: b.generation,
+    };
 }
 function sameBinding(a: Dict, b: Dict) {
     return ["server", "viewer", "device", "sender", "generation"].every((k) => a[k] === b[k]);
 }
 function temporaryEvent(state: Dict, event: Dict): Dict {
+    const s: Dict = { ...state, effect: "none", reason: null };
     const b = binding(event.binding, "temporary event.binding"),
-        records = clone(state.records) as Dict[],
-        index = records.findIndex((r) => sameBinding(r, b));
-    const fail = (reason: string) => ({ ...state, effect: "none", reason });
+        records = clone(s.records) as Dict[],
+        index = records.findIndex((r) => r.server === b.server && r.viewer === b.viewer && r.device === b.device);
+    const fail = (reason: string) => ({ ...s, effect: "none", reason });
     if (event.op === "create") {
-        const exists = records.some((r) => r.server === b.server && r.viewer === b.viewer && r.device === b.device);
-        if (exists) return fail("cleanup-required");
+        if (index >= 0) return fail("cleanup-required");
+        if ([b.server, b.viewer, b.device, b.sender].some((v) => !v.trim())) {
+            return fail("invalid-binding");
+        }
         records.push({ ...b, phase: "creating", secretRef: null });
-        return { ...state, records, effect: "provision", reason: null };
+        return { ...s, records, effect: "provision", reason: null };
+    }
+    if (!["issued", "use", "end", "persisted", "logout-ok", "logout-failed", "reconnect"].includes(event.op)) {
+        throw new Error(`Unknown temporary-session operation: ${event.op}`);
     }
     if (index < 0) return fail("stale-binding");
     const r = records[index];
+    if (r.generation !== b.generation || r.sender !== b.sender) return fail("stale-binding");
     if (event.op === "issued") {
-        string(event.returnedViewer, "returnedViewer");
-        if (r.phase === "cancelled-creating") {
-            r.phase = "pending-persist";
-            r.secretRef = event.secretRef ?? null;
-            return { ...state, records, effect: "persist-revocation", reason: null };
+        if (
+            !["creating", "cancelled-creating"].includes(r.phase) ||
+            typeof event.secretRef !== "string" ||
+            !event.secretRef.trim()
+        ) {
+            return fail("invalid-issue");
         }
-        if (r.phase !== "creating") return fail("cleanup-required");
-        r.secretRef = event.secretRef ?? null;
-        if (r.secretRef !== null) string(r.secretRef, "secretRef");
-        if (event.returnedViewer !== r.viewer) {
-            r.phase = "pending-persist";
-            return { ...state, records, effect: "persist-revocation", reason: null };
-        }
-        r.phase = "active";
-        return { ...state, records, effect: "use", reason: null };
+        const matches = event.returnedViewer === r.viewer && r.phase !== "cancelled-creating";
+        r.phase = matches ? "active" : "pending-persist";
+        r.secretRef = event.secretRef;
+        return { ...s, records, effect: matches ? "use" : "persist-revocation", reason: null };
     }
     if (event.op === "use")
         return r.phase === "active"
-            ? { ...state, effect: "use", reason: null }
+            ? { ...s, effect: "use", reason: null }
             : fail("cleanup-required");
     if (event.op === "end") {
-        if (r.phase === "creating") {
+        if (["cancelled-creating", "pending-persist", "revoking", "pending-revoke"].includes(r.phase)) {
+            return s;
+        }
+        if (r.secretRef === null) {
             r.phase = "cancelled-creating";
-            return { ...state, records, effect: "await-issue", reason: null };
+            return { ...s, records, effect: "await-issue", reason: null };
         }
-        if (r.phase === "active") {
-            r.phase = "pending-persist";
-            return { ...state, records, effect: "persist-revocation", reason: null };
-        }
-        return fail("cleanup-required");
+        r.phase = "pending-persist";
+        return { ...s, records, effect: "persist-revocation", reason: null };
     }
-    if (event.op === "persisted" && r.phase === "pending-persist") {
+    if (event.op === "persisted") {
+        if (r.phase !== "pending-persist") return fail("invalid-phase");
         r.phase = "revoking";
-        return { ...state, records, effect: "logout", reason: null };
+        return { ...s, records, effect: "logout", reason: null };
     }
-    if (event.op === "logout-failed" && r.phase === "revoking") {
+    if (event.op === "logout-failed") {
+        if (r.phase !== "revoking") return fail("invalid-phase");
         r.phase = "pending-revoke";
-        return { ...state, records, effect: "pending", reason: null };
+        return { ...s, records, effect: "pending", reason: null };
     }
-    if (event.op === "reconnect" && ["pending-revoke", "revoking"].includes(r.phase)) {
-        r.phase = "revoking";
-        return { ...state, records, effect: "logout", reason: null };
+    if (event.op === "reconnect") {
+        if (["pending-revoke", "revoking"].includes(r.phase)) {
+            r.phase = "revoking";
+            return { ...s, records, effect: "logout", reason: null };
+        }
+        return s;
     }
-    if (event.op === "logout-ok" && ["revoking", "pending-revoke"].includes(r.phase)) {
+    if (event.op === "logout-ok") {
+        if (r.phase !== "revoking") return fail("invalid-phase");
         records.splice(index, 1);
-        return { ...state, records, effect: "erase-secret", reason: null };
+        return { ...s, records, effect: "erase-secret", reason: null };
     }
     return fail("not-ready");
 }
@@ -530,7 +611,13 @@ function commandEvent(state: Dict, event: Dict): Dict {
             p = state.pending;
         if (!p || p.id !== id || p.result !== "sent") return freshState;
         if (BigInt(now) - BigInt(p.sentAtMs ?? "0") < confirmWindowMs(p.operation)) return freshState;
-        return { ...freshState, pending: { ...p, result: "unknown" }, effect: "refresh" };
+        return {
+            ...freshState,
+            pending: { ...p, result: "unknown" },
+            fresh: false,
+            seekTarget: null,
+            effect: "refresh",
+        };
     }
     if (op === "observe") {
         const id = int64(event.id, "command observe.id", false),
@@ -539,25 +626,32 @@ function commandEvent(state: Dict, event: Dict): Dict {
         if (event.nowMs !== undefined) {
             const now = int64(event.nowMs, "command observe.nowMs", false);
             if (BigInt(now) - BigInt(p.sentAtMs ?? "0") >= confirmWindowMs(p.operation))
-                return { ...freshState, pending: { ...p, result: "unknown" }, effect: "refresh" };
+                return {
+                    ...freshState,
+                    pending: { ...p, result: "unknown" },
+                    fresh: false,
+                    seekTarget: null,
+                    effect: "refresh",
+                };
         }
         const observedTicks = event.value === undefined
             ? state.observed.ticks
             : int64(event.value, "command observe.value", false);
         const observedEntry = event.entry === undefined ? state.observed.entry : event.entry;
         if (observedEntry !== null && observedEntry !== undefined) string(observedEntry, "command observe.entry");
-        if (event.paused !== undefined && typeof event.paused !== "boolean")
+        if (event.paused !== undefined && event.paused !== null && typeof event.paused !== "boolean")
             throw new Error("command observe.paused must be boolean");
         const observedPaused = event.paused ?? state.observed.paused;
         const matches =
-            (p.entry === undefined || observedEntry === p.entry) &&
-            (p.ticks === undefined || observedTicks === p.ticks) &&
-            (p.paused === undefined || observedPaused === p.paused) &&
+            (p.entry == null || observedEntry === p.entry) &&
+            (p.ticks == null || observedTicks === p.ticks) &&
+            (p.paused == null || event.paused === p.paused) &&
             (!p.stopped || event.stopped === true);
         const observed = { entry: observedEntry ?? null, ticks: observedTicks, paused: observedPaused };
+        const seekTarget = state.seekTarget === observedTicks ? null : state.seekTarget;
         return matches
-            ? { ...freshState, observed, pending: { ...p, result: "confirmed" } }
-            : { ...freshState, observed };
+            ? { ...freshState, observed, seekTarget, pending: { ...p, result: "confirmed" } }
+            : { ...freshState, observed, seekTarget };
     }
     if (op === "denied") {
         const p = state.pending;
@@ -588,6 +682,7 @@ function commandEvent(state: Dict, event: Dict): Dict {
         return {
             ...freshState,
             observed: { entry, ticks: observedTicks, paused: event.paused ?? true },
+            seekTarget: null,
             capabilities: clone(event.capabilities),
             authorized: event.authorized ?? state.authorized,
             fresh: true,
@@ -662,18 +757,37 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
             return rejectQueue(q, "invalid-entries");
         if (op === "play-now") {
             if (namedIds.length === 0) return rejectQueue(q, "invalid-entries");
+            const added = [...namedIds, ...continuation];
+            const permutation = event.permutation;
+            const shuffled = Array.isArray(permutation) && permutation.length > 0;
+            if (shuffled) {
+                if (
+                    permutation.some((x: unknown) => typeof x !== "string") ||
+                    permutation.length !== added.length ||
+                    new Set(permutation).size !== added.length ||
+                    added.some((id) => !permutation.includes(id))
+                ) {
+                    return rejectQueue(q, "invalid-permutation");
+                }
+            }
+            const order = shuffled ? [...permutation] : added;
+            const start = event.entry ?? order[0];
+            if (typeof start !== "string" || !added.includes(start)) {
+                return rejectQueue(q, "missing-entry");
+            }
+            const before = order.slice(0, order.indexOf(start));
             next = {
                 ...q,
                 entries: [...named, ...automatic],
-                order: [...namedIds, ...continuation],
-                current: namedIds[0],
+                order,
+                current: start,
                 positionTicks: "0",
                 paused: false,
                 history: [],
-                visited: [],
+                visited: before,
                 failed: [],
                 automatic: continuation,
-                shuffled: false,
+                shuffled,
             };
             next = invalidateCompletion(next);
         } else {
@@ -768,6 +882,26 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
         if (completion !== q.completion) return rejectQueue(q, "duplicate-completion");
         const advanced = queueAdvance(q, op, event);
         return queueResult(advanced.queue, advanced.outcome, removed);
+    } else if (op === "jump") {
+        const entry = event.entry;
+        if (typeof entry !== "string" || !q.order.includes(entry)) {
+            return rejectQueue(q, "missing-entry");
+        }
+        const before = q.order.slice(0, q.order.indexOf(entry));
+        const history = [
+            ...q.history,
+            ...(q.current && q.current !== entry ? [q.current] : []),
+        ].filter((x: string) => x !== entry);
+        next = {
+            ...q,
+            current: entry,
+            history,
+            visited: before,
+            positionTicks: "0",
+            paused: false,
+            failed: [],
+        };
+        next = invalidateCompletion(next);
     } else if (op === "retry") {
         next = { ...q, failed: [], paused: false, positionTicks: "0" };
         next = invalidateCompletion(next);
@@ -1048,7 +1182,7 @@ function modeEvent(state: Dict, event: Dict): Dict {
 }
 
 const queueEventFields: Record<string, string[]> = {
-    "play-now": ["op", "revision", "generation", "entries", "automatic", "operationId"],
+    "play-now": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "operationId"],
     "play-next": ["op", "revision", "generation", "entries", "automatic", "operationId"],
     append: ["op", "revision", "generation", "entries", "automatic", "operationId"],
     remove: ["op", "revision", "generation", "entry", "operationId"],
@@ -1064,6 +1198,7 @@ const queueEventFields: Record<string, string[]> = {
     pause: ["op", "revision", "generation", "operationId"],
     shuffle: ["op", "revision", "generation", "permutation", "operationId"],
     unshuffle: ["op", "revision", "generation", "operationId"],
+    jump: ["op", "revision", "generation", "entry", "operationId"],
 };
 const ownerEventFields: Record<string, string[]> = {
     replace: ["op", "identity"],
@@ -1183,6 +1318,34 @@ export function controlProjection(actual: unknown, expected: unknown, path = "ex
         return selected;
     }
     return actual;
+}
+
+export function defaultOwnerState(state: unknown): Dict {
+    return defaultState("owner", state);
+}
+
+export function reduceOwner(state: unknown, event: unknown): Dict {
+    return ownerEvent(defaultState("owner", state), event as Dict);
+}
+
+export function defaultTemporaryState(state: unknown): Dict {
+    return defaultState("temporary", state);
+}
+
+export function reduceTemporary(state: unknown, event: unknown): Dict {
+    return temporaryEvent(defaultState("temporary", state), event as Dict);
+}
+
+export function reduceQueue(state: unknown, event: unknown): Dict {
+    return queueEditEvent(defaultState("queue", state), eventFor("queue", event));
+}
+
+export function defaultCommandState(state: unknown): Dict {
+    return defaultState("command", state);
+}
+
+export function reduceCommand(state: unknown, event: unknown): Dict {
+    return commandEvent(defaultState("command", state), event as Dict);
 }
 
 export function runControlCase(suite: string, value: unknown) {

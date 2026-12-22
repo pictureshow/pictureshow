@@ -42,6 +42,7 @@ import PictureshowCore
     @Published var homeLayoutPending: Set<String> = HomeLayoutCache.pending()
     @Published var savingLayouts: Set<String> = []
     @Published var layoutErrors: [String: String] = [:]
+    @Published var editingHome = false
     var homeLayoutSaving: Bool { account.map { savingLayouts.contains($0.key) } ?? false }
     var homeLayoutError: String? { account.flatMap { layoutErrors[$0.key] } }
 
@@ -135,9 +136,11 @@ import PictureshowCore
     /// Tests: the client a viewer's requests go through (a stubbed session, say).
     func useClient(_ client: JellyfinClient, for account: Account) { clients[account.key] = client }
 
-    static func makeClient(deviceID: String) -> JellyfinClient {
-        JellyfinClient(deviceID: deviceID, supportsHEVC: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC),
-                       deviceName: DeviceIdentity.name, version: AppInfo.version,
+    static func makeClient(deviceID: String, pending: SignInHeaders? = nil) -> JellyfinClient {
+        var headers = HeaderStore.read()
+        if let pending { headers[pending.origin] = pending.headers }
+        return JellyfinClient(deviceID: deviceID, supportsHEVC: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC),
+                       deviceName: DeviceIdentity.name, version: AppInfo.version, headers: headers,
                        hevcTranscodeCapabilities: { await AppleHEVCQualification.shared.capabilities() })
     }
 
@@ -226,6 +229,8 @@ import PictureshowCore
         HomeLayoutCache.savePending(homeLayoutPending)
         HomeLayoutCache.save(homeLayouts)
         update(AccountBook.forget(server: server.url, from: snapshot))
+        HeaderStore.retain(servers)
+        clients.removeAll()
     }
 
     /// The server rejected a token: drop it, keeping the card, so the viewer signs in again instead of seeing empty screens.
@@ -282,7 +287,7 @@ import PictureshowCore
     }
 
     /// A title's own Play uses its ready download, online or not, unless the viewer chose to stream (OFF-04a).
-    func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false) {
+    func play(_ item: MediaItem, fromStart: Bool = false, stream: Bool = false, startTicks: Int64? = nil) {
         guard let account, !item.isMissing else { return }
         if ["Season", "Series"].contains(item.type) {
             Task { await playContainer(item, account: account, fromStart: fromStart, stream: stream) }
@@ -295,16 +300,16 @@ import PictureshowCore
         }
         let ready = downloads.local(account, itemID: item.id)
         if offlineDetailPlaySource(ready: ready != nil, server: .unknown, explicitStream: stream) == .local, let ready {
-            playLocal(ready, item: item, fromStart: fromStart)
+            playLocal(ready, item: item, fromStart: fromStart, startTicks: startTicks)
             return
         }
-        player = PlayerRequest(account: account, item: item, fromStart: fromStart)
+        player = PlayerRequest(account: account, item: item, fromStart: fromStart, startTicks: startTicks)
     }
 
     /// Plays a download from this device, whether or not the server is reachable (OFF-04a, OFF-11).
-    func playLocal(_ media: LocalMedia, item: MediaItem? = nil, fromStart: Bool = false) {
+    func playLocal(_ media: LocalMedia, item: MediaItem? = nil, fromStart: Bool = false, startTicks: Int64? = nil) {
         guard let account = accounts.first(where: { $0.key == media.accountKey }) ?? account else { return }
-        player = PlayerRequest(account: account, item: item ?? media.entry.offlineItem, fromStart: fromStart, local: media)
+        player = PlayerRequest(account: account, item: item ?? media.entry.offlineItem, fromStart: fromStart, local: media, startTicks: startTicks)
     }
 
     /// Opened from Home and Settings, and at a cold start with no network when there are downloads to watch.
@@ -315,6 +320,9 @@ import PictureshowCore
 
     private func update(_ next: AccountSnapshot) {
         if next.selected != snapshot.selected { liveTVOffered = true }
+        #if os(tvOS)
+        if AccountBook.selected(in: next) != account { WatchingShelf.clear() }
+        #endif
         snapshot = next
         persist()
         socket.follow(account)
@@ -343,6 +351,7 @@ struct PlayerRequest: Identifiable {
     var startTicks: Int64? = nil
     /// Set when Watch together opened this viewing for the group's current entry.
     var sync: SyncStamp? = nil
+    var remainingTitles: [MediaItem]? = nil
 }
 
 enum AppInfo {
@@ -380,5 +389,33 @@ struct Preferences: Codable, Equatable {
     }
     func save() {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+}
+
+/// Kept separate from account snapshots, which have a simulator file fallback.
+enum HeaderStore {
+    private static let service = "app.pictureshow.server-headers"
+    private static let keychain = SystemKeychain()
+    static func read() -> [String: [CustomHeader]] {
+        guard let data = keychain.read(service: service).0 else { return [:] }
+        return (try? JSONDecoder().decode([String: [CustomHeader]].self, from: data)) ?? [:]
+    }
+
+    static func save(_ pending: SignInHeaders?, server: Server) throws {
+        guard let pending, pending.matches(serverURL: server.url.absoluteString) else { return }
+        var current = read()
+        current[pending.origin] = pending.headers
+        guard keychain.write(try JSONEncoder().encode(current), service: service) == 0 else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+    }
+
+    static func retain(_ servers: [Server]) {
+        let saved = read()
+        let keep = ServerHeaders.retainedOrigins(Array(saved.keys), serverURLs: servers.map { $0.url.absoluteString })
+        if keep.isEmpty { keychain.delete(service: service) }
+        else if let data = try? JSONEncoder().encode(saved.filter { keep.contains($0.key) }) {
+            _ = keychain.write(data, service: service)
+        }
     }
 }

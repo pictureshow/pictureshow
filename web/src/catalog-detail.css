@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 .catalog-tabs,
-.title-formats,
 .chapter-strip,
 .photo-actions {
     display: flex;
@@ -15,30 +14,10 @@
     background: var(--accent, #ffe19c);
     color: #171615;
 }
-.title-formats span {
-    border: 1px solid #68707d;
-    border-radius: 0.35rem;
-    padding: 0.2rem 0.55rem;
-}
-.title-tagline {
-    font-style: italic;
-}
-.catalog-detail-actions .primary {
-    position: relative;
-    overflow: hidden;
-}
-.catalog-detail-actions .primary small,
+
 .chapter-strip small,
 .photo-actions small {
     display: block;
-}
-.catalog-detail-actions .primary progress {
-    position: absolute;
-    bottom: 0.2rem;
-    left: 8%;
-    width: 84%;
-    height: 3px;
-    accent-color: currentColor;
 }
 .catalog-season-chips,
 .chapter-strip {
@@ -164,4 +143,1120 @@
     min-width: 0;
     object-fit: cover;
     width: 100%;
+}
+
+/* ---- A title's page: its picture across the top, its name in its own letters, one line of
+   facts, what to do, then the story. */
+.app-content:has(.title-page) {
+    --page-inset: clamp(1.3rem, 2.5vw, 3rem);
+}
+.title-page {
+    position: relative;
+    isolation: isolate;
+}
+.title-backdrop {
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: min(80vh, 60vw);
+    overflow: hidden;
+    pointer-events: none;
+}
+.title-backdrop .home-backdrop > * {
+    object-position: 50% 20%;
+}
+.title-backdrop::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(
+            90deg,
+            color-mix(in srgb, var(--color-app-window) 96%, transparent),
+            color-mix(in srgb, var(--color-app-window) 86%, transparent) 34%,
+            color-mix(in srgb, var(--color-app-window) 62%, transparent) 50%,
+            transparent 78%
+        ),
+        linear-gradient(
+            0deg,
+            var(--color-app-window) 0%,
+            color-mix(in srgb, var(--color-app-window) 58%, transparent) 26%,
+            transparent 62%
+        );
+}
+[dir="rtl"] .title-backdrop::after {
+    background:
+        linear-gradient(
+            270deg,
+            color-mix(in srgb, var(--color-app-window) 96%, transparent),
+            color-mix(in srgb, var(--color-app-window) 86%, transparent) 34%,
+            color-mix(in srgb, var(--color-app-window) 62%, transparent) 50%,
+            transparent 78%
+        ),
+        linear-gradient(
+            0deg,
+            var(--color-app-window) 0%,
+            color-mix(in srgb, var(--color-app-window) 58%, transparent) 26%,
+            transparent 62%
+        );
+}
+.title-page .catalog-detail-hero {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 4rem;
+    padding: 5rem 0 0.5rem;
+}
+.title-pictured .catalog-detail-hero {
+    min-height: min(68vh, 56vw);
+}
+.catalog-detail-copy {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 46rem;
+    min-width: 0;
+}
+.catalog-detail-copy > * {
+    margin-block: 0;
+}
+.title-pictured .catalog-detail-copy {
+    text-shadow: 0 1px 10px rgb(9 10 14 / 60%);
+}
+.title-logo {
+    height: clamp(5rem, 15vh, 8.5rem);
+    width: min(26rem, 72vw);
+    margin-bottom: 0.9rem;
+}
+.title-logo:has(.catalog-placeholder) {
+    display: none;
+}
+.title-logo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: left bottom;
+    filter: drop-shadow(0 2px 12px rgb(0 0 0 / 50%));
+}
+[dir="rtl"] .title-logo img {
+    object-position: right bottom;
+}
+.title-page h1 {
+    font-size: clamp(2rem, 3.4vw, 3.25rem);
+    font-weight: 600;
+    line-height: 1.12;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+}
+.title-page h1.title-part {
+    font-size: clamp(1.5rem, 2.3vw, 2.25rem);
+    font-weight: 500;
+}
+.title-page .catalog-detail-copy h2 {
+    margin-top: 0.4rem;
+    font-size: 1.2rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+.title-series {
+    margin-bottom: 0.35rem;
+    font-size: 1.15rem;
+    font-weight: 500;
+}
+.catalog-metadata {
+    margin: 0.6rem 0 0;
+    font-size: 1rem;
+    line-height: 1.45;
+    color: rgb(255 255 255 / 84%);
+}
+.catalog-metadata:empty {
+    display: none;
+}
+/* What to do: Play, then small marks with a word under each. */
+.catalog-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 0.5rem;
+    margin-top: 1.4rem;
+    text-shadow: none;
+}
+.title-page .catalog-detail-actions [aria-disabled="true"]:not(:disabled) {
+    opacity: 0.75;
+}
+.catalog-detail-actions button:focus {
+    transition: none;
+}
+.catalog-detail-actions :is(.primary, .restart-button) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 52px;
+    padding: 0 1.75rem 0 1.4rem;
+    overflow: hidden;
+    border-radius: 99px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.catalog-detail-actions .primary {
+    min-width: 13rem;
+}
+.catalog-detail-actions .restart-button {
+    margin-inline-end: 0.5rem;
+    background: rgb(29 27 34 / 55%);
+    border-color: rgb(255 255 255 / 26%);
+    font-weight: 500;
+}
+.catalog-detail-actions .primary small {
+    font-size: 0.875em;
+    font-weight: 500;
+    opacity: 0.8;
+}
+.catalog-detail-actions .primary small::before {
+    content: "· ";
+}
+.catalog-detail-actions .primary progress {
+    appearance: none;
+    -webkit-appearance: none;
+    position: absolute;
+    inset: auto 1.4rem 6px;
+    width: auto;
+    height: 3px;
+    border: 0;
+    border-radius: 2px;
+    overflow: hidden;
+    background: rgb(41 25 75 / 24%);
+}
+.catalog-detail-actions .primary progress::-webkit-progress-bar {
+    background: transparent;
+}
+.catalog-detail-actions .primary progress::-webkit-progress-value {
+    background: currentColor;
+}
+.catalog-detail-actions .primary progress::-moz-progress-bar {
+    background: currentColor;
+}
+.action-tile {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 5.25rem;
+    min-height: 60px;
+    padding: 8px 6px 6px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: center;
+}
+html:not([data-input="keyboard"]) .action-tile:hover {
+    background: rgb(255 255 255 / 10%);
+}
+.action-tile:disabled {
+    opacity: 0.4;
+}
+.action-mark {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+}
+.action-mark .icon {
+    width: 100%;
+    height: 100%;
+}
+.action-mark .catalog-requested-spinner {
+    width: 18px;
+    height: 18px;
+}
+.action-tile[aria-pressed="true"] .action-mark {
+    color: var(--color-tv-primary);
+}
+html[data-input="keyboard"]
+    .action-tile[aria-pressed="true"]:focus-visible
+    .action-mark {
+    color: inherit;
+}
+/* The story */
+.title-story {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 1.25rem;
+    max-width: 44rem;
+}
+.title-story > p,
+.title-overview p {
+    margin: 0;
+}
+.title-tagline {
+    font-weight: 500;
+}
+.catalog-overview {
+    white-space: pre-line;
+    line-height: 1.55;
+    text-wrap: pretty;
+}
+.catalog-overview[data-clamped] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+}
+.catalog-genres,
+.title-credits,
+.title-formats {
+    color: var(--color-app-muted);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+}
+.title-formats {
+    font-size: 0.875rem;
+}
+/* A quiet action in words, in the accent. */
+.text-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    min-height: 40px;
+    margin-inline-start: -0.75rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--color-tv-primary);
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+/* A person: the portrait beside the words. */
+.title-page .catalog-detail-art {
+    flex: none;
+    width: clamp(9rem, 20vw, 17rem);
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    border-radius: 12px;
+}
+.catalog-person-page .catalog-detail-hero {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 2rem;
+}
+.catalog-person-page .catalog-detail-copy {
+    flex-basis: 52rem;
+}
+/* Rows under the header */
+.title-page section > h2,
+.title-page .catalog-shelf h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.3rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+.title-page article > section:not(.catalog-detail-hero),
+.title-page .catalog-shelf {
+    margin: 1.6rem 0 0;
+}
+.title-page .catalog-cards {
+    gap: 16px;
+    margin: 0 calc(-1 * var(--page-inset));
+    padding: 8px var(--page-inset) 12px;
+    scroll-padding: 8px var(--page-inset);
+}
+.title-page .catalog-card {
+    min-height: 0;
+    padding: 0;
+    gap: 6px;
+    border: 0;
+}
+.title-page .catalog-card:hover {
+    background: transparent;
+}
+.title-page .catalog-card-title {
+    font-weight: 500;
+}
+.title-page .catalog-cards:has(.catalog-wide) > li {
+    flex-basis: clamp(220px, 20.5vw, 340px);
+}
+.title-page .catalog-art.catalog-wide {
+    aspect-ratio: 16/9;
+}
+.title-page [data-shelf^="people:"] > li {
+    flex-basis: clamp(104px, 9.5vw, 170px);
+}
+.title-page [data-shelf^="people:"] .catalog-card {
+    text-align: center;
+}
+.title-page .catalog-season-chips,
+.title-page .chapter-strip {
+    gap: 10px;
+    margin: 0 calc(-1 * var(--page-inset));
+    padding: 8px var(--page-inset);
+    scroll-padding: 8px var(--page-inset);
+    scrollbar-width: none;
+}
+.title-page .catalog-season-chips button {
+    flex: none;
+    min-height: 44px;
+    padding: 0 1.1rem;
+    border: 0;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 8%);
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+.title-page
+    .catalog-season-chips
+    :is([aria-pressed="true"], [aria-current="page"]) {
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+}
+.title-page .chapter-strip :is(button, a) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    width: 13rem;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: start;
+}
+/* No picture to show: a plain tile. */
+.title-page .chapter-strip :is(button, a):not(:has(.chapter-art, img)) {
+    justify-content: center;
+    width: auto;
+    min-width: 8.5rem;
+    max-width: 16rem;
+    min-height: 60px;
+    padding: 8px 16px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 8%);
+}
+.title-page .chapter-strip :is(.chapter-art, a > img) {
+    width: 100%;
+    aspect-ratio: 16/9;
+    margin-bottom: 4px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+.title-page .chapter-strip small {
+    color: var(--color-app-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+/* Signed in, the bar with the app's name gives its room to the page: the rail says where you
+   are. Back is one round button over the picture. */
+.app-content:has(.title-page) {
+    max-width: none;
+    padding: 0 var(--page-inset) 4rem;
+}
+.app-content:has(.title-pictured) .title-backdrop {
+    inset-inline: calc(-1 * var(--page-inset));
+}
+@media (min-width: 1000px) and (min-height: 481px) {
+    body:has(.root-navigation) .app-content:has(.title-page) {
+        padding-inline: calc(var(--rail-width) + var(--page-inset))
+            var(--page-inset);
+    }
+}
+.app-content:has(.title-page) .topline {
+    position: absolute;
+    z-index: 4;
+    top: 1rem;
+    min-height: 0;
+}
+/* TV size: the story above the buttons, everything readable from the couch. */
+@media (min-width: 1500px) {
+    .catalog-detail-copy {
+        flex-basis: 58rem;
+    }
+    .catalog-detail-actions {
+        order: 9;
+        margin-top: 1.5rem;
+    }
+    .catalog-detail-actions :is(.primary, .restart-button) {
+        min-height: 72px;
+        font-size: 1.2rem;
+    }
+    .title-story {
+        margin-top: 0.7rem;
+        max-width: 56rem;
+    }
+    .catalog-overview[data-clamped] {
+        -webkit-line-clamp: 3;
+        line-clamp: 3;
+    }
+    .catalog-metadata,
+    .catalog-overview,
+    .title-tagline {
+        font-size: 1.2rem;
+    }
+    .catalog-genres,
+    .title-credits,
+    .title-formats,
+    .text-button {
+        font-size: 1.05rem;
+    }
+    .action-tile {
+        min-width: 7rem;
+        padding: 10px 8px;
+        font-size: 1rem;
+    }
+    .title-page section > h2,
+    .title-page .catalog-shelf h2 {
+        font-size: 1.6rem;
+    }
+    .title-page .catalog-card-title,
+    .title-page .chapter-strip :is(button, a),
+    .title-page .catalog-season-chips button {
+        font-size: 1.15rem;
+    }
+    .title-page .catalog-season-chips button {
+        min-height: 60px;
+        padding-inline: 1.4rem;
+    }
+    .title-page .catalog-muted,
+    .title-page .chapter-strip small {
+        font-size: 1rem;
+    }
+    .title-page .chapter-strip :is(button, a) {
+        width: 16rem;
+    }
+}
+/* Tablet upright and phone: the picture on top, the words under it. */
+@media (max-width: 999px) {
+    .app-content:has(.title-page) {
+        --page-inset: 24px;
+    }
+    .title-backdrop {
+        height: min(66vw, 52vh);
+    }
+    .title-backdrop::after,
+    [dir="rtl"] .title-backdrop::after {
+        background: linear-gradient(
+            0deg,
+            var(--color-app-window) 0%,
+            color-mix(in srgb, var(--color-app-window) 64%, transparent) 20%,
+            transparent 52%
+        );
+    }
+    .title-pictured .catalog-detail-hero {
+        min-height: 0;
+        padding-top: calc(min(66vw, 52vh) - 6.5rem);
+    }
+    .catalog-detail-copy {
+        flex: 1 1 auto;
+        width: 100%;
+    }
+    .title-logo {
+        height: 5.75rem;
+    }
+}
+@media (min-width: 600px) and (max-width: 999px) {
+    body:has(.root-navigation) .app-content:has(.title-page) {
+        padding-inline: calc(96px + var(--page-inset)) var(--page-inset);
+    }
+}
+@media (max-width: 599px) {
+    .app-content:has(.title-page) {
+        --page-inset: 20px;
+        padding-bottom: 100px;
+    }
+    .title-backdrop,
+    .title-pictured .title-backdrop {
+        height: 78vw;
+    }
+    .title-pictured .catalog-detail-hero {
+        padding-top: calc(78vw - 6rem);
+    }
+    /* Play across the page, with Play from start beside it when there is a place to resume. */
+    .catalog-detail-actions .primary {
+        flex: 1 1 100%;
+    }
+    .catalog-detail-actions:has(.restart-button) .primary {
+        flex: 1 1 52%;
+        min-width: 0;
+    }
+    .catalog-detail-actions .restart-button {
+        flex: 1 1 auto;
+        margin: 0;
+    }
+    .catalog-detail-actions :is(.primary, .restart-button) {
+        padding-inline: 1rem;
+    }
+    .catalog-detail-actions .primary:has(~ .restart-button) small {
+        display: none;
+    }
+    .catalog-detail-actions .action-tile {
+        flex: 1 1 0;
+        min-width: 3.9rem;
+        padding-inline: 2px;
+        font-size: 0.75rem;
+    }
+    .title-page section > h2,
+    .title-page .catalog-shelf h2 {
+        font-size: 1.2rem;
+    }
+    .title-page .catalog-cards {
+        gap: 12px;
+    }
+    .title-page .catalog-cards:has(.catalog-wide) > li {
+        flex-basis: 62%;
+    }
+    .title-page .chapter-strip :is(button, a) {
+        width: 10.5rem;
+    }
+    .catalog-person-page .catalog-detail-copy {
+        flex: none;
+    }
+    .catalog-person-page .catalog-detail-art {
+        order: -1;
+    }
+    .catalog-person-page .catalog-detail-hero {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1.2rem;
+    }
+}
+/* The buttons keep one line as long as the window has room for it. */
+@media (min-width: 1000px) {
+    .title-page .catalog-detail-actions {
+        width: max-content;
+        max-width: calc(100vw - var(--rail-width, 0px) - 2 * var(--page-inset));
+    }
+}
+/* Narrower: Play on its own line, the small actions together under it. */
+@media (max-width: 999px) {
+    .catalog-detail-actions::before {
+        content: "";
+        order: 1;
+        flex: 0 0 100%;
+        height: 0;
+        margin-top: -0.75rem;
+    }
+    .catalog-detail-actions .action-tile {
+        order: 2;
+    }
+}
+@media (max-width: 599px) {
+    .catalog-detail-actions:has(.restart-button)
+        :is(.primary, .restart-button) {
+        flex: 1 1 auto;
+        gap: 0.4rem;
+        padding-inline: 0.7rem;
+        font-size: 0.9375rem;
+    }
+}
+.chapter-art > span[style] img {
+    object-fit: fill;
+}
+.title-page .catalog-season-chips {
+    margin-top: 1rem;
+}
+/* Android TV's own reading sizes at the same resolution. */
+@media (min-width: 1800px) {
+    .title-page h1.title-part {
+        font-size: 2.6rem;
+    }
+    .catalog-metadata,
+    .catalog-overview,
+    .title-tagline {
+        font-size: 1.4rem;
+    }
+    .catalog-genres,
+    .title-credits,
+    .title-formats,
+    .text-button {
+        font-size: 1.2rem;
+    }
+    .catalog-detail-actions :is(.primary, .restart-button) {
+        font-size: 1.35rem;
+    }
+    .action-tile {
+        min-width: 8rem;
+        font-size: 1.1rem;
+    }
+}
+
+/* Laptop and TV: the words keep to the left half, and each small action is a round button as tall
+   as Play beside it, with its own dark ground, as on Android TV. */
+@media (min-width: 1000px) {
+    .title-pictured .catalog-detail-copy {
+        flex-basis: min(46rem, 50%);
+        max-width: 50%;
+    }
+    .catalog-detail-actions {
+        align-items: flex-start;
+        --round: 52px;
+    }
+    .action-tile {
+        gap: 8px;
+        padding: 0 4px;
+        font-size: 0.875rem;
+    }
+    .action-mark {
+        width: var(--round);
+        height: var(--round);
+        border: 1px solid rgb(255 255 255 / 26%);
+        border-radius: 50%;
+        background: rgb(20 19 26 / 72%);
+    }
+    .action-mark .icon {
+        width: 46%;
+        height: 46%;
+    }
+    .action-word {
+        text-shadow: 0 1px 4px var(--color-app-window);
+    }
+    html:not([data-input="keyboard"]) .action-tile:hover {
+        background: transparent;
+    }
+    html:not([data-input="keyboard"]) .action-tile:hover .action-mark {
+        background: rgb(74 68 88 / 92%);
+    }
+    /* With keys the round button takes the light, not a box around it and its word. */
+    html[data-input="keyboard"] .app-content .action-tile:focus-visible {
+        outline: none;
+        box-shadow: none;
+        background: transparent;
+        color: inherit;
+        transform: none;
+    }
+    html[data-input="keyboard"] .action-tile:focus-visible .action-mark {
+        outline: 3px solid var(--focus-tv-fieldRingColor);
+        outline-offset: 3px;
+        background: var(--color-tv-buttonFocused);
+        color: var(--color-tv-buttonFocusedContent);
+    }
+}
+@media (min-width: 1500px) {
+    .catalog-detail-actions {
+        --round: 72px;
+    }
+}
+
+/* ---- A library: its name, count and views on one line, one slim row of tools, posters. */
+.app-content:has(.catalog-library-page) {
+    --page-inset: clamp(1.3rem, 2.5vw, 3rem);
+    max-width: none;
+    padding-inline: var(--page-inset);
+    padding-top: 1rem;
+}
+@media (min-width: 1000px) and (min-height: 481px) {
+    body:has(.root-navigation) .app-content:has(.catalog-library-page) {
+        padding-inline: calc(var(--rail-width) + var(--page-inset))
+            var(--page-inset);
+    }
+}
+.app-content:has(.catalog-library-page) .topline {
+    position: absolute;
+    z-index: 2;
+    top: 1.25rem;
+    min-height: 0;
+    margin-inline-start: -12px;
+}
+.app-content:has(.catalog-library-page) .back {
+    background: transparent;
+}
+.catalog-library-page {
+    padding-top: 0.25rem;
+}
+.catalog-library-page > article {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 2rem;
+}
+.catalog-library-page > article > * {
+    grid-column: 1/-1;
+}
+.catalog-library-page .catalog-detail-hero {
+    grid-column: 1;
+    min-height: 48px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+}
+.app-content:has(.back) .catalog-library-page .catalog-detail-hero {
+    padding-inline-start: 44px;
+}
+.catalog-library-page h1 {
+    margin: 0;
+    font-size: 1.75rem;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: 0;
+}
+.catalog-library-page > article > .catalog-tabs[aria-label="Library views"] {
+    grid-column: 2;
+}
+.catalog-tabs {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.catalog-tabs button {
+    flex: none;
+    min-height: 40px;
+    padding: 0 1.1rem;
+    border: 0;
+    border-radius: 99px;
+    background: transparent;
+    color: rgb(255 255 255 / 80%);
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+html:not([data-input="keyboard"]) .catalog-tabs button:hover {
+    background: rgb(255 255 255 / 9%);
+}
+.catalog-tabs [aria-pressed="true"],
+html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+}
+.catalog-browse-heading {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    min-height: 48px;
+    margin-top: 0.5rem;
+}
+.catalog-count {
+    margin: 0 10px 0 0;
+    color: var(--color-app-muted);
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.grid-position {
+    position: static;
+    padding: 0;
+    background: none;
+}
+.catalog-sort {
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: auto;
+}
+.sort-field {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+.sort-field .icon {
+    position: absolute;
+    inset-inline-start: 14px;
+    width: 18px;
+    height: 18px;
+    pointer-events: none;
+}
+.catalog-sort .sort-field select {
+    width: auto;
+    min-height: 44px;
+    padding: 0 1rem 0 2.6rem;
+    border: 0;
+    border-radius: 99px;
+    background: rgb(255 255 255 / 8%);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+}
+[dir="rtl"] .catalog-sort .sort-field select {
+    padding: 0 2.6rem 0 1rem;
+}
+.sort-field option {
+    background: #1d1b22;
+}
+.tool-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 99px;
+    background: rgb(255 255 255 / 8%);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.tool-button .icon,
+.catalog-queue-actions .icon {
+    width: 20px;
+    height: 20px;
+}
+.tool-button.catalog-filter-on {
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+}
+.catalog-browse-heading .catalog-queue-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+.catalog-queue-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1.2rem 0 0.95rem;
+    font-weight: 600;
+}
+.catalog-queue-actions button:not(.primary) {
+    border: 0;
+    background: rgb(255 255 255 / 8%);
+    font-weight: 500;
+}
+.catalog-library-page .catalog-filter-chips {
+    margin: 0.5rem 0 0;
+}
+/* The count is on the tool row; its heading stays for readers. */
+.catalog-library-page .catalog-browser .catalog-shelf:has(.catalog-grid) > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.catalog-library-page .catalog-browser .catalog-shelf {
+    margin: 0.5rem 0 1.5rem;
+}
+.catalog-library-page .catalog-grid {
+    gap: 18px 16px;
+    margin: 0;
+    padding: 6px 0 1rem;
+}
+.catalog-library-page .catalog-browser:has(.catalog-letter-rail) .catalog-grid {
+    margin-inline-end: 34px;
+}
+.catalog-library-page .catalog-card {
+    min-height: 0;
+    padding: 0;
+    gap: 6px;
+    border: 0;
+}
+.catalog-library-page .catalog-card:hover {
+    background: transparent;
+}
+.catalog-library-page .catalog-card-title {
+    font-weight: 500;
+}
+/* Letters down the edge, always in reach. */
+@media (min-height: 560px) {
+    .catalog-letter-rail {
+        position: fixed;
+        z-index: 3;
+        inset-block: 5.5rem 1.5rem;
+        inset-inline-end: 6px;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        justify-content: center;
+        gap: 0;
+        margin: 0;
+        width: 34px;
+        pointer-events: none;
+    }
+    .catalog-letter-rail button {
+        pointer-events: auto;
+        flex: 0 1 30px;
+        width: 34px;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        color: var(--color-app-muted);
+        font-size: 0.8125rem;
+        line-height: 1;
+    }
+    html:not([data-input="keyboard"])
+        .catalog-letter-rail
+        button:not(:disabled):hover,
+    .catalog-letter-rail button[aria-current="true"] {
+        background: rgb(255 255 255 / 12%);
+        color: #fff;
+    }
+    .app-content:has(.catalog-letter-rail) {
+        padding-inline-end: calc(var(--page-inset) - 6px);
+    }
+}
+@media (max-height: 559px) {
+    .catalog-letter-rail {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+}
+@media (max-width: 599px) {
+    .app-content:has(.catalog-library-page) {
+        --page-inset: 20px;
+        padding-top: 0.5rem;
+        padding-bottom: 100px;
+    }
+    .app-content:has(.catalog-library-page) .topline {
+        top: 0.75rem;
+    }
+    .catalog-library-page
+        > article
+        > .catalog-tabs[aria-label="Library views"] {
+        grid-column: 1/-1;
+        box-sizing: border-box;
+        width: 100vw;
+        max-width: none;
+        margin-inline: calc(-1 * var(--page-inset));
+        padding-inline: var(--page-inset);
+    }
+    .catalog-count {
+        display: none;
+    }
+    .sort-field {
+        min-width: 0;
+        flex: 0 1 auto;
+    }
+    .catalog-sort {
+        min-width: 0;
+    }
+    .catalog-sort .sort-field select {
+        max-width: 9.5rem;
+        padding-inline-end: 0.4rem;
+    }
+    .catalog-browse-heading .catalog-queue-actions button {
+        width: 44px;
+        padding: 0;
+    }
+    .catalog-browse-heading .catalog-queue-actions button span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .catalog-library-page .catalog-grid {
+        grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+        gap: 14px 10px;
+    }
+    .catalog-library-page
+        .catalog-browser:has(.catalog-letter-rail)
+        .catalog-grid {
+        margin-inline-end: 14px;
+    }
+    .catalog-letter-rail {
+        inset-block: 11rem 92px;
+        inset-inline-end: 0;
+        width: 26px;
+    }
+    .catalog-letter-rail button {
+        width: 26px;
+        font-size: 0.6875rem;
+    }
+}
+@media (min-width: 1500px) {
+    .catalog-library-page h1 {
+        font-size: 2.2rem;
+    }
+    .catalog-tabs button,
+    .catalog-count,
+    .catalog-sort .sort-field select,
+    .catalog-queue-actions button {
+        min-height: 56px;
+        font-size: 1.15rem;
+    }
+    .catalog-count {
+        min-height: 0;
+    }
+    .tool-button {
+        min-width: 56px;
+        min-height: 56px;
+    }
+    .tool-button .icon,
+    .catalog-queue-actions .icon {
+        width: 26px;
+        height: 26px;
+    }
+    .catalog-library-page .catalog-card-title {
+        font-size: 1.15rem;
+    }
+    .catalog-library-page :is(.catalog-muted, .catalog-card-state) {
+        font-size: 1rem;
+    }
+    .catalog-letter-rail button {
+        flex-basis: 34px;
+        font-size: 1.05rem;
+    }
+}
+
+/* "Mark watched" and "Watched" take the same room, so nothing moves when it changes. */
+.catalog-detail-actions .watched-tile {
+    min-width: 6.6rem;
+}
+.catalog-detail-actions .watched-tile .action-word {
+    white-space: nowrap;
+}
+@media (max-width: 599px) {
+    .catalog-detail-actions .action-tile {
+        flex: 1 1 auto;
+        min-width: 3.4rem;
+    }
+    .catalog-detail-actions .watched-tile {
+        min-width: 5.2rem;
+    }
+    /* The sort's icon; its menu says the rest. */
+    .catalog-sort .sort-field select {
+        width: 44px;
+        padding: 0;
+        color: transparent;
+        appearance: none;
+    }
+    .sort-field .icon {
+        inset-inline-start: 13px;
+    }
+    .sort-field option {
+        color: #fff;
+    }
+}
+/* The bar on a poster already says how far in you are; the line would push its row apart. */
+.catalog-library-page
+    .catalog-grid:not(.catalog-list)
+    .catalog-card-state[data-resume-only] {
+    display: none;
+}
+
+@media (min-width: 600px) and (max-width: 999px) {
+    body:has(.root-navigation) .app-content:has(.catalog-library-page) {
+        padding-inline: calc(96px + var(--page-inset)) var(--page-inset);
+    }
+}
+/* Between a phone and a tablet the tools share one narrow line. */
+@media (min-width: 600px) and (max-width: 819px) {
+    .catalog-library-page .catalog-count {
+        display: none;
+    }
+}
+/* A wide but short window (zoomed in, or a phone on its side) keeps the labelled rail. */
+@media (min-width: 1000px) and (max-height: 480px) {
+    body:has(.root-navigation)
+        .app-content:is(:has(.title-page), :has(.catalog-library-page)) {
+        padding-inline: calc(96px + var(--page-inset)) var(--page-inset);
+    }
 }

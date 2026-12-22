@@ -19,7 +19,7 @@ internal fun DesktopController.homeViewport(accountKey: String, rows: Set<String
     val state = mutable.value
     if (state.account?.key != accountKey || (rows.isNotEmpty() && state.route != DesktopRoute.Home)) return@synchronized
     catalogSession.homeVisible = accountKey to rows
-    if ("watching" !in rows) {
+    if ("watching" !in rows && "resume" !in rows) {
         updateState { s -> if (s.account?.key == accountKey) s.releaseWatching() else s }
         // Back restores the opener snapshot. Apply the offscreen change there as well.
         synchronized(history) {
@@ -37,8 +37,9 @@ internal fun DesktopState.settleDesktopHome(
         val keys = homeRows.mapTo(mutableSetOf()) { it.key }
         homeRows.map { if (it.key in visible) it else byKey[it.key] ?: it } + complete.filterNot { it.key in keys }
     } else complete
-    val watching = homeRows.firstOrNull { it.key == "watching" }
-    val hold = watching?.takeIf { it.key in visible && preferences.mergeWatching &&
+    val watchingKey = if (preferences.mergeWatching) "watching" else "resume"
+    val watching = homeRows.firstOrNull { it.key == watchingKey }
+    val hold = watching?.takeIf { it.key in visible &&
         isHomeRowVisible(it.key, preferences) && byKey[it.key] != it }?.let { DesktopWatchingChange(it, byKey[it.key]) }
     val rows = if (hold == null) published else published.toMutableList().apply {
         val slot = indexOfFirst { it.key == hold.original.key }

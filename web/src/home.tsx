@@ -1,3 +1,5 @@
+import { ListeningCard, ListeningHero, useListeningCard } from "./music";
+import { Devices } from "./devices";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -20,7 +22,14 @@ import {
 } from "./catalog";
 import { cachedHome, streamHome, rowDestination } from "./home-data";
 import { HeroBackdrop } from "./home-art";
+import { EditHome } from "./edit-home";
+import { useHomePreferences } from "./home-store";
+import { useReach } from "./reach";
+import { viewerLibraries } from "./home-data";
+import { watchingPlace } from "../core/src/catalog-return";
+import { homeLanding } from "../core/src/home-editor";
 import "./home.css";
+const landed = new WeakSet<Jellyfin>();
 
 // The wide layout, whose hero stays on screen; the same query as in home.css.
 const walks = () =>
@@ -40,7 +49,17 @@ const artPath = (a: ArtRef, width: number) =>
     "&maxWidth=" +
     width +
     "&quality=85";
-function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
+export function HomeHero({
+    client,
+    item,
+    showClock,
+    showLogo,
+}: {
+    showClock: boolean;
+    showLogo: boolean;
+    client: Jellyfin;
+    item?: HomeItem;
+}) {
     const [clock, setClock] = useState(Date.now);
     useEffect(() => {
         const timer = setInterval(() => setClock(Date.now()), 30000);
@@ -51,7 +70,7 @@ function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
         summary = item && homeSummary(item);
     const [logoKey, setLogoKey] = useState<string>();
     const backdrop = art?.backdrop,
-        logo = art?.logo,
+        logo = showLogo ? art?.logo : undefined,
         key = logo && artPath(logo, 480);
     const series = item?.Type === "Episode" ? item.SeriesName : null;
     return (
@@ -113,16 +132,20 @@ function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
                 )}
                 {summary && <p className="home-summary">{summary}</p>}
             </div>
-            <time
-                className="home-clock"
-                dateTime={new Date(clock).toISOString()}
-            >
-                {time(clock)}
-            </time>
+            {showClock && (
+                <time
+                    className="home-clock"
+                    dateTime={new Date(clock).toISOString()}
+                >
+                    {time(clock)}
+                </time>
+            )}
         </div>
     );
 }
 export function Home({
+    showClock = true,
+    showLogo = true,
     client,
     label = client.server.name,
     navigate,
@@ -132,6 +155,8 @@ export function Home({
 }: {
     client: Jellyfin;
     label?: string;
+    showClock?: boolean;
+    showLogo?: boolean;
     navigate: (route: CatalogDestination) => void;
     onError: (err: unknown) => void;
     onSwitchUser?: () => void;
@@ -140,6 +165,7 @@ export function Home({
     const [data, setData] = useState(() => cachedHome(client)),
         [attempt, setAttempt] = useState(0),
         [busy, setBusy] = useState(true);
+    const listening = useListeningCard();
     const [focused, setFocused] = useState<string>();
     const [settledFocus, setSettledFocus] = useState<string>();
     useEffect(() => {
@@ -214,18 +240,85 @@ export function Home({
             window.removeEventListener("resize", resize);
         };
     }, [ref]);
-    const [prefs] = useState<HomePrefs>(() => {
-        try {
-            return (
-                JSON.parse(
-                    localStorage.getItem("pictureshow.home.v1:" + key) ?? "{}",
-                ) ?? {}
-            );
-        } catch {
-            return {};
-        }
-    });
+    const { prefs, ready } = useHomePreferences(client, onError);
+    const [editing, edit] = useState(false);
+    const pulling = useReach(client, !!data?.unreachable, busy, editing, () =>
+        setAttempt((a) => a + 1),
+    );
     useEffect(() => {
+        if (!ready || landed.has(client)) return;
+        let live = true;
+        const apply = (libs: HomeItem[]) => {
+            if (!live || landed.has(client)) return;
+            landed.add(client);
+            const target = homeLanding(
+                true,
+                false,
+                prefs.landing,
+                libs.map((i) => i.Id),
+            );
+            if (target === "libraries") navigate({ kind: "libraries" });
+            else if (target?.startsWith("library:"))
+                navigate({ kind: "detail", id: target.slice(8) });
+        };
+        if (prefs.landing.startsWith("library:"))
+            viewerLibraries(client).then(apply, () => apply([]));
+        else apply([]);
+        return () => {
+            live = false;
+        };
+    }, [client, ready]);
+    const along = useRef(false),
+        waiting = useRef<typeof data>(undefined);
+    const watching = () =>
+        ref.current?.querySelector<HTMLElement>(
+            '[data-shelf="watching"],[data-shelf="resume"]',
+        );
+    const previous = useRef(data),
+        scrolled = useRef(false);
+    function releaseRow() {
+        along.current = false;
+        scrolled.current = false;
+        if (waiting.current) {
+            setData(waiting.current);
+            waiting.current = undefined;
+        }
+    }
+    useLayoutEffect(() => {
+        const shelf = watching(),
+            old = previous.current;
+        previous.current = data;
+        if (!shelf || !old || !data) return;
+        const past =
+            old.rows.find((r) => r.key === shelf.dataset.shelf)?.items ?? [];
+        const ids =
+            data.rows
+                .find((r) => r.key === shelf.dataset.shelf)
+                ?.items.map((i) => i.Id) ?? [];
+        const index = past.findIndex((i) => i.Id === focused);
+        const place = watchingPlace(past[0]?.Id, ids, focused, index, false);
+        if (
+            place.index < 0 ||
+            (focused === "listening" && listening && !place.fromStart)
+        )
+            return;
+        if (place.fromStart) shelf.scrollLeft = 0;
+        const returnFocus =
+            shelf.contains(document.activeElement) ||
+            (index >= 0 && document.activeElement === document.body);
+        if (returnFocus && (place.fromStart || !ids.includes(focused ?? ""))) {
+            setFocused(ids[place.index]);
+            setSettledFocus(ids[place.index]);
+            if (document.documentElement.dataset.input === "keyboard")
+                shelf
+                    .querySelectorAll<HTMLElement>(
+                        ".catalog-card:not(.listening-card)",
+                    )
+                    [place.index]?.focus();
+        }
+    }, [data]);
+    useEffect(() => {
+        if (!ready) return;
         let live = true;
         setBusy(true);
         void streamHome(
@@ -235,7 +328,24 @@ export function Home({
             () => live,
             (d) => {
                 if (live) {
-                    setData(d);
+                    if (
+                        (scrolled.current ||
+                            (along.current &&
+                                watching()?.contains(
+                                    document.activeElement,
+                                ))) &&
+                        d.rows.find((r) => r.key === watching()?.dataset.shelf)
+                            ?.items[0]?.Id !==
+                            previous.current?.rows.find(
+                                (r) => r.key === watching()?.dataset.shelf,
+                            )?.items[0]?.Id &&
+                        !d.errors.length
+                    )
+                        waiting.current = d;
+                    else {
+                        waiting.current = undefined;
+                        setData(d);
+                    }
                     setBusy(!d.settled);
                 }
             },
@@ -248,17 +358,57 @@ export function Home({
         return () => {
             live = false;
         };
-    }, [client, prefs, attempt]);
+    }, [client, prefs, attempt, ready]);
     const hero =
-        data?.rows.flatMap((r) => r.items).find((i) => i.Id === settledFocus) ??
-        data?.rows[0]?.items[0];
+        (settledFocus && data?.heroTitles?.[settledFocus]) ||
+        (data?.rows
+            .flatMap((r) => r.items)
+            .find((i) => i.Id === settledFocus) ??
+            data?.rows[0]?.items[0]);
+    const listeningRow =
+        data?.rows.find((r) => r.key === "watching") ??
+        data?.rows.find((r) => r.key === "resume");
+    const selectSong = () => setFocused("listening");
     const heldIndex = data?.rows.findIndex((r) => r.key === heldRow) ?? -1;
     return (
         <div
             ref={ref}
             className="catalog-page home-page"
             data-held={heldIndex >= 0 || undefined}
+            onTouchStart={(e) => {
+                if (!watching()?.contains(e.target as Node)) releaseRow();
+            }}
+            onScrollCapture={(e) => {
+                const w = watching();
+                if (
+                    !w ||
+                    e.target !== w ||
+                    document.documentElement.dataset.input === "keyboard"
+                )
+                    return;
+                if (Math.abs(w.scrollLeft) > 2) scrolled.current = true;
+                else releaseRow();
+            }}
+            onKeyDownCapture={(e) => {
+                const w = watching();
+                if (e.key.startsWith("Arrow") && w?.contains(e.target as Node))
+                    along.current = true;
+            }}
+            onBlur={(e) => {
+                if (
+                    watching()?.contains(e.target) &&
+                    e.relatedTarget instanceof Node &&
+                    !watching()?.contains(e.relatedTarget)
+                )
+                    releaseRow();
+            }}
             onFocus={(e) => {
+                const w = watching();
+                if (
+                    !w?.contains(e.target) ||
+                    w.querySelector(".catalog-card") === e.target
+                )
+                    releaseRow();
                 const shelf = e.target.closest<HTMLElement>(".catalog-shelf");
                 if (
                     shelf &&
@@ -270,37 +420,87 @@ export function Home({
                     hold(shelf);
             }}
         >
-            <HomeHero client={client} item={hero} />
+            {pulling && <p role="status">Refreshing Home…</p>}
+            {!!data?.errors.length && (
+                <RetryNotice
+                    error={
+                        homeNotice(
+                            data.unreachable,
+                            "Some rows could not load. " +
+                                data.errors.join(" "),
+                            !!data.rows.length,
+                            false,
+                            label,
+                        ).text ?? ""
+                    }
+                    retry={() => setAttempt((a) => a + 1)}
+                    busy={busy}
+                />
+            )}
+            <div className="home-tools">
+                <Devices />
+                <button
+                    className="edit-home"
+                    disabled={!ready}
+                    onClick={() => edit(true)}
+                >
+                    Edit Home
+                </button>
+            </div>
+            {editing && <EditHome client={client} close={() => edit(false)} />}
+            {listening && settledFocus === "listening" ? (
+                <ListeningHero />
+            ) : (
+                <HomeHero
+                    showClock={showClock}
+                    showLogo={showLogo}
+                    client={client}
+                    item={hero}
+                />
+            )}
             {!data?.rows.length && busy && (
                 <p role="status">Loading your library…</p>
             )}
             {data?.rows.map((row, index) => {
                 const destination = rowDestination(row.key);
                 return (
-                    <Cards
-                        key={row.key}
-                        row={row}
-                        client={client}
-                        navigate={navigate}
-                        onError={onError}
-                        home={{
-                            captions: row.captions,
-                            resumeIds: data.resumeIds,
-                            passed: index < heldIndex,
-                            select: (item) => setFocused(item.Id),
-                            openRow: destination
-                                ? () =>
-                                      navigate(
-                                          destination === "libraries"
-                                              ? { kind: "libraries" }
-                                              : {
-                                                    kind: "detail",
-                                                    id: destination.slice(8),
-                                                },
-                                      )
-                                : undefined,
-                        }}
-                    />
+                    <React.Fragment key={row.key}>
+                        <Cards
+                            row={row}
+                            client={client}
+                            navigate={navigate}
+                            onError={onError}
+                            home={{
+                                afterFirst:
+                                    listening && row === listeningRow ? (
+                                        <ListeningCard
+                                            key="listening"
+                                            select={selectSong}
+                                        />
+                                    ) : null,
+                                captions: row.captions,
+                                resumeIds: data.resumeIds,
+                                passed: index < heldIndex,
+                                select: (item) => setFocused(item.Id),
+                                openRow: destination
+                                    ? () =>
+                                          navigate(
+                                              destination === "libraries"
+                                                  ? { kind: "libraries" }
+                                                  : {
+                                                        kind: "detail",
+                                                        id: destination.slice(
+                                                            8,
+                                                        ),
+                                                    },
+                                          )
+                                    : undefined,
+                            }}
+                        />
+                        {!index && listening && !listeningRow && (
+                            <ListeningCard standalone select={selectSong} />
+                        )}
+                    </React.Fragment>
                 );
             })}
             {data?.settled && !data.rows.length && !data.errors.length && (
@@ -316,22 +516,6 @@ export function Home({
                         Refresh
                     </button>
                 </div>
-            )}
-            {!!data?.errors.length && (
-                <RetryNotice
-                    error={
-                        homeNotice(
-                            data.earlier,
-                            "Some rows could not load. " +
-                                data.errors.join(" "),
-                            !!data.rows.length,
-                            false,
-                            label,
-                        ).text ?? ""
-                    }
-                    retry={() => setAttempt((a) => a + 1)}
-                    busy={busy}
-                />
             )}
             <div className="catalog-account-actions">
                 {onSwitchUser && (

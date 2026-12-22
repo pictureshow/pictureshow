@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 export const focusable =
     'button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]';
+/**
+ * On a closed list Up and Down move on, as on TV, instead of changing or opening it. Only where the
+ * browser can say whether the list is open.
+ */
+const CLOSABLE = globalThis.CSS?.supports?.("selector(select:open)") ?? false;
 let railOpener: HTMLElement | null = null;
 /** Where an arrow goes on Home, as on TV: along a row, and between rows to the card each
  *  row was left on (its tab stop). The row's heading link sits after its last card. */
@@ -29,8 +34,14 @@ function homeStep(
 }
 export function spatialKey(e: KeyboardEvent, back: () => void) {
     const active = document.activeElement as HTMLElement | null;
+    const choosing = active?.matches("select") && CLOSABLE;
+    // An open list has the keys to itself.
+    if (choosing && active!.matches(":open")) return;
     const editing = active?.matches("input,textarea,select");
-    const scope = document.querySelector("dialog[open]") ?? document;
+    const scope =
+        active?.closest("dialog[open]") ??
+        document.querySelector("dialog[open]") ??
+        document;
     const rail = document.querySelector<HTMLElement>(".root-navigation");
     const sideRail =
         rail &&
@@ -47,14 +58,33 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         active?.matches(".catalog-card, .home-row-link") &&
         e.key.startsWith("Arrow")
     ) {
-        const step = homeStep(e.key, active, shelf);
+        const dir = getComputedStyle(shelf).direction;
+        const key =
+            dir !== "rtl"
+                ? e.key
+                : e.key === "ArrowRight"
+                  ? "ArrowLeft"
+                  : e.key === "ArrowLeft"
+                    ? "ArrowRight"
+                    : e.key;
+        const step = homeStep(key, active, shelf);
+        if (step === null && key === "ArrowRight") {
+            const edit = document.querySelector<HTMLElement>(".edit-home");
+            if (edit) {
+                e.preventDefault();
+                edit.focus();
+                return;
+            }
+        }
         const root =
             step === "start" ? "home" : step === "top" ? "search" : null;
         const target = root
             ? sideRail
                 ? rail.querySelector<HTMLElement>(`[data-root="${root}"]`)
                 : null
-            : (step as HTMLElement | null);
+            : step === "bottom"
+              ? null
+              : (step as HTMLElement | null);
         if (target && root) railOpener = active;
         // The first row's Up and the last row's Down have the rest of the page beyond them.
         if (target || (step !== "top" && step !== "bottom")) {
@@ -87,14 +117,27 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         back();
         return;
     }
+    // A remote has no other way to open a list.
+    if (choosing && e.key === "Enter") {
+        e.preventDefault();
+        try {
+            (active as HTMLSelectElement).showPicker();
+        } catch {
+            /* The browser wants a real key press; Space still opens it. */
+        }
+        return;
+    }
     if (
         !e.key.startsWith("Arrow") ||
         active?.matches("textarea") ||
         (active?.matches("video,input[type=range]") &&
             (e.key === "ArrowLeft" || e.key === "ArrowRight")) ||
         (active?.matches("select") &&
+            !choosing &&
             (e.key === "ArrowUp" || e.key === "ArrowDown")) ||
-        (active?.matches("input:not([type=range])") &&
+        (active?.matches(
+            "input:not([type=range],[type=checkbox],[type=radio])",
+        ) &&
             (e.key === "ArrowLeft" || e.key === "ArrowRight"))
     )
         return;
@@ -120,13 +163,44 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         (after ?? nodes[0])?.focus();
         return;
     }
+    // A list of settings goes line by line, whatever side of the line its control is on.
+    const lines = active.closest<HTMLElement>("[data-lines]");
+    if (lines && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const inside = nodes.filter((n) => lines.contains(n)),
+            at = inside.indexOf(active),
+            top = active.getBoundingClientRect(),
+            onAnotherLine = (n: HTMLElement) => {
+                const t = n.getBoundingClientRect();
+                return e.key === "ArrowDown"
+                    ? t.top >= top.bottom - 4
+                    : t.bottom <= top.top + 4;
+            },
+            next =
+                e.key === "ArrowDown"
+                    ? inside.slice(at + 1).find(onAnotherLine)
+                    : inside.slice(0, at).reverse().find(onAnotherLine);
+        if (next) {
+            e.preventDefault();
+            next.focus();
+            next.scrollIntoView({ block: "nearest", inline: "nearest" });
+            return;
+        }
+    }
     const r = active.getBoundingClientRect(),
         x = r.x + r.width / 2,
         y = r.y + r.height / 2;
     const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight",
         sign = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+    const beside = (n: HTMLElement) => {
+        const t = n.getBoundingClientRect();
+        return t.top < r.bottom && t.bottom > r.top;
+    };
     const candidates = nodes
-        .filter((n) => n !== active)
+        .filter(
+            (n) =>
+                n !== active &&
+                (!lines || !horizontal || !lines.contains(n) || beside(n)),
+        )
         .map((n) => {
             const t = n.getBoundingClientRect(),
                 dx = t.x + t.width / 2 - x,

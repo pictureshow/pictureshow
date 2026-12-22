@@ -337,7 +337,7 @@ test("desired-state favorite retry never inverts intent and authoritative metada
     ).toHaveAttribute("aria-pressed", "true");
     expect(writes).toEqual(["POST", "POST"]);
     await expect(
-        page.getByText("2026 · PG · 2 hr 30 min · ★ 8.1", { exact: true }),
+        page.getByText("2026 · PG · ★ 8.1 · 2 hr 30 min", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Drama", { exact: true })).toBeVisible();
     await scan(page);
@@ -744,7 +744,7 @@ test("rc26 Retry qualifies the predecessor reason while publishing current loadi
     await scan(page);
 });
 
-test("rc26 Home return uses retained rows without repeating unchanged reads", async ({
+test("rc26 Home return retains focus while refreshing rows", async ({
     page,
 }) => {
     let homeReads = 0;
@@ -767,8 +767,7 @@ test("rc26 Home return uses retained rows without repeating unchanged reads", as
     await expect(
         page.locator('[data-focus="latest:library:movie"]'),
     ).toBeFocused();
-    await page.waitForTimeout(150);
-    expect(homeReads).toBe(initial);
+    await expect.poll(() => homeReads).toBeGreaterThan(initial);
 });
 
 test("rc26 failed Series read keeps unknown season and toggle state neutral with one idle reason", async ({
@@ -1097,7 +1096,7 @@ test("leaving the item while a save is in flight drops its queued presses", asyn
     await expect(page.locator(".catalog-detail-status")).toContainText(
         "Watched change requested",
     );
-    await page.getByRole("button", { name: "← Back" }).click();
+    await page.getByRole("button", { name: "Back" }).click();
     await expect(
         page.getByRole("heading", { name: "A picture", exact: true }),
     ).toHaveCount(0);
@@ -1221,7 +1220,7 @@ test("W-20: an unstarted film offers Play without Play from start", async ({
     await expect(
         page.getByRole("heading", { name: "Unstarted" }),
     ).toBeVisible();
-    await expect(page.locator('[data-focus="watched"]')).toHaveText(
+    await expect(page.locator('[data-focus="watched"]')).toHaveAccessibleName(
         "Mark watched",
     );
     await expect(page.locator('[data-focus="restart"]')).toHaveCount(0);
@@ -1334,7 +1333,9 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     // BROWSE-04: titles by item type through every folder level.
     const pages = () =>
         queries.filter(
-            (q) => q.get("fields") !== "SortName" && q.get("limit") !== "300",
+            (q) =>
+                q.get("fields") !== "SortName" &&
+                !["0", "300"].includes(q.get("limit")!),
         );
     expect(pages()[0].get("recursive")).toBe("true");
     expect(pages()[0].get("includeItemTypes")).toBe("Movie");
@@ -1343,10 +1344,24 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Filters" });
     await expect(dialog.getByLabel("Genre")).toBeEnabled();
+    // A remote walks the rows in order and changes nothing on the way.
+    await expect(dialog.getByLabel("Watched or not")).toBeFocused();
+    for (const row of ["Favorites", "Genre"]) {
+        await page.keyboard.press("ArrowDown");
+        await expect(dialog.getByLabel(row)).toBeFocused();
+    }
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.getByRole("button", { name: /^Studio/ })).toBeFocused();
+    await expect(dialog.getByLabel("Genre")).toHaveValue("");
     await dialog.getByLabel("Genre").selectOption("Drama");
-    await dialog.getByLabel("Unwatched").check();
-    await dialog.getByRole("radio", { name: "Ada Lens" }).check();
-    await dialog.getByRole("button", { name: "Apply" }).click();
+    await dialog.getByLabel("Watched or not").selectOption("unwatched");
+    await dialog.getByRole("button", { name: /^Person/ }).click();
+    await dialog.getByRole("radio", { name: "Ada Lens" }).click();
+    await expect(
+        dialog.getByRole("button", { name: "Person Ada Lens" }),
+    ).toBeFocused();
+    // The button says how many it will show.
+    await dialog.getByRole("button", { name: "Show 70 movies" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
         page.getByRole("button", { name: "Filters, 3 on" }),
@@ -1377,7 +1392,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     ).toBeDisabled();
     await expect(rail.locator('button[tabindex="0"]')).toHaveCount(1);
     await rail.getByRole("button", { name: "Jump to A" }).focus();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
     await expect(rail.getByRole("button", { name: "Jump to Z" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator('[data-focus="grid:library:i65"]')).toBeFocused();
@@ -1390,7 +1405,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     await page.getByLabel("Sort by", { exact: true }).selectOption("SortName");
 
     // BROWSE-06: Play queues this library's movies in its order, up to 300.
-    await page.getByRole("button", { name: "▶ Play" }).click();
+    await page.locator('[data-focus="queue-play"]').click();
     await expect
         .poll(() =>
             queries.find((q) => q.get("limit") === "300")?.get("sortBy"),
@@ -1462,7 +1477,7 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
     // The page did not move to the player.
     await expect(page.locator('[data-focus="queue-play"]')).toBeVisible();
     playable = true;
-    await page.getByRole("button", { name: "▶ Play" }).click();
+    await page.locator('[data-focus="queue-play"]').click();
     await expect.poll(() => queues.length).toBe(2);
     expect(queues[1].get("sortBy")).toBe("SortName");
     await expect(page.locator('[data-focus="queue-play"]')).toHaveCount(0);

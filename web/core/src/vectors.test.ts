@@ -78,15 +78,53 @@ import * as rc28 from "./rc28";
 import * as playbackInformation from "./playback-information";
 import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
-import { controlProjection, controlSuites, runControlCase } from "./control";
+import { controlProjection, controlSuites, reduceQueue, runControlCase } from "./control";
 import { playerSuites, playerOperations, tuningOperations, playerVector } from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
 import { browseSliceVectors } from "./browse-slice-vectors.test-support";
-import {discoveryRequest,photoRequest} from "./discovery";
+import * as cardPresentation from "./catalog-presentation";
+import { discoveryRequest, photoRequest } from "./discovery";
 import * as family from "./detail-family";
+import { HeroSwitch } from "./hero-switch";
+import { normalizeHomePreferences } from "./home-editor";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 import { lyricLineAt, parseLyrics } from "./music-lyrics";
+import * as musicCatalog from "./music-catalog";
+import * as musicBrowse from "./music-browse";
+import * as musicPhoto from "./music-photo";
+import * as musicQueue from "./music-queue";
+import * as musicSession from "./music-session";
+import * as musicReports from "./music-reports";
+import * as musicQuality from "./music-quality";
+import * as musicPlaylists from "./music-playlists";
+import * as playbackStart from "./playback-start";
+import * as playbackSettings from "./playback-settings";
+import { PlaybackSettingsPresentation } from "./settings-presentation";
+import {
+    touchTransportPlacement,
+    type LayoutRect,
+} from "./touch-transport-placement";
+import * as touchWindow from "./touch-player-window";
+import * as seerr from "./seerr";
+import * as serverHeaders from "./server-headers";
+import * as accountStore from "./account-store";
+import * as quickConnect from "./quick-connect";
+import * as profileLock from "./profile-lock";
+import * as remoteTargets from "./remote-targets";
+import * as remoteWire from "./remote-wire";
+import * as remoteReceive from "./remote-receive";
+import * as remoteController from "./remote-controller";
+import * as remoteQueue from "./remote-queue";
+import * as syncTiming from "./sync-timing";
+import * as syncProtocol from "./sync-protocol";
+import * as syncPresentation from "./sync-presentation";
+import * as syncDeparture from "./sync-departure";
+import * as syncHost from "./sync-host";
+import * as castCapability from "./cast-capability";
+import * as castQueue from "./cast-queue";
+import * as castSession from "./cast-session";
+import * as castHandoff from "./cast-handoff";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -113,270 +151,93 @@ function expectBand(actual: PictureBand | null, expected: { top: number; bottom:
 const spec =
     process.env.PICTURESHOW_SPEC ??
     fileURLToPath(new URL("../../../spec", import.meta.url));
-// Frozen by the Android reference and owed by this runner: visible as todos, never as passes.
-const pendingPortSuites = new Set([
-    // SHELL-01 server display names on profile screens (Android leg 199 Part N): web port owed.
+// Suites intentionally excluded on web, each with why a browser cannot or should not run it.
+const browserExcludedSuites: Record<string, string> = {
+    "frame-rate-match": "a browser has no control of the display refresh rate",
+    "playback-engine": "a browser has one HTML5 media engine",
+    "music-offline": "no in-app offline downloads in the browser at launch",
+    "offline-job": "no in-app offline downloads in the browser at launch",
+    "offline-budget": "no in-app offline downloads in the browser at launch",
+    "offline-resume": "no in-app offline downloads in the browser at launch",
+    "offline-manifest": "no in-app offline downloads in the browser at launch",
+    "offline-outbox": "no in-app offline downloads in the browser at launch",
+    "offline-plan": "no in-app offline downloads in the browser at launch",
+    "offline-reconnect": "no in-app offline downloads in the browser at launch",
+    "offline-next": "no in-app offline downloads in the browser at launch",
+    "offline-detail-source": "no in-app offline downloads in the browser at launch",
+    "offline-fmp4": "no in-app offline downloads in the browser at launch",
+    "playback-settings-layout": "Android Compose measured dp/dialog layout profile with no pure rule function",
+    "player-control-affordances": "Android Compose measured pixel-ink and TV overflow profile with no pure rule function",
+    "sync-phone-player-chrome": "Android Compose measured phone player chrome/scrim pixel profile with no pure rule function",
+    "sync-phone-quality-cue": "Android Compose measured phone quality-cue/dialog settle profile with no pure rule function",
+    "sync-phone-remote-chrome": "Android Compose measured phone remote bar/scroll-thumb pixel profile with no pure rule function",
+    "sync-phone-remote-search": "Android Compose measured phone IME/viewport geometry profile with no pure rule function",
+    "sync-phone-surfaces": "Android Compose measured compact phone transport reveal profile with no pure rule function",
+    "sync-tv-surfaces": "Android TV Compose measured focus-mark/divider/IME paint profile with no pure rule function",
+    "sync-tv-rhythm": "Android TV Compose 156 dpi spacing and typography paint profile with no pure rule function",
+    "sync-tv-attention": "Android TV Compose focus contrast and reading-order measurement profile with no pure rule function",
+    "sync-tv-structure-discovery": "Android TV Compose panel scroll-indicator contrast and focus measurement profile with no pure rule function",
+};
+const catalogSuites = new Set([
     "shell",
-    // HOME-20..23 TV hero art, facts and BlurHash (Android leg 188): web port owed.
     "home-hero",
-    // HOME-29 a TV hero that changes as one unit (Android leg 206 Part B): web port owed.
-    "hero-switch",
-    // CAT-02a card badge, progress and caption; BROWSE-08 library tabs (Android leg 196 Part J): web port owed.
     "browse-cards",
-    // CAT-05/06 TV detail action order and presentation (Android leg 191 Part D): web port owed.
     "detail-actions",
-    // SET-24 seek previews for server admins (Android leg 196 Part K): web port owed.
     "seek-previews",
-    // CAT-05a/05b TV Detail file facts, credits, tagline and Resume progress (Android leg 196 Part G): web port owed.
     "detail-facts",
-    // CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and dated Play labels on the Detail family (Android leg 199 Part L): web port owed.
     "detail-family",
-    // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
     "personal-discovery",
-    // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
-    "server-headers",
-    "cast-queue",
-    // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
-    "sync-create-queue",
-    // AUTH-10 retained-card sign-out: desktop/core implementation; web runtime port owed.
-    "account-sign-out",
-    // SEERR: Seerr requests are on Android first; web port owed.
-    "seerr",
-    // Search presentation (CAT-14..16 desktop contract); web search runs its own CAT-14a cases.
     "search-presentation",
-    // CAT-30..32, PHOTO-01/02, PLAY-30, SAVER-01 detail discovery (Android leg 160): web port owed.
     "discovery",
-    "frame-rate-match",
-    // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
-    "playback-engine",
-    "playback-start",
-    "playback-info-reasons",
-    "settings-presentation",
-    "playback-settings-layout",
-    // PLAY-65, the version and tracks picked before playing (Android round 26): web port owed.
-    "play-choice",
-    // SET-25 and after, the settings of the nine groups (Android round 26): web port owed.
-    "viewer-settings",
+    "grid-navigation",
+]);
+const musicSuites = new Set([
     "music-catalog",
     "music-queue",
     "music-session",
     "music-reports",
     "music-quality",
     "music-playlists",
-    // MUS-12 artist photo and the long-list sort, filter and letter rules (Android music design A, 12-19): web port owed.
     "music-browse",
     "music-photo",
-    // MUS-10 offline music (Android leg 169): web has no in-app offline library at launch (OFF-PD04).
-    "music-offline",
+]);
+const remoteSuites = new Set([
     "remote-targets",
     "remote-wire",
     "remote-receive",
     "remote-reconnect",
     "remote-queue",
-    "offline-job",
-    "offline-budget",
-    "offline-resume",
-    "offline-manifest",
-    "offline-outbox",
-    "offline-plan",
-    "offline-reconnect",
-    "offline-next",
-    // Web has no in-app downloads at launch (OFF-PD04); owed with OFF-14.
-    "offline-detail-source",
-    "offline-fmp4",
-    "cast-handoff",
-    "cast-capability",
-    "cast-session",
-    "grid-navigation",
+]);
+const syncCoreSuites = new Set([
     "sync-clock",
-    "sync-presentation",
-    "sync-application",
     "sync-drift",
     "sync-state",
     "sync-queue",
+    "sync-presentation",
     "sync-completion",
-    "sync-completion-reporting",
     "sync-source",
-    // New Android reference adapters and native UI remain explicit Web port obligations.
-    "sync-chip-name",
     "sync-departure",
+    "sync-chip-name",
     "sync-local-display",
-    "sync-membership-registration",
-    "sync-phone-player-chrome",
-    "sync-phone-quality-cue",
-    // Native remote identity/chrome and structural scroll-position UI remain owed.
-    "sync-phone-remote-chrome",
-    // Native search layout and deliberate keyboard-submit UI remain owed.
-    "sync-phone-remote-search",
-    "sync-phone-surfaces",
     "sync-player-intent-presentation",
-    "sync-rate-presentation",
+]);
+const syncHostSuites = new Set([
+    "sync-application",
+    "sync-completion-reporting",
+    "sync-create-queue",
+    "sync-membership-registration",
     "sync-route-consent",
     "sync-socket-readiness",
+    "sync-rate-presentation",
     "sync-speed-intent-origin",
-    "sync-tv-surfaces",
-    // Native TV geometry/typography profiles remain an explicit Web UI port obligation.
-    "sync-tv-rhythm",
-    "sync-tv-player-coherence",
-    "sync-tv-attention",
-    "sync-tv-structure-discovery",
     "sync-group-social-summary-and-picker-role",
-
-    "live-dvr",
-    "live-presentation",
-    "player-overlay-layout",
-    // Native player paint/geometry and clearance adapter remain owed.
-    "touch-player-director-clearance-paint-edges",
-    // Native seek/orientation ink and TV overflow paint remain owed UI adapters.
-    "player-control-affordances",
+    "sync-tv-player-coherence",
 ]);
-// Desktop slice 1 added these shared application policies. Their web adapters/UI
-// are still owed; list exact case IDs rather than accepting unknown operations.
-// These remain visible todos, never execution passes.
-// Android leg 160 catalog reads (CAT-30..32, PHOTO-01, SAVER-01): web client port owed.
-// Exact case ID -> HTTP action, so a changed vector cannot hide behind a todo.
-const pendingReferenceHttpCases = new Map([
-    ["catalog-screensaver-items", "catalog.screensaverItems"],
-    ["catalog-parental-ratings", "catalog.parentalRatings"],
-    // BROWSE-05 letter rail sort-name read (desktop leg 172): web client port owed.
-    // MUS-01 music search groups (Android and Apple): web search port owed.
-]);
-const pendingApplicationCases = new Map([
-    // PLAY-17 finished line wording (Android leg android-live-rules): web shows the line; its core rule is owed.
-    ["detail-finished-line-title", "detail-finished-line"],
-    ["detail-finished-line-trimmed", "detail-finished-line"],
-    ["detail-finished-line-blank", "detail-finished-line"],
-    ["detail-finished-line-missing", "detail-finished-line"],
-    ["catalog-announcement-episode", "catalog-announcement"],
-    ["catalog-announcement-season-count", "catalog-announcement"],
-    ["catalog-announcement-empty", "catalog-announcement"],
-    ["catalog-announcement-resume", "catalog-announcement"],
-    // Desktop real-user round (D-15, P-7): sub-minute runtimes and library placeholder kinds.
-    ["runtime-label-under-minute", "runtime-label"],
-    ["runtime-label-tiny", "runtime-label"],
-    ["runtime-label-just-under-minute", "runtime-label"],
-    ["runtime-label-one-minute", "runtime-label"],
-    ["runtime-label-short-clip-keeps-seconds", "runtime-label"],
-    ["runtime-label-hours", "runtime-label"],
-    ["runtime-label-implausible", "runtime-label"],
-    ["placeholder-kind-movies", "catalog-placeholder-kind"],
-    ["placeholder-kind-shows", "catalog-placeholder-kind"],
-    ["placeholder-kind-livetv", "catalog-placeholder-kind"],
-    ["placeholder-kind-unknown-library", "catalog-placeholder-kind"],
-    ["placeholder-kind-boxset", "catalog-placeholder-kind"],
-    ["placeholder-kind-title", "catalog-placeholder-kind"],
-    // PLAY-03 last focused action on D-pad re-show (Android TV review T-3): web TV-mode port owed.
-    // TOUCH-11 Back and TOUCH-15 picture-in-picture (Android phone leg 162): web touch port owed.
-    ["touch-back-sheet-first", "touch-player-back"],
-    ["touch-back-menu-next", "touch-player-back"],
-    ["touch-back-controls-showing-exits", "touch-player-back"],
-    ["touch-pip-playing-video", "touch-pip-allowed"],
-    ["touch-pip-never-on-tv", "touch-pip-allowed"],
-    ["touch-pip-device-without-feature", "touch-pip-allowed"],
-    ["touch-pip-no-video-yet", "touch-pip-allowed"],
-    ["touch-pip-error-card", "touch-pip-allowed"],
-    ["touch-pip-loading-next", "touch-pip-allowed"],
-    ["touch-pip-leaving", "touch-pip-allowed"],
-    ["touch-pip-finished", "touch-pip-allowed"],
-    ["touch-pip-handed-off", "touch-pip-allowed"],
-    ["touch-pip-actions-playing", "touch-pip-actions"],
-    ["touch-pip-actions-paused", "touch-pip-actions"],
-    ["touch-pip-actions-live-no-timeshift", "touch-pip-actions"],
-    ["touch-pip-actions-live-at-edge", "touch-pip-actions"],
-    ["touch-pip-aspect-1080p", "touch-pip-aspect"],
-    ["touch-pip-aspect-unknown", "touch-pip-aspect"],
-    ["touch-pip-aspect-scope-clamped", "touch-pip-aspect"],
-    ["touch-pip-aspect-tall-clamped", "touch-pip-aspect"],
-    ["touch-pip-aspect-anamorphic-dvd", "touch-pip-aspect"],
-    ["touch-pip-aspect-4x3", "touch-pip-aspect"],
-  ["quick-connect-code-pasted-with-spaces", "quick-connect-code"],
-  ["quick-connect-code-too-short", "quick-connect-code"],
-  ["quick-connect-code-too-long", "quick-connect-code"],
-  ["quick-connect-code-punctuation-not-guessed", "quick-connect-code"],
-  ["quick-connect-code-non-ascii-letter", "quick-connect-code"],
-  ["quick-connect-approval-approved", "quick-connect-approval-result"],
-  ["quick-connect-approval-server-said-no", "quick-connect-approval-result"],
-  ["quick-connect-approval-unknown-code", "quick-connect-approval-result"],
-  ["quick-connect-approval-token-refused", "quick-connect-approval-result"],
-  ["quick-connect-approval-server-error", "quick-connect-approval-result"],
-  ["quick-connect-approval-unreadable-body", "quick-connect-approval-result"],
-    // Detail media badges and the series Play label (Android TV review T-11/T-13): web port owed.
-    ["media-badges-uhd-hdr10-51", "media-badges"],
-    ["media-badges-sdr-stereo-empty", "media-badges"],
-    ["media-badges-scope-4k-dolby-vision-atmos", "media-badges"],
-    ["media-badges-hdr10plus", "media-badges"],
-    ["media-badges-hlg", "media-badges"],
-    ["media-badges-invalid-dolby-vision-claims-nothing", "media-badges"],
-    ["media-badges-default-audio-track-wins", "media-badges"],
-    ["media-badges-older-server-profile-dtsx", "media-badges"],
-    ["media-badges-spatial-format-none-overrides-profile", "media-badges"],
-    ["media-badges-no-source", "media-badges"],
-    ["detail-play-label-series-next", "detail-play-label"],
-    ["detail-play-label-series-resume", "detail-play-label"],
-    ["detail-play-label-season-untitled", "detail-play-label"],
-    ["detail-play-label-movie", "detail-play-label"],
-    ["detail-play-label-movie-resume", "detail-play-label"],
-    ["detail-play-label-series-nothing-to-play", "detail-play-label"],
-    ["detail-play-label-movie-finished", "detail-play-label"],
-    ["detail-play-label-episode-finished", "detail-play-label"],
-    ["detail-play-label-series-finished-names-episode", "detail-play-label"],
-    ["profile-pin-valid-four-digits", "profile-pin-valid"],
-    ["profile-pin-valid-eight-digits", "profile-pin-valid"],
-    ["profile-pin-valid-too-short", "profile-pin-valid"],
-    ["profile-pin-valid-too-long", "profile-pin-valid"],
-    ["profile-pin-valid-letter", "profile-pin-valid"],
-    ["profile-pin-valid-space", "profile-pin-valid"],
-    ["profile-pin-valid-non-ascii-digits", "profile-pin-valid"],
-    ["profile-pin-valid-empty", "profile-pin-valid"],
-    ["profile-pin-needed-no-pin-switch", "profile-pin-needed"],
-    ["profile-pin-needed-no-pin-start", "profile-pin-needed"],
-    ["profile-pin-needed-switch-always-asks", "profile-pin-needed"],
-    ["profile-pin-needed-switch-asks-even-if-unlocked", "profile-pin-needed"],
-    ["profile-pin-needed-start-asks", "profile-pin-needed"],
-    ["profile-pin-needed-start-off", "profile-pin-needed"],
-    ["profile-pin-needed-start-already-unlocked", "profile-pin-needed"],
-    ["profile-pin-attempt-first-wrong", "profile-pin-attempt"],
-    ["profile-pin-attempt-fourth-wrong-no-wait", "profile-pin-attempt"],
-    ["profile-pin-attempt-fifth-wrong-waits-30s", "profile-pin-attempt"],
-    ["profile-pin-attempt-wait-ending-keeps-the-count", "profile-pin-attempt"],
-    ["profile-pin-attempt-seventh-wrong-waits-5min", "profile-pin-attempt"],
-    ["profile-pin-attempt-eighth-wrong-waits-15min", "profile-pin-attempt"],
-    ["profile-pin-attempt-ninth-wrong-waits-1h", "profile-pin-attempt"],
-    ["profile-pin-attempt-tenth-wrong-locks-out", "profile-pin-attempt"],
-    ["profile-pin-attempt-locked-out-right-pin-refused", "profile-pin-attempt"],
-    ["profile-pin-attempt-right-clears", "profile-pin-attempt"],
-    ["profile-pin-attempt-during-wait-not-counted", "profile-pin-attempt"],
-    ["profile-pin-attempt-restart-begins-the-wait-again", "profile-pin-attempt"],
-    ["profile-pin-attempt-restart-wait-served-since-boot", "profile-pin-attempt"],
-    ["profile-pin-relock-never-left", "profile-pin-relock"],
-    ["profile-pin-relock-four-minutes-away-stays-open", "profile-pin-relock"],
-    ["profile-pin-relock-just-under-five-minutes-stays-open", "profile-pin-relock"],
-    ["profile-pin-relock-five-minutes-away-locks", "profile-pin-relock"],
-    ["profile-pin-relock-an-hour-away-locks", "profile-pin-relock"],
-    ["profile-pin-relock-restart-while-away-locks", "profile-pin-relock"],
-    ["profile-pin-change-first-pin-is-free", "profile-pin-change"],
-    ["profile-pin-change-open-viewer-is-not-enough", "profile-pin-change"],
-    ["profile-pin-change-current-pin-typed", "profile-pin-change"],
-    ["profile-pin-change-password-sign-in", "profile-pin-change"],
-    ["profile-pin-away-visible", "profile-pin-away"],
-    ["profile-pin-away-background", "profile-pin-away"],
-    ["profile-pin-away-pip-playing", "profile-pin-away"],
-    ["profile-pin-away-pip-paused", "profile-pin-away"],
-    ["profile-pin-away-visible-pip-paused", "profile-pin-away"],
-    ["profile-pin-proof-change-made", "profile-pin-proof"],
-    ["profile-pin-proof-viewer-changed", "profile-pin-proof"],
-    ["profile-pin-proof-relocked", "profile-pin-proof"],
-    ["profile-pin-proof-settings-left", "profile-pin-proof"],
-    ["profile-pin-proof-sign-in-landed", "profile-pin-proof"],
-    ["profile-pin-proof-setup-cancelled", "profile-pin-proof"],
-    ["access-refusal-sign-in", "access-refusal"],
-    ["access-refusal-in-session", "access-refusal"],
-    ["sync-group-list-loading", "sync-group-list"],
-    ["sync-group-list-failed-is-not-empty", "sync-group-list"],
-    ["sync-group-list-empty", "sync-group-list"],
-    ["sync-group-list-groups", "sync-group-list"],
-    ["sync-group-list-join-only", "sync-group-list"],
-    ["sync-group-list-no-access", "sync-group-list"],
+const castSuites = new Set([
+    "cast-capability",
+    "cast-queue",
+    "cast-session",
+    "cast-handoff",
 ]);
 const homeBrowse: Record<string, (i: any) => unknown> = {
     ...homeVectorOperations,
@@ -414,8 +275,34 @@ const ids = new Set<string>(),
 // Full Media3 profile fixtures are evaluated as pure reference-policy translations.
 // Runtime browser playback uses its own actual MIME/MSE/native capability probes.
 // Passing these inputs is not a claim that browsers render Android formats.
+const int64JsonFiles = new Set([
+    "remote-targets.json",
+    "sync-clock.json",
+    "sync-drift.json",
+    "sync-state.json",
+    "sync-queue.json",
+    "sync-departure.json",
+    "sync-presentation.json",
+]);
+function parseVectorJson(file: string, rawText: string): any {
+    if (!int64JsonFiles.has(file)) return JSON.parse(rawText);
+    return (
+        JSON.parse as (
+            t: string,
+            r: (k: string, v: unknown, ctx?: { source?: string }) => unknown,
+        ) => any
+    )(rawText, (_k, v, ctx) =>
+        typeof v === "number" &&
+        ctx?.source &&
+        /^-?\d+$/.test(ctx.source) &&
+        !Number.isSafeInteger(v)
+            ? BigInt(ctx.source)
+            : v,
+    );
+}
 for (const file of files) {
-    const suite = JSON.parse(readFileSync(spec + "/vectors/" + file, "utf8"));
+    const rawText = readFileSync(spec + "/vectors/" + file, "utf8");
+    const suite = parseVectorJson(file, rawText);
     if (
         suite.schemaVersion !== 1 ||
         ![
@@ -429,9 +316,27 @@ for (const file of files) {
             "catalog-return",
             "live-guide",
             "live-source",
+            "live-dvr",
+            "live-presentation",
+            "hero-switch",
+            ...catalogSuites,
+            ...musicSuites,
+            ...remoteSuites,
+            ...syncCoreSuites,
+            ...syncHostSuites,
+            ...castSuites,
             ...controlSuites,
-            ...pendingPortSuites,
-            ...playerSuites, "playback-settings",
+            ...Object.keys(browserExcludedSuites),
+            ...playerSuites,
+            "playback-settings",
+            "playback-start",
+            "playback-info-reasons",
+            "settings-presentation",
+            "player-overlay-layout",
+            "touch-player-director-clearance-paint-edges",
+            "seerr",
+            "server-headers",
+            "account-sign-out",
             "music-lyrics",
             "sync-stay",
         ].includes(suite.suite) ||
@@ -449,6 +354,1769 @@ for (const file of files) {
                 it(c.id, () =>
                     expect(runSyncStayVector(c)).toEqual(c.expected),
                 );
+        });
+        continue;
+    }
+    if (syncCoreSuites.has(suite.suite)) {
+        const asBig = (v: any) => BigInt(v);
+        const asNullableBig = (v: any) => (v == null ? null : BigInt(v));
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    if (suite.suite === "sync-clock") {
+                        const i = c.input;
+                        switch (c.op) {
+                            case "clock-refresh-due": {
+                                const anchor = i.anchor
+                                    ? new syncTiming.SyncClockAnchor(
+                                          i.anchor.serverTicksAtAnchor,
+                                          i.anchor.localWallMillis,
+                                          i.anchor.localMonotonicMillis,
+                                          i.anchor.uncertaintyTicks,
+                                      )
+                                    : null;
+                                expect(
+                                    syncTiming.syncClockRefreshDue(
+                                        anchor,
+                                        i.lastAttemptFinishedMillis,
+                                        i.monotonicMillis,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            }
+                            case "prepared-future-unpause":
+                                expect(
+                                    syncTiming.syncPreparedUnpause(
+                                        i.command,
+                                        i.future,
+                                        i.ready,
+                                        i.buffering,
+                                        i.unpaused,
+                                        i.pending,
+                                        i.current,
+                                        i.base,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "unpause-replay-rate":
+                                expect(
+                                    syncTiming.syncUnpauseReplayRate(
+                                        {
+                                            lastSeekMonotonicMillis: null,
+                                            rateStartedMonotonicMillis:
+                                                asNullableBig(i.started),
+                                            rate: i.rate,
+                                        },
+                                        i.same,
+                                        i.playing,
+                                        i.allowsRate,
+                                        i.now,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "pcm-rate-capability":
+                                expect(
+                                    syncTiming.syncPcmRateSupported(
+                                        i.knownPcm,
+                                        i.softwareRate,
+                                        i.commandAvailable,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "sample": {
+                                const m = syncTiming.measureSyncClockSample({
+                                    t0Millis: i[0],
+                                    t1Millis: i[1],
+                                    t2Millis: i[2],
+                                    t3Millis: i[3],
+                                });
+                                if (c.expected === null) {
+                                    expect(m).toBeNull();
+                                } else {
+                                    expect(m).not.toBeNull();
+                                    expect(m!.networkRttMillis).toBe(
+                                        asBig(c.expected.rtt),
+                                    );
+                                    expect(m!.offsetTicks).toBe(
+                                        asBig(c.expected.offsetTicks),
+                                    );
+                                    expect(m!.uncertaintyTicks).toBe(
+                                        asBig(c.expected.uncertaintyTicks),
+                                    );
+                                }
+                                return;
+                            }
+                            case "target": {
+                                const tgt = syncTiming.syncTarget(
+                                    i.position,
+                                    i.when,
+                                    i.now,
+                                    i.playing,
+                                    i.duration,
+                                );
+                                expect(tgt).not.toBeNull();
+                                expect(tgt!.positionTicks).toBe(
+                                    asBig(c.expected.position),
+                                );
+                                expect(tgt!.delayMillis).toBe(
+                                    asBig(c.expected.delay),
+                                );
+                                return;
+                            }
+                            case "scheduled-position": {
+                                const res = syncTiming.syncScheduledPosition(
+                                    i.command,
+                                    i.current,
+                                    i.target,
+                                );
+                                expect(res).toBe(asNullableBig(c.expected));
+                                return;
+                            }
+                            case "correction-position": {
+                                const res = syncTiming.syncCorrectionPosition(
+                                    i.current,
+                                    i.target,
+                                    i.playing,
+                                    i.sampledAt,
+                                    i.executionAt,
+                                    i.duration,
+                                    i.resolution,
+                                );
+                                expect(res).toBe(asNullableBig(c.expected));
+                                return;
+                            }
+                            case "same-unpause-timeline": {
+                                const toCmd = (
+                                    v: any,
+                                ): syncTiming.SyncCommandLike | null =>
+                                    v
+                                        ? {
+                                              groupId: v.group,
+                                              playlistItemId: v.entry,
+                                              command: v.command,
+                                              whenMs: asBig(v.when),
+                                              positionTicks: asNullableBig(
+                                                  v.position,
+                                              ),
+                                              emittedAtTicks: asBig(v.emitted),
+                                              whenTicks: asNullableBig(
+                                                  v.whenTicks,
+                                              ),
+                                          }
+                                        : null;
+                                expect(
+                                    syncTiming.syncSameUnpauseTimeline(
+                                        toCmd(i.applied),
+                                        toCmd(i.received)!,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            }
+                            case "seek-feedback":
+                                expect(
+                                    syncTiming.seekStepPreview(
+                                        asNullableBig(i.previous),
+                                        asBig(i.target),
+                                        i.showFeedback,
+                                    ),
+                                ).toBe(asNullableBig(c.expected));
+                                return;
+                            case "timeline-playing":
+                                expect(
+                                    syncTiming.syncTimelinePlaying(
+                                        i.command,
+                                        i.appliedPlaying,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "scheduled-playing":
+                                expect(
+                                    syncTiming.syncScheduledPlaying(
+                                        i.intended,
+                                        i.phase,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            default:
+                                throw new Error("Unknown sync-clock op: " + c.op);
+                        }
+                    }
+                    if (suite.suite === "sync-drift") {
+                        const i = c.input;
+                        const init: syncTiming.SyncDriftState = {
+                            lastSeekMonotonicMillis: asNullableBig(i.lastSeek),
+                            rateStartedMonotonicMillis: asNullableBig(
+                                i.rateStarted,
+                            ),
+                            rate: i.oldRate ?? 1.0,
+                        };
+                        const state =
+                            i.appliedSeek != null
+                                ? syncTiming.syncTransportApplied(
+                                      init,
+                                      i.appliedSeek,
+                                      i.appliedPositionChanged ?? true,
+                                  )
+                                : init;
+                        const res = syncTiming.syncDrift(
+                            state,
+                            50_000_000n + asBig(i.driftMs) * 10_000n,
+                            50_000_000n,
+                            i.playing,
+                            i.now,
+                            100_000_000n,
+                            i.allowsRate,
+                            i.rates,
+                        );
+                        expect({ action: res.action, rate: res.rate }).toEqual(
+                            c.expected,
+                        );
+                        expect(res.targetTicks).toBe(50_000_000n);
+                        return;
+                    }
+                    if (
+                        suite.suite === "sync-state" ||
+                        suite.suite === "sync-queue"
+                    ) {
+                        if (c.operation === "access-presentation") {
+                            expect(
+                                syncProtocol.syncAccessPresentation(
+                                    c.policy,
+                                    c.known,
+                                    c.busy,
+                                    c.failed,
+                                ),
+                            ).toEqual(c.expected);
+                            return;
+                        }
+                        if (c.operation === "readiness") {
+                            expect(
+                                syncProtocol.syncReportsReadiness(
+                                    c.phase,
+                                    c.currentEntryId,
+                                    c.stoppedEntryId,
+                                ),
+                            ).toBe(c.expected);
+                            return;
+                        }
+                        if (c.operation === "readiness-cache") {
+                            let st: syncProtocol.SyncReadinessState = {
+                                entryId: null,
+                                ready: null,
+                            };
+                            for (const step of c.steps) {
+                                if (step.op === "observe") {
+                                    const obs =
+                                        syncProtocol.syncReadinessObserve(
+                                            st,
+                                            step.entryId,
+                                            step.ready,
+                                        );
+                                    expect(obs.report).toBe(step.report);
+                                    st = obs.state;
+                                } else if (step.op === "position-applied") {
+                                    st =
+                                        syncProtocol.syncReadinessAfterPositionApplied(
+                                            st,
+                                            step.changed,
+                                        );
+                                } else if (step.op === "reset") {
+                                    st = { entryId: null, ready: null };
+                                } else {
+                                    throw new Error(
+                                        "Unknown readiness step: " + step.op,
+                                    );
+                                }
+                            }
+                            return;
+                        }
+                        if (c.operation === "renderer-readiness") {
+                            expect(
+                                syncProtocol.syncRendererOwnsEntry(
+                                    c.pendingEntryId,
+                                    c.renderedEntryId,
+                                    c.currentEntryId,
+                                ),
+                            ).toBe(c.expected);
+                            return;
+                        }
+                        if (c.operation === "renderer-bind") {
+                            expect(
+                                syncProtocol.syncOpenMatches(
+                                    c.openGeneration,
+                                    c.currentGeneration,
+                                    c.openEntryId,
+                                    c.currentEntryId,
+                                    c.openItemId,
+                                    c.currentItemId,
+                                ),
+                            ).toBe(c.expected);
+                            return;
+                        }
+                        expect(c.operation).toBe("membership");
+                        let state = syncProtocol.createSyncMembership({
+                            generation: asBig(c.state.generation),
+                            groupId: c.state.groupId ?? null,
+                            phase: c.state.phase,
+                        });
+                        const stringifyWithBigInt = (v: any): string =>
+                            JSON.stringify(v, (_k, val) =>
+                                typeof val === "bigint"
+                                    ? `__BIGINT__${val.toString()}__`
+                                    : val,
+                            ).replace(/"__BIGINT__(-?\d+)__"/g, "$1");
+                        for (const step of c.steps) {
+                            const ev = step.event;
+                            if (ev.op === "join") {
+                                state = syncProtocol.beginSyncJoin(
+                                    state,
+                                    ev.groupId ?? null,
+                                );
+                            } else if (ev.op === "leave") {
+                                state = syncProtocol.leaveSync(state);
+                            } else if (ev.op === "message") {
+                                const parsed = syncProtocol.parseSyncMessage(
+                                    stringifyWithBigInt(ev.envelope),
+                                );
+                                if (parsed !== null) {
+                                    state = syncProtocol.reduceSyncEvent(
+                                        state,
+                                        parsed,
+                                        ev.generation != null
+                                            ? asBig(ev.generation)
+                                            : state.generation,
+                                    );
+                                }
+                            } else {
+                                throw new Error(
+                                    "Unknown sync-state op: " + ev.op,
+                                );
+                            }
+                            const summary: Record<string, any> = {
+                                generation: Number(state.generation),
+                                groupId: state.groupId,
+                                phase: state.phase,
+                                hasSnapshot:
+                                    syncProtocol.syncMembershipHasSnapshot(
+                                        state,
+                                    ),
+                                canSelectSource:
+                                    syncProtocol.syncMembershipCanSelectSource(
+                                        state,
+                                    ),
+                                currentEntry:
+                                    syncProtocol.syncQueueCurrent(state.queue)
+                                        ?.playlistItemId ?? null,
+                                entries: (state.queue?.entries ?? []).map(
+                                    (e) => e.playlistItemId,
+                                ),
+                                items: (state.queue?.entries ?? []).map(
+                                    (e) => e.itemId,
+                                ),
+                                participants: state.group?.participants ?? [],
+                                command: state.command?.command ?? null,
+                                commandTicks:
+                                    state.command?.positionTicks != null
+                                        ? state.command.positionTicks.toString()
+                                        : null,
+                                startTicks:
+                                    state.queue != null
+                                        ? state.queue.startPositionTicks.toString()
+                                        : null,
+                                repeat: state.queue?.repeatMode ?? null,
+                                shuffle: state.queue?.shuffleMode ?? null,
+                            };
+                            for (const [k, v] of Object.entries(step.expected)) {
+                                if (k === "noticeContains") {
+                                    expect(state.notice ?? "").toContain(v);
+                                } else {
+                                    expect(k in summary).toBe(true);
+                                    expect(summary[k]).toEqual(v);
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-presentation") {
+                        switch (c.op) {
+                            case "chip-quality":
+                                expect(
+                                    syncPresentation.syncChipShowsQuality(
+                                        c.quality,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "panel-quality":
+                                expect(
+                                    syncPresentation.syncPanelQuality(
+                                        c.quality,
+                                        c.recoveryOffered,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "quality":
+                                expect(
+                                    syncPresentation.syncQuality(
+                                        c.usableClock,
+                                        c.ready,
+                                        c.applied,
+                                        c.errorTicks,
+                                        c.uncertaintyTicks,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "title":
+                                expect(
+                                    syncPresentation.syncAcceptTitle(
+                                        {
+                                            account: c.request[0],
+                                            membership: asBig(c.request[1]),
+                                            revision: asBig(c.request[2]),
+                                        },
+                                        {
+                                            account: c.current[0],
+                                            membership: asBig(c.current[1]),
+                                            revision: asBig(c.current[2]),
+                                        },
+                                        c.entries,
+                                        c.asked,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "phase":
+                                expect(
+                                    syncPresentation.syncPhase(
+                                        c.phase,
+                                        c.reason,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "transport":
+                                expect(
+                                    syncPresentation.syncTransportAvailable(
+                                        c.usable,
+                                        c.queueEntries,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "directional-transport":
+                                expect(
+                                    syncPresentation.syncDirectionAvailable(
+                                        c.usable,
+                                        c.queueEntries,
+                                        true,
+                                        c.navigation,
+                                    ),
+                                ).toBe(c.expectedPrevious);
+                                expect(
+                                    syncPresentation.syncDirectionAvailable(
+                                        c.usable,
+                                        c.queueEntries,
+                                        false,
+                                        c.navigation,
+                                    ),
+                                ).toBe(c.expectedNext);
+                                return;
+                            case "people": {
+                                const people = syncPresentation.syncPeople(
+                                    c.names,
+                                );
+                                expect(people.names).toEqual(c.visible);
+                                expect(people.remaining).toBe(c.remaining);
+                                return;
+                            }
+                            default:
+                                throw new Error(
+                                    "Unknown sync-presentation op: " + c.op,
+                                );
+                        }
+                    }
+                    if (suite.suite === "sync-completion") {
+                        const i = c.input;
+                        const queue: syncProtocol.SyncQueue = {
+                            entries: Array.from(
+                                { length: i.queueCount },
+                                (_, idx) => ({
+                                    itemId: "same-media",
+                                    playlistItemId: `entry-${idx}`,
+                                }),
+                            ),
+                            currentIndex: i.currentIndex,
+                            startPositionTicks: 0n,
+                            isPlaying: true,
+                            repeatMode: i.repeatMode,
+                            shuffleMode: "Sorted",
+                            lastUpdateTicks: 0n,
+                        };
+                        expect(
+                            syncProtocol.syncCompletionAction(
+                                queue,
+                                i.hasSnapshot,
+                                i.rendererMatches,
+                                i.unpaused,
+                            ),
+                        ).toBe(c.expected);
+                        return;
+                    }
+                    if (suite.suite === "sync-source") {
+                        const i = c.input;
+                        expect(
+                            syncTiming.syncSourceEligible(
+                                i.durationTicks,
+                                i.seekable,
+                                i.live,
+                                i.infinite,
+                                i.offline,
+                            ),
+                        ).toBe(c.expected);
+                        return;
+                    }
+                    if (suite.suite === "sync-departure") {
+                        const toState = (
+                            v: any,
+                        ): syncDeparture.SyncDepartureState => ({
+                            scope: asBig(v.scope),
+                            revision: asBig(v.revision),
+                            pending: v.pending
+                                ? {
+                                      id: asBig(v.pending.id),
+                                      groupName: v.pending.groupName ?? null,
+                                      cause: v.pending.cause,
+                                  }
+                                : null,
+                            presentedIn: asNullableBig(v.presentedIn),
+                        });
+                        const toEvent = (
+                            v: any,
+                        ): syncDeparture.SyncDepartureEvent => {
+                            const scope = asBig(v.scope);
+                            switch (v.kind) {
+                                case "ScopeChanged":
+                                    return { kind: "ScopeChanged", scope };
+                                case "MembershipStarted":
+                                    return { kind: "MembershipStarted", scope };
+                                case "Recorded":
+                                    return {
+                                        kind: "Recorded",
+                                        scope,
+                                        name: v.name ?? null,
+                                        cause: v.cause,
+                                    };
+                                case "Presented":
+                                    return {
+                                        kind: "Presented",
+                                        scope,
+                                        id: asBig(v.id),
+                                        chooserSession: asBig(v.chooserSession),
+                                    };
+                                case "Dismissed":
+                                    return {
+                                        kind: "Dismissed",
+                                        scope,
+                                        id: asBig(v.id),
+                                        chooserSession: asBig(v.chooserSession),
+                                    };
+                                default:
+                                    throw new Error(
+                                        "Unknown departure event: " + v.kind,
+                                    );
+                            }
+                        };
+                        let st = toState(c.initial);
+                        for (const step of c.steps) {
+                            st = syncDeparture.reduceSyncDeparture(
+                                st,
+                                toEvent(step.event),
+                            );
+                            expect(st).toEqual(toState(step.expected));
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-chip-name") {
+                        const fits = new Set<string>(c.fittingCandidates);
+                        expect(
+                            syncPresentation.syncChipName(
+                                c.name,
+                                c.graphemeEnds,
+                                (cand) => fits.has(cand),
+                            ),
+                        ).toEqual(c.expected);
+                        return;
+                    }
+                    if (suite.suite === "sync-local-display") {
+                        expect(
+                            syncPresentation.syncShowsLocalPlayback(
+                                c.queueEntries,
+                            ),
+                        ).toBe(c.expectedVisible);
+                        return;
+                    }
+                    if (suite.suite === "sync-player-intent-presentation") {
+                        const i = c.input;
+                        if (c.profile === "primary-transport") {
+                            expect(
+                                syncPresentation.syncPlayerPrimaryAction(
+                                    i.participating,
+                                    i.usable,
+                                    i.queueEntries,
+                                    i.phase,
+                                    i.localShowPlayButton,
+                                ),
+                            ).toEqual(c.expected.action);
+                        } else if (c.profile === "speed-selection") {
+                            expect(
+                                syncPresentation.syncPlayerSpeedSelection(
+                                    i.participating,
+                                ),
+                            ).toEqual(c.expected);
+                        } else {
+                            throw new Error(
+                                "Unknown sync-player-intent profile: " +
+                                    c.profile,
+                            );
+                        }
+                        return;
+                    }
+                });
+            }
+        });
+        continue;
+    }
+    if (syncHostSuites.has(suite.suite)) {
+        const makeUpdate = (type: string, data: unknown = null): string =>
+            JSON.stringify({
+                MessageType: "SyncPlayGroupUpdate",
+                Data: { GroupId: "g", Type: type, Data: data },
+            });
+        const makeJoined = (
+            state = "Paused",
+            participants: string[] = ["Ana", "Bea"],
+        ): string =>
+            makeUpdate("GroupJoined", {
+                GroupId: "g",
+                GroupName: "Evening",
+                State: state,
+                Participants: participants,
+                LastUpdatedAt: "2026-11-10T12:00:00.0000000Z",
+            });
+        const makeQueue = (
+            entries: Array<{ ItemId: string; PlaylistItemId: string }> = [
+                { ItemId: "local-item", PlaylistItemId: "entry-a" },
+            ],
+            index = 0,
+            repeatMode = "RepeatNone",
+            ticks = 55_000_000,
+        ): string =>
+            makeUpdate("PlayQueue", {
+                Reason: "NewPlaylist",
+                LastUpdate: "2026-11-10T12:00:00.0000000Z",
+                Playlist: entries,
+                PlayingItemIndex: index,
+                StartPositionTicks: ticks,
+                IsPlaying: false,
+                RepeatMode: repeatMode,
+                ShuffleMode: "Sorted",
+            });
+        const makeStop = (): string =>
+            JSON.stringify({
+                MessageType: "SyncPlayCommand",
+                Data: {
+                    GroupId: "g",
+                    PlaylistItemId: "entry-a",
+                    Command: "Stop",
+                    PositionTicks: 90_000_000,
+                    When: "2026-11-10T12:00:00.0000000Z",
+                    EmittedAt: "2026-11-10T12:00:00.0000000Z",
+                },
+            });
+        const flush = () =>
+            new Promise<void>((resolve) => {
+                setTimeout(resolve, 0);
+            });
+        const makeHostRig = () => {
+            const account: syncHost.SyncAccount = {
+                key: "s|a",
+                accessToken: "token-a",
+            };
+            const other: syncHost.SyncAccount = {
+                key: "s|b",
+                accessToken: "token-b",
+            };
+            const sent: Array<{
+                account: syncHost.SyncAccount;
+                request: syncProtocol.SyncRequest;
+            }> = [];
+            let httpStatus = 204;
+            let sendGate: Promise<void> | null = null;
+            let releaseSendGate: (() => void) | null = null;
+            const timers: Array<{
+                at: number;
+                fn: () => void;
+                cancelled: boolean;
+            }> = [];
+            let nowMs = 0;
+            const scheduleTimer: syncHost.SyncHostTimer = (delayMs, fn) => {
+                const entry = { at: nowMs + delayMs, fn, cancelled: false };
+                timers.push(entry);
+                return () => {
+                    entry.cancelled = true;
+                };
+            };
+            const advanceMs = async (ms: number) => {
+                nowMs += ms;
+                for (const t of [...timers]) {
+                    if (!t.cancelled && t.at <= nowMs) {
+                        t.cancelled = true;
+                        t.fn();
+                    }
+                }
+                await flush();
+            };
+            const rendererState: syncHost.SyncHostRendererState = {
+                itemId: "local-item",
+                positionTicks: 123_456_789n,
+                durationTicks: 9_000_000_000n,
+                ready: true,
+                buffering: false,
+                playing: true,
+                seekable: true,
+                playlistItemId: null,
+                playWhenReady: true,
+            };
+            const renderer: syncHost.SyncHostRenderer = {
+                sourceIdentity: {},
+                snapshot: () => ({ ...rendererState }),
+                apply: (ticks, playing) => {
+                    if (ticks !== null) rendererState.positionTicks = ticks;
+                    if (playing !== null) {
+                        rendererState.playing = playing;
+                        rendererState.playWhenReady = playing;
+                    }
+                    return ticks !== null;
+                },
+            };
+            const host = new syncHost.SyncPlayHost(
+                {
+                    send: async (acc, req) => {
+                        sent.push({ account: acc, request: req });
+                        if (sendGate) await sendGate;
+                        return httpStatus;
+                    },
+                },
+                scheduleTimer,
+            );
+            host.bind(account);
+            host.socket(true);
+            host.bindRenderer(renderer, renderer);
+            return {
+                account,
+                other,
+                sent,
+                renderer,
+                rendererState,
+                host,
+                setStatus: (s: number) => {
+                    httpStatus = s;
+                },
+                holdSend: () => {
+                    sendGate = new Promise<void>((r) => {
+                        releaseSendGate = r;
+                    });
+                },
+                releaseSend: async () => {
+                    const r = releaseSendGate;
+                    sendGate = null;
+                    releaseSendGate = null;
+                    r?.();
+                    await flush();
+                },
+                operations: () => sent.map((s) => s.request.operation),
+                advanceMs,
+            };
+        };
+
+        describe(file, () => {
+            for (const c of suite.cases as any[]) {
+                if (
+                    suite.suite === "sync-group-social-summary-and-picker-role" &&
+                    !(
+                        (c.profile === "authoritative-directional-transport" &&
+                            c.id !== "native-direction-none-middle") ||
+                        c.id === "remote-only-picker" ||
+                        c.id === "media-play-picker"
+                    )
+                ) {
+                    it.todo(
+                        `${c.id} (Android Compose measured layout/baseline/focus spec with no browser rule)`,
+                    );
+                    continue;
+                }
+                if (
+                    suite.suite === "sync-tv-player-coherence" &&
+                    c.profile !== "native-tv-roster"
+                ) {
+                    it.todo(
+                        `${c.id} (Android TV Compose 1 px row/safe-edge/glyph layout spec with no browser rule)`,
+                    );
+                    continue;
+                }
+                it(c.id, async () => {
+                    if (suite.suite === "sync-socket-readiness") {
+                        const readiness = new syncHost.SyncSocketReadiness();
+                        const signals: boolean[] = [];
+                        readiness.onConnectionChange = (v) => signals.push(v);
+                        const original = readiness.open();
+                        let current = original;
+                        for (const step of c.steps) {
+                            switch (step.action) {
+                                case "open":
+                                    break;
+                                case "renew":
+                                    current = readiness.renew();
+                                    break;
+                                case "close":
+                                    readiness.close(current);
+                                    break;
+                                case "ready":
+                                    readiness.message(
+                                        current,
+                                        JSON.stringify({
+                                            MessageType: "ForceKeepAlive",
+                                            Data: 60,
+                                        }),
+                                    );
+                                    break;
+                                case "invalid":
+                                    readiness.message(
+                                        current,
+                                        JSON.stringify({
+                                            MessageType: "ForceKeepAlive",
+                                            Data: 0,
+                                        }),
+                                    );
+                                    break;
+                                case "old-ready":
+                                    readiness.message(
+                                        original,
+                                        JSON.stringify({
+                                            MessageType: "ForceKeepAlive",
+                                            Data: 60,
+                                        }),
+                                    );
+                                    break;
+                                default:
+                                    throw new Error(
+                                        "Unknown socket readiness action: " +
+                                            step.action,
+                                    );
+                            }
+                            expect(readiness.ready).toBe(step.ready);
+                            expect(signals[signals.length - 1] === true).toBe(
+                                step.ready,
+                            );
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-application") {
+                        if (c.operation === "deferred-seek") {
+                            const native =
+                                syncHost.createSyncNativeTransportPlayer({
+                                    seekable: false,
+                                });
+                            const output = new syncHost.SyncPlaybackOutput();
+                            const requests: Array<[string, number | null]> = [];
+                            output.syncRequest = (cmd, pos) => {
+                                requests.push([cmd, pos]);
+                                return true;
+                            };
+                            const app = new syncHost.SyncPlaybackApplication(
+                                native,
+                                output,
+                            );
+                            if (c.source === "server") {
+                                app.applySyncTimeline(
+                                    BigInt(c.targetMs) * 10_000n,
+                                    false,
+                                );
+                            } else {
+                                app.seekToLocal(c.targetMs, false);
+                            }
+                            expect(app.pendingSeek).toBe(c.targetMs);
+                            expect(requests).toEqual([]);
+                            native.seekable = true;
+                            app.applyPendingSeek();
+                            expect(native.seeks).toEqual(c.expectedNativeSeeks);
+                            const expectedRequests: Array<
+                                [string, number | null]
+                            > = c.expectedGroupSeekAfterCompletion
+                                ? [["seek", c.targetMs]]
+                                : [];
+                            expect(requests).toEqual(expectedRequests);
+                            expect(app.seekPreview).toBeNull();
+                            app.exposedSeekTo(c.nextViewerSeekMs);
+                            expect(requests).toEqual([
+                                ...expectedRequests,
+                                ["seek", c.nextViewerSeekMs],
+                            ]);
+                            expect(native.seeks).toEqual(c.expectedNativeSeeks);
+                            return;
+                        }
+                        if (c.operation === "readiness-unpaused") {
+                            const native =
+                                syncHost.createSyncNativeTransportPlayer({
+                                    playWhenReady: c.playWhenReady,
+                                    buffering: c.buffering,
+                                    suppressed: c.suppressed,
+                                });
+                            const app = new syncHost.SyncPlaybackApplication(
+                                native,
+                                new syncHost.SyncPlaybackOutput(),
+                            );
+                            const snap = app.readinessSnapshot();
+                            expect(snap.playing).toBe(c.expectedRendering);
+                            const req = syncProtocol.syncReadiness(
+                                snap.ready,
+                                1234n,
+                                snap.positionTicks,
+                                snap.unpaused,
+                                "entry",
+                            );
+                            expect(req.body?.IsPlaying).toBe(
+                                c.expectedIsPlaying,
+                            );
+                            return;
+                        }
+                        if (c.operation === "pause-feedback") {
+                            const result = syncHost.evaluateSyncPauseFeedback(
+                                c.participating,
+                                c.origin,
+                            );
+                            expect(result.revealed).toBe(c.expectedReveal);
+                            const awaitingServer =
+                                c.participating &&
+                                (c.origin === "viewer" ||
+                                    c.origin === "remote");
+                            expect(result.paused).toBe(!awaitingServer);
+                            return;
+                        }
+                        throw new Error(
+                            "Unknown sync-application operation: " +
+                                c.operation,
+                        );
+                    }
+                    if (suite.suite === "sync-rate-presentation") {
+                        const speed = new syncHost.ViewingPlaybackSpeed();
+                        speed.select(c.viewerSpeed, null);
+                        for (const rate of c.temporaryRates) {
+                            speed.syncRate(rate, null);
+                            speed.observed(rate);
+                            speed.observed(0.97);
+                            expect(speed.state.speed).toBe(c.viewerSpeed);
+                            expect(speed.state.message).toBeNull();
+                        }
+                        speed.endSyncRate(null);
+                        speed.observed(0.97, c.viewerSpeed);
+                        expect(speed.state.speed).toBe(c.viewerSpeed);
+                        expect(speed.state.message).toBeNull();
+                        if (c.genuineAdjustedSpeed != null) {
+                            speed.observed(c.genuineAdjustedSpeed);
+                            expect(speed.state.speed).toBe(
+                                c.genuineAdjustedSpeed,
+                            );
+                            expect(speed.state.message).not.toBeNull();
+                        }
+                        speed.audioOutput(true, null);
+                        expect(speed.state.speed).toBe(1);
+                        expect(speed.state.message).toBe(
+                            syncHost.ENCODED_AUDIO_SPEED_MESSAGE,
+                        );
+                        return;
+                    }
+                    if (suite.suite === "sync-speed-intent-origin") {
+                        const i = c.input;
+                        const output = new syncHost.SyncPlaybackOutput();
+                        const decision = {};
+                        const native: syncHost.SpeedPlayerTarget = {
+                            canSetSpeedAndPitch: true,
+                            playbackRate: 1,
+                            playbackPitch: 1,
+                            setPlaybackParameters(speed, pitch) {
+                                native.playbackRate = speed;
+                                native.playbackPitch = pitch;
+                            },
+                        };
+                        const { generation } = output.open(decision, native);
+                        output.setSpeed(i.initialViewerSpeed);
+                        const groupRequests: string[] = [];
+                        output.syncRequest = (cmd) => {
+                            if (i.participating) groupRequests.push(cmd);
+                            return i.participating;
+                        };
+                        if (i.origin === "viewer") {
+                            output.setSpeed(i.selectedSpeed);
+                        } else if (i.origin === "audio-output-maintenance") {
+                            output.onSourceAudioOutput(
+                                decision,
+                                generation,
+                                native,
+                                i.encoded,
+                            );
+                        } else {
+                            throw new Error("Unknown origin: " + i.origin);
+                        }
+                        expect(groupRequests).toEqual(c.expected.groupRequests);
+                        expect(native.playbackRate).toBe(c.expected.nativeRate);
+                        expect(output.speed.speed).toBe(c.expected.viewerSpeed);
+                        expect(output.supportsSyncRate()).toBe(
+                            c.expected.pcmObserved,
+                        );
+                        expect(native.playbackPitch).toBe(1);
+                        return;
+                    }
+                    if (suite.suite === "sync-create-queue") {
+                        const rig = makeHostRig();
+                        if (c.prior === "joined-then-left") {
+                            await rig.host.join("g");
+                            rig.host.receive(makeJoined());
+                            rig.host.receive(makeQueue());
+                            await rig.host.leave();
+                        }
+                        if (c.item === null) {
+                            rig.host.clearRenderer(rig.renderer);
+                        } else {
+                            rig.rendererState.itemId = c.item.itemId;
+                            rig.rendererState.positionTicks = BigInt(
+                                c.item.startTicks,
+                            );
+                            rig.rendererState.playlistItemId = null;
+                        }
+                        rig.sent.length = 0;
+                        await rig.host.create("Evening");
+                        for (const ev of c.events) {
+                            switch (ev) {
+                                case "joined-idle":
+                                    rig.host.receive(makeJoined("Idle"));
+                                    break;
+                                case "joined-waiting":
+                                    rig.host.receive(makeJoined("Waiting"));
+                                    break;
+                                case "stop":
+                                    rig.host.receive(makeStop());
+                                    break;
+                                case "queue-empty":
+                                    rig.host.receive(
+                                        makeQueue([], -1, "RepeatNone", 0),
+                                    );
+                                    break;
+                                case "viewer-leave":
+                                    await rig.host.leave();
+                                    break;
+                                default:
+                                    throw new Error(
+                                        "Unknown create-queue event: " + ev,
+                                    );
+                            }
+                            await flush();
+                        }
+                        const membershipOps = new Set([
+                            "New",
+                            "Join",
+                            "Leave",
+                            "SetNewQueue",
+                        ]);
+                        const posted = rig
+                            .operations()
+                            .filter((op) => membershipOps.has(op));
+                        expect(posted).toEqual(c.posted);
+                        if (c.item !== null && c.posted.includes("SetNewQueue")) {
+                            const req = rig.sent.find(
+                                (s) => s.request.operation === "SetNewQueue",
+                            )!.request;
+                            expect(req.body?.PlayingQueue).toEqual([
+                                c.item.itemId,
+                            ]);
+                            expect(String(req.body?.StartPositionTicks)).toBe(
+                                c.item.startTicks,
+                            );
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-membership-registration") {
+                        const rig = makeHostRig();
+                        if (c.priorMembership) {
+                            rig.setStatus(c.priorHttp ?? 204);
+                            await rig.host.join("g");
+                            if ((c.priorHttp ?? 204) === 204) {
+                                rig.host.receive(makeJoined());
+                                rig.host.receive(makeQueue());
+                            }
+                            rig.setStatus(204);
+                            if (c.priorLeft) {
+                                rig.host.receive(makeUpdate("GroupLeft"));
+                            }
+                            rig.sent.length = 0;
+                        }
+                        rig.host.socket(false);
+                        const rotations: Array<[number, boolean]> = [];
+                        rig.host.membershipSocket = (gen, joining) => {
+                            rotations.push([gen, joining]);
+                        };
+                        const pendingOp =
+                            c.intent === "create"
+                                ? rig.host.create("Evening")
+                                : rig.host.join("g");
+                        await flush();
+                        expect(rig.host.membership.phase).toBe("Joining");
+                        expect(rotations).toEqual([
+                            [Number(rig.host.membership.generation), true],
+                        ]);
+                        expect(rig.operations()).toEqual([]);
+                        await rig.advanceMs(9_999);
+                        expect(rig.operations()).toEqual([]);
+                        let routes = 0;
+                        switch (c.terminal) {
+                            case "ready":
+                                rig.host.socket(true);
+                                break;
+                            case "leave":
+                                await rig.host.leave();
+                                rig.host.socket(true);
+                                await rig.advanceMs(10_001);
+                                break;
+                            case "route":
+                                expect(
+                                    rig.host.confirmExternalRoute(() => {
+                                        routes += 1;
+                                    }),
+                                ).toBe(true);
+                                await rig.host.leaveForExternalRoute();
+                                rig.host.socket(true);
+                                await rig.advanceMs(10_001);
+                                break;
+                            case "timeout":
+                                await rig.advanceMs(2);
+                                break;
+                            default:
+                                throw new Error(
+                                    "Unknown registration terminal: " +
+                                        c.terminal,
+                                );
+                        }
+                        await pendingOp;
+                        await flush();
+                        expect(rig.operations()).toEqual(c.posted);
+                        expect(routes).toBe(c.terminal === "route" ? 1 : 0);
+                        expect(rig.host.membership.phase).toBe(c.phase);
+                        expect(rig.rendererState.playing).toBe(false);
+                        return;
+                    }
+                    if (suite.suite === "sync-route-consent") {
+                        const rig = makeHostRig();
+                        await rig.host.join("g");
+                        rig.host.receive(makeJoined());
+                        rig.host.receive(makeQueue());
+                        rig.sent.length = 0;
+                        let oldRoutes = 0;
+                        let newRoutes = 0;
+                        expect(
+                            rig.host.confirmExternalRoute(() => {
+                                oldRoutes += 1;
+                            }),
+                        ).toBe(true);
+                        if ("rebind" in c) {
+                            const replacement: syncHost.SyncAccount | null =
+                                c.rebind === "account"
+                                    ? rig.other
+                                    : c.rebind === "token"
+                                      ? {
+                                            ...rig.account,
+                                            accessToken:
+                                                "replacement-test-token",
+                                        }
+                                      : c.rebind === "logout"
+                                        ? null
+                                        : { ...rig.account };
+                            rig.host.bind(replacement);
+                            await flush();
+                            expect(
+                                rig.host.pendingExternalRoute !== null,
+                            ).toBe(c.expectedPending);
+                            await rig.host.leaveForExternalRoute();
+                            expect(oldRoutes).toBe(c.expectedRoutes);
+                            await rig.host.leaveForExternalRoute();
+                            expect(oldRoutes).toBe(c.expectedRoutes);
+                            return;
+                        }
+                        const old = rig.host.externalRouteConsent!;
+                        if (c.id === "duplicate") {
+                            await rig.host.leaveForExternalRoute(
+                                old.scope,
+                                old.id,
+                            );
+                            await rig.host.leaveForExternalRoute(
+                                old.scope,
+                                old.id,
+                            );
+                        } else if (c.id === "scope-change-during-leave") {
+                            rig.holdSend();
+                            const leaving = rig.host.leaveForExternalRoute(
+                                old.scope,
+                                old.id,
+                            );
+                            await flush();
+                            expect(oldRoutes).toBe(0);
+                            rig.host.bind({
+                                ...rig.account,
+                                accessToken: "rotated-inflight-test-token",
+                            });
+                            await rig.releaseSend();
+                            await leaving;
+                        } else {
+                            expect(
+                                rig.host.confirmExternalRoute(() => {
+                                    newRoutes += 1;
+                                }),
+                            ).toBe(true);
+                            const fresh = rig.host.externalRouteConsent!;
+                            expect(fresh.id).toBeGreaterThan(old.id);
+                            if (c.id === "stale-confirm") {
+                                await rig.host.leaveForExternalRoute(
+                                    old.scope,
+                                    old.id,
+                                );
+                            } else if (c.id === "stale-cancel") {
+                                rig.host.cancelExternalRoute(old.scope, old.id);
+                            } else if (c.id === "wrong-scope-confirm") {
+                                await rig.host.leaveForExternalRoute(
+                                    fresh.scope - 1n,
+                                    fresh.id,
+                                );
+                            } else if (c.id === "wrong-scope-cancel") {
+                                rig.host.cancelExternalRoute(
+                                    fresh.scope - 1n,
+                                    fresh.id,
+                                );
+                            }
+                            expect(
+                                rig.host.pendingExternalRoute !== null,
+                            ).toBe(c.expectedPendingAfterObsolete);
+                            expect(oldRoutes + newRoutes).toBe(
+                                c.expectedRoutesAfterObsolete,
+                            );
+                            expect(rig.host.participating).toBe(true);
+                            expect(rig.sent).toEqual([]);
+                            await rig.host.leaveForExternalRoute(
+                                fresh.scope,
+                                fresh.id,
+                            );
+                            expect(oldRoutes).toBe(0);
+                        }
+                        expect(oldRoutes + newRoutes).toBe(
+                            c.expectedFinalRoutes,
+                        );
+                        expect(
+                            rig
+                                .operations()
+                                .filter((op) => op === "Leave").length,
+                        ).toBe(c.expectedLeaveRequests);
+                        expect(rig.host.pendingExternalRoute).toBeNull();
+                        expect(rig.host.externalRouteConsent).toBeNull();
+                        return;
+                    }
+                    if (suite.suite === "sync-completion-reporting") {
+                        const rig = makeHostRig();
+                        await rig.host.join("g");
+                        rig.host.receive(makeJoined("Playing"));
+                        const entries = Array.from(
+                            { length: c.queueCount },
+                            (_, idx) => ({
+                                ItemId: "same-media",
+                                PlaylistItemId: `entry-${idx}`,
+                            }),
+                        );
+                        rig.host.receive(
+                            makeQueue(entries, c.currentIndex, c.repeatMode, 0),
+                        );
+                        rig.rendererState.itemId = "same-media";
+                        rig.rendererState.playlistItemId = `entry-${c.currentIndex}`;
+                        rig.rendererState.playing = true;
+                        rig.rendererState.playWhenReady = true;
+                        rig.sent.length = 0;
+                        const queueBefore = rig.host.membership.queue;
+                        const reports: string[] = [];
+                        let exits = 0;
+                        if (c.currentDecision) {
+                            const handled = rig.host.rendererEnded(
+                                rig.renderer,
+                                rig.renderer,
+                                rig.renderer.sourceIdentity,
+                                rig.host.membership.generation,
+                                `entry-${c.currentIndex}`,
+                                () => {
+                                    reports.push(
+                                        "/Sessions/Playing/Stopped",
+                                        "catalog:played",
+                                    );
+                                    return true;
+                                },
+                            );
+                            if (!handled) exits += 1;
+                        }
+                        await flush();
+                        const readinessOps = new Set([
+                            "Ping",
+                            "Ready",
+                            "Buffering",
+                        ]);
+                        const wire = rig
+                            .operations()
+                            .filter((op) => !readinessOps.has(op));
+                        expect(wire).toEqual(c.expectedWire);
+                        expect(reports).toEqual(c.expectedReports);
+                        expect(exits).toBe(c.expectedExits);
+                        expect(c.expectedLocalNext).toEqual([]);
+                        expect(rig.host.participating).toBe(
+                            c.expectedMembership,
+                        );
+                        expect(rig.host.departureState.pending).toBeNull();
+                        expect(rig.host.membership.queue).toEqual(queueBefore);
+                        return;
+                    }
+                    if (
+                        suite.suite ===
+                        "sync-group-social-summary-and-picker-role"
+                    ) {
+                        if (c.profile === "authoritative-directional-transport") {
+                            const rig = makeHostRig();
+                            await rig.host.join("g");
+                            rig.host.receive(makeJoined("Paused"));
+                            rig.host.receive(
+                                makeUpdate("PlayQueue", {
+                                    Reason: "NewPlaylist",
+                                    ...c.input.snapshot,
+                                }),
+                            );
+                            const queueBefore = rig.host.membership.queue;
+                            expect(queueBefore).not.toBeNull();
+                            rig.sent.length = 0;
+                            const nav = rig.host.navigationAuthority();
+                            expect(nav.previous).toBe(
+                                c.expected.previousEnabled,
+                            );
+                            expect(nav.next).toBe(c.expected.nextEnabled);
+                            expect(
+                                syncPresentation.syncTransportAvailable(
+                                    true,
+                                    queueBefore!.entries.length,
+                                ),
+                            ).toBe(c.expected.playEnabled);
+                            rig.host.requestPrevious();
+                            rig.host.requestNext();
+                            await flush();
+                            const expectedSent = [
+                                ...(nav.previous ? ["PreviousItem"] : []),
+                                ...(nav.next ? ["NextItem"] : []),
+                            ];
+                            expect(rig.operations()).toEqual(expectedSent);
+                            expect(rig.host.membership.queue).toEqual(
+                                queueBefore,
+                            );
+                            expect(rig.host.participating).toBe(
+                                c.expected.membershipRetained,
+                            );
+                            return;
+                        }
+                        const picker =
+                            syncPresentation.remotePickerPresentation(
+                                c.input.mediaRequestPresent,
+                            );
+                        expect(picker.dialogTitle).toBe(c.expected.dialogTitle);
+                        expect(picker.titleIsHeading).toBe(
+                            c.expected.titleIsHeading,
+                        );
+                        if ("thisDeviceOption" in c.expected) {
+                            expect(picker.thisDeviceOption).toBe(
+                                c.expected.thisDeviceOption,
+                            );
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-tv-player-coherence") {
+                        const rig = makeHostRig();
+                        await rig.host.join("g");
+                        const snapshots: string[][] =
+                            c.input.participantSnapshots;
+                        rig.host.receive(
+                            makeJoined(c.input.phase, snapshots[0] ?? []),
+                        );
+                        rig.sent.length = 0;
+                        const texts: string[] = [];
+                        let prev = snapshots[0] ?? [];
+                        for (let idx = 0; idx < snapshots.length; idx++) {
+                            const names = snapshots[idx];
+                            if (idx > 0) {
+                                for (const gone of prev) {
+                                    if (!names.includes(gone)) {
+                                        rig.host.receive(
+                                            makeUpdate("UserLeft", gone),
+                                        );
+                                    }
+                                }
+                                for (const added of names) {
+                                    if (!prev.includes(added)) {
+                                        rig.host.receive(
+                                            makeUpdate("UserJoined", added),
+                                        );
+                                    }
+                                }
+                            }
+                            expect(
+                                rig.host.membership.group?.participants ?? [],
+                            ).toEqual(names);
+                            texts.push(
+                                syncPresentation.syncWatchingCount(
+                                    rig.host.membership.group?.participants
+                                        .length ?? 0,
+                                ),
+                            );
+                            prev = names;
+                        }
+                        expect(texts).toEqual(c.expected.countTexts);
+                        expect(rig.operations().length).toBe(
+                            c.expected.groupCommands,
+                        );
+                        return;
+                    }
+                });
+            }
+        });
+        continue;
+    }
+    if (remoteSuites.has(suite.suite)) {
+        const remoteProject = (actual: any, expected: any): any => {
+            if (
+                expected !== null &&
+                typeof expected === "object" &&
+                !Array.isArray(expected)
+            ) {
+                if (
+                    actual === null ||
+                    typeof actual !== "object" ||
+                    Array.isArray(actual)
+                ) {
+                    return actual;
+                }
+                const out: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(expected)) {
+                    out[k] = remoteProject(
+                        Object.hasOwn(actual, k) ? actual[k] : null,
+                        v,
+                    );
+                }
+                return out;
+            }
+            return actual;
+        };
+        const execRemote = (
+            operation: string,
+            state: any,
+            event: any,
+        ): unknown => {
+            switch (operation) {
+                case "targets":
+                    return {
+                        targets: remoteTargets.remoteTargets(
+                            state.sessions,
+                            state.viewer,
+                            state.selfDevice,
+                        ),
+                    };
+                case "track-selected":
+                    return {
+                        selected: remoteTargets.remoteTrackSelected(
+                            state.reported,
+                            state.offered,
+                        ),
+                    };
+                case "request":
+                    return remoteWire.remoteRequest(state.target, event);
+                case "queue":
+                    return remoteQueue.reduceRemoteQueue(state, event);
+                case "parse":
+                    return remoteWire.parseRemoteMessage(event.text);
+                case "capabilities":
+                    return remoteWire.remoteCapabilitiesBody(
+                        event.enabled,
+                        event.commands,
+                    );
+                case "advertised":
+                    return {
+                        commands: remoteWire.remoteAdvertisedCommands(
+                            event.fixedVolume,
+                        ),
+                    };
+                case "relay-rights":
+                    return {
+                        enforces: remoteReceive.remoteRelayEnforcesRights(
+                            event.version,
+                        ),
+                    };
+                case "socket-url":
+                    return {
+                        url: remoteTargets.remoteSocketUrl(event.server),
+                    };
+                case "targets-path":
+                    return {
+                        path: remoteTargets.remoteTargetsPath(event.viewer),
+                    };
+                case "cap-note":
+                    return {
+                        text: remoteWire.remoteCapNote({
+                            sent: event.sent,
+                            total: event.total,
+                        }),
+                    };
+                case "receive":
+                    return remoteReceive.reduceRemoteReceive(state, event);
+                case "controller":
+                    return remoteController.reduceRemoteController(
+                        state,
+                        event,
+                    );
+                default:
+                    throw new Error(
+                        "Unknown remote vector operation: " + operation,
+                    );
+            }
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    let state = c.state;
+                    for (const step of c.steps) {
+                        const out = execRemote(c.operation, state, step.event);
+                        expect(remoteProject(out, step.expected)).toEqual(
+                            step.expected,
+                        );
+                        state = out;
+                    }
+                });
+            }
+        });
+        continue;
+    }
+    if (musicSuites.has(suite.suite)) {
+        const musicOnce = (operation: string, i: any): unknown => {
+            switch (operation) {
+                case "section":
+                    return musicCatalog.musicSectionRequest(
+                        i.section,
+                        i.library,
+                        "SortName",
+                        false,
+                        i.start ?? 0,
+                    );
+                case "artist-albums":
+                    return musicCatalog.musicArtistAlbumsRequest(
+                        i.artist,
+                        i.role,
+                        i.library ?? null,
+                    );
+                case "genre-tracks":
+                    return musicCatalog.musicGenreTracksRequest(
+                        i.genre,
+                        i.library,
+                        i.start ?? 0,
+                    );
+                case "order":
+                    return musicCatalog.orderTracks(i.tracks).map((t) => t.Id);
+                case "discs":
+                    return musicCatalog.albumDiscs(i.tracks);
+                case "artist-line":
+                    return musicCatalog.trackArtistLine(i.track, i.albumArtist);
+                case "page":
+                    return (
+                        i.pages as { ids: string[]; total: number }[]
+                    ).reduce<musicCatalog.MusicPageState>(
+                        (s, p) => musicCatalog.mergeMusicPage(s, p.ids, p.total),
+                        { ids: [], offset: 0, total: 0, ended: false },
+                    );
+                case "list-state":
+                    return musicCatalog.musicListState(
+                        i.loading,
+                        i.items,
+                        i.kind ? { kind: i.kind, status: i.status } : null,
+                    );
+                case "playable":
+                    return musicCatalog.playableTracks(i.tracks).map((t) => t.Id);
+                case "recently-played":
+                    return musicCatalog
+                        .musicRecentlyPlayedShelf(i.tracks, i.limit)
+                        .map((item) => ({
+                            id: item.Id,
+                            type: item.Type,
+                            name: item.Name,
+                            image: item.ImageTags?.Primary ?? "",
+                        }));
+                case "image":
+                    return imageUrl("http://s", i.item, 100);
+                case "entries":
+                    return musicQueue.musicEntries(i.media, i.first);
+                case "permutation":
+                    return musicQueue.musicPermutation(i.ids, i.seed);
+                case "window":
+                    return {
+                        window: musicQueue.musicWindow(i),
+                        repeats: musicQueue.musicOutputRepeats(i),
+                    };
+                case "plan":
+                    return musicQueue.planWindow(i.held, i.playing ?? null, i.target);
+                case "id-batches": {
+                    const batches = musicCatalog.musicIdBatches(i.ids);
+                    return {
+                        sizes: batches.map((b) => b.length),
+                        firsts: batches.map((b) => b[0]),
+                        maxJoinedLength: batches.reduce(
+                            (m, b) => Math.max(m, b.join(",").length),
+                            0,
+                        ),
+                    };
+                }
+                case "decision":
+                    return musicQueue.musicPlayDecision(i);
+                case "create-body":
+                    return musicPlaylists.createPlaylistBody(
+                        i.name,
+                        i.viewer,
+                        i.items,
+                        Boolean(i.isPublic),
+                    );
+                case "rename-body":
+                    return musicPlaylists.renamePlaylistBody(i.name);
+                case "ceiling":
+                    return musicQuality.musicBitrateCeiling(
+                        i.quality,
+                        Boolean(i.metered),
+                    );
+                case "profile": {
+                    const p = musicQuality.musicDeviceProfile(
+                        i.decoders,
+                        i.ceiling,
+                    );
+                    return {
+                        MaxStreamingBitrate: p.MaxStreamingBitrate,
+                        MaxStaticMusicBitrate: p.MaxStaticMusicBitrate,
+                        MusicStreamingTranscodingBitrate:
+                            p.MusicStreamingTranscodingBitrate,
+                        direct: p.DirectPlayProfiles.map(
+                            (d) => `${d.Container}:${d.AudioCodec}`,
+                        ),
+                        conversion: p.TranscodingProfiles.map(
+                            (t) =>
+                                `${t.Container}:${t.AudioCodec}:${t.Protocol}:${t.VideoCodec}`,
+                        ),
+                    };
+                }
+                case "output":
+                    return musicQuality.musicOutputFacts(
+                        i.source,
+                        i.method,
+                        i.route,
+                        i.ceiling,
+                        i.reasons ?? [],
+                    );
+                case "photo-artists":
+                    return musicPhoto.musicPhotoArtists(i.item);
+                case "artist-photo":
+                    return musicPhoto.artistPhoto(i.item);
+                case "browse":
+                    return musicBrowse.musicBrowseRequest(
+                        i.section,
+                        "lib",
+                        i.sort,
+                        {
+                            favorites: i.favorites != null,
+                            genreId: i.genre ?? null,
+                            decade: i.decade ?? null,
+                        },
+                        i.start ?? 0,
+                    );
+                case "letter":
+                    return musicBrowse.musicLetterRequest(
+                        i.section,
+                        "lib",
+                        {},
+                        i.letter,
+                    );
+                case "letter-starts":
+                    return musicBrowse.musicLetterStarts(i.before, i.total);
+                case "letter-at":
+                    return musicBrowse.musicLetterAt(
+                        musicBrowse.musicLetterStarts(i.before, i.total),
+                        i.index,
+                    );
+                default:
+                    throw new Error("Unknown music operation: " + operation);
+            }
+        };
+        const musicStep = (operation: string, state: any, event: any): any => {
+            switch (operation) {
+                case "queue":
+                    return reduceQueue(state, event);
+                case "session":
+                    return musicSession.reduceMusicSession(state, event);
+                case "report":
+                    return musicReports.reduceMusicReport(state, event);
+                case "playlist":
+                    return musicPlaylists.reducePlaylistEdit(state, event);
+                default:
+                    throw new Error("Unknown music step operation: " + operation);
+            }
+        };
+        const musicProject = (actual: any, expected: any): any => {
+            if (
+                expected !== null &&
+                typeof expected === "object" &&
+                !Array.isArray(expected)
+            ) {
+                if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+                    return actual;
+                }
+                const out: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(expected)) {
+                    out[k] = musicProject(
+                        Object.hasOwn(actual, k) ? actual[k] : null,
+                        v,
+                    );
+                }
+                return out;
+            }
+            return actual;
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    if (!c.steps) {
+                        const actual = musicOnce(c.operation, c.input);
+                        if (c.exact != null) {
+                            expect(actual).toEqual(c.expected);
+                        } else {
+                            expect(
+                                musicProject(actual, c.expected),
+                            ).toEqual(c.expected);
+                        }
+                    } else {
+                        let state = c.state;
+                        for (const step of c.steps) {
+                            const out = musicStep(c.operation, state, step.event);
+                            expect(
+                                musicProject(out, step.expected),
+                            ).toEqual(step.expected);
+                            state = c.operation === "queue" ? out.queue : out;
+                        }
+                    }
+                });
+            }
         });
         continue;
     }
@@ -470,11 +2138,799 @@ for (const file of files) {
         });
         continue;
     }
-    if (suite.suite==="playback-settings") {
-        describe("shared "+file,()=>{
-            for(const c of suite.cases) {
-                if(tuningOperations.includes(c.operation)) it(c.id,()=>expect(playerVector(suite.suite,c.operation,c.input)).toEqual(c.expected));
-                else it.todo(c.id+" (web settings port owed)");
+    if (suite.suite === "seerr") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "url":
+                            try {
+                                actual = seerr.normalizeSeerrUrl(i.value);
+                            } catch {
+                                actual = null;
+                            }
+                            break;
+                        case "query":
+                            actual = seerr.encodeSeerrQuery(i.value);
+                            break;
+                        case "poster":
+                            actual = seerr.seerrPosterUrl(
+                                typeof i.path === "string" ? i.path : null,
+                            );
+                            break;
+                        case "media-status":
+                            actual = seerr.seerrMediaStatus(i.value);
+                            break;
+                        case "request-status":
+                            actual = seerr.seerrRequestStatus(i.value);
+                            break;
+                        case "request-display":
+                            actual = seerr.seerrRequestDisplay({
+                                id: 1,
+                                status: i.status,
+                                type: "movie",
+                                media: { status: i.mediaStatus },
+                            });
+                            break;
+                        case "can-request":
+                            actual = seerr.seerrCanRequest(
+                                i.permissions,
+                                i.type,
+                            );
+                            break;
+                        case "movie-requestable":
+                            actual = seerr.seerrMovieRequestable({
+                                id: 1,
+                                mediaType: "movie",
+                                mediaInfo:
+                                    i.mediaStatus != null
+                                        ? { status: i.mediaStatus }
+                                        : null,
+                            });
+                            break;
+                        case "seasons": {
+                            const taken = seerr.seerrTakenSeasons(i.title);
+                            const sortedTaken = Object.fromEntries(
+                                Object.entries(taken).sort(
+                                    ([a], [b]) => Number(a) - Number(b),
+                                ),
+                            );
+                            actual = {
+                                selectable: seerr.seerrSelectableSeasons(i.title),
+                                taken: sortedTaken,
+                            };
+                            break;
+                        }
+                        case "offers": {
+                            const library: Array<[string, number | null]> =
+                                i.library.map((e: any) => [
+                                    e.name,
+                                    e.year ?? null,
+                                ]);
+                            actual = seerr
+                                .seerrSearchOffers(i.titles, library)
+                                .map((t) => `${t.mediaType}-${t.id}`);
+                            break;
+                        }
+                        case "error":
+                            actual = seerr.seerrError(
+                                i.status,
+                                i.body,
+                                Boolean(i.login),
+                                Boolean(i.apiKey),
+                            );
+                            break;
+                        case "headers":
+                            try {
+                                actual = seerr.seerrAuthHeaders(
+                                    i.mode,
+                                    {
+                                        apiKey: i.apiKey ?? "",
+                                        cookie: i.cookie ?? "",
+                                    },
+                                    i.userId,
+                                    Boolean(i.lookup),
+                                );
+                            } catch (e) {
+                                if (e instanceof seerr.SeerrFailure) {
+                                    actual = e.reason;
+                                } else {
+                                    throw e;
+                                }
+                            }
+                            break;
+                        case "link":
+                            actual =
+                                seerr.seerrLinkedUser(
+                                    i.users,
+                                    i.jellyfinUserId,
+                                )?.id ?? null;
+                            break;
+                        case "session-cookie":
+                            actual = seerr.seerrSessionCookie(i.setCookie);
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown seerr operation: " + c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "server-headers") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "validate": {
+                            const res = serverHeaders.validateCustomHeader(
+                                i.name,
+                                i.value,
+                                i.existingCount,
+                                i.replacingExisting,
+                            );
+                            actual = res.valid
+                                ? {
+                                      valid: true,
+                                      name: res.header.name,
+                                      value: res.header.value,
+                                  }
+                                : { valid: false, error: res.error };
+                            break;
+                        }
+                        case "origin":
+                            actual = serverHeaders.serverHeaderOrigin(i.url);
+                            break;
+                        case "for-request":
+                            actual = serverHeaders.customHeadersForRequest(
+                                i.requestUrl,
+                                i.headersByOrigin,
+                            );
+                            break;
+                        case "retain-origins":
+                            actual = [
+                                ...serverHeaders.retainedServerHeaderOrigins(
+                                    i.savedOrigins,
+                                    i.rememberedServers,
+                                ),
+                            ].sort();
+                            break;
+                        case "pending-origins":
+                            actual = [
+                                ...serverHeaders.pendingHeaderOrigins(
+                                    i.address,
+                                    Boolean(i.fromDiscovery),
+                                ),
+                            ].sort();
+                            break;
+                        case "sign-in-origin": {
+                            const attempt = new serverHeaders.SignInHeaders(
+                                i.origin,
+                                [{ name: "X-Access", value: "test-value" }],
+                            );
+                            actual = attempt.matches(i.serverUrl);
+                            break;
+                        }
+                        case "sanitize-saved":
+                            actual = serverHeaders.sanitizeSavedHeaders(
+                                i.stored,
+                            );
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown server-headers operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "account-sign-out") {
+        describe("shared " + file, () => {
+            const server: accountStore.StoredServer = {
+                id: "demo",
+                name: "Example",
+                url: "https://example.invalid",
+                version: "12",
+            };
+            for (const c of suite.cases) {
+                it(c.id, async () => {
+                    const i = c.input;
+                    const accounts: accountStore.StoredAccount[] =
+                        i.accounts.map((id: string) => ({
+                            server,
+                            user: { id, name: id },
+                            accessToken: `token-${id}`,
+                            expired: false,
+                            signedOut: false,
+                        }));
+                    const initial: accountStore.AccountSnapshot = {
+                        accounts,
+                        currentKey: i.current ? `demo:${i.current}` : null,
+                        recentSearches: Object.fromEntries(
+                            accounts.map((a) => [
+                                accountStore.accountKey(a),
+                                [`search-${a.user.id}`],
+                            ]),
+                        ),
+                        homePreferences: Object.fromEntries(
+                            accounts.map((a) => [
+                                accountStore.accountKey(a),
+                                {},
+                            ]),
+                        ),
+                        pendingHomePreferences: accounts.map((a) =>
+                            accountStore.accountKey(a),
+                        ),
+                        retiredDeviceAccounts: accounts.map((a) => ({
+                            ...a,
+                            accessToken: `retired-${a.user.id}`,
+                        })),
+                    };
+                    let persisted = JSON.stringify(initial);
+                    const persistence: accountStore.TextPersistence = {
+                        async read() {
+                            return persisted;
+                        },
+                        async write(value: string) {
+                            persisted = value;
+                        },
+                    };
+                    let store = new accountStore.AccountStore(persistence);
+                    await store.load();
+                    for (const step of i.steps) {
+                        const key = step.account
+                            ? `demo:${step.account}`
+                            : null;
+                        switch (step.action) {
+                            case "sign-out":
+                                await store.signOutKeepingAccount(key!);
+                                break;
+                            case "remove":
+                                await store.removeAccount(key!);
+                                break;
+                            case "reload":
+                                store = new accountStore.AccountStore(
+                                    persistence,
+                                );
+                                await store.load();
+                                break;
+                            case "sign-in":
+                                await store.remember({
+                                    server,
+                                    user: {
+                                        id: step.account,
+                                        name: step.account,
+                                    },
+                                    accessToken: `fresh-${step.account}`,
+                                    expired: false,
+                                    signedOut: false,
+                                });
+                                break;
+                            default:
+                                throw new Error(
+                                    "Unknown account operation: " + step.action,
+                                );
+                        }
+                    }
+                    const result = await new accountStore.AccountStore(
+                        persistence,
+                    ).load();
+                    const ids = (keys: string[]) =>
+                        keys.map((k) => k.split(":").slice(1).join(":"));
+                    const actual = {
+                        accounts: result.accounts.map((a) => ({
+                            id: a.user.id,
+                            token: a.accessToken,
+                            expired: Boolean(a.expired),
+                            signedOut: Boolean(a.signedOut),
+                        })),
+                        current: result.currentKey
+                            ? result.currentKey.split(":").slice(1).join(":")
+                            : null,
+                        searches: ids(Object.keys(result.recentSearches)),
+                        preferences: ids(Object.keys(result.homePreferences)),
+                        pending: ids(result.pendingHomePreferences),
+                        retired: ids(
+                            result.retiredDeviceAccounts.map((a) =>
+                                accountStore.accountKey(a),
+                            ),
+                        ),
+                    };
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "playback-start") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "start-position":
+                            actual = playbackStart.playbackStartPosition(
+                                i.positionMs,
+                                i.origin,
+                                i.rewindSeconds,
+                            );
+                            break;
+                        case "press-start":
+                            actual = playbackStart.pressStartPositionMs(
+                                i.action === "from-start",
+                                i.cardTicks,
+                                i.freshTicks,
+                            );
+                            break;
+                        case "press-resumes":
+                            actual = playbackStart.pressResumes(
+                                i.playsAgain,
+                                i.played,
+                                i.cardTicks,
+                            );
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown playback-start operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "playback-info-reasons") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    const codes: string[] = i.reasons ?? [];
+                    const decision = {
+                        method: i.method,
+                        source: i.source,
+                        transcodeReasons: codes,
+                    };
+                    const lines = [
+                        ...(codes.length
+                            ? playbackInformation.playbackInfoReasons(decision)
+                            : []),
+                        ...playbackInformation.playbackInfoObservations(
+                            decision,
+                            i.received,
+                            playbackInformation.CONVERSION_DEVICE,
+                            i.receiverAudio,
+                        ),
+                    ];
+                    expect(lines).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "settings-presentation") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    const p = PlaybackSettingsPresentation;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "passthrough-configurable":
+                            actual = p.canConfigurePassthrough(
+                                i.passthrough,
+                                i.downmix,
+                                i.supported,
+                            );
+                            break;
+                        case "passthrough-summary":
+                            actual = p.passthroughSummary(
+                                i.enabled,
+                                i.supported,
+                                i.checking,
+                                i.downmix,
+                            );
+                            break;
+                        case "subtitle-label":
+                            actual = p.subtitleValueLabel(i.value);
+                            break;
+                        case "credits-label":
+                            actual = p.postCreditsLabel(i.value);
+                            break;
+                        case "channel-label":
+                            actual = p.audioChannelLabel(i.value);
+                            break;
+                        case "passthrough-label":
+                            actual = p.passthroughLabel(i.value);
+                            break;
+                        case "burn-consequence":
+                            actual = p.burnConsequence(i.value);
+                            break;
+                        case "capability-label":
+                            actual = p.capabilityLabel(i.value);
+                            break;
+                        case "capability-consequence":
+                            actual = p.capabilityConsequence(i.value, i.hdr);
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown settings-presentation operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "player-overlay-layout") {
+        const toRect = (r: number[]): LayoutRect => ({
+            left: r[0],
+            top: r[1],
+            right: r[2],
+            bottom: r[3],
+        });
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    expect(c.operation).toBe("transport-placement");
+                    const i = c.input;
+                    const actual = touchTransportPlacement(
+                        i.width,
+                        i.height,
+                        i.panelHeight,
+                        toRect(i.video),
+                        i.blockers.map(toRect),
+                        i.transportWidth,
+                        i.transportHeight,
+                        i.safeArea
+                            ? toRect(i.safeArea)
+                            : { left: 0, top: 0, right: i.width, bottom: i.height },
+                    );
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "touch-player-director-clearance-paint-edges") {
+        const toRect = (r: number[]): LayoutRect => ({
+            left: r[0],
+            top: r[1],
+            right: r[2],
+            bottom: r[3],
+        });
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                if (c.placementCase) {
+                    it(c.id, () => {
+                        const p = c.placementCase;
+                        const safe = toRect(p.safeArea);
+                        const blockers: LayoutRect[] = p.blockers.map(toRect);
+                        const offset = touchTransportPlacement(
+                            p.width,
+                            p.height,
+                            p.panelHeight,
+                            toRect(p.video),
+                            blockers,
+                            p.transportWidth,
+                            p.transportHeight,
+                            safe,
+                            p.clearance,
+                        );
+                        const left = p.width / 2 + offset.x - p.transportWidth / 2;
+                        const row: LayoutRect = {
+                            left,
+                            top: offset.y,
+                            right: left + p.transportWidth,
+                            bottom: offset.y + p.transportHeight,
+                        };
+                        const panelTop = p.height - p.panelHeight;
+                        expect(
+                            row.left >= safe.left &&
+                                row.right <= safe.right &&
+                                row.top >= safe.top &&
+                                row.bottom <= Math.min(safe.bottom, panelTop),
+                        ).toBe(p.expected.insideSafeViewport);
+                        const minClearance = p.expected.minimumBlockerClearance;
+                        for (const b of blockers) {
+                            expect(
+                                row.right + minClearance <= b.left ||
+                                    row.left >= b.right + minClearance ||
+                                    row.bottom + minClearance <= b.top ||
+                                    row.top >= b.bottom + minClearance,
+                            ).toBe(true);
+                        }
+                        const lowerGap = panelTop - row.bottom;
+                        expect(lowerGap).toBeGreaterThanOrEqual(
+                            p.expected.minimumPanelClearance,
+                        );
+                        const blockerBottom = Math.max(
+                            ...blockers.map((b) => b.bottom),
+                        );
+                        const upperGap = row.top - blockerBottom;
+                        expect(Math.abs(upperGap - lowerGap)).toBeLessThanOrEqual(
+                            p.expected.maximumFreeBandGapImbalance,
+                        );
+                    });
+                } else {
+                    // Android Compose rendered bitmap pixel-paint/ink profile with no core rule function.
+                    it.todo(c.id);
+                }
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "playback-settings") {
+        const projectorFixture = {
+            name: "Projector 1080p HDR10",
+            videoDecoders: [
+                {
+                    codec: "H264",
+                    profiles: ["Constrained Baseline", "Baseline", "Main", "High"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxFrameRateAtMaxSize: 30,
+                },
+                {
+                    codec: "HEVC",
+                    profiles: ["Main", "Main 10"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HLG"],
+                },
+                {
+                    codec: "VP9",
+                    profiles: ["Profile 0", "Profile 2"],
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HLG"],
+                },
+            ],
+            display: {
+                width: 1920,
+                height: 1080,
+                refreshRate: 60,
+                hdrFormats: ["HDR10", "HLG"],
+            },
+            audioDecoders: [
+                { codec: "AAC", maxChannels: 8 },
+                { codec: "AC3", maxChannels: 6 },
+                { codec: "EAC3", maxChannels: 8 },
+                { codec: "DTS", maxChannels: 8 },
+                { codec: "OPUS", maxChannels: 8 },
+                { codec: "FLAC", maxChannels: 8 },
+                { codec: "MP3", maxChannels: 2 },
+                { codec: "VORBIS", maxChannels: 8 },
+                { codec: "ALAC", maxChannels: 8 },
+                { codec: "MP2", maxChannels: 2, hardware: false },
+                { codec: "TRUEHD", maxChannels: 8, hardware: false },
+            ],
+            audioOutput: { pcmChannels: 2, passthrough: [] },
+            settings: {
+                maxStreamingBitrate: 200_000_000,
+                passthroughEnabled: false,
+            },
+        };
+        const streamerFixture = {
+            name: "4K Dolby Vision streamer",
+            videoDecoders: [
+                {
+                    codec: "H264",
+                    profiles: ["Constrained Baseline", "Baseline", "Main", "High"],
+                    maxLevel: { major: 5, minor: 2 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                },
+                {
+                    codec: "HEVC",
+                    profiles: ["Main", "Main 10"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HDR10_PLUS", "HLG", "DOLBY_VISION"],
+                    dolbyVisionProfiles: [5, 8],
+                },
+                {
+                    codec: "VP9",
+                    profiles: ["Profile 0", "Profile 2"],
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HLG"],
+                },
+                {
+                    codec: "AV1",
+                    profiles: ["Main"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HDR10_PLUS", "HLG"],
+                },
+            ],
+            display: {
+                width: 3840,
+                height: 2160,
+                refreshRate: 60,
+                hdrFormats: ["HDR10", "HDR10_PLUS", "HLG", "DOLBY_VISION"],
+            },
+            audioDecoders: [
+                { codec: "AAC", maxChannels: 8 },
+                { codec: "AC3", maxChannels: 6 },
+                { codec: "EAC3", maxChannels: 8 },
+                { codec: "OPUS", maxChannels: 8 },
+                { codec: "FLAC", maxChannels: 8 },
+                { codec: "MP3", maxChannels: 2 },
+                { codec: "VORBIS", maxChannels: 8 },
+                { codec: "DTS", maxChannels: 8, hardware: false },
+                { codec: "TRUEHD", maxChannels: 8, hardware: false },
+            ],
+            audioOutput: {
+                pcmChannels: 8,
+                passthrough: [
+                    "AC3",
+                    "EAC3",
+                    "EAC3_JOC",
+                    "TRUEHD",
+                    "DTS",
+                    "DTS_HD",
+                ],
+            },
+            settings: {
+                maxStreamingBitrate: 120_000_000,
+                passthroughEnabled: true,
+            },
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    if (tuningOperations.includes(c.operation)) {
+                        expect(
+                            playerVector(suite.suite, c.operation, c.input),
+                        ).toEqual(c.expected);
+                        return;
+                    }
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "active-read-bandwidth": {
+                            const meter =
+                                new playbackSettings.ActiveReadBandwidth();
+                            const samples: playbackSettings.ActiveReadBandwidthSample[] =
+                                [];
+                            for (const read of i.reads) {
+                                if (read.reset) meter.reset();
+                                const s = meter.record(
+                                    read.bytes,
+                                    read.endedNanos - read.beganNanos,
+                                    i.network,
+                                    i.fullSpeed,
+                                );
+                                if (s) samples.push(s);
+                            }
+                            actual = samples;
+                            break;
+                        }
+                        case "information-reason":
+                            actual = playbackInformation.playbackInfoReason(
+                                i.reason,
+                                {
+                                    tuning: i.tuning,
+                                    activeBitrate: i.activeBitrate,
+                                },
+                            );
+                            break;
+                        case "tuning-json":
+                            actual = playbackSettings.parsePlaybackTuningJson(
+                                i.raw,
+                            );
+                            break;
+                        case "style-json":
+                            actual = playbackSettings.parseSubtitleStyleJson(
+                                i.raw,
+                            );
+                            break;
+                        case "subtitle-style":
+                            actual = playbackSettings.normalizeSubtitleStyle(
+                                i.style,
+                            );
+                            break;
+                        case "unique-local-address":
+                            actual = playbackSettings.isUniqueLocalAddress(
+                                i.addressBytes,
+                            );
+                            break;
+                        case "audio-output": {
+                            const effective =
+                                playbackSettings.effectiveCapabilities({
+                                    ...streamerFixture,
+                                    settings: {
+                                        ...streamerFixture.settings,
+                                        tuning: i.tuning ?? {},
+                                    },
+                                });
+                            actual = {
+                                passthrough: [
+                                    ...effective.audioOutput.passthrough,
+                                ].sort(),
+                                pcmChannels: effective.audioOutput.pcmChannels,
+                                maximumInputChannels: Math.max(
+                                    ...effective.audioDecoders.map(
+                                        (d: any) => d.maxChannels,
+                                    ),
+                                ),
+                            };
+                            break;
+                        }
+                        case "hdr-profile": {
+                            const detected =
+                                i.fixture === "projector"
+                                    ? projectorFixture
+                                    : streamerFixture;
+                            const effective =
+                                playbackSettings.effectiveCapabilities({
+                                    ...detected,
+                                    settings: {
+                                        ...detected.settings,
+                                        tuning: i.tuning ?? {},
+                                    },
+                                });
+                            const profile = referenceProfile(effective);
+                            const ranges = profile.CodecProfiles.filter(
+                                (p: any) => p.Codec === "hevc",
+                            )
+                                .flatMap((p: any) => p.Conditions)
+                                .find(
+                                    (cond: any) =>
+                                        cond.Property === "VideoRangeType",
+                                )
+                                .Value.split("|");
+                            actual = {
+                                hdr10: ranges.includes("HDR10"),
+                                dolbyVision: ranges.includes("DOVI"),
+                                hdr10Plus: ranges.includes("HDR10Plus"),
+                                detectedDolbyVision:
+                                    detected.display.hdrFormats.includes(
+                                        "DOLBY_VISION",
+                                    ),
+                            };
+                            break;
+                        }
+                        default:
+                            throw new Error(
+                                "Unknown playback-settings operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
             }
         });
         continue;
@@ -605,32 +3061,168 @@ for (const file of files) {
         describe(suite.suite, () => {
             for (const c of suite.cases) {
                 const run = livePresentationVectors[c.operation];
-                if (run)
-                    it(c.id, () => expect(run(c.input)).toEqual(c.expected));
-                else it.todo(c.id);
+                if (!run) {
+                    throw new Error(
+                        `Missing live-presentation operation: ${c.operation} (${c.id})`,
+                    );
+                }
+                it(c.id, () => {
+                    const actual = run(c.input);
+                    if (
+                        c.operation === "tv-review-surface" ||
+                        c.operation === "review-header-navigation"
+                    ) {
+                        for (const [k, v] of Object.entries(
+                            actual as Record<string, unknown>,
+                        )) {
+                            expect(v).toEqual(c.expected[k]);
+                        }
+                    } else if (
+                        typeof actual === "number" &&
+                        typeof c.expected === "number"
+                    ) {
+                        expect(actual).toBeCloseTo(c.expected, 3);
+                    } else {
+                        expect(actual).toEqual(c.expected);
+                    }
+                });
             }
         });
         continue;
     }
-    if (pendingPortSuites.has(suite.suite)) {
-        describe("owed " + file, () => {
+    if (suite.suite === "hero-switch") {
+        describe("shared " + file, () => {
+            const items = suite.items;
             for (const c of suite.cases) {
-                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) ? homeVectorOperations[c.operation] : undefined;
-                const execute = browseSliceVectors[suite.suite]?.[c.operation] ?? homePort;
-                if(execute) it(c.id,()=>expect(execute(c.input)).toEqual(c.expected));
-                else it.todo(c.id);
+                it(c.id, () => {
+                    expect(c.operation).toBe("hero-switch");
+                    let state = new HeroSwitch();
+                    const actualSteps = c.input.steps.map((step: any) => {
+                        const now = step.at;
+                        if ("focus" in step) {
+                            state = state.focus(items[step.focus], now);
+                        } else if ("art" in step) {
+                            state = state.artSettled(step.art, now);
+                        } else {
+                            state = state.tick(now);
+                        }
+                        return {
+                            shown: state.shown?.Id ?? null,
+                            pending: state.pending?.Id ?? null,
+                            wanted: state.wantedArt(now),
+                            wake: state.nextWakeMillis(now),
+                        };
+                    });
+                    expect({ steps: actualSteps }).toEqual(c.expected);
+                });
             }
+        });
+        continue;
+    }
+    if (catalogSuites.has(suite.suite)) {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                const execute =
+                    browseSliceVectors[suite.suite]?.[c.operation] ??
+                    homeVectorOperations[c.operation];
+                if (!execute) {
+                    throw new Error(
+                        `Missing web port for ${suite.suite}:${c.operation} (${c.id})`,
+                    );
+                }
+                it(c.id, async () =>
+                    expect(await execute(c.input)).toEqual(c.expected),
+                );
+            }
+        });
+        continue;
+    }
+    if (castSuites.has(suite.suite)) {
+        const execCast = (operation: string, state: any, event: any): any => {
+            switch (operation) {
+                case "capability":
+                    return castCapability.castCapability(event);
+                case "controls":
+                    return castCapability.castControls(event);
+                case "reach":
+                    return castCapability.castReach(event);
+                case "profile":
+                    return castCapability.castDeviceProfile(false);
+                case "profile-music":
+                    return castCapability.castDeviceProfile(true);
+                case "media": {
+                    const decision: castCapability.CastPlayDecision = {
+                        itemId: event.itemId,
+                        mediaSource: event.source,
+                        method: event.method,
+                        url: event.url,
+                    };
+                    return {
+                        url: castCapability.castMediaUrl(decision, event.token),
+                        contentType: castCapability.castContentType(decision),
+                        subtitles: castCapability.castSubtitles(
+                            event.serverUrl,
+                            decision,
+                            event.token,
+                        ),
+                    };
+                }
+                case "cast-queue":
+                    return castQueue.castQueue(event);
+                case "track-reload":
+                    return castQueue.castTrackReload(event);
+                case "session":
+                    return castSession.reduceCastSession(state, event);
+                case "reattach":
+                    return castSession.castReattach(event);
+                case "cast":
+                    return castHandoff.reduceCast(state, event);
+                default:
+                    throw new Error("Unknown cast operation: " + operation);
+            }
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases as any[]) {
+                it(c.id, () => {
+                    let state = c.state;
+                    for (const step of c.steps) {
+                        const actual = execCast(c.operation, state, step.event);
+                        expect(controlProjection(actual, step.expected)).toEqual(
+                            step.expected,
+                        );
+                        state = actual;
+                    }
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite in browserExcludedSuites) {
+        const reason = browserExcludedSuites[suite.suite];
+        describe(`excluded (${reason}) ${file}`, () => {
+            for (const c of suite.cases) it.todo(c.id);
         });
         continue;
     }
     if (suite.suite === "home-browse") {
-        // Web runs the library browse rules it implements (BROWSE-01 to 06);
-        // the home editor and pin rules stay visible todos until ported.
         describe("shared " + file, () => {
             for (const c of suite.cases) {
                 const run = homeBrowse[c.operation];
-                if (!run) it.todo(c.id + " (web home editor port owed)");
-                else it(c.id, async () => expect(await run(c.input)).toEqual(c.expected));
+                if (!run) {
+                    throw new Error(
+                        `Missing home-browse operation: ${c.operation} (${c.id})`,
+                    );
+                }
+                it(c.id, async () => {
+                    const actual = await run(c.input);
+                    if (c.operation === "reset-home-layout") {
+                        expect(actual).toEqual(
+                            normalizeHomePreferences(c.expected),
+                        );
+                    } else {
+                        expect(actual).toEqual(c.expected);
+                    }
+                });
             }
         });
         continue;
@@ -678,31 +3270,6 @@ for (const file of files) {
     const runnable = suite.cases;
     describe("shared " + file, () => {
         for (const c of runnable) {
-            if (
-                suite.suite === "application" &&
-                pendingApplicationCases.has(c.id)
-            ) {
-                if (pendingApplicationCases.get(c.id) !== c.operation)
-                    throw new Error(
-                        "Changed owed application operation: " + c.id,
-                    );
-                it.todo(c.id + " (web application policy port owed)");
-                continue;
-            }
-            // HOME-30 where Continue watching stands after a return (Android 12-19): web Home port owed.
-            if (suite.suite === "catalog-return" && c.operation === "watching-place") {
-                it.todo(c.id + " (web home port owed)");
-                continue;
-            }
-            if (
-                suite.suite === "reference" &&
-                pendingReferenceHttpCases.has(c.id)
-            ) {
-                if (pendingReferenceHttpCases.get(c.id) !== c.input?.action)
-                    throw new Error("Changed owed HTTP action: " + c.id);
-                it.todo(c.id + " (web catalog client port owed)");
-                continue;
-            }
             it(c.id, async () => {
                 const i = c.input,
                     ctx = suite.context;
@@ -751,6 +3318,16 @@ for (const file of files) {
                 if (suite.suite === "catalog-return") {
                     if (c.operation === "refresh") expect(catalogReturn.catalogReturnRefresh(i.page)).toEqual(c.expected);
                     else if (c.operation === "progress") expect(catalogReturn.playbackReturnData(i.previous, i.positionTicks, i.ended)).toEqual(c.expected);
+                    else if (c.operation === "watching-place")
+                        expect(
+                            catalogReturn.watchingPlace(
+                                i.seenFirst,
+                                i.ids,
+                                i.savedId,
+                                i.savedIndex,
+                                i.along,
+                            ),
+                        ).toEqual(c.expected);
                     else throw new Error("Unknown catalog return operation");
                     return;
                 }
@@ -774,6 +3351,133 @@ for (const file of files) {
                 }
                 switch (c.operation) {
                     case "detail-play-item":value=family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null;break;
+                    case "detail-play-label":
+                        value = family.playLabel(
+                            i.item,
+                            i.playItem,
+                            i.finished ?? false,
+                        );
+                        break;
+                    case "detail-finished-line":
+                        value = family.playbackFinishedLine(i.title);
+                        break;
+                    case "catalog-announcement":
+                        value = family.catalogAnnouncement(i.item);
+                        break;
+                    case "runtime-label":
+                        value = cardPresentation.runtimeLabel(i.ticks);
+                        break;
+                    case "catalog-placeholder-kind":
+                        value = cardPresentation.catalogPlaceholderKind(i.item);
+                        break;
+                    case "media-badges":
+                        value = family.mediaBadges(i.source);
+                        break;
+                    case "touch-player-back":
+                        value = touchWindow.touchPlayerBack(
+                            i.sheetOpen,
+                            i.menuOpen,
+                        );
+                        break;
+                    case "touch-pip-allowed":
+                        value = touchWindow.pictureInPictureAllowed(i);
+                        break;
+                    case "touch-pip-actions":
+                        value = touchWindow.pictureInPictureActions(
+                            i.primary,
+                            i.canSeekBack,
+                            i.canSeekForward,
+                        );
+                        break;
+                    case "touch-pip-aspect":
+                        value = touchWindow.pictureInPictureAspect(
+                            i.width,
+                            i.height,
+                            i.pixelRatio,
+                        );
+                        break;
+                    case "quick-connect-code":
+                        value = {
+                            normalized: quickConnect.normalizeQuickConnectCode(
+                                i.input,
+                            ),
+                            valid: quickConnect.validQuickConnectCode(i.input),
+                        };
+                        break;
+                    case "quick-connect-approval-result":
+                        value = quickConnect.quickConnectApprovalResult(
+                            i.status,
+                            i.approved,
+                        );
+                        break;
+                    case "profile-pin-valid":
+                        value = profileLock.validProfilePin(i.pin);
+                        break;
+                    case "profile-pin-needed":
+                        value = profileLock.profilePinNeeded(
+                            i.hasPin
+                                ? { hash: "hash", askOnStart: i.askOnStart }
+                                : null,
+                            i.reason,
+                            i.unlocked,
+                        );
+                        break;
+                    case "profile-pin-attempt": {
+                        const next = profileLock.profilePinAttempt(
+                            {
+                                hash: "hash",
+                                failures: i.failures,
+                                failedAt: i.failedAt,
+                            },
+                            i.now,
+                            i.correct,
+                        );
+                        const lockedOut = profileLock.profilePinLockedOut(next);
+                        value = {
+                            failures: next.failures,
+                            failedAt: next.failedAt,
+                            cooldownMs: lockedOut
+                                ? null
+                                : profileLock.profilePinCooldown(next, i.now),
+                            lockedOut,
+                        };
+                        break;
+                    }
+                    case "profile-pin-relock":
+                        value = profileLock.profilePinRelock(
+                            i.backgroundedAt,
+                            i.now,
+                        );
+                        break;
+                    case "profile-pin-change":
+                        value = profileLock.profilePinChangeAllowed(
+                            i.hasPin ? { hash: "hash" } : null,
+                            i.pinConfirmed,
+                            i.passwordProven,
+                        );
+                        break;
+                    case "profile-pin-away":
+                        value = profileLock.profilePinAwayRuns(
+                            i.sceneVisible,
+                            i.pictureInPicture,
+                            i.playing,
+                        );
+                        break;
+                    case "profile-pin-proof":
+                        value = profileLock.profilePinProofKept(i.event);
+                        break;
+                    case "access-refusal":
+                        value = accountStore.accessRefusal(i.signIn).message;
+                        break;
+                    case "sync-group-list":
+                        value = syncProtocol.syncGroupList(
+                            i.accessAllowed,
+                            i.policy,
+                            i.busy,
+                            i.failed,
+                            i.count,
+                        );
+                        break;
                     case "audio-track-index":
                         value = audioTrackIndex(
                             i.streams,
@@ -1569,6 +4273,12 @@ for (const file of files) {
                                 case "catalog.photos": {
                                     const r=photoRequest(i.parentId,i.sortBy,i.descending);await client.request(r.path,r.query);break;
                                 }
+                                case "catalog.screensaverItems":
+                                    await client.screensaverItems();
+                                    break;
+                                case "catalog.parentalRatings":
+                                    await client.parentalRatings();
+                                    break;
                                 case "catalog.sortNames":
                                     await client.request("Items",browse.sortNamesParameters(i.parentId,i.includeItemTypes,i.recursive,i.sortBy,i.descending,i.filters));break;
                                 case "catalog.items":

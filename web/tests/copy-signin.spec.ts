@@ -2,7 +2,7 @@
  * the words on sign-in, Settings, Support and Troubleshooting.
  * SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { test, expect, type Page } from "@playwright/test";
-import { fixture, signIn } from "./fixtures";
+import { fixture, signIn, openGroup, openSettings } from "./fixtures";
 
 const cors = { "access-control-allow-origin": "*" };
 async function toSignIn(page: Page) {
@@ -144,7 +144,7 @@ test("the form comes before the user list; a picked user is shown with Not you?"
     await expect(chip).toHaveAttribute("aria-pressed", "false");
 });
 
-test("Quick Connect says where to approve the code, and not Pictureshow Settings", async ({
+test("Quick Connect says where to approve the code, including Pictureshow Settings", async ({
     page,
 }) => {
     await fixture(page);
@@ -162,10 +162,13 @@ test("Quick Connect says where to approve the code, and not Pictureshow Settings
     await expect(page_).toContainText("https://jellyfin.example");
     await expect(page_).toContainText("Quick Connect");
     await expect(page_).not.toContainText("Settings → Quick Connect");
-    await expect(page_).toContainText("Pictureshow can't approve codes");
+    await expect(page_).toContainText("Approve a TV sign-in");
+    await expect(
+        page_.getByRole("img", { name: /Scan to approve/ }),
+    ).toBeVisible();
 });
 
-test("Settings: jump list, read-only passthrough, Accessibility switch writes screenReader, Sign out in Accounts", async ({
+test("Settings: groups, read-only passthrough, Accessibility switch writes screenReader, Sign out in Accounts", async ({
     page,
 }) => {
     await fixture(page);
@@ -178,12 +181,14 @@ test("Settings: jump list, read-only passthrough, Accessibility switch writes sc
         page.getByRole("heading", { name: "Settings", exact: true }),
     ).toBeVisible();
     // SET-02 on web: text, not a switch.
+    await openGroup(page, "Sound & picture");
     await expect(
         page.getByRole("switch", { name: /passthrough/i }),
     ).toHaveCount(0);
     await expect(page.locator("#passthrough-row")).toHaveText(
         /Audio passthrough\s*Not available in browsers\. The browser decodes the sound itself\./,
     );
+    await openGroup(page, "Playback");
     // W-12: the setting the player reads, in plain words.
     const ask = page.getByRole("switch", {
         name: "Ask before playing the next episode",
@@ -203,20 +208,19 @@ test("Settings: jump list, read-only passthrough, Accessibility switch writes sc
     await expect(
         page.getByText(/Browsers do not report|screen reader is enabled/),
     ).toHaveCount(0);
-    // W-17: the jump list reaches Account and help in a few presses.
+    // W-17: the jump list reaches Account in a few presses.
     const jump = page.getByRole("navigation", { name: "Settings sections" });
-    await jump.getByRole("button", { name: "Account and help" }).click();
+    await jump.getByRole("button", { name: "Account", exact: true }).click();
     await expect(
-        page.getByRole("heading", { name: "Account and help" }),
-    ).toBeFocused();
-    await page.keyboard.press("Tab");
+        page.getByRole("heading", { name: "Account", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: /Switch user or sign out/ }).click();
     await expect(
-        page.getByRole("button", { name: "Accounts and sign out" }),
-    ).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".current-account")).toContainText(
-        "Signed in as Viewer on Evening Cinema.",
-    );
+        page.getByRole("heading", { name: "Evening Cinema", exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Continue as Viewer" }),
+    ).toContainText("Signed in");
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByLabel("Username")).toBeVisible();
 });
@@ -226,10 +230,7 @@ test("Support and Troubleshooting speak plainly; the technical report sits under
 }) => {
     await fixture(page);
     await signIn(page);
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Help & about");
     await page
         .getByRole("button", { name: "Support Pictureshow", exact: true })
         .click();
@@ -245,7 +246,10 @@ test("Support and Troubleshooting speak plainly; the technical report sits under
     await expect(support).not.toContainText("Android");
     await page.keyboard.press("Escape");
     await page
-        .getByRole("button", { name: "Troubleshooting", exact: true })
+        .getByRole("button", {
+            name: "What this browser can play",
+            exact: true,
+        })
         .click();
     const report = page.locator(".information");
     await expect(report.locator(".verdict")).toHaveText(/^This browser /);

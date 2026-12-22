@@ -14,6 +14,7 @@ struct PlayerScreen: View {
         Group {
             if let controller = holder.controller {
                 PlayerContent(controller: controller, zoom: controller.pictureZoom)
+                    .overlay { SleepCurtain(controller: controller) }
             } else {
                 Color.black
             }
@@ -57,13 +58,15 @@ struct PlayerOverlays: View {
                     let rect = subtitleRect(geometry)
                     let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 130) : platformValue(tv: 80, touch: 36)
                     VStack {
-                        Spacer()
-                        SubtitleText(text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
+                        if controller.subtitleStyle.position != "Top" { Spacer() }
+                        SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { captionFrame?($0) }
                             // PLAY-63: zoomed, the same distance from the bottom of the screen when the band reaches it,
                             // otherwise just inside the band's lower edge.
-                            .padding(.bottom, max(bottom - (geometry.size.height - rect.maxY), 12))
+                            .padding(.top, controller.subtitleStyle.position == "Top" ? 32 : 0)
+                            .padding(.bottom, ["Middle", "Top"].contains(controller.subtitleStyle.position) ? 0 : max(bottom - (geometry.size.height - rect.maxY), 12))
                             .padding(.horizontal, rect.width < geometry.size.width ? 16 : 40)
+                        if ["Middle", "Top"].contains(controller.subtitleStyle.position) { Spacer() }
                     }
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
@@ -113,6 +116,12 @@ struct SubtitleTimingStatus: View {
 }
 
 struct SubtitleText: View {
+    var style = PlaybackSubtitleStyle()
+    private var ink: Color {
+        guard let c = style.argb else { return .white }
+        return Color(red: c[1], green: c[2], blue: c[3])
+    }
+    private var outline: Color { style.edge == "Outline" ? .black : .clear }
     let text: String
     let scale: Double
     let background: SubtitleBackground
@@ -120,8 +129,12 @@ struct SubtitleText: View {
         Text(text)
             .font(.system(size: platformValue(tv: 46, touch: 20) * scale, weight: .semibold))
             .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(background == .none ? 0 : 0.9), radius: 3, x: 0, y: 1)
+            .foregroundStyle(ink)
+            .shadow(color: outline, radius: 0, x: 1, y: 0)
+            .shadow(color: outline, radius: 0, x: -1, y: 0)
+            .shadow(color: outline, radius: 0, x: 0, y: 1)
+            .shadow(color: outline, radius: 0, x: 0, y: -1)
+            .shadow(color: .black.opacity(style.edge == "None" || (style.edge == "System" && background == .none) ? 0 : 0.9), radius: 3, x: 0, y: 1)
             .padding(.horizontal, background == .box ? 12 : 0).padding(.vertical, background == .box ? 4 : 0)
             .background(RoundedRectangle(cornerRadius: 6).fill(.black.opacity(background == .box ? 0.75 : 0)))
             .accessibilityLabel("Subtitle: \(text)")
@@ -235,8 +248,8 @@ struct NextEpisodeCard: View {
     }
 
     private var countdownText: String {
-        if let left = controller.nextCountdown, left > 0 { return "Next episode in \(left)" }
-        return "Next episode"
+        if let left = controller.nextCountdown, left > 0 { return "\(controller.nextHeading) in \(left)" }
+        return controller.nextHeading
     }
 }
 
@@ -246,13 +259,28 @@ struct NextEpisodeCard: View {
 struct PlayerContent: View {
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
+    @State private var seeking = false
     @State private var syncRevision = 0
     @State private var findingSubtitles = false
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision) { findingSubtitles = true }
+            SystemPlayer(controller: controller, zoom: zoom, syncRevision: syncRevision,
+                         showPreview: { seeking = true }, findSubtitles: { findingSubtitles = true })
             PlayerOverlays(controller: controller, zoom: zoom, controlsVisible: false)
+            if controller.transportVisible && !controller.adjustingSubtitleTiming {
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let end = controller.endsAt { Text(end).bold() }
+                        if let timer = controller.timerCaption { Label(timer, systemImage: "moon") }
+                    }
+                    .font(.callout.monospacedDigit())
+                    .padding(16).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                }
+                .padding(.leading, 84).padding(.top, 60)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+            }
             if controller.adjustingSubtitleTiming, controller.subtitleTimingOffer == .adjustable {
                 SubtitleTimingStatus(delayMs: controller.subtitleDelayMs)
                     .padding(.top, 60).padding(.leading, 80)
@@ -275,11 +303,61 @@ struct PlayerContent: View {
         }
         .ignoresSafeArea()
         .onReceive(controller.app.syncPlay.$revision) { syncRevision = $0 }
+        .sheet(isPresented: $seeking) {
+            TelevisionSeek(controller: controller, initial: controller.position)
+        }
         .sheet(isPresented: $findingSubtitles) {
             SubtitleDownloadView(client: controller.client, account: controller.account, target: controller.subtitleDownloadTarget) { adopted, streams in
                 controller.adoptDownloadedSubtitle(adopted, streams: streams)
             }
         }
+    }
+}
+
+/// The system timeline reports a destination when navigation ends. This remote-controlled
+/// preview also works for server image sheets that AVKit cannot decode as a video track.
+private struct TelevisionSeek: View {
+    @ObservedObject var controller: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var position: Double
+    @State private var resume = false
+
+    init(controller: PlaybackController, initial: Double) {
+        self.controller = controller
+        _position = State(initialValue: initial)
+    }
+
+    var body: some View {
+        let chapter = controller.chapter(at: position)
+        VStack(spacing: 26) {
+            ChapterPicture(item: controller.item, chapter: chapter, source: controller.source?.id, seconds: position)
+                .frame(width: 640, height: 360).clipShape(.rect(cornerRadius: 18))
+                .accessibilityHidden(true)
+            if let chapter { Text(chapter.name).font(.headline).lineLimit(2) }
+            ProgressView(value: position, total: max(1, controller.duration)).frame(width: 720)
+            Button {
+                controller.seek(to: position)
+                dismiss()
+            } label: {
+                Label("Jump to \(Format.clock(position))", systemImage: "play.fill").monospacedDigit()
+            }
+            .onMoveCommand { move in
+                if move == .left { adjust(-10) }
+                if move == .right { adjust(10) }
+            }
+            .accessibilityAdjustableAction { adjust($0 == .increment ? 10 : -10) }
+            .accessibilityValue(chapter?.name ?? Format.clock(position))
+            Text("Press left or right to preview. Select to jump.").font(.callout).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            resume = controller.isUnpaused
+            if resume { controller.userPause() }
+        }
+        .onDisappear { if resume && !controller.sleepTimer.asleep { controller.userPlay() } }
+    }
+
+    private func adjust(_ delta: Double) {
+        position = max(0, min(controller.duration, position + delta))
     }
 }
 
@@ -289,6 +367,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
     @ObservedObject var zoom: PictureZoomModel
     /// Redraws the transport bar's Watch together menu when the group changes.
     var syncRevision = 0
+    var showPreview: () -> Void = {}
     /// SUB-DL-01: opens the subtitle search panel over the player.
     var findSubtitles: () -> Void = {}
 
@@ -297,6 +376,9 @@ struct SystemPlayer: UIViewControllerRepresentable {
         vc.player = controller.player
         vc.delegate = context.coordinator
         vc.allowsPictureInPicturePlayback = false
+        // Keep one speed selector, next to quality, and let AVPlayer own the selected rate.
+        vc.speeds = []
+        vc.allowedSubtitleOptionLanguages = []
         // PLAY-63: the system player has no way to move its own picture, so once a band is found a second layer of the
         // same player sits between its video and its controls and does the zoom; the controls stay above it.
         if let overlay = vc.contentOverlayView {
@@ -357,17 +439,40 @@ struct SystemPlayer: UIViewControllerRepresentable {
 
     private func menus() -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
+        var options: [UIMenuElement] = []
+        if !controller.grouped {
+            if !controller.isLive {
+                if controller.duration > 0, !controller.chapters.isEmpty || !controller.item.trickplay.isEmpty {
+                    options.append(UIAction(title: "Seek with preview", image: UIImage(systemName: "film")) { _ in showPreview() })
+                }
+                options.append(UIMenu(title: "Speed", options: .singleSelection, children: PlaybackSpeeds.choices.map { rate in
+                    UIAction(title: PlaybackSpeeds.label(rate), state: controller.speed == rate ? .on : .off) { [weak controller] _ in
+                        controller?.setSpeed(rate)
+                    }
+                }))
+            }
+            options.append(UIMenu(title: "Sleep timer", options: .singleSelection, children: controller.timerChoices.map { choice in
+                UIAction(title: choice.label(movie: controller.item.type == "Movie"),
+                         state: controller.sleepTimer.choice == choice ? .on : .off) { [weak controller] _ in controller?.setTimer(choice) }
+            }))
+        }
+        if !controller.isLive && controller.local == nil {
+            options.append(UIMenu(title: "Quality", options: .singleSelection, children: PlaybackQuality.choices.map { rate in
+                UIAction(title: PlaybackQuality.choiceLabel(rate),
+                         state: controller.quality.overrideMbps == rate ? .on : .off) { [weak controller] _ in controller?.setQuality(rate) }
+            }))
+        }
         if zoom.offered {
             // PLAY-63: Android TV's button, with the same words.
-            menus.append(UIAction(title: zoom.zoomed ? "Whole frame" : "Zoom to picture",
+            options.append(UIAction(title: zoom.zoomed ? "Whole frame" : "Zoom to picture",
                                   image: UIImage(systemName: zoom.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")) { [weak zoom] _ in
                 zoom?.toggle()
             })
         }
         let audio = controller.audioStreams
         if audio.count > 1 {
-            menus.append(UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: audio.map { stream in
-                UIAction(title: controller.label(stream), state: stream.index == controller.selectedAudio ? .on : .off) { [weak controller] _ in controller?.selectAudio(stream.index) }
+            menus.append(UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: controller.rows("Audio").map { stream in
+                UIAction(title: stream.label, state: stream.index == controller.selectedAudio ? .on : .off) { [weak controller] _ in controller?.selectAudio(stream.index) }
             }))
         } else if controller.decision != nil || controller.local != nil, let notice = TrackMenuNotice.empty(type: "Audio", tracks: audio.count) {
             // PLAY-08: say there is nothing to pick rather than leave the viewer looking for the menu.
@@ -380,9 +485,8 @@ struct SystemPlayer: UIViewControllerRepresentable {
             // Enabled so it draws in the label colour: a disabled item is the faint grey that was hard to read.
             subtitleItems.append(UIAction(title: notice) { _ in })
         } else {
-            let off = UIAction(title: "Off", state: controller.selectedSubtitle < 0 ? .on : .off) { [weak controller] _ in controller?.selectSubtitle(-1) }
-            subtitleItems.append(UIMenu(options: [.displayInline, .singleSelection], children: [off] + subtitles.map { stream in
-                UIAction(title: controller.label(stream), state: stream.index == controller.selectedSubtitle ? .on : .off) { [weak controller] _ in controller?.selectSubtitle(stream.index) }
+            subtitleItems.append(UIMenu(options: [.displayInline, .singleSelection], children: controller.rows("Subtitle").map { stream in
+                UIAction(title: stream.label, state: stream.index == controller.selectedSubtitle ? .on : .off) { [weak controller] _ in controller?.selectSubtitle(stream.index) }
             }))
         }
         switch controller.subtitleTimingOffer {
@@ -406,16 +510,17 @@ struct SystemPlayer: UIViewControllerRepresentable {
         if !subtitles.isEmpty || target.playable || controller.local != nil {
             menus.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: subtitleItems))
         }
-        menus.append(UIAction(title: controller.methodDescription, image: UIImage(systemName: "info.circle"), attributes: .disabled) { _ in })
+        options.append(UIAction(title: controller.methodDescription, image: UIImage(systemName: "info.circle"), attributes: .disabled) { _ in })
         // Watch together on Apple TV: the group's state and Leave, reachable from the transport bar with the remote.
         let sync = controller.app.syncPlay!
         if controller.sync != nil, sync.participating {
             let status = UIAction(title: "\(sync.groupName ?? "Group") · \(SyncLabels.phase(sync.phase))", subtitle: SyncLabels.quality(sync.quality), attributes: .disabled) { _ in }
             let wait = UIAction(title: "Wait for me", state: sync.waitForMe ? .on : .off) { _ in sync.setWaitForMe(!sync.waitForMe) }
             let leave = UIAction(title: "Leave group", image: UIImage(systemName: "rectangle.portrait.and.arrow.right"), attributes: .destructive) { _ in sync.leave() }
-            menus.append(UIMenu(title: "Watch together", image: UIImage(systemName: "person.2"), children: [status, wait, leave]))
+            options.append(UIMenu(title: "Watch together", image: UIImage(systemName: "person.2"), children: [status, wait, leave]))
         }
-        return menus
+        return [UIMenu(title: "Audio & subtitles", image: UIImage(systemName: "captions.bubble"), children: menus),
+                UIMenu(title: "Options", image: UIImage(systemName: "ellipsis.circle"), children: options)]
     }
 
     @MainActor
@@ -423,6 +528,12 @@ struct SystemPlayer: UIViewControllerRepresentable {
         let controller: PlaybackController
         let zoomView = PictureZoomView()
         init(controller: PlaybackController) { self.controller = controller }
+        nonisolated func playerViewController(_ playerViewController: AVPlayerViewController,
+            willTransitionToVisibilityOfTransportBar visible: Bool,
+            with coordinator: AVPlayerViewControllerAnimationCoordinator) {
+            Task { @MainActor in controller.transportVisible = visible }
+        }
+
         nonisolated func playerViewControllerShouldDismiss(_ playerViewController: AVPlayerViewController) -> Bool {
             // SwiftUI presents the cover. The embedded AVKit controller can request dismissal but cannot dismiss it.
             Task { @MainActor in controller.close() }
@@ -618,6 +729,29 @@ struct PlayerContent: View {
 
     private var moreMenu: some View {
         Menu {
+            if !controller.grouped {
+                if !controller.isLive {
+                    Picker("Speed", selection: Binding(get: { controller.speed }, set: controller.setSpeed)) {
+                        ForEach(PlaybackSpeeds.choices, id: \.self) { Text(PlaybackSpeeds.label($0)).tag($0) }
+                    }.pickerStyle(.menu)
+                }
+                Picker("Sleep timer", selection: Binding(get: { controller.sleepTimer.choice }, set: controller.setTimer)) {
+                    ForEach(controller.timerChoices, id: \.rawValue) { Text($0.label(movie: controller.item.type == "Movie")).tag($0) }
+                }.pickerStyle(.menu)
+            }
+            if !controller.isLive && controller.local == nil {
+                Picker("Quality", selection: Binding(get: { controller.quality.overrideMbps }, set: controller.setQuality)) {
+                    ForEach(PlaybackQuality.choices, id: \.self) { Text(PlaybackQuality.choiceLabel($0)).tag($0) }
+                }.pickerStyle(.menu)
+            }
+            if !controller.chapters.isEmpty {
+                Menu("Chapters") {
+                    ForEach(controller.chapters, id: \.index) { chapter in
+                        Button("\(chapter.start)  \(chapter.name)") { controller.seek(to: Ticks.seconds(chapter.startTicks)) }
+                    }
+                }
+            }
+            Text(controller.methodDescription)
             if zoom.offered {
                 // PLAY-63: Android's More item, with the same words.
                 Button { zoom.toggle() } label: {
@@ -638,7 +772,7 @@ struct PlayerContent: View {
         } label: {
             Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
         }
-        .accessibilityLabel("More")
+        .accessibilityLabel("Options")
         .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
     }
 
@@ -655,7 +789,7 @@ struct PlayerContent: View {
                     .padding(.top, topClearance)
                     .accessibilityHidden(true)
                 Spacer()
-                centerButtons
+                centerButtons.opacity(scrubbing == nil ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centerFrame = $0 }
                 Spacer()
                 if controller.isLive {
@@ -730,7 +864,7 @@ struct PlayerContent: View {
                 SyncGroupChip(sync: controller.app.syncPlay) { showingGroup = true }
             }
             trackMenu
-            if pictureInPictureOffered || zoom.offered { moreMenu }
+            moreMenu
             // SYN-10: AirPlay can't follow a group's timeline; the viewer is asked to leave the group first.
             if controller.sync != nil && controller.app.syncPlay.participating {
                 SyncAirPlayButton(sync: controller.app.syncPlay) { [weak controller] in controller?.airPlayAfterLeaving() }
@@ -746,7 +880,7 @@ struct PlayerContent: View {
             let audio = controller.audioStreams
             if audio.count > 1 {
                 Picker("Audio", selection: Binding(get: { controller.selectedAudio ?? -1 }, set: { controller.selectAudio($0) })) {
-                    ForEach(audio) { Text(controller.label($0)).tag($0.index) }
+                    ForEach(controller.rows("Audio"), id: \.index) { Text($0.label).tag($0.index) }
                 }
                 .pickerStyle(.menu)
             } else if controller.decision != nil || controller.local != nil, let notice = TrackMenuNotice.empty(type: "Audio", tracks: audio.count) {
@@ -757,8 +891,7 @@ struct PlayerContent: View {
                 Section("Subtitles") { MenuNotice(text: notice) }
             } else {
                 Picker("Subtitles", selection: Binding(get: { controller.selectedSubtitle }, set: { controller.selectSubtitle($0) })) {
-                    Text("Off").tag(-1)
-                    ForEach(controller.subtitleStreams) { Text(controller.label($0)).tag($0.index) }
+                    ForEach(controller.rows("Subtitle"), id: \.index) { Text($0.label).tag($0.index) }
                 }
                 .pickerStyle(.menu)
             }
@@ -784,14 +917,11 @@ struct PlayerContent: View {
             if controller.subtitleDownloadTarget.playable {
                 Button { findingSubtitles = true } label: { Label("Download subtitles…", systemImage: "arrow.down.circle") }
             }
-            Section(controller.methodDescription) {}
-                // An open menu must not vanish with the controls: hiding waits for the next tap on the video.
-                .onAppear { hideTask?.cancel() }
         } label: {
             Image(systemName: "captions.bubble").font(.title3).frame(width: 44, height: 44)
         }
-        .accessibilityLabel("Audio and subtitles")
-        .simultaneousGesture(TapGesture().onEnded { scheduleHide() })
+        .accessibilityLabel("Audio & subtitles")
+        .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
     }
 
     @ViewBuilder private var centerButtons: some View {
@@ -833,10 +963,19 @@ struct PlayerContent: View {
                 if editing { hideTask?.cancel() }
             }
             .tint(Theme.accent)
+            .overlay(alignment: .bottom) {
+                if let target = scrubbing {
+                    SeekPicture(controller: controller, seconds: target)
+                        .alignmentGuide(.bottom) { $0[.bottom] + 40 }
+                }
+            }
             .accessibilityLabel("Position")
             .accessibilityValue("\(Format.clock(shown)) of \(Format.clock(controller.duration))")
             HStack {
                 Text(Format.clock(shown))
+                Spacer()
+                if let timer = controller.timerCaption { Text(timer) }
+                if let end = controller.endsAt { Text(end) }
                 Spacer()
                 Text("-" + Format.clock(max(0, controller.duration - shown)))
             }
@@ -1043,6 +1182,77 @@ private struct MenuNotice: View {
     var body: some View {
         Button {} label: { Text(text) }
             .accessibilityRemoveTraits(.isButton)
+    }
+}
+#endif
+
+
+private struct SleepCurtain: View {
+    @ObservedObject var controller: PlaybackController
+    var body: some View {
+        if controller.sleepTimer.asleep {
+            Button { controller.wake() } label: {
+                Label("Sleep timer ended", systemImage: "moon.zzz")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.black.opacity(0.86))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Show controls and stay paused")
+        }
+    }
+}
+
+struct ChapterPicture: View {
+    @EnvironmentObject private var app: AppModel
+    let item: MediaItem
+    let chapter: ChapterCard?
+    let source: String?
+    let seconds: Double
+    @State private var frame: UIImage?
+    var body: some View {
+        let id = source.flatMap { item.trickplay[$0] == nil ? nil : $0 } ?? (item.trickplay.count == 1 ? item.trickplay.keys.first : nil)
+        let tile = PlaybackExtras.chooseTrickplay(item: item, mediaSourceID: id, preferredWidth: 320)
+            .flatMap { PlaybackExtras.trickplayTile($0, positionMs: Int64(seconds * 1000)) }
+        ZStack {
+            if let frame {
+                Image(uiImage: frame).resizable().scaledToFit()
+            } else if let chapter, item.chapters.indices.contains(chapter.index),
+                      let tag = item.chapters[chapter.index].imageTag, let account = app.account {
+                ArtworkImage(url: app.client?.chapterImageURL(account: account, itemID: item.id, index: chapter.index, tag: tag))
+            } else { Color.clear }
+        }
+        .task(id: "\(item.id)-\(id ?? "")-\(tile?.sheet ?? -1)-\(tile?.column ?? -1)-\(tile?.row ?? -1)") {
+            frame = nil
+            guard let tile, let id, let client = app.client, let account = app.account,
+                  let url = client.trickplaySheetURL(account: account, itemID: item.id, mediaSourceID: id,
+                                                      width: tile.info.width, sheet: tile.sheet) else { return }
+            let image = await TrickplayFrames.shared.frame(url: url, tile: tile, account: account, client: client)
+            if !Task.isCancelled { frame = image }
+        }
+        .clipped().accessibilityHidden(true)
+    }
+}
+
+#if os(iOS)
+private struct SeekPicture: View {
+    @ObservedObject var controller: PlaybackController
+    let seconds: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var heightClass
+    var body: some View {
+        let chapter = controller.chapter(at: seconds)
+        VStack(spacing: 4) {
+            if heightClass != .compact || !typeSize.isAccessibilitySize,
+               !controller.item.trickplay.isEmpty || chapter.map({ controller.item.chapterArtSource(at: $0.index) != .quietTile }) == true {
+                ChapterPicture(item: controller.item, chapter: chapter, source: controller.source?.id, seconds: seconds)
+                    .frame(width: 160, height: 90).clipShape(.rect(cornerRadius: 8))
+            }
+            Text(Format.clock(seconds)).monospacedDigit().bold()
+            if let chapter { Text(chapter.name).lineLimit(2) }
+        }
+        .font(.caption).padding(8).frame(maxWidth: 230)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
+        .allowsHitTesting(false)
     }
 }
 #endif

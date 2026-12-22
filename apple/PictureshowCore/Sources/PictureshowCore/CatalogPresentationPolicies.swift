@@ -124,13 +124,18 @@ public enum CatalogRules {
 
     /// One stable spoken description of a card, independent of artwork, truncation and decorative badges.
     public static func announcement(_ item: MediaItem) -> String {
-        var parts = [item.name]
+        var parts = [item.displayEpisodeTitle]
+        let dated = item.type == "Episode" && item.episodeCode == nil
         if item.type == "Episode" {
             if let series = item.seriesName, !series.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(series) }
-            if let season = item.parentIndexNumber { parts.append("Season \(season)") }
-            if let episode = item.indexNumber { parts.append("Episode \(episode)") }
+            if dated {
+                if let date = item.airDateLabel { parts.append(date) }
+            } else {
+                if let season = item.parentIndexNumber { parts.append("Season \(season)") }
+                if let episode = item.indexNumber { parts.append("Episode \(episode)") }
+            }
         }
-        if let year = item.productionYear { parts.append(String(year)) }
+        if !(dated && item.airDateLabel != nil), let year = item.productionYear { parts.append(String(year)) }
         if item.isWatched { parts.append("Watched") }
         else if !item.isEmptyContainer && item.userData.playbackPositionTicks > 0 { parts.append(Catalog.resumeLabel(item.userData.playbackPositionTicks)) }
         if let unplayed = item.userData.unplayedItemCount, !item.isEmptyContainer { parts.append("\(unplayed) unplayed") }
@@ -175,8 +180,9 @@ public enum CatalogRules {
             return position > 0 ? Catalog.resumeLabel(position) : "Play"
         }
         let verb = position > 0 ? "Resume" : "Play"
-        let name = playItem.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || playItem.name == "Untitled" ? nil : playItem.name
-        return ["\(verb) \(playItem.episodeLabel)", name].compactMap { $0 }.joined(separator: " · ")
+        let title = playItem.displayEpisodeTitle
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title == "Untitled" ? nil : title
+        return [playItem.episodeCode.map { verb + " " + $0 } ?? verb, name].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Format badges for an item's default version, in order: resolution, dynamic range, channel layout, spatial audio.
