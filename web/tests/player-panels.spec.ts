@@ -1282,14 +1282,16 @@ test("a converted video offers the sound tools only where the browser lets them 
     await page.mouse.move(320, 320);
     await page.getByRole("button", { name: "Options", exact: true }).click();
     await page.getByRole("button", { name: /^Dialogue boost/ }).click();
-    const boost = page.getByRole("radio", { name: "Dialogue", exact: true }),
+    const boost = page.getByRole("radio", { name: "Clear dialogue" }),
         // Safari keeps a converted stream's sound to itself.
         works = browserName !== "webkit";
     if (works) await expect(boost).toBeEnabled();
     else {
         await expect(boost).toBeDisabled();
         await expect(
-            page.getByText("Dialogue boost is unavailable for this playback"),
+            page.getByText(
+                "This browser can’t change the sound of this video.",
+            ),
         ).toBeVisible();
     }
     await page.keyboard.press("Escape");

@@ -17,6 +17,11 @@ type Graph = {
     delay: DelayNode;
     input: MediaElementAudioSourceNode;
 };
+const modeNames: Record<DialogueMode, string> = {
+    Off: "Off",
+    Dialogue: "Clear dialogue",
+    Night: "Night mode",
+};
 /** A browser can hold the sound back but never bring it forward (PLAY-64). */
 const LONGEST_DELAY_MS = 10000;
 export function useDialogue(
@@ -179,7 +184,7 @@ export function useDialogue(
         } catch {
             if (live.current)
                 setMessage(
-                    "Dialogue boost is unavailable for this playback route.",
+                    "This browser can’t change the sound of this video.",
                 );
         } finally {
             if (live.current && operation.current === ticket) setBusy(false);
@@ -247,7 +252,7 @@ export function useDialogue(
             </p>
         </section>
     );
-    const label = mode === "Night" ? "Night mode" : mode;
+    const label = modeNames[mode];
     const view = (
         <section>
             <div aria-label="Audio output">
@@ -284,14 +289,14 @@ export function useDialogue(
                         aria-checked={mode === value}
                         onClick={() => void choose(value)}
                     >
-                        {value === "Night" ? "Night mode" : value}
+                        {modeNames[value]}
                     </button>
                 ))}
             </div>
             {(!available || message) && (
                 <p role="status">
                     {message ||
-                        "Dialogue boost is unavailable for this playback route."}
+                        "This browser can’t change the sound of this video."}
                 </p>
             )}
         </section>
