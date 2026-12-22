@@ -1737,4 +1737,69 @@ class OfflineEngineTest {
         (1..4).forEach { writer -> repeat(25) { assertTrue(again.entryDir("viewer", "$writer-$it").path.startsWith(card.path)) } }
         assertEquals(card, again.chosenCard())
     }
+
+    /** OFF-16: two transfers to a card that was pulled must not keep every later download from starting. */
+    @Test
+    fun `a card that is out holds no download slot and its downloads go on when it is back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        recheckMs = 20
+        hold = true
+        val engine = started()
+        engine.savePlace(card)
+        listOf("1", "2").forEach { engine.enqueue(viewerA, item(it), choice(it)) }
+        listOf("1", "2").forEach { engine.awaitPhase(viewerA, it, OfflinePhase.transferring) }
+        scopes.removeAt(scopes.lastIndex).let { old ->
+            old.cancel()
+            old.coroutineContext[Job]?.join()
+        }
+        // As a killed process leaves it: both still written down as running.
+        val list = engine.files.manifest(viewerA.key)
+        assertEquals(2, Regex("\"phase\":\"transferring\"").findAll(list.readText()).count())
+        hold = false
+        cardsIn = emptyList()
+        val restarted = started()
+        assertTrue(restarted.enqueue(viewerA, item("3"), choice("3")))
+        restarted.awaitPhase(viewerA, "3", OfflinePhase.ready)
+        listOf("1", "2").forEach { assertEquals(OfflinePhase.queued, restarted.entry(viewerA, it)?.job?.phase) }
+        cardsIn = listOf(card)
+        listOf("1", "2").forEach { restarted.awaitPhase(viewerA, it, OfflinePhase.ready) }
+    }
+
+    /** OFF-06d with OFF-16: the limit covers what's on the card too, whether or not it is in. */
+    @Test
+    fun `what is on a card that is out still counts against the limit and removing it gives the room back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        fun used(of: OfflineEngine) = of.libraries.value.getValue(viewerA.key).manifest.budget.usedBytes
+        val whole = used(engine)
+        assertEquals(media.size.toLong(), whole)
+        val outside = java.io.File(card.parentFile, card.name + "-out")
+        assertTrue(card.renameTo(outside))
+        cardsIn = emptyList()
+        val restarted = started()
+        assertEquals(whole, used(restarted))
+        // Something the list didn't know about: the card's return is when it is measured.
+        java.io.File(outside, "offline").walkTopDown().first { it.isFile }.let { java.io.File(it.path + ".part").writeBytes(ByteArray(1_000)) }
+        assertTrue(outside.renameTo(card))
+        cardsIn = listOf(card)
+        restarted.refresh()
+        assertEquals(whole + 1_000, used(restarted))
+        assertTrue(card.renameTo(outside))
+        cardsIn = emptyList()
+        val third = started()
+        third.delete(viewerA.key, requireNotNull(third.entry(viewerA, "1")).id)
+        assertEquals(0L, used(third))
+        assertTrue(outside.renameTo(card))
+        cardsIn = listOf(card)
+        third.refresh()
+        assertEquals(0L, used(third))
+        assertEquals(0, java.io.File(card, "offline").walkTopDown().count { it.isFile })
+    }
 }

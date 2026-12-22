@@ -74,6 +74,14 @@ internal class OfflineFiles(
 
     private fun placeKey(accountKey: String, entryId: String) = "${accountDir(accountKey).name}/${offlineEntryDir(entryId)}"
 
+    /** Which of these downloads are on a card that isn't in the device. */
+    fun away(accountKey: String, entryIds: List<String>): Set<String> {
+        val placed = entryIds.mapNotNull { id -> places.value.entries[placeKey(accountKey, id)]?.let { id to it } }
+        if (placed.isEmpty()) return emptySet()
+        val mounted = cards().map(File::getPath).toSet()
+        return placed.filter { (_, card) -> card !in mounted }.map { it.first }.toSet()
+    }
+
     /** True while this download is on a card that isn't in the device. */
     fun away(accountKey: String, entryId: String): Boolean {
         val card = places.value.entries[placeKey(accountKey, entryId)] ?: return false
