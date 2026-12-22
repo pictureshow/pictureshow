@@ -952,9 +952,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         previousEpisode?.defaultSubtitleStreamIndex = computedSubtitle ? nil : selectedSubtitle
         let marksPlayed = completes && viewingBegan, reports = PlaybackStops.reports(started: viewingBegan, failed: false, live: isLive)
         reachedNaturalEnd = false
+        let app = self.app, reporting = self.reporting
         viewingBegan = false; startTold = false; reportWaits = false; self.reporting = nil
         clock = PlayedClock(); streamPlayed = false
-        let app = self.app, reporting = self.reporting
         Task {
             await reporting?.value
             var acknowledged = false
