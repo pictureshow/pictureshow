@@ -38,7 +38,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -106,12 +105,11 @@ import app.pictureshow.core.playback.BACK_EXIT_HINT_MS
 import app.pictureshow.core.playback.BackPressGate
 import app.pictureshow.core.playback.BackPressPath
 import app.pictureshow.core.playback.MediaStreamType
-import app.pictureshow.core.playback.SeekSteps
+import app.pictureshow.core.playback.SleepTimer
 import app.pictureshow.core.playback.TvPlayerBackAction
 import app.pictureshow.core.playback.tvPlayerBackAction
 import app.pictureshow.core.trickplayTile
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.koin.compose.koinInject
 
@@ -154,6 +152,7 @@ internal fun PlayerViewing(
     item: MediaItem,
     startMs: Long,
     onCurrentItem: (MediaItem) -> Unit,
+    sleepCarry: PlayerSleepCarry? = null,
     content: @Composable (MediaItem, Long, (MediaItem) -> Unit) -> Unit
 ) {
     val entryOrigin = LocalPlaybackStartOrigin.current
@@ -162,7 +161,7 @@ internal fun PlayerViewing(
     val offline = LocalOfflinePlayback.current
     LaunchedEffect(current) { onCurrentItem(current) }
     // PLAY-34: one sleep timer for the whole viewing, so a timed choice keeps counting into the next episode.
-    val sleep = remember(account.key, item.id) { PlayerSleepState() }
+    val sleep = remember(account.key, item.id) { PlayerSleepState(sleepCarry?.take(item.id) ?: SleepTimer()) }
     key(current.id) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPlaybackStartOrigin provides if (current.id == item.id) entryOrigin else PlaybackStartOrigin.SavedResume,
@@ -170,7 +169,7 @@ internal fun PlayerViewing(
         ) {
             content(current, start) { next ->
                 if (offline != null) {
-                    offline.next?.advance(next)
+                    if (offline.next?.advance(next) == true) sleepCarry?.leave(next.id, sleep.timer)
                 } else {
                     start = app.pictureshow.core.resumeStartPositionMs(next.userData.playbackPositionTicks)
                     current = next
@@ -354,9 +353,8 @@ internal fun PlayerItemScreen(
     val nextCancelled by host::nextCancelled
     val ended by host::ended
     val sleep = LocalPlayerSleep.current
-    val sleepTimer = sleep?.timer ?: app.pictureshow.core.playback.SleepTimer()
+    val sleepTimer = sleep?.timer ?: SleepTimer()
     val asleep = sleepTimer.asleep
-    var sleepNow by remember { mutableLongStateOf(PlayerSleepState.now()) }
     val switching by host::switching
     val deferredNext by host::deferredNext
     val groupPresentation = host.sync?.state?.collectAsState()?.value
@@ -626,45 +624,17 @@ internal fun PlayerItemScreen(
             subtitleDelayOpen = false
         }
     }
-    // PLAY-34: the sleep timer ticks once a second (and at the end, for End of episode). Firing pauses as the viewer's
-    // own pause does (progress keeps reporting, nothing stops), closes any sheet, dims the picture and lets the screen
-    // sleep; the next key wakes it with the controls up and playback still paused.
-    LaunchedEffect(sleep, sleepTimer.choice, sleepTimer.startedAtMs, ended) {
-        if (sleep == null) return@LaunchedEffect
-        while (true) {
-            val now = PlayerSleepState.now()
-            sleepNow = now
-            val timer = sleep.timer
-            if (timer.due(now, ended)) {
-                PlaybackDiagnostics.write("sleep-timer fired choice=${timer.choice} item=${item.id} ended=$ended")
-                if (!ended) output.pause()
-                sleep.timer = timer.fire(item.id)
-                extraPanel = null
-                openedFromSettings = false
-                settingsReturnFrom = null
-                chooserRequest = null
-                subtitleDelayOpen = false
-                chaptersOpen = false
-                seekOpen = false
-                controls = false
-                break
-            }
-            if (!timer.choice.timed) break
-            delay(1_000)
-        }
-    }
-    LaunchedEffect(asleep) { host.asleep = asleep }
-    val preferenceStore: PlaybackPreferencesStore = koinInject()
-    val preferenceScope = rememberCoroutineScope()
-
-    /** PLAY-35: applies at once to this player and is kept for the next viewing on this device. */
-    fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
-        host.localPreferences = localPreferences.copy(tuning = localPreferences.tuning.copy(dialogueBoost = mode))
-        output.setDialogueBoost(mode)
-        PlaybackDiagnostics.write("dialogue-boost mode=$mode encoded=${speedState.encodedAudio}")
-        preferenceScope.launch {
-            preferenceStore.update { it.copy(tuning = it.tuning.copy(dialogueBoost = mode)) }
-        }
+    // PLAY-34: firing closes any sheet and dims the picture; the next key wakes it with the controls up and playback
+    // still paused.
+    var sleepNow by rememberSleepTimer(host, sleep) {
+        extraPanel = null
+        openedFromSettings = false
+        settingsReturnFrom = null
+        chooserRequest = null
+        subtitleDelayOpen = false
+        chaptersOpen = false
+        seekOpen = false
+        controls = false
     }
     fun wake() {
         val current = sleep ?: return
@@ -784,7 +754,7 @@ internal fun PlayerItemScreen(
                 }
                 .drawWithContent {
                     drawContent()
-                    if (asleep) drawRect(Color.Black.copy(alpha = 0.92f))
+                    if (asleep) drawRect(Color.Black.copy(alpha = ASLEEP_DIM))
                 }
                 .playerTouchClick {
                     if (asleep) {
@@ -1102,9 +1072,9 @@ internal fun PlayerItemScreen(
                             0.5f
                         }
                         val tile = info?.let { trickplayTile(it, previewTarget) }
-                        val activeChapterIndex = metadata.chapters.indexOfLast { it.startMs <= previewTarget.coerceAtLeast(0L) }
+                        val activeChapterIndex = seekChapterIndex(metadata.chapters, previewTarget)
                         val activeChapter = metadata.chapters.getOrNull(activeChapterIndex)
-                        val chapterName = activeChapter?.name?.trim()?.takeIf(String::isNotEmpty)
+                        val chapterName = seekChapterName(metadata.chapters, previewTarget)
                         val chapterThumbUrl = if (tile == null) {
                             activeChapter?.imageTag?.takeIf(String::isNotBlank)?.let { tag ->
                                 app.pictureshow.core.chapterImageUrl(account.server, item.id, activeChapterIndex, tag)
@@ -1170,22 +1140,15 @@ internal fun PlayerItemScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (!host.isLive && !ended) {
-                                val endsAt = SeekSteps.endsAtEpochMs(
-                                    System.currentTimeMillis(),
-                                    position,
-                                    duration,
-                                    speedState.speed.toDouble()
+                            // Read so the time moves on while paused, when nothing else redraws it.
+                            rememberMinute().value
+                            host.endsAtEpochMs(speedState.speed)?.let { endsAt ->
+                                Text(
+                                    "Ends at ${liveTime().clock(endsAt)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = OsdLineText,
+                                    modifier = Modifier.padding(start = 16.dp).testTag("player:ends-at").clearAndSetSemantics {}
                                 )
-                                val clock = liveTime()
-                                if (endsAt != null) {
-                                    Text(
-                                        "Ends at ${clock.clock(endsAt)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = OsdLineText,
-                                        modifier = Modifier.padding(start = 16.dp).testTag("player:ends-at").clearAndSetSemantics {}
-                                    )
-                                }
                             }
                         }
                         if (host.isLive) {
@@ -1891,11 +1854,7 @@ internal fun PlayerItemScreen(
                         },
                         onStop = { finish(reason = "stop-button") },
                         returnFrom = settingsReturnFrom,
-                        dialogueBoost = if (speedState.encodedAudio) {
-                            DIALOGUE_BOOST_PASSTHROUGH
-                        } else {
-                            dialogueBoostLabel(localPreferences.tuning.dialogueBoost)
-                        },
+                        dialogueBoost = dialogueBoostValue(localPreferences.tuning.dialogueBoost, speedState.encodedAudio),
                         dialogueBoostEnabled = !speedState.encodedAudio,
                         onDialogueBoost = {
                             openedFromSettings = true
@@ -1906,9 +1865,7 @@ internal fun PlayerItemScreen(
                         } else {
                             app.pictureshow.core.playback.sleepTimerLabel(sleepTimer.choice, item.type != "Episode")
                         },
-                        sleepTimerDetail = sleepTimer.remainingMs(sleepNow)?.let {
-                            "${((it + 59_999) / 60_000).coerceAtLeast(1)} min left"
-                        },
+                        sleepTimerDetail = sleepTimeLeft(sleepTimer, sleepNow),
                         onSleepTimer = {
                             openedFromSettings = true
                             extraPanel = "Sleep timer"
@@ -1924,7 +1881,7 @@ internal fun PlayerItemScreen(
                         onSelect = { ordinal ->
                             val mode = modes[ordinal]
                             select({
-                                setDialogueBoost(mode)
+                                host.chooseDialogueBoost(mode)
                                 interaction++
                             }, dismiss)
                         },

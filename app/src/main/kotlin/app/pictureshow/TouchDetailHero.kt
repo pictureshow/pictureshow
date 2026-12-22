@@ -230,7 +230,9 @@ internal fun TouchDetailHeroTitle(
     /** The widest its lines may be, where the picture beside them is bare. */
     widest: Dp = Dp.Unspecified,
     /** Opens an episode's show from the name or logo above its title; null on a title that has none. */
-    onShow: (() -> Unit)? = null
+    onShow: (() -> Unit)? = null,
+    /** The last of the facts: when the title would end if it started now. */
+    endsAt: String? = null
 ) {
     Box(Modifier.fillMaxWidth().heightIn(min = (height - TOUCH_HERO_OVERLAP).coerceAtLeast(56.dp))) {
         TouchBack(onBack, overArt = true)
@@ -270,7 +272,7 @@ internal fun TouchDetailHeroTitle(
             if (part && logo == null) {
                 item.seriesName?.takeIf(String::isNotBlank)?.let { Text(it, line.then(toShow).heightIn(min = 48.dp).wrapContentHeight()) }
             }
-            val facts = listOfNotNull(episodeCode(item).takeIf { episode }, touchDetailFacts(item).takeIf(String::isNotBlank))
+            val facts = listOfNotNull(episodeCode(item).takeIf { episode }, touchDetailFacts(item).takeIf(String::isNotBlank), endsAt)
                 .joinToString(" · ")
             if (facts.isNotEmpty()) Text(facts, line, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

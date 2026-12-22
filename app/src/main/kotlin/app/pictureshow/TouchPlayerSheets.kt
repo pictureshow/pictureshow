@@ -50,11 +50,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.chapterImageUrl
+import app.pictureshow.core.playback.DialogueBoostMode
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlaybackInformation
 import app.pictureshow.core.playback.PlaybackSpeeds
+import app.pictureshow.core.playback.SleepTimerChoice
 import app.pictureshow.core.playback.SubtitleDeliveryMethod
+import app.pictureshow.core.playback.sleepTimerLabel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.first
 
@@ -95,6 +98,8 @@ internal fun TouchPlayerSheetContent(
                 }
                 TouchPlayerSheet.Speed -> TouchSpeedChoices(host, onDismiss)
                 TouchPlayerSheet.Info -> TouchPlaybackInformation(host)
+                TouchPlayerSheet.Boost -> TouchBoostChoices(host, onDismiss)
+                TouchPlayerSheet.Sleep -> TouchSleepChoices(host, onDismiss)
             }
         }
     }
@@ -150,10 +155,16 @@ private fun TouchTrackChoices(
 ) {
     val offlinePlayback = LocalOfflinePlayback.current
     val reconnect = offlinePlayback?.reconnect
+    val sleep = LocalPlayerSleep.current
     if (reconnect != null && reconnect.state != OfflineReconnectState.Idle) {
         OfflineReconnectTouchContent(reconnect.state, onStream = {
             reconnect.accept(
-                OutputReconnectPlayer(host.output, { host.state.audioIndex to host.state.subtitleIndex }, host::closeForStream)
+                OutputReconnectPlayer(host.output, { host.state.audioIndex to host.state.subtitleIndex }) { stream ->
+                    host.closeForStream {
+                        sleep?.let { touchSleepCarry.leave(host.item.id, it.timer) }
+                        stream()
+                    }
+                }
             )
         }, onClose = onDismiss)
         return
@@ -322,6 +333,34 @@ private fun TouchSpeedChoices(host: PlaybackHostState, onDismiss: () -> Unit) {
             }
         }
         item { note() }
+    }
+}
+
+/** PLAY-35, the TV's choices in the TV's words. */
+@Composable
+private fun TouchBoostChoices(host: PlaybackHostState, onDismiss: () -> Unit) {
+    LazyColumn(Modifier.selectableGroup()) {
+        items(DialogueBoostMode.entries) { mode ->
+            TouchChoiceRow(dialogueBoostChoice(mode), mode == host.localPreferences.tuning.dialogueBoost, "touch:boost:$mode") {
+                host.chooseDialogueBoost(mode)
+                onDismiss()
+            }
+        }
+    }
+}
+
+/** PLAY-34, the TV's choices in the TV's words. */
+@Composable
+private fun TouchSleepChoices(host: PlaybackHostState, onDismiss: () -> Unit) {
+    val sleep = LocalPlayerSleep.current ?: return
+    LazyColumn(Modifier.selectableGroup()) {
+        items(SleepTimerChoice.entries) { choice ->
+            val label = sleepTimerLabel(choice, movie = host.item.type != "Episode")
+            TouchChoiceRow(label, choice == sleep.timer.choice, "touch:sleep:$choice") {
+                sleep.timer = sleep.timer.choose(choice, PlayerSleepState.now())
+                onDismiss()
+            }
+        }
     }
 }
 

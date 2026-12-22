@@ -16,6 +16,12 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.pictureshow.core.homeReachRetryMillis
 import kotlinx.coroutines.delay
 
+/**
+ * How often Home is read for a server that answers. One slow shelf also reads as out of reach, and a page that is
+ * otherwise there must not be read again and again under the viewer for it.
+ */
+private const val REACH_READS = 3
+
 /** How long Home must have been fine before a new failure is asked about quickly again. */
 private const val REACH_STEADY_MILLIS = 60_000L
 
@@ -29,17 +35,24 @@ internal fun HomeReachRetry(unreachable: Boolean, serverAnswers: suspend () -> B
     val ask by rememberUpdatedState(serverAnswers)
     val retry by rememberUpdatedState(onRetry)
     var attempt by remember { mutableIntStateOf(0) }
+    var reads by remember { mutableIntStateOf(0) }
     val front = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(unreachable, front) {
         if (!front) return@LaunchedEffect
         if (!unreachable) {
             delay(REACH_STEADY_MILLIS)
             attempt = 0
+            reads = 0
             return@LaunchedEffect
         }
         while (true) {
             delay(homeReachRetryMillis(attempt++))
-            if (ask()) retry()
+            if (!ask()) {
+                reads = 0
+            } else if (reads < REACH_READS) {
+                reads++
+                retry()
+            }
         }
     }
 }
