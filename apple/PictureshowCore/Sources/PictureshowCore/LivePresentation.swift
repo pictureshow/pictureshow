@@ -304,6 +304,10 @@ public enum LivePresentation {
             return nil
         }
         if tab == "Recordings" && state.recordings.isEmpty {
+            if state.policy?.manage == false {
+                return LiveEmptyPresentation(title: "No recordings yet",
+                    body: "Recording isn't turned on for your account. Ask your server administrator.", action: .channels)
+            }
             return LiveEmptyPresentation(title: "No recordings yet", body: "Record a program from the guide to watch it here later.", action: .guide)
         }
         if tab == "Schedules" && state.timers.isEmpty && state.series.isEmpty {

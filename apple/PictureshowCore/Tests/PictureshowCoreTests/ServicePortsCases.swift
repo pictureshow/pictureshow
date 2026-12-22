@@ -20,6 +20,11 @@ extension SharedPorts {
         cast-queue.unavailable-audio-cannot-load|cast-queue/track-reload
         cast-session.pending-audio-load-retains-previous-confirmed-binding|cast-session/reattach
         catalog-sort-names-letter-rail|reference/http
+        focus-paint-left-edge|live-presentation/focus-shift
+        focus-paint-middle|live-presentation/focus-shift
+        focus-paint-right-edge|live-presentation/focus-shift
+        focus-paint-scrolled-left|live-presentation/focus-shift
+        focus-paint-wider-than-viewport|live-presentation/focus-shift
         for-request.different-host-gets-nothing|server-headers/for-request
         for-request.different-port-gets-nothing|server-headers/for-request
         for-request.idn-matches-punycode|server-headers/for-request
@@ -29,6 +34,8 @@ extension SharedPorts {
         for-request.scheme-downgrade-gets-nothing|server-headers/for-request
         for-request.unsendable-saved-value-dropped|server-headers/for-request
         for-request.wss-matches-https|server-headers/for-request
+        guide-focus-cap-far-left|live-presentation/focus-shift
+        guide-focus-cap-far-right|live-presentation/focus-shift
         image-authorized-movie-unchanged|reference/image
         image-authorized-series-unchanged|reference/image
         image-boxset-locked-portrait|reference/image
@@ -52,6 +59,48 @@ extension SharedPorts {
         image-no-aggregate-portrait-studio|reference/image
         image-no-aggregate-portrait-userview|reference/image
         image-no-unknown-library-collage|reference/image
+        last-recording-shelf-can-reach-pivot|live-presentation/recording-shelf-tail
+        last-recording-shelf-unknown-reserves-viewport|live-presentation/recording-shelf-tail
+        live-presentation.compact-height-360-true|live-presentation/compact-height
+        live-presentation.compact-height-479-false|live-presentation/compact-height
+        live-presentation.compact-height-480-false|live-presentation/compact-height
+        live-presentation.compact-height-800-false|live-presentation/compact-height
+        live-presentation.compact-label-inner-body|live-presentation/recording-label-body
+        live-presentation.disclosure-false|live-presentation/disclosure-rotation
+        live-presentation.disclosure-true|live-presentation/disclosure-rotation
+        live-presentation.guide-scroll-covers|live-presentation/guide-scroll
+        live-presentation.guide-scroll-leading-boundary|live-presentation/guide-scroll
+        live-presentation.guide-scroll-leading|live-presentation/guide-scroll
+        live-presentation.guide-scroll-oversized-leading|live-presentation/guide-scroll
+        live-presentation.guide-scroll-oversized-trailing|live-presentation/guide-scroll
+        live-presentation.guide-scroll-trailing-boundary|live-presentation/guide-scroll
+        live-presentation.guide-scroll-trailing|live-presentation/guide-scroll
+        live-presentation.guide-scroll-visible|live-presentation/guide-scroll
+        live-presentation.live-seek-discernible-on-video|live-presentation/live-seek-presentation
+        live-presentation.no-shrink-small-font|live-presentation/lane-height
+        live-presentation.quality-edge-threshold-0|live-presentation/quality-scroll-cues
+        live-presentation.quality-edge-threshold-1|live-presentation/quality-scroll-cues
+        live-presentation.quality-edge-threshold-2|live-presentation/quality-scroll-cues
+        live-presentation.quality-edge-threshold-3|live-presentation/quality-scroll-cues
+        live-presentation.quality-edge-threshold-4|live-presentation/quality-scroll-cues
+        live-presentation.quality-edge-threshold-5|live-presentation/quality-scroll-cues
+        live-presentation.quality-visible-divider-bottom|live-presentation/quality-overflow-affordance
+        live-presentation.quality-visible-divider-middle|live-presentation/quality-overflow-affordance
+        live-presentation.quality-visible-divider-top|live-presentation/quality-overflow-affordance
+        live-presentation.recording-caption-height-1.3|live-presentation/recording-caption-height
+        live-presentation.recording-caption-height-1|live-presentation/recording-caption-height
+        live-presentation.recordings-empty-without-recording-permission|live-presentation/empty-state
+        live-presentation.ruler-end|live-presentation/tick
+        live-presentation.ruler-half-hour|live-presentation/tick
+        live-presentation.ruler-height-false-1.3|live-presentation/ruler-height
+        live-presentation.ruler-height-true-1.3|live-presentation/ruler-height
+        live-presentation.ruler-height-true-1|live-presentation/ruler-height
+        live-presentation.ruler-hour|live-presentation/tick
+        live-presentation.ruler-start|live-presentation/tick
+        live-presentation.short-ruler-height|live-presentation/ruler-height
+        live-presentation.touch-standard-lane|live-presentation/lane-height
+        live-presentation.tv-large-text-lane|live-presentation/lane-height
+        live-presentation.tv-standard-lane|live-presentation/lane-height
         offline-fmp4.data-starts-explicit-base-plus-offset|offline-fmp4/explicit-data-starts
         offline-fmp4.data-starts-negative-offset|offline-fmp4/explicit-data-starts
         offline-fmp4.data-starts-not-a-moof|offline-fmp4/explicit-data-starts
@@ -108,18 +157,31 @@ extension SharedPorts {
         pending.ipv6-missing-groups|server-headers/pending-origins
         pending.ipv6-nine-groups|server-headers/pending-origins
         pending.ipv6-two-compressions|server-headers/pending-origins
+        program-content-inset-false|live-presentation/program-content-inset
+        program-content-inset-true|live-presentation/program-content-inset
         quick-connect-approval-url.http-with-port|shell/quick-connect-approval-url
         quick-connect-approval-url.https-with-proxy-path|shell/quick-connect-approval-url
         quick-connect-approval-url.invalid-code-returns-null|shell/quick-connect-approval-url
         quick-connect-approval-url.invalid-scheme-returns-null|shell/quick-connect-approval-url
+        recording-mutation-caption-does-not-set-width|live-presentation/recording-mutation-slot
+        recording-shelf-large-card-keeps-heading-whole|live-presentation/recording-shelf-pivot
+        recording-shelf-pivot-with-safe-edges|live-presentation/recording-shelf-pivot
         retain-origins.drops-removed-server|server-headers/retain-origins
         retain-origins.legacy-ipv6-aad|server-headers/retain-origins
+        review-header-switch-confirm-to-edit|live-presentation/review-header-navigation
+        review-header-switch-edit-to-confirm|live-presentation/review-header-navigation
+        round3-channel-column-phone|live-presentation/guide-channel-column
+        round3-channel-column-tablet-boundary|live-presentation/guide-channel-column
+        round3-channel-column-tablet-font|live-presentation/guide-channel-column
+        round3-channel-column-tv|live-presentation/guide-channel-column
+        round3-touch-live-parent|live-presentation/touch-parent
         sanitize-saved.all-sendable-unchanged|server-headers/sanitize-saved
         sanitize-saved.drops-unsendable-and-flags-reentry|server-headers/sanitize-saved
         sign-in-origin.cleartext|server-headers/sign-in-origin
         sign-in-origin.different-origin|server-headers/sign-in-origin
         sign-in-origin.different-port|server-headers/sign-in-origin
         sign-in-origin.same-origin-different-path|server-headers/sign-in-origin
+        tall-recording-shelf-keeps-content-padding|live-presentation/recording-shelf-tail
         validate.crlf-in-value-rejected|server-headers/validate
         validate.empty-name-rejected|server-headers/validate
         validate.empty-value-rejected|server-headers/validate
