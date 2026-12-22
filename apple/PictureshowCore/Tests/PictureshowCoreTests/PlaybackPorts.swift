@@ -26,6 +26,11 @@ enum PlaybackPorts {
             switch op {
             case "start-position": return PlaybackTuning(input).startPosition(ms: int("positionMs"), savedResume: text("origin") == "SavedResume")
             case "stop-report": return PlaybackStops.reports(started: flag("started"), failed: flag("failed"), live: flag("live"))
+            case "played":
+                let looks = input["clock"] as? [[String: Any]] ?? []
+                return looks.reduce(PlayedClock()) { clock, look in
+                    clock.next(positionMs: (look["positionMs"] as? NSNumber)?.int64Value ?? 0, playing: look["playing"] as? Bool ?? false)
+                }.played
             case "ended-early":
                 return PlaybackStops.endedEarly(played: flag("played"), requestedTicks: (input["requestedTicks"] as! NSNumber).int64Value, runtimeTicks: (input["runtimeTicks"] as? NSNumber)?.int64Value)
             case "press-start": return PlaybackTuning.pressStart(fromStart: text("action") == "from-start", cardTicks: int("cardTicks"), freshTicks: input["freshTicks"] as? Int)

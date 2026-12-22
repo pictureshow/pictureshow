@@ -7,6 +7,10 @@ extension SharedPorts {
         cast-capability.audio-reload-does-not-need-text-edit-command|cast-capability/controls
         cast-handoff.receiver-queue-and-pause-update-return-intent|cast-handoff/cast
         cast-handoff.system-pause-updates-intent-through-app-command|cast-handoff/cast
+        cast-handoff.start-moved-the-receivers-version-starts-at-its-own-place|cast-handoff/cast
+        cast-handoff.start-moved-to-zero-still-counts|cast-handoff/cast
+        cast-handoff.start-moved-a-failed-handoff-goes-back-to-the-place-asked-for|cast-handoff/cast
+        cast-handoff.start-moved-without-a-load-under-way-changes-nothing|cast-handoff/cast
         cast-handoff.place-a-receiver-loading-at-zero-keeps-the-last|cast-handoff/cast
         cast-handoff.place-a-receiver-playing-from-zero-is-believed|cast-handoff/cast
         cast-handoff.place-rejoining-one-still-loading-keeps-the-place|cast-handoff/cast

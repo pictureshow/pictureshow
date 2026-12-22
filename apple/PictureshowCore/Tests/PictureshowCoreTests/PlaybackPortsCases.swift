@@ -209,6 +209,13 @@ extension SharedPorts {
         playback-settings.subtitle.defaults|playback-settings/subtitle-style
         playback-settings.subtitle.invalid-values|playback-settings/subtitle-style
         playback-start.end-after-it-played-is-the-end|playback-start/ended-early
+        playback-start.ready-and-paused-has-not-played|playback-start/played
+        playback-start.a-moving-clock-has-played|playback-start/played
+        playback-start.a-playing-clock-that-stands-still-has-not-played|playback-start/played
+        playback-start.a-seek-while-paused-has-not-played|playback-start/played
+        playback-start.a-seek-while-playing-is-not-movement|playback-start/played
+        playback-start.a-pause-between-two-looks-starts-over|playback-start/played
+        playback-start.slow-playback-adds-up|playback-start/played
         playback-start.end-before-anything-played-is-not-the-end|playback-start/ended-early
         playback-start.end-before-anything-played-of-unknown-length-is-not-the-end|playback-start/ended-early
         playback-start.end-from-the-start-is-the-end|playback-start/ended-early

@@ -244,7 +244,7 @@ internal class OfflinePreviewController(
         started = true
         notStarted = null
         scope.launch {
-            val all = items.map { item ->
+            val wanted = items.map { item ->
                 val own = if (preset.isConvertedVideo) {
                     // Each episode's own indexes: a season's files needn't agree on which index is which language.
                     val base = sourceTracks("Audio").filter { it.index in audio }.map { it.language }
@@ -254,10 +254,10 @@ internal class OfflinePreviewController(
                 } else {
                     audio.toList()
                 }
-                val choice = OfflineChoice(item.id, preset, own, subtitles.toList(), cellular)
-                engine.enqueue(account, item, choice, warning.takeIf { preset == OfflinePreset.original })
-            }.all { it }
-            if (all) return@launch onDone()
+                item to OfflineChoice(item.id, preset, own, subtitles.toList(), cellular)
+            }
+            // One call for all of them: this scope is the screen's, and Back ends it.
+            if (engine.enqueueAll(account, wanted, warning.takeIf { preset == OfflinePreset.original })) return@launch onDone()
             started = false
             notStarted = offlineNotStartedText(engine.libraries.value[account.key])
         }

@@ -289,6 +289,13 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
         request(account, "Sessions/Playing/Stopped", PlaybackJson.encodeToString(PlaybackStopInfo.serializer(), info), observe = observe) {
         }
 
+    /**
+     * Says that a conversion is still wanted, and nothing about the viewer. The server ends one it hasn't heard about for a
+     * minute, and a viewing that hasn't played yet sends no progress.
+     */
+    suspend fun keepEncoding(account: Account, playSessionId: String): ClientResult<Unit> =
+        request(account, "Sessions/Playing/Ping?playSessionId=${PlayDecisions.encode(playSessionId)}", null) { }
+
     /** End only this device's encode for this play session; never stop another viewer's stream. */
     suspend fun stopEncoding(account: Account, playSessionId: String): ClientResult<Unit> = request(
         account,

@@ -64,13 +64,16 @@ class PlaybackSettingsModelTest {
             var gate = CompletableDeferred<Unit>()
             var saved = 0
             var reject = false
+            var kept = initial
             val service = object : UserConfigurationService {
-                override suspend fun configuration(account: Account) = ClientResult.Success(initial)
+                override suspend fun configuration(account: Account) = ClientResult.Success(kept)
                 override suspend fun saveConfiguration(account: Account, configuration: UserConfiguration): ClientResult<Unit> {
                     writes += configuration
                     gate.await()
                     saved++
-                    return if (reject) ClientResult.Failure(ClientError(ErrorKind.SERVER, "Try again")) else ClientResult.Success(Unit)
+                    if (reject) return ClientResult.Failure(ClientError(ErrorKind.SERVER, "Try again"))
+                    kept = configuration
+                    return ClientResult.Success(Unit)
                 }
             }
             val vm = PlaybackSettingsViewModel(account, PlaybackPreferencesStore(preferences), service, accounts)
@@ -110,6 +113,71 @@ class PlaybackSettingsModelTest {
             assertEquals(before + 1, saved)
         } finally {
             owner.clear()
+            diskScope.cancel()
+            diskScope.coroutineContext[kotlinx.coroutines.Job]!!.join()
+            directory.deleteRecursively()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** The server as it is: the whole document is replaced by whichever write reaches it last. */
+    private class SlowServer(initial: String) : UserConfigurationService {
+        var kept = UserConfiguration(Json.parseToJsonElement(initial).jsonObject)
+        var hold: CompletableDeferred<Unit>? = null
+        override suspend fun configuration(account: Account) = ClientResult.Success(kept)
+        override suspend fun saveConfiguration(account: Account, configuration: UserConfiguration): ClientResult<Unit> {
+            hold?.also { hold = null }?.await()
+            kept = configuration
+            return ClientResult.Success(Unit)
+        }
+    }
+
+    @Test
+    fun aSettingPickedOnAPageThatWasLeftSurvivesOnePickedOnTheNext() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val directory = Files.createTempDirectory("settings-pages").toFile()
+        val diskScope = CoroutineScope(coroutineContext + SupervisorJob())
+        val preferences = PlaybackPreferencesStore(
+            PreferenceDataStoreFactory.create(scope = diskScope, produceFile = { directory.resolve("settings.preferences_pb") })
+        )
+        val first = ViewModelStore()
+        val second = ViewModelStore()
+        try {
+            val account = Account(Server("s", "Test", "https://media.example.test", "12.0.0"), User("pages", "Sam"), "fake")
+            val accounts = AccountStore(object : TextPersistence {
+                override suspend fun read(): String? = null
+                override suspend fun write(value: String) = Unit
+            })
+            val server = SlowServer("""{"AudioLanguagePreference":"eng","SubtitleLanguagePreference":"eng"}""")
+            val answer = CompletableDeferred<Unit>()
+            server.hold = answer
+            val left = PlaybackSettingsViewModel(account, preferences, server, accounts)
+            first.put("settings", left)
+            runCurrent()
+            left.server("AudioLanguagePreference", "jpn")
+            runCurrent()
+            first.clear()
+            val next = PlaybackSettingsViewModel(account, preferences, server, accounts)
+            second.put("settings", next)
+            runCurrent()
+            next.server("SubtitleLanguagePreference", "fra")
+            runCurrent()
+            answer.complete(Unit)
+            runCurrent()
+            assertEquals("jpn", next.state.value.configuration!!.audioLanguage, "The next page shows what was saved")
+            next.server("SubtitleLanguagePreference", "fra")
+            runCurrent()
+            assertEquals("jpn", server.kept.audioLanguage)
+            assertEquals("fra", server.kept.subtitleLanguage)
+            // Changed elsewhere, in the web client, while this page is open.
+            server.kept = server.kept.withPreference("AudioLanguagePreference", "deu")
+            next.server("SubtitleLanguagePreference", "spa")
+            runCurrent()
+            assertEquals("deu", server.kept.audioLanguage)
+            assertEquals("deu", next.state.value.configuration!!.audioLanguage)
+        } finally {
+            first.clear()
+            second.clear()
             diskScope.cancel()
             diskScope.coroutineContext[kotlinx.coroutines.Job]!!.join()
             directory.deleteRecursively()

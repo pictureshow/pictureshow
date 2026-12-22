@@ -110,6 +110,7 @@ class PlayerBackFeedbackTest {
                     .apply { isAccessible = true }.get(output) as app.pictureshow.core.playback.PlayDecision
                 output.player.value!!.pause()
                 output.onReady(decision, output.position(), output.position().milliseconds)
+                output.onMoved(decision)
                 shadowOf(android.os.Looper.getMainLooper()).idle()
             }
             compose.waitForIdle()
@@ -411,6 +412,7 @@ class PlayerBackFeedbackTest {
         compose.runOnIdle {
             val decision = host.state.decision!!
             output.onReady(decision, output.position(), output.position().milliseconds)
+            output.onMoved(decision)
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
         compose.waitUntil(10_000) {
@@ -454,6 +456,7 @@ class PlayerBackFeedbackTest {
             val decision = Media3PlaybackOutput::class.java.getDeclaredField("current")
                 .apply { isAccessible = true }.get(output) as app.pictureshow.core.playback.PlayDecision
             output.onReady(decision, output.position(), output.position().milliseconds)
+            output.onMoved(decision)
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
         compose.waitUntil(10_000) {

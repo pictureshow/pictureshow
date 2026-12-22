@@ -121,23 +121,23 @@ class ViewingSessionHttpTest {
         try {
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             repeat(3) { i ->
                 output.snapshot = PlaybackPosition((i + 1) * 100_000L, true)
                 session.seek(output.snapshot.milliseconds)
                 advanceTimeBy(250)
                 runCurrent()
-                session.ready()
+                session.plays()
                 runCurrent()
             }
             session.select(MediaStreamType.Audio, 2)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             session.routeChanged()
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             assertEquals(1, wire.reports("").size, "Stream replacement must not start another play")
             assertTrue(wire.reports("/Stopped").isEmpty(), "Only leaving playback reports Stop")
@@ -169,7 +169,7 @@ class ViewingSessionHttpTest {
         try {
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             wire.calls.clear()
             repeat(10) {
@@ -197,7 +197,7 @@ class ViewingSessionHttpTest {
                 session.start(0)
                 runCurrent()
                 val old = assertNotNull(session.state.value.decision)
-                session.ready()
+                session.plays()
                 runCurrent()
                 wire.block = CompletableDeferred()
                 wire.failPrepare = fail
@@ -239,7 +239,7 @@ class ViewingSessionHttpTest {
         try {
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             wire.failPrepare = true
             output.snapshot = PlaybackPosition(240_000, true)

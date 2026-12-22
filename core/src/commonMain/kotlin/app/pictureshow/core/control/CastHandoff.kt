@@ -58,6 +58,11 @@ data class CastState(
     val returnTicks: Long? = null,
     /** Why a handoff failed, as a fixed category. */
     val recovery: String? = null,
+    /**
+     * Where the receiver really starts, when its own version of the title has another place than the one asked for. The intent
+     * keeps the place asked for until the receiver plays, because that is where a failed handoff goes back to.
+     */
+    val startTicks: Long? = null,
     /** What the viewer is told about the receiver, as a fixed category. */
     val notice: String? = null,
     /** The last status held no media and gave no reason. One of those isn't an answer yet: a second one is. */
@@ -120,6 +125,12 @@ fun reduceCast(state: CastState, event: CastEvent): CastState {
             val intent = it.owner.intent
             val moment = intent.copy(ticks = event.ticks ?: intent.ticks, paused = event.paused ?: intent.paused)
             it.copy(owner = it.owner.copy(intent = moment))
+        }
+
+        "start-moved" -> if (s.owner.candidate == null || s.owner.phase != "awaiting-ready" || event.ticks == null) {
+            s.copy(reason = "stale-start")
+        } else {
+            s.copy(startTicks = event.ticks)
         }
 
         "load-failed", "load-timeout", "cancel" -> {
@@ -205,7 +216,7 @@ fun reduceCast(state: CastState, event: CastEvent): CastState {
             val target = event.identity ?: s.owner.owner
             if (s.owner.owner.kind == "cast" && (s.link != "connected" || s.observed == null)) {
                 s.copy(reason = "not-attached")
-            } else if (s.owner.owner.kind == "cast" && s.observed?.let(::unplayed) == true) {
+            } else if (s.owner.owner.kind == "cast" && s.observed?.let(::castUnplayed) == true) {
                 s.copy(reason = "not-started")
             } else {
                 viaOwner(s, OwnerEvent("report", identity = target, sequence = event.sequence)) { it }
@@ -244,6 +255,7 @@ private fun select(s: CastState, event: CastEvent): CastState =
             stopPurpose = null,
             returnPaused = null,
             returnTicks = null,
+            startTicks = null,
             recovery = null,
             notice = null,
             emptyStatus = false
@@ -460,7 +472,7 @@ private fun endedNotice(reason: String?) = when (reason) {
 private val OBSERVING_PHASES = listOf("awaiting-ready", "returning", "return-uncertain", "disconnected", "active")
 
 /** Still loading at zero: the receiver has no position yet, which is not a position of zero. */
-private fun unplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in listOf("playing", "paused", "idle")
+fun castUnplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in listOf("playing", "paused", "idle")
 
 /**
  * A status as this viewing should hold it. While the receiver loads (another audio track, a rejoin) it says zero, and a
@@ -468,8 +480,8 @@ private fun unplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in lis
  */
 fun castHeldPlace(s: CastState, o: CastObservation): CastObservation {
     val on = s.observed?.entry ?: s.owner.intent.entry
-    val place = s.observed?.ticks ?: s.owner.intent.ticks
-    if (!unplayed(o) || place <= 0 || (o.entry != null && o.entry != on)) return o
+    val place = s.observed?.ticks ?: s.startTicks ?: s.owner.intent.ticks
+    if (!castUnplayed(o) || place <= 0 || (o.entry != null && o.entry != on)) return o
     val seek = s.commands?.pending?.takeIf { it.result == "sent" }?.ticks
     return if (seek != null && seek <= CAST_SEEK_TOLERANCE_TICKS) o else o.copy(ticks = place)
 }
@@ -570,13 +582,14 @@ private fun awaitingReady(s: CastState, o: CastObservation): CastState {
         }
 
         "playing", "paused" -> {
-            val intended = s.owner.intent.ticks
+            val intended = s.startTicks ?: s.owner.intent.ticks
             val distance = if (o.ticks > intended) o.ticks - intended else intended - o.ticks
             if (distance > CAST_READY_TOLERANCE_TICKS) {
                 s.copy(reason = "position-outside-tolerance")
             } else {
                 // reduceOwner compares ticks exactly. The tolerance decision is made here and the intent ticks passed on.
-                viaOwner(s, OwnerEvent("ready", identity = candidate, ticks = intended)) {
+                val started = s.copy(owner = s.owner.copy(intent = s.owner.intent.copy(ticks = intended)), startTicks = null)
+                viaOwner(started, OwnerEvent("ready", identity = candidate, ticks = intended)) {
                     it.copy(commands = freshCommands(candidate, o), recovery = null, effect = "release-local")
                 }
             }
