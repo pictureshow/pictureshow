@@ -856,7 +856,7 @@ struct DownloadOptions {
                 task = fileSession.downloadTask(with: MediaRequests.adding(request))
             }
             task.taskDescription = tag.description
-            task.resume()
+            begin(task, asking: task.originalRequest)
         } else {
             let session = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             guard let source = entry.sourceId,
@@ -872,10 +872,28 @@ struct DownloadOptions {
             if !expensive { options[AVAssetDownloadTaskPrefersHDRKey] = false }
             guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: entry.labels.title, assetArtworkData: nil, options: options) else { return }
             task.taskDescription = tag.description
-            task.resume()
+            begin(task, asking: URLRequest(url: url))
         }
         #endif
     }
+
+    #if os(iOS)
+    /// The system's background sessions follow a redirect wherever it leads and take the viewer's own headers along
+    /// (AUTH-21). So a server with such headers is asked first by a session that stays on it, and a download that would
+    /// leave for another host doesn't start. Any other answer is the download's own to report.
+    private func begin(_ task: URLSessionTask, asking request: URLRequest?) {
+        guard let request, let url = request.url, !HeaderStore.fields(for: url).isEmpty else { task.resume(); return }
+        var question = MediaRequests.adding(request)
+        question.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        Task {
+            if let (bytes, response) = try? await sidecarSession.bytes(for: question) {
+                bytes.task.cancel()
+                if let status = (response as? HTTPURLResponse)?.statusCode, (300..<400).contains(status) { task.cancel(); return }
+            }
+            task.resume()
+        }
+    }
+    #endif
 
     private func stopTransfers(_ key: String, _ entryID: String, keepResume: Bool) {
         #if os(iOS)

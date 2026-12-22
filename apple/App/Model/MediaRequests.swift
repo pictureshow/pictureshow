@@ -3,6 +3,7 @@
 import AVFoundation
 import Foundation
 import PictureshowCore
+import os
 
 /// AUTH-21: what the system fetches for the app carries the server's own headers too, so a server behind such a proxy
 /// plays and downloads as well as it signs in.
@@ -27,31 +28,30 @@ enum MediaRequests {
     /// A name that doesn't resolve in time counts as away.
     static func onThisNetwork(_ server: URL) async -> Bool {
         guard let host = server.host(percentEncoded: false)?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { return false }
-        return await withTaskGroup(of: Bool.self) { group in
-            group.addTask { await resolve(host) }
-            group.addTask { try? await Task.sleep(for: .seconds(1)); return false }
-            defer { group.cancelAll() }
-            return await group.next() ?? false
+        // The lookup blocks and can't be cancelled, so the first answer counts and a late one is dropped.
+        return await withCheckedContinuation { continuation in
+            let answered = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func answer(_ home: Bool) {
+                if answered.withLock({ was in defer { was = true }; return !was }) { continuation.resume(returning: home) }
+            }
+            DispatchQueue.global(qos: .userInitiated).async { answer(resolvesHere(host)) }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1) { answer(false) }
         }
     }
 
-    private static func resolve(_ host: String) async -> Bool {
-        await withCheckedContinuation { answer in
-            DispatchQueue.global(qos: .userInitiated).async {
-                var hints = addrinfo()
-                hints.ai_socktype = SOCK_STREAM
-                var list: UnsafeMutablePointer<addrinfo>?
-                guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { answer.resume(returning: false); return }
-                defer { freeaddrinfo(first) }
-                var found = false, local = true
-                for entry in sequence(first: first, next: { $0.pointee.ai_next }) {
-                    guard let bytes = address(entry.pointee) else { continue }
-                    found = true
-                    if !PlaybackNetwork.localAddress(bytes) { local = false }
-                }
-                answer.resume(returning: found && local)
-            }
+    private static func resolvesHere(_ host: String) -> Bool {
+        var hints = addrinfo()
+        hints.ai_socktype = SOCK_STREAM
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return false }
+        defer { freeaddrinfo(first) }
+        var found = false, local = true
+        for entry in sequence(first: first, next: { $0.pointee.ai_next }) {
+            guard let bytes = address(entry.pointee) else { continue }
+            found = true
+            if !PlaybackNetwork.localAddress(bytes) { local = false }
         }
+        return found && local
     }
 
     private static func address(_ info: addrinfo) -> [UInt8]? {
