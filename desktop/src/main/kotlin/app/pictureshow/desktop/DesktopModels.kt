@@ -108,6 +108,8 @@ data class DesktopState(
     val episodes: List<MediaItem> = emptyList(),
     val selectedSeason: MediaItem? = null,
     val settings: DesktopSettings = DesktopSettings(),
+    val settingsGroup: SettingsGroup? = null,
+    val settingsNested: Boolean = false,
     val playback: DesktopPlaybackState? = null,
     /** TOUCH-02: the sidebar root this page was opened under, stored when it opens; Detail keeps its opener's root. */
     val root: String? = null,

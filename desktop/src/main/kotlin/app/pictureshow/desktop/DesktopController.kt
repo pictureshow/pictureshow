@@ -592,7 +592,17 @@ class DesktopController(
             if (generation.get() == g) patchItemUserData(d.id) { ud }
         }
     }
-    fun settings() { if (!pins.gated()) page(DesktopRoute.Settings, remember = mutable.value.route != DesktopRoute.Settings) { _ -> } }
+    fun settings() {
+        if (pins.gated()) return
+        DesktopUiProbe.lastFocus.remove(DesktopRoute.Settings.name)
+        page(DesktopRoute.Settings, remember = mutable.value.route != DesktopRoute.Settings) { g ->
+            publish(g) { it.copy(settingsGroup = null, settingsNested = false) }
+        }
+    }
+
+    internal fun selectSettingsGroup(group: SettingsGroup, nested: Boolean) {
+        updateState { if (it.route == DesktopRoute.Settings) it.copy(settingsGroup = group, settingsNested = nested) else it }
+    }
     fun downloads() = page(DesktopRoute.Downloads, remember = mutable.value.route != DesktopRoute.Downloads) { _ -> }
     /** Downloads' "Try the server again": the same check a launch makes, landing on Home when it answers. */
     fun retryServer() = start()
@@ -626,6 +636,10 @@ class DesktopController(
     @Synchronized fun back() {
         val s = mutable.value
         if (pins.gated()) return
+        if (s.route == DesktopRoute.Settings && s.settingsNested) {
+            updateState { it.copy(settingsGroup = null, settingsNested = false) }
+            return
+        }
         if (s.route == DesktopRoute.Player) { stopPlayback(); return }
         if (s.route == DesktopRoute.QuickConnect) { page(DesktopRoute.SignIn) { _ -> }; return }
         val previous = synchronized(history) { if (history.isEmpty()) null else history.removeAt(history.lastIndex) }

@@ -419,7 +419,14 @@ class DesktopPlayerExtrasControllerTest {
             prefs.save("SubtitleMode", "Always"); poll { !prefs.state.value.saving }
             assertEquals("Always", prefs.state.value.configuration!!.subtitleMode)
             assertEquals(JsonPrimitive(true), saved.single().fields["HidePlayedInLatest"], "fields Pictureshow doesn't show survive the save")
+            prefs.save("RememberAudioSelections", false); poll { !prefs.state.value.saving }
+            assertEquals(JsonPrimitive(false), saved.last().fields["RememberAudioSelections"])
+            assertEquals("Always", saved.last().subtitleMode)
+            assertTrue(saved.last().rememberSubtitleSelections)
             fail = true
+            prefs.save("RememberSubtitleSelections", false); poll { !prefs.state.value.saving }
+            assertTrue(prefs.state.value.configuration!!.rememberSubtitleSelections)
+            assertFalse(prefs.state.value.configuration!!.rememberAudioSelections)
             prefs.save("AudioLanguagePreference", "fra"); poll { !prefs.state.value.saving }
             assertEquals("eng", prefs.state.value.configuration!!.audioLanguage, "a failed save shows the server's value again")
             assertNotNull(prefs.state.value.error)

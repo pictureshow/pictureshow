@@ -34,6 +34,18 @@ class UserConfiguration(val fields: JsonObject) {
     val rememberSubtitleSelections: Boolean get() =
         fields["RememberSubtitleSelections"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
 
+    /** Jellyfin's own answers when the server leaves these out: the file's default track, watched left out, missing episodes hidden. */
+    val playDefaultAudioTrack: Boolean get() = flag("PlayDefaultAudioTrack", true)
+    val hidePlayedInLatest: Boolean get() = flag("HidePlayedInLatest", true)
+    val displayMissingEpisodes: Boolean get() = flag("DisplayMissingEpisodes", false)
+
+    private fun flag(name: String, absent: Boolean) = fields[name]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: absent
+
+    fun withPreference(name: String, value: Boolean): UserConfiguration {
+        require(name in SWITCHES)
+        return UserConfiguration(JsonObject(fields + (name to JsonPrimitive(value))))
+    }
+
     fun withPreference(name: String, value: String): UserConfiguration {
         require(name in PREFERENCES)
         return UserConfiguration(JsonObject(fields + (name to JsonPrimitive(value))))
@@ -44,6 +56,13 @@ class UserConfiguration(val fields: JsonObject) {
 
     companion object {
         val PREFERENCES = setOf("AudioLanguagePreference", "SubtitleLanguagePreference", "SubtitleMode")
+        val SWITCHES = setOf(
+            "RememberAudioSelections",
+            "RememberSubtitleSelections",
+            "PlayDefaultAudioTrack",
+            "HidePlayedInLatest",
+            "DisplayMissingEpisodes"
+        )
     }
 }
 

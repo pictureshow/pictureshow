@@ -544,7 +544,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         val archive=c.state.value.items.first{it.name=="Archive Signal"}
         val qualityConversion=com.sun.jna.Platform.isWindows() || System.getenv("PICTURESHOW_SMOKE_FORCE_QUALITY")=="1"
         if(qualityConversion) {
-            click("nav:settings");ready(DesktopRoute.Settings);click("quality");click("quality:4");ready(DesktopRoute.Settings)
+            click("nav:settings");ready(DesktopRoute.Settings);click("jump:Playback");click("quality");click("quality:4");ready(DesktopRoute.Settings)
             click("nav:library:${library.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY")
         }
         click("grid:${archive.id}");ready(DesktopRoute.Detail);click("play");ready(DesktopRoute.Player)
@@ -569,7 +569,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         }.toString()+"\n")
         checks["conversion"]=true
         click("stop");ready(DesktopRoute.Detail)
-        if(qualityConversion) { click("nav:settings");ready(DesktopRoute.Settings);click("quality");click("quality:0");ready(DesktopRoute.Settings) }
+        if(qualityConversion) { click("nav:settings");ready(DesktopRoute.Settings);click("jump:Playback");click("quality");click("quality:0");ready(DesktopRoute.Settings) }
         click("nav:home");ready(DesktopRoute.Home)
         val shows=c.state.value.homeRows.first{it.library}.items.first{it.collectionType=="tvshows"||it.name.contains("Show",true)}
         click("nav:library:${shows.id}");ready(DesktopRoute.Library);click("library-tab:LIBRARY");waitFor("series"){c.state.value.items.any{it.type=="Series"}}
@@ -591,9 +591,9 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         robot.mouseMove(origin.x+((slider.left+slider.width*ratio)/pixelScale).roundToInt(),origin.y+(slider.center.y/pixelScale).roundToInt());robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
         waitFor("natural EOF autoplay",35){c.state.value.playback?.let{it.ready&&it.item.id!=episode.id}==true};checks["autoplayNext"]=true
         click("stop");ready(DesktopRoute.Detail);click("nav:settings");ready(DesktopRoute.Settings);waitFor("Settings entry focuses its first jump chip, at the top") { DesktopUiProbe.focus["jump:Account"]==true };screenshot("11-settings");screenshot("11b-settings-minimum",listOf(800 to 600));if(System.getenv("PICTURESHOW_SMOKE_4K")=="1") screenshot("11c-settings-4k",listOf(3840 to 2160))
-        click("conversion");ready(DesktopRoute.Settings);check(!c.state.value.settings.conversionNotice);click("conversion");ready(DesktopRoute.Settings);checks["settings"]=true
+        click("jump:Help");click("conversion");ready(DesktopRoute.Settings);check(!c.state.value.settings.conversionNotice);click("conversion");ready(DesktopRoute.Settings);checks["settings"]=true
         // D-1: every sidebar destination stays inside the minimum window with Living-room size on.
-        click("large-interface");waitFor("Living-room size on"){c.state.value.settings.largeInterface&&!c.state.value.busy}
+        click("jump:Appearance");click("large-interface");waitFor("Living-room size on"){c.state.value.settings.largeInterface&&!c.state.value.busy}
         SwingUtilities.invokeAndWait { windowState.placement=WindowPlacement.Floating;windowState.size=DpSize(800.dp,600.dp);window.setSize(800,600) }
         waitFor("minimum window"){window.width==800&&window.height==600}
         for(tag in listOf("nav:account","nav:home","nav:settings")) waitFor("$tag inside the 800x600 window with Living-room size") {

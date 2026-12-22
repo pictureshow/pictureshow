@@ -134,7 +134,7 @@ internal fun DownloadsPage(s: DesktopOfflineState, owner: DesktopOffline, play: 
 }
 
 @Composable
-private fun StoreDownloadFolderRow(storage: MacStoreStorage) {
+internal fun StoreDownloadFolderRow(storage: MacStoreStorage) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var hasBookmark by remember { mutableStateOf(storage.hasBookmark()) }
