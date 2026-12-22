@@ -107,8 +107,7 @@ internal fun DownloadsPage(s: DesktopOfflineState, owner: DesktopOffline, play: 
                 item(key = "storage-folder") { StoreDownloadFolderRow(storage) }
             }
             if (sections.isEmpty && !s.library.recoverable) item(key = "empty") {
-                Text("Nothing downloaded yet. Open a movie or an episode and choose Download.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.probe("downloads:empty"))
+                EmptyPage(app.pictureshow.tvIcon("downloads"), "Nothing downloaded yet", "Open a movie, an episode or an album and choose Download.", Modifier.fillParentMaxWidth().fillParentMaxHeight(.72f).probe("downloads:empty"))
             }
             sections.ordered.forEach { (name, rows) ->
                 item(key = "section:$name") {

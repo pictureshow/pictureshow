@@ -44,6 +44,16 @@ import kotlinx.coroutines.delay
 /** Track indices belong to one file. A version change clears both, including explicit Off. */
 data class DesktopSelection(val source: String? = null, val audio: Int? = null, val subtitle: Int? = null, val startTicks: Long? = null)
 
+/**
+ * What a viewer changed in the player once it had played. The title's page keeps its own pick for the next Play, and that
+ * older one must not come back over this (PLAY-65).
+ */
+data class DesktopLaterPick(val source: String?, val audio: Int, val subtitle: Int, val audioPicked: Boolean, val subtitlePicked: Boolean) {
+    /** A page without a pick stays without one: the server remembers what was reported. */
+    fun over(pick: DesktopSelection): DesktopSelection = if (pick == DesktopSelection()) pick else
+        DesktopSelection(source ?: pick.source, audio.takeIf { audioPicked || pick.audio != null }, subtitle.takeIf { subtitlePicked || pick.subtitle != null })
+}
+
 internal val DesktopSelectionSaver = listSaver<DesktopSelection, Any>(
     save = { listOf(it.source.orEmpty(), it.audio ?: -2, it.subtitle ?: -2) },
     restore = { DesktopSelection((it[0] as String).ifEmpty { null }, (it[1] as Int).takeUnless { n -> n == -2 },
@@ -63,7 +73,14 @@ internal fun endsAtText(positionMs: Long, durationMs: Long, speed: Double = 1.0)
     }
 }
 
-private fun MediaItem.source(pick: DesktopSelection) = mediaSources.firstOrNull { pick.source == null || it.id == pick.source }
+/** A version without an ID can't be asked for, so it stands for the title only when there is no other. */
+internal fun MediaItem.source(pick: DesktopSelection) = if (pick.source != null) mediaSources.firstOrNull { it.id == pick.source } else
+    mediaSources.firstOrNull { !it.id.isNullOrBlank() } ?: mediaSources.firstOrNull()
+
+/** The title with the place and length of the version that will play, where the server keeps one for it. */
+internal fun MediaItem.at(source: MediaSourceInfo?, place: ItemUserData?): MediaItem = if (place == null) this else copy(
+    runTimeTicks = source?.runTimeTicks ?: runTimeTicks,
+    userData = userData.copy(playbackPositionTicks = PlayChoices.position(userData, place), playedPercentage = null))
 private val OverArt = Shadow(Color.Black.copy(alpha = .6f), androidx.compose.ui.geometry.Offset(0f, 1f), 10f)
 
 /**
@@ -81,14 +98,21 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
         val tall = minOf(maxHeight * .82f, maxWidth * .6f)
         // The words stand on the picture's foot. A window too short for both starts them under the way back.
         val words = if (pictured) minOf(maxHeight * .68f, maxWidth * .5f) else 0.dp
-        var selection by rememberSaveable(item.id, stateSaver = DesktopSelectionSaver) { mutableStateOf(DesktopSelection()) }
+        var picked by rememberSaveable(item.id, stateSaver = DesktopSelectionSaver) { mutableStateOf(DesktopSelection()) }
+        val selection = state.laterPicks[desktopPickKey(account, item.id)]?.over(picked) ?: picked
+        // Another version may have been left somewhere else; Resume says where that one starts.
+        val place by produceState<ItemUserData?>(null, account.key, item.id, item.userData, selection.source) {
+            value = null
+            value = selection.source?.takeIf { it != item.id }?.let { c.versionPlace(account, it) }
+        }
+        val shown = item.at(item.source(selection), place)
         val list = rememberLazyListState()
         if (pictured) DetailPicture(account, item, list, Modifier.fillMaxWidth().height(tall))
         CatalogTabScope(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().probe("detail"), state = list, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
                 item(key = "title") {
                     Box(Modifier.fillMaxWidth().heightIn(min = words).padding(start = inset, end = inset, top = HEADER_HEIGHT + 8.dp), contentAlignment = Alignment.BottomStart) {
-                        TitleWords(state, c, item, account, page, selection) { selection = it }
+                        TitleWords(state, c, shown, account, page, selection) { c.forgetLaterPick(account, item.id); picked = it }
                     }
                 }
                 if (state.seasons.isNotEmpty()) item(key = "seasons") {
@@ -150,15 +174,18 @@ private fun TitleWords(state: DesktopState, c: DesktopController, item: MediaIte
         val (label, fromStart) = if (container) detailPrimaryLabel(item, target) to false else desktopDetailPlay(item, state.finished)
         val resume = target?.takeUnless { fromStart }?.let(::resumeProgress)
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.Top) {
+            // Play and its other start stay together, and so do the marks: a narrow window puts one row under the other.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             // A season's and a show's words already hold the time left.
             PlayPill(label, resume?.takeIf { !container }?.remaining?.let { detailPillTimeLeft(target) }, resume?.fraction, !state.busy && !item.isMissing) { c.play(item, fromStart, selection = selection) }
             if (resume != null) QuietButton({ c.play(item, true, selection = selection) }, Modifier.controlFocus().heightIn(min = 52.dp).probe("play-start"), enabled = !state.busy, overArt = true) {
                 Icon(tvIcon("restart"), null, Modifier.size(20.dp)); Text("Play from start", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
             }
-            TitleActions(state, c, item, selection)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { TitleActions(state, c, item, selection) }
         }
         Column(words, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TitleTracks(item, state.detailLibrary, selection, onSelection)
+            TitleTracks(item, selection, onSelection)
             detailTagline(item)?.let { Text(it, style = body.copy(fontWeight = FontWeight.Medium)) }
             item.overview?.let { TitleStory(it, item.id) }
             val credits = listOfNotNull(item.genres.joinToString(" · ").takeIf(String::isNotBlank), detailCreditsLine(item.people))
@@ -252,11 +279,11 @@ private fun TitleStory(story: String, id: String) {
  * line is a button, and its sheet has a row for each with what is chosen at the right.
  */
 @Composable
-internal fun TitleTracks(item: MediaItem, library: String?, pick: DesktopSelection, change: (DesktopSelection) -> Unit) {
+internal fun TitleTracks(item: MediaItem, pick: DesktopSelection, change: (DesktopSelection) -> Unit) {
     val source = item.source(pick)
     val quiet = MaterialTheme.typography.bodyMedium.copy(shadow = OverArt)
     if (source == null) {
-        listOfNotNull(library, titleHdrTag(item)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = quiet, color = Color.White.copy(alpha = .78f)) }
+        titleHdrTag(item)?.let { Text(it, style = quiet, color = Color.White.copy(alpha = .78f)) }
         return
     }
     val language = Locale.getDefault().language
@@ -267,9 +294,13 @@ internal fun TitleTracks(item: MediaItem, library: String?, pick: DesktopSelecti
     val si = pick.subtitle ?: openingSubtitleIndex(source, language, null)
     fun version(i: Int) = versions[i].name?.takeIf(String::isNotBlank) ?: "Version ${i + 1}"
     val sound = audio.firstOrNull { it.index == ai }?.let(::shortTrackLabel)
-    val words = subs.firstOrNull { it.index == si }?.let { "${shortTrackLabel(it)} subtitles" } ?: "Subtitles off".takeIf { subs.isNotEmpty() }
-    val line = (listOfNotNull(library, versions.indexOf(source).takeIf { versions.size > 1 && it >= 0 }?.let(::version)) + detailMediaFacts(source, language).badges + listOfNotNull(sound, words)).joinToString(" · ")
-    if (versions.size <= 1 && audio.size <= 1 && subs.isEmpty()) { if (line.isNotEmpty()) Text(line, style = quiet, color = Color.White.copy(alpha = .78f)); return }
+    val facts = detailMediaFacts(source, language).badges
+    // PLAY-65: the shared line where there is something to choose; without a choice, what the file is.
+    if (!PlayChoices.offered(versions.ifEmpty { listOf(source) })) {
+        (facts + listOfNotNull(sound)).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = quiet, color = Color.White.copy(alpha = .78f)) }
+        return
+    }
+    val line = PlayChoices.line(PlayChoices.of(source, ai, si), versions.ifEmpty { listOf(source) }, ::trackLanguage)
     var open by remember(item.id) { mutableStateOf(false) }
     var list by remember(item.id) { mutableStateOf<String?>(null) }
     var from by remember(item.id) { mutableStateOf<String?>(null) }
@@ -292,10 +323,11 @@ internal fun TitleTracks(item: MediaItem, library: String?, pick: DesktopSelecti
                     SheetChoice(label, index == si || i == 0 && subs.none { it.index == si }, "title-subtitles:$i") { done(pick.copy(source = source.id, subtitle = index)) }
                 }
                 else -> {
+                    if (facts.isNotEmpty()) SheetNote(facts.joinToString(" · "))
                     if (versions.size > 1) SheetRow("Version", version(versions.indexOf(source).coerceAtLeast(0)), "title-row:version", entry = from == null || from == "Version") { go("Version") }
                     if (audio.isNotEmpty()) SheetRow("Audio", sound ?: "Automatic", "title-row:audio", entry = from == "Audio" || from == null && versions.size <= 1, opens = audio.size > 1, enabled = audio.size > 1) { go("Audio") }
                     if (subs.isNotEmpty()) SheetRow("Subtitles", subs.firstOrNull { it.index == si }?.let(::shortTrackLabel) ?: "Off", "title-row:subtitles", entry = from == "Subtitles" || from == null && versions.size <= 1 && audio.size <= 1) { go("Subtitles") }
-                    SheetNote("For this play. Playback settings hold what every title starts with.")
+                    SheetNote("For this title. Playback settings hold what every title starts with.")
                 }
             }
         }

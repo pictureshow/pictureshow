@@ -80,6 +80,8 @@ internal fun desktopDetailPlay(item: MediaItem, finished: DesktopFinished?): Pai
     return detailPlayLabel(item, item, again) to again
 }
 
+internal fun desktopPickKey(account: Account, itemId: String) = "${account.key}|$itemId"
+
 data class DesktopState(
     val route: DesktopRoute = DesktopRoute.Loading,
     val account: Account? = null,
@@ -106,6 +108,8 @@ data class DesktopState(
     val seriesNext: MediaItem? = null,
     val sleep: SleepTimer = SleepTimer(),
     val detailLibrary: String? = null,
+    /** By [desktopPickKey]: what was changed in the player for a title since its page was last asked. */
+    val laterPicks: Map<String, DesktopLaterPick> = emptyMap(),
     val seasons: List<MediaItem> = emptyList(),
     val episodes: List<MediaItem> = emptyList(),
     val selectedSeason: MediaItem? = null,

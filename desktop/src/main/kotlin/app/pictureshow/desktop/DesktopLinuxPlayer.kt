@@ -285,11 +285,20 @@ internal class LinuxPlayerWindow(
 
 private val LINUX_REPEATING = setOf(java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT, java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.VK_TAB)
 
-/** Keys that are the same on every layout, by their place on the board (Linux evdev codes). */
+/** Keys without a letter, by what the system says they mean (X keysyms). */
+private val LINUX_NAMED_KEYS = mapOf(
+    0xff1b to java.awt.event.KeyEvent.VK_ESCAPE, 0xff08 to java.awt.event.KeyEvent.VK_BACK_SPACE, 0xff09 to java.awt.event.KeyEvent.VK_TAB, 0xfe20 to java.awt.event.KeyEvent.VK_TAB,
+    0xff0d to java.awt.event.KeyEvent.VK_ENTER, 0xff8d to java.awt.event.KeyEvent.VK_ENTER, 0x20 to java.awt.event.KeyEvent.VK_SPACE, 0xffc8 to java.awt.event.KeyEvent.VK_F11,
+    0xff50 to java.awt.event.KeyEvent.VK_HOME, 0xff51 to java.awt.event.KeyEvent.VK_LEFT, 0xff52 to java.awt.event.KeyEvent.VK_UP, 0xff53 to java.awt.event.KeyEvent.VK_RIGHT,
+    0xff54 to java.awt.event.KeyEvent.VK_DOWN, 0xff55 to java.awt.event.KeyEvent.VK_PAGE_UP, 0xff56 to java.awt.event.KeyEvent.VK_PAGE_DOWN, 0xff57 to java.awt.event.KeyEvent.VK_END,
+    0xff95 to java.awt.event.KeyEvent.VK_HOME, 0xff96 to java.awt.event.KeyEvent.VK_LEFT, 0xff97 to java.awt.event.KeyEvent.VK_UP, 0xff98 to java.awt.event.KeyEvent.VK_RIGHT,
+    0xff99 to java.awt.event.KeyEvent.VK_DOWN, 0xff9a to java.awt.event.KeyEvent.VK_PAGE_UP, 0xff9b to java.awt.event.KeyEvent.VK_PAGE_DOWN, 0xff9c to java.awt.event.KeyEvent.VK_END
+)
+
+/** The same keys by their place on the board (evdev codes), for a system without the layout library. */
 private val LINUX_FIXED_KEYS = mapOf(
-    1 to java.awt.event.KeyEvent.VK_ESCAPE, 14 to java.awt.event.KeyEvent.VK_BACK_SPACE, 15 to java.awt.event.KeyEvent.VK_TAB, 28 to java.awt.event.KeyEvent.VK_ENTER, 96 to java.awt.event.KeyEvent.VK_ENTER,
-    57 to java.awt.event.KeyEvent.VK_SPACE, 87 to java.awt.event.KeyEvent.VK_F11, 102 to java.awt.event.KeyEvent.VK_HOME, 103 to java.awt.event.KeyEvent.VK_UP, 104 to java.awt.event.KeyEvent.VK_PAGE_UP,
-    105 to java.awt.event.KeyEvent.VK_LEFT, 106 to java.awt.event.KeyEvent.VK_RIGHT, 107 to java.awt.event.KeyEvent.VK_END, 108 to java.awt.event.KeyEvent.VK_DOWN, 109 to java.awt.event.KeyEvent.VK_PAGE_DOWN
+    1 to 0xff1b, 14 to 0xff08, 15 to 0xff09, 28 to 0xff0d, 96 to 0xff8d, 57 to 0x20, 87 to 0xffc8, 102 to 0xff50, 103 to 0xff52, 104 to 0xff55,
+    105 to 0xff51, 106 to 0xff53, 107 to 0xff57, 108 to 0xff54, 109 to 0xff56
 )
 
 /** What a US board has at each place, for a system without the layout library. */
@@ -302,17 +311,19 @@ private val LINUX_US_BOARD: Map<Int, Pair<Char, Char>> = buildMap {
 }
 
 /** The character a key types: the layout's own symbol when the system told us, else the US board's. */
-internal fun linuxKeyChar(code: Int, symbol: Int, shift: Boolean): Char = when {
-    code == 57 -> ' '
-    code in LINUX_FIXED_KEYS -> java.awt.event.KeyEvent.CHAR_UNDEFINED
-    symbol in 0x20..0x7E || symbol in 0xA0..0xFF -> symbol.toChar()
-    symbol in 0x1000100..0x100FFFF -> (symbol - 0x1000000).toChar()
-    symbol != 0 -> java.awt.event.KeyEvent.CHAR_UNDEFINED
-    else -> LINUX_US_BOARD[code]?.let { if (shift) it.second else it.first } ?: java.awt.event.KeyEvent.CHAR_UNDEFINED
+internal fun linuxKeyChar(code: Int, symbol: Int, shift: Boolean): Char = when (symbol) {
+    0 -> if (code == 57) ' ' else LINUX_US_BOARD[code]?.let { if (shift) it.second else it.first } ?: java.awt.event.KeyEvent.CHAR_UNDEFINED
+    in 0x20..0x7E, in 0xA0..0xFF -> symbol.toChar()
+    in 0xffb0..0xffb9 -> '0' + (symbol - 0xffb0)
+    in 0x1000100..0x100FFFF -> (symbol - 0x1000000).toChar()
+    else -> java.awt.event.KeyEvent.CHAR_UNDEFINED
 }
 
-/** The AWT key for a Linux key: letters follow the viewer's layout, so M is the key that types m. */
-internal fun linuxKeyCode(code: Int, symbol: Int): Int = LINUX_FIXED_KEYS[code] ?: when (val c = linuxKeyChar(code, symbol, false).lowercaseChar()) {
+/**
+ * The AWT key for a Linux key, by what it means and not by where it sits: M is the key that types m, and an on-screen or
+ * remote keyboard numbers its keys as it likes.
+ */
+internal fun linuxKeyCode(code: Int, symbol: Int): Int = LINUX_NAMED_KEYS[if (symbol != 0) symbol else LINUX_FIXED_KEYS[code] ?: 0] ?: when (val c = linuxKeyChar(code, symbol, false).lowercaseChar()) {
     in 'a'..'z', in '0'..'9' -> c.uppercaseChar().code
     '[', '{' -> java.awt.event.KeyEvent.VK_OPEN_BRACKET
     ']', '}' -> java.awt.event.KeyEvent.VK_CLOSE_BRACKET

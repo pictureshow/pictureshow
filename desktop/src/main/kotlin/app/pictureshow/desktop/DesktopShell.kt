@@ -6,6 +6,8 @@
 package app.pictureshow.desktop
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -133,7 +135,10 @@ internal fun DesktopSidebar(
             }
             SidebarGap()
             val scroll = rememberScrollState()
-            Box(Modifier.weight(1f).fillMaxWidth().testTag("sidebar-list")) {
+            // The fade says there is more; the bar comes with the pointer, so it never stands among the icons.
+            val pointer = remember { MutableInteractionSource() }
+            val pointed by pointer.collectIsHoveredAsState()
+            Box(Modifier.weight(1f).fillMaxWidth().hoverable(pointer).testTag("sidebar-list")) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = side), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     libraries.forEach { library ->
                         SidebarItem(library.name, root == desktopLibraryRoot(library.id), "nav:library:${library.id}", tvIcon(libraryIconKind(library.collectionType, library.name))) { onLibrary(library) }
@@ -142,7 +147,7 @@ internal fun DesktopSidebar(
                 }
                 if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
                     .background(Brush.verticalGradient(listOf(RailColor.copy(alpha = 0f), RailColor))).testTag("sidebar-more-below"))
-                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp))
+                if (pointed) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp))
             }
             SidebarGap()
             Column(Modifier.padding(horizontal = side).testTag("sidebar-footer"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -236,3 +241,15 @@ private fun AccountMenuItem(label: String, icon: ImageVector?, tag: String, modi
     { Text(label, style = MaterialTheme.typography.bodyLarge) }, onClick, modifier.menuItemFocus().probe("account-menu:$tag"),
     leadingIcon = { if (icon != null) Icon(icon, null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp)) }
 )
+
+/** A page with nothing on it yet: what belongs here, and how to get it here, in the middle of the space it will fill. */
+@Composable
+internal fun EmptyPage(icon: ImageVector, title: String, words: String, modifier: Modifier = Modifier) {
+    Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(72.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .06f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+        Text(words, Modifier.widthIn(max = 420.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}

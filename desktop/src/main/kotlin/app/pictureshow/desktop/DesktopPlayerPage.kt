@@ -241,7 +241,8 @@ fun PlayerPage(
                 }
                 PlayerKey.Fullscreen -> currentFullscreen()
                 PlayerKey.Help -> help()
-                PlayerKey.Info -> if (current.ready) { chrome.wake(); menu = "info" }
+                // Opened from the film, so it closes back to the film; Options never was in between.
+                PlayerKey.Info -> if (current.ready) { chrome.wake(); if (menu == null && focused == null) clickedOpen = true; menu = "info" }
                 PlayerKey.Mute -> { c.toggleMute(); say(volumeWords(c)) }
                 PlayerKey.VolumeUp, PlayerKey.VolumeDown -> { c.changeVolume(if (action == PlayerKey.VolumeUp) 5 else -5); say(volumeWords(c)) }
             }
@@ -367,30 +368,32 @@ private fun Transport(p: DesktopPlaybackState, c: DesktopController, tuning: Pla
     val canPause = !p.isLiveChannel || p.liveWindow?.canTimeShift == true
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val gap = (maxWidth * .03f).coerceIn(20.dp, 40.dp)
+        // Tab comes in at Play, the one most wanted, and then takes the two beside it from the left.
+        val play = remember { FocusRequester() }; val back = remember { FocusRequester() }; val forward = remember { FocusRequester() }
         Row(Modifier.staysWhileOver(over), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             // Next stands to the right of the three; an equal space on the left keeps Play in the middle.
             if (p.nextEpisode != null) Spacer(Modifier.size(56.dp))
-            RoundControl("Back ${tuning.skipBackMs / 1000} seconds", "seek-back", canSeek, { c.seekBy(-tuning.skipBackMs / 1000.0) }) { LiveSeekMark(false, (tuning.skipBackMs / 1000).toInt(), live = false, scale = 1.06f) }
+            RoundControl("Back ${tuning.skipBackMs / 1000} seconds", "seek-back", canSeek, Modifier.focusRequester(back).focusProperties { previous = play; next = forward }, { c.seekBy(-tuning.skipBackMs / 1000.0) }) { LiveSeekMark(false, (tuning.skipBackMs / 1000).toInt(), live = false, scale = 1.06f) }
             DesktopTooltip(if (p.paused) "Play" else "Pause", above = true) {
-                FilledIconButton(c::playerToggle, Modifier.controlFocus(CircleShape).size(72.dp).probe("pause"), enabled = canPause) {
+                FilledIconButton(c::playerToggle, Modifier.focusRequester(play).focusProperties { if (canSeek) next = back }.controlFocus(CircleShape).size(72.dp).probe("pause"), enabled = canPause) {
                     Icon(playerActionIcon(if (p.paused) "play" else "pause"), if (p.paused) "Play" else "Pause", Modifier.size(33.dp))
                 }
             }
-            RoundControl("Forward ${tuning.skipForwardMs / 1000} seconds", "seek-forward", canSeek, { c.seekBy(tuning.skipForwardMs / 1000.0) }) { LiveSeekMark(true, (tuning.skipForwardMs / 1000).toInt(), live = false, scale = 1.06f) }
+            RoundControl("Forward ${tuning.skipForwardMs / 1000} seconds", "seek-forward", canSeek, Modifier.focusRequester(forward).focusProperties { previous = back }, { c.seekBy(tuning.skipForwardMs / 1000.0) }) { LiveSeekMark(true, (tuning.skipForwardMs / 1000).toInt(), live = false, scale = 1.06f) }
             p.nextEpisode?.let { next ->
                 val label = listOfNotNull(if (next.type == "Episode") "Next episode" else "Next title", episodeCode(next), next.name).joinToString(" · ")
-                RoundControl(label, "next-episode", true, c::nextEpisode) { Icon(playerActionIcon("next"), null, Modifier.size(25.dp)) }
+                RoundControl(label, "next-episode", true, Modifier, c::nextEpisode) { Icon(playerActionIcon("next"), null, Modifier.size(25.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun RoundControl(label: String, tag: String, enabled: Boolean, onClick: () -> Unit, mark: @Composable () -> Unit) {
+private fun RoundControl(label: String, tag: String, enabled: Boolean, focus: Modifier, onClick: () -> Unit, mark: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     DesktopTooltip(label, above = true) {
-        IconButton(onClick, Modifier.controlFocus(CircleShape).size(56.dp).background(Color.Black.copy(alpha = if (hovered && enabled) .72f else .46f), CircleShape).probe(tag).semantics { contentDescription = label },
+        IconButton(onClick, focus.controlFocus(CircleShape).size(56.dp).background(Color.Black.copy(alpha = if (hovered && enabled) .72f else .46f), CircleShape).probe(tag).semantics { contentDescription = label },
             enabled = enabled, interactionSource = source, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = .38f)), content = mark)
     }
 }

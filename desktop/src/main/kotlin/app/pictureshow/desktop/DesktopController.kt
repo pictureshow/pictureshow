@@ -132,6 +132,8 @@ class DesktopController(
         /** The media itself failed (decoder/stream error). Only this is reported to the server as Failed. */
         @Volatile var playbackFailed: Boolean = false,
         @Volatile var muted: Boolean = false,
+        /** Changed by the viewer here, and where; kept for the title once it has played on from there. */
+        @Volatile var later: DesktopLaterPick? = null, @Volatile var laterAt: Double = 0.0,
         /** A downloaded copy playing from this computer: progress goes to its outbox, never to a play session (OFF-05/07). */
         val local: DesktopLocalPlay? = null,
         /** Stream E: where this viewing started, for a title picked while in a Watch-together group. */
@@ -563,9 +565,6 @@ class DesktopController(
         val fresh = attempt(g, a) { client.item(a, item.id) } ?: return
         publish(g) { it.copy(detail = fresh) }
         loadDetailDiscovery(g, a, fresh)
-        val parents = (client.searchAncestors(a, fresh.id) as? ClientResult.Success)?.value.orEmpty()
-        val libraryName = searchLibraryName(parents, mutable.value.sidebarLibraries())
-        publish(g) { it.copy(detailLibrary = libraryName) }
         if (fresh.type == "Series") {
             val seasons = attempt(g, a) { client.seasons(a, fresh.id) }?.items.orEmpty()
             val next = (client.nextUp(a, fresh.id) as? ClientResult.Success)?.value?.items.orEmpty()
@@ -765,7 +764,10 @@ class DesktopController(
                 publish(g) { it.copy(error = "There is no playable video in this item.") }; return@page
             }
             // SET-18: rewind applies once, to a fresh resume only.
-            val saved = playable.userData.playbackPositionTicks.coerceAtLeast(0)
+            // PLAY-65: a picked version starts from its own place. When that can't be read, the place its page showed stands.
+            val other = selection.source?.takeIf { it != playable.id && !fromStart && selection.startTicks == null }
+            val saved = (if (other == null) playable.userData.playbackPositionTicks else
+                versionPlace(a, other)?.let { PlayChoices.position(playable.userData, it) } ?: item.userData.playbackPositionTicks).coerceAtLeast(0)
             val tuning = mutable.value.settings.preferences().tuning.normalized()
             val start = when { selection.startTicks != null -> selection.startTicks / 10_000_000.0; fromStart -> 0.0; tuning.rewindSeconds == 0 -> saved / 10_000_000.0; else -> tuning.resumedPositionMs(saved / 10_000) / 1000.0 }
             prepareViewing(g, a, playable, start, selection.audio, selection.subtitle, selection.source)
@@ -783,7 +785,7 @@ class DesktopController(
             prepareViewing(g, a, MediaItem(fresh.id, fresh.name, "TvChannel"), 0.0, liveChannel = fresh)
         }
     }
-    private suspend fun prepareViewing(g: Long, a: Account, item: MediaItem, start: Double, audio: Int? = null, subtitle: Int? = null, sourceId: String? = null, audioChosen: Boolean = audio != null, subtitleChosen: Boolean = subtitle != null, subtitleCodec: String? = null, liveChannel: LiveChannel? = null, carry: DesktopViewingCarry? = null, local: DesktopLocalPlay? = null) {
+    private suspend fun prepareViewing(g: Long, a: Account, item: MediaItem, start: Double, audio: Int? = null, subtitle: Int? = null, sourceId: String? = null, audioChosen: Boolean = audio != null, subtitleChosen: Boolean = subtitle != null, subtitleCodec: String? = null, liveChannel: LiveChannel? = null, carry: DesktopViewingCarry? = null, local: DesktopLocalPlay? = null, later: DesktopLaterPick? = null) {
         music.beforeVideo() // MUS-04: a video start stops music, which resumes only by the viewer's Play.
         publish(g) { it.copy(detail = item, playback = null) }
         val player = try { playbackFactory(File(directory, "playback")) }
@@ -949,7 +951,7 @@ class DesktopController(
         engine = player
         val v = Viewing(a, item, decision, player, audioChosen = audioChosen || carried.audioIndex != null,
             subtitleChosen = subtitleChosen || (carried.subtitleIndex != null && !carried.subtitleComputed), local = local, startMs = (start * 1000).toLong(),
-            pictureWatch = carry?.pictureWatch ?: DesktopPictureWatch())
+            pictureWatch = carry?.pictureWatch ?: DesktopPictureWatch(), later = later, laterAt = start)
         val zoom = (carry?.zoom ?: DesktopPictureZoom()).copy(zoomable = desktopPictureZoomable(decision, si))
         viewing = v
         val notice = if (mutable.value.settings.conversionNotice) ConversionNotice.of(decision, si, "this computer") else null
@@ -1015,6 +1017,7 @@ class DesktopController(
                             }
                         }
                     }
+                    if (snap.ready && kotlin.math.abs(snap.positionSeconds - v.laterAt) >= 1) keepLaterPick(v)
                     elapsed++
                     if (v.startAttempted && elapsed % 10 == 0) sendProgress(v)
                     if (snap.exitRequested) { stopPlayback(); break }
@@ -1244,6 +1247,17 @@ class DesktopController(
         }
     }
 
+    /** Only what has played replaces the page's pick: one that can't play would fail again at the next Play. */
+    private fun keepLaterPick(v: Viewing) {
+        val later = v.later ?: return
+        v.later = null
+        updateState { it.copy(laterPicks = it.laterPicks + (desktopPickKey(v.account, v.item.id) to later)) }
+    }
+    internal fun forgetLaterPick(account: Account, itemId: String) = updateState { it.copy(laterPicks = it.laterPicks - desktopPickKey(account, itemId)) }
+    /** A version's own place on the server. Null when it keeps none, or can't say soon. */
+    internal suspend fun versionPlace(account: Account, sourceId: String): ItemUserData? = withTimeoutOrNull(1250L) {
+        (client.item(account, sourceId) as? ClientResult.Success)?.value?.userData
+    }
     fun selectAudio(index: Int) = changeTrack(index, null)
     fun selectSubtitle(index: Int) = changeTrack(null, index)
     private fun changeTrack(audio: Int?, subtitle: Int?) {
@@ -1252,9 +1266,14 @@ class DesktopController(
         if (subtitle != null && subtitle != -1 && p.subtitleTracks.none { it.index == subtitle }) return
         val current = viewing ?: return
         if (current.closing || current.stopped) return
-        val applied = if (audio != null) engine?.selectAudio(audio) == true else engine?.selectSubtitle(requireNotNull(subtitle)) == true
+        // The row that plays already is a choice too: it is told to the server, and nothing is switched or opened again.
+        val same = if (audio != null) audio == p.audioIndex else subtitle == p.subtitleIndex
+        val later = DesktopLaterPick(p.decision.mediaSourceId, audio ?: p.audioIndex, subtitle ?: p.subtitleIndex,
+            audio != null || current.later?.audioPicked == true, subtitle != null || current.later?.subtitlePicked == true)
+        val applied = same || if (audio != null) engine?.selectAudio(audio) == true else engine?.selectSubtitle(requireNotNull(subtitle)) == true
         if (applied) {
             if (audio != null) current.audioChosen = true else current.subtitleChosen = true
+            current.laterAt = p.positionSeconds; current.later = later
             updateState { it.copy(playback = it.playback?.copy(audioIndex = audio ?: p.audioIndex, subtitleIndex = subtitle ?: p.subtitleIndex)) }
             // PLAY-63: a subtitle switched in place can change whether the picture may zoom.
             if (subtitle != null) updateZoom(current) { it.copy(zoomable = desktopPictureZoomable(current.decision, subtitle)) }
@@ -1266,7 +1285,7 @@ class DesktopController(
         page(DesktopRoute.Player) { g ->
             finishViewing()
             prepareViewing(g, a, p.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, audio ?: p.audioIndex, subtitle ?: p.subtitleIndex, p.decision.mediaSourceId,
-                current.audioChosen || audio != null, current.subtitleChosen || subtitle != null, requestedSubtitleCodec, p.liveChannel, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted))
+                current.audioChosen || audio != null, current.subtitleChosen || subtitle != null, requestedSubtitleCodec, p.liveChannel, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted), later = later)
         }
     }
     // Stream A player extras (PLAY-11/13/14/15/25/30, SUB-DL). Rules live in DesktopPlayerExtras.kt.
@@ -1377,7 +1396,8 @@ class DesktopController(
         page(DesktopRoute.Player) { g ->
             finishViewing()
             prepareViewing(g, a, p.item, p.positionSeconds, audioIndex.takeIf { it >= 0 } ?: p.audioIndex, subtitleIndex, p.decision.mediaSourceId,
-                true, true, null, null, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted))
+                current.audioChosen, true, null, null, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted),
+                later = DesktopLaterPick(p.decision.mediaSourceId, audioIndex.takeIf { it >= 0 } ?: p.audioIndex, subtitleIndex, current.later?.audioPicked == true, true))
         }
     }
     /** Manual "Next episode" in the control bar, or Play now on the end card. */
@@ -1524,6 +1544,8 @@ class DesktopController(
                 if (engine === v.engine) engine = null
                 v.reports.withLock {
                     if (v.startAttempted) {
+                        // Leaving soon after a pick keeps it, as long as it was ready to play.
+                        if (!v.playbackFailed) keepLaterPick(v)
                         val seen = observed?.positionSeconds?.takeIf { it > 0 } ?: mutable.value.playback?.positionSeconds ?: 0.0
                         val position = if (v.ended) maxOf(seen, v.endPosition) else seen
                         patchPlaybackData(v.item, position, v.ended)

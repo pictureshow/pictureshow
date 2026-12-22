@@ -65,14 +65,15 @@ class DesktopCatalogPagesTest {
     }
     private fun ComposeUiTest.focusedTag(): String? = onAllNodes(isFocused()).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.TestTag)
 
-    @Test fun titleMetadataIdentifiesLibraryAndSourceHdr() = runComposeUiTest {
+    @Test fun titleMetadataSaysTheSourceIsHdrAndLeavesTheLibraryOut() = runComposeUiTest {
         controller().use { c ->
             val item = movie("hdr").copy(mediaStreams = listOf(app.pictureshow.core.playback.MediaStream(
                 type = app.pictureshow.core.playback.MediaStreamType.Video, videoRangeType = app.pictureshow.core.playback.VideoRangeType.HDR10)))
             val state = DesktopState(route = DesktopRoute.Detail, account = account, detail = item, detailLibrary = "Open Movies")
             window(state, c) { DetailPage(state, c) }
             onNodeWithText("2026").assertExists()
-            onNodeWithText("Open Movies · HDR10").assertExists()
+            onNodeWithText("HDR10").assertExists()
+            onNodeWithText("Open Movies", substring = true).assertDoesNotExist()
         }
     }
 

@@ -25,7 +25,7 @@ internal fun BoxScope.TracksSheet(open: Boolean, p: DesktopPlaybackState, c: Des
     DesktopSheet(open, "Audio & subtitles", opener, close, width = if (beside) 680.dp else 420.dp, tag = "tracks-sheet") {
         val audio: @Composable ColumnScope.() -> Unit = {
             SheetHeading("Audio")
-            desktopAudioChoices(p.audioTracks).forEach { (index, label) -> SheetChoice(label, index == p.audioIndex, "audio:$index") { if (index != p.audioIndex) c.selectAudio(index) } }
+            desktopAudioChoices(p.audioTracks).forEach { (index, label) -> SheetChoice(label, index == p.audioIndex, "audio:$index") { c.selectAudio(index) } }
             val delay = p.extras.audioDelayMs
             if (!p.isLiveChannel) SheetStepper("Audio delay", delayWords(delay), "audio-delay", "Play the sound earlier", "Play the sound later",
                 SubtitleTiming.canStep(delay, -1), SubtitleTiming.canStep(delay, 1), delay != 0, c::stepAudioDelay)
@@ -34,7 +34,7 @@ internal fun BoxScope.TracksSheet(open: Boolean, p: DesktopPlaybackState, c: Des
             SheetHeading("Subtitles")
             val labels = trackLabels(p.subtitleTracks)
             (listOf(-1 to "Off") + p.subtitleTracks.mapIndexed { i, track -> track.index to labels[i] }).forEach { (index, label) ->
-                SheetChoice(label, index == p.subtitleIndex, "subtitles:$index", entry = p.audioTracks.isEmpty() && index == p.subtitleIndex) { if (index != p.subtitleIndex) c.selectSubtitle(index) }
+                SheetChoice(label, index == p.subtitleIndex, "subtitles:$index", entry = p.audioTracks.isEmpty() && index == p.subtitleIndex) { c.selectSubtitle(index) }
             }
             SubtitleMenuFooter(p, c, download)
         }

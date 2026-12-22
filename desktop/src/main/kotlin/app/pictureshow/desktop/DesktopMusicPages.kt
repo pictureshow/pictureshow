@@ -544,10 +544,7 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
     val row = ui.current
     val list = rememberLazyListState()
     if (row == null) {
-        Column(Modifier.fillMaxSize().padding(start = LocalPageInset.current, top = HEADER_HEIGHT + 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CatalogHeading("Now playing")
-            Text("Nothing is queued. Play an album, playlist or song from a music library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        EmptyPage(app.pictureshow.tvIcon("music"), "Nothing is playing", "Play an album, playlist or song from a music library.", Modifier.fillMaxSize())
         return
     }
     val account = ui.account ?: return
