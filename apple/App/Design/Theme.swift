@@ -77,8 +77,8 @@ struct PlayStyle: ButtonStyle {
     var progress: Double?
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.headline).lineLimit(1)
-            .padding(.horizontal, 16).frame(minHeight: 50)
+            .font(.headline).lineLimit(2).multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
             .foregroundStyle(Theme.onAccent)
             .background(Theme.accent)
             .overlay(alignment: .bottomLeading) {
@@ -99,8 +99,8 @@ struct PlayStyle: ButtonStyle {
 struct OutlineActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.headline).lineLimit(1)
-            .padding(.horizontal, 16).frame(minHeight: 50)
+            .font(.headline).lineLimit(2).multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
             .foregroundStyle(Theme.accent)
             .overlay(Capsule().strokeBorder(Theme.outline))
             .opacity(configuration.isPressed ? 0.7 : 1)

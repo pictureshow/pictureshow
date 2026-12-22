@@ -105,8 +105,8 @@ struct TitleMore: View {
 
     @ViewBuilder private var menu: some View {
         #if os(tvOS)
-        SettingsButton("Add to playlist", value: "") { place = .playlists }
-        SettingsButton("Rate", value: rating ?? "") { place = .rating }
+        SettingsButton("Add to playlist", opens: true) { place = .playlists }
+        SettingsButton("Rate", value: rating, opens: true) { place = .rating }
         #else
         SettingsLink("Add to playlist") { SettingsPage(title: "Add to playlist") { PlaylistRows(item: item, added: added) }.navigationBarTitleDisplayMode(.inline) }
         SettingsLink("Rate", value: rating) { SettingsPage(title: "Rate") { ratings }.navigationBarTitleDisplayMode(.inline) }
@@ -119,7 +119,7 @@ struct TitleMore: View {
         #endif
         if playable, !item.mediaSources.isEmpty {
             #if os(tvOS)
-            SettingsButton("File details", value: "") { place = .file }
+            SettingsButton("File details", opens: true) { place = .file }
             #else
             SettingsLink("File details") { SettingsPage(title: "File details") { FileFacts(item: item) }.navigationBarTitleDisplayMode(.inline) }
             #endif
@@ -179,7 +179,7 @@ private struct PlaylistRows: View {
     var body: some View {
         SettingsBlock {
             #if os(tvOS)
-            SettingsButton("New playlist", value: "") { name?() }
+            SettingsButton("New playlist", opens: true) { name?() }
             #else
             SettingsLink("New playlist") { SettingsPage(title: "New playlist") { NewPlaylistRows(item: item, added: added) }.navigationBarTitleDisplayMode(.inline) }
             #endif
@@ -283,8 +283,8 @@ struct TitleIconLabel: LabelStyle {
             .font(.body).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
         } else {
             VStack(spacing: 5) {
-                configuration.icon.font(.system(size: 21, weight: .regular)).frame(height: 28).foregroundStyle(on ? Theme.accent : .primary)
-                configuration.title.font(.caption).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineLimit(2)
+                configuration.icon.symbolRenderingMode(.monochrome).font(.system(size: 21, weight: .regular)).frame(height: 28).foregroundStyle(on ? Theme.accent : .primary)
+                configuration.title.font(.caption2.weight(.medium)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineLimit(2)
             }
             .padding(.top, 8).frame(maxWidth: .infinity, minHeight: 60, alignment: .top).contentShape(Rectangle())
         }

@@ -112,6 +112,7 @@ struct DetailPage: View {
     @FocusState private var playFocused: Bool
     #else
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
     #endif
     @State private var showingMore = false
     @State private var watchingTogether = false
@@ -148,9 +149,9 @@ struct DetailPage: View {
             }
             .padding(.bottom, 60)
         }
-        #if os(tvOS)
+        // The picture runs to the top edge, under the clock and the back button.
         .ignoresSafeArea(edges: .top)
-        #else
+        #if os(iOS)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, past in
             withAnimation(.easeInOut(duration: 0.2)) { pastHeader = past }
         }
@@ -212,11 +213,12 @@ struct DetailPage: View {
         VStack(alignment: .leading, spacing: 12) {
             // Cap the height without constraining the artwork to a narrower 16:9 box on iPad.
             Color.clear
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 520)
+                .aspectRatio(width == .regular ? 16 / 9 : 5 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: height == .compact ? 250 : 560)
                 .overlay { ArtworkImage(url: backdrop, placeholderSymbol: item.symbol) }
                 .clipped()
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
+                .overlay(alignment: .top) { LinearGradient(colors: [Theme.background.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 110) }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
                 if let show = content.children.first, item.type == "Episode" {
@@ -239,7 +241,7 @@ struct DetailPage: View {
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.top, -24)
+            .padding(.top, -76)
         }
         #else
         televisionHeader
@@ -337,8 +339,10 @@ struct DetailPage: View {
                 facts.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) },
                 end, platformValue(tv: genres, touch: nil),
             ].compactMap { $0 }
+            // A line may break between two facts, never inside one.
+            let line = parts.map { $0.replacingOccurrences(of: " ", with: "\u{00a0}") }.joined(separator: "\u{00a0}· ")
             HStack(spacing: 10) {
-                if !parts.isEmpty { Text(parts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Theme.muted) }
+                if !parts.isEmpty { Text(line).font(.subheadline).foregroundStyle(Theme.muted) }
                 if item.isWatched { Label("Watched", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.accent) }
             }
         }
@@ -368,8 +372,8 @@ struct DetailPage: View {
             if let target = playTarget {
                 // Side by side where both sets of words fit whole, one over the other where they don't.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { playButtons(target) }
-                    VStack(spacing: 10) { playButtons(target) }
+                    HStack(spacing: 10) { playButtons(target, beside: true) }
+                    VStack(spacing: 10) { playButtons(target, beside: false) }
                 }
             }
             PlayChoiceLine(choice: choice).frame(maxWidth: .infinity, alignment: width == .regular ? .leading : .center)
@@ -398,14 +402,14 @@ struct DetailPage: View {
     }
 
     #if os(iOS)
-    @ViewBuilder private func playButtons(_ target: MediaItem) -> some View {
+    @ViewBuilder private func playButtons(_ target: MediaItem, beside: Bool) -> some View {
         Button { play(target) } label: {
             Label(playLabel(target), systemImage: "play.fill").frame(maxWidth: .infinity)
         }
         .buttonStyle(PlayStyle(progress: resumeProgress(target)))
         if offersRestart {
-            Button { app.play(item, fromStart: true) } label: { Text("Play from start").frame(maxWidth: .infinity) }
-                .buttonStyle(OutlineActionStyle())
+            Button { app.play(item, fromStart: true) } label: { Text("Play from start").frame(maxWidth: beside ? nil : .infinity) }
+                .buttonStyle(OutlineActionStyle()).fixedSize(horizontal: beside, vertical: false)
         }
     }
     #endif

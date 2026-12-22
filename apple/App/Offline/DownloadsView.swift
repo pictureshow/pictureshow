@@ -77,7 +77,7 @@ struct DownloadsTile: View {
         Button { app.showingDownloads = true } label: {
             Color.clear.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
                 .background(Theme.surface)
-                .overlay { Image(systemName: "arrow.down.to.line").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.muted).padding(.bottom, 26) }
+                .overlay(alignment: .topTrailing) { Image(systemName: "arrow.down.to.line").font(.system(size: 24, weight: .regular)).foregroundStyle(Theme.muted).padding(14) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Downloads").font(.headline)

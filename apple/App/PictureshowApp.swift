@@ -14,6 +14,8 @@ import PictureshowCore
     init() {
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // Four library tabs don't fit a phone in equal parts: "Recommended" needs more than "All".
+        UISegmentedControl.appearance().apportionsSegmentWidthsByContent = true
         #endif
     }
 
@@ -388,9 +390,10 @@ enum DebugLaunch {
     /// PICTURESHOW_OPEN=<item id> opens that item's page (or a photo's viewer) in the first tab that asks.
     @MainActor static func routeFromEnvironment(_ app: AppModel) async -> Route? {
         guard !opened, let id = ProcessInfo.processInfo.environment["PICTURESHOW_OPEN"],
-              let account = app.account, let client = app.client else { return nil }
+              let account = app.account, let client = app.client,
+              let item = try? await client.item(account: account, id: id) else { return nil }
         opened = true
-        return (try? await client.item(account: account, id: id))?.route
+        return item.route
     }
 }
 #endif

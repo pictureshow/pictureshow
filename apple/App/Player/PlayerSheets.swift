@@ -57,7 +57,7 @@ struct PlayerOptionsSheet: View {
         }
         .environmentObject(controller.app)
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .modifier(PlayerSheetHeight())
     }
 
     /// Why the server is converting, in a line, whatever the reason.
@@ -146,7 +146,7 @@ struct PlayerTracksSheet: View {
         }
         .environmentObject(controller.app)
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .modifier(PlayerSheetHeight())
         .presentationSizing(.page)
     }
 
@@ -219,5 +219,10 @@ private extension View {
         navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
     }
+}
+/// Half the screen, or all of it on a phone held sideways, where half would show three rows and hide the rest.
+private struct PlayerSheetHeight: ViewModifier {
+    @Environment(\.verticalSizeClass) private var height
+    func body(content: Content) -> some View { content.presentationDetents(height == .compact ? [.large] : [.medium, .large]) }
 }
 #endif
