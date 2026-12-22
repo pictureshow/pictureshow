@@ -11,9 +11,49 @@ public struct PlayChoice: Codable, Equatable, Sendable {
     /// -1 is Off, a real choice; nil leaves it to the usual rules.
     public let subtitle: Int?
     public let audioTrack, subtitleTrack: String?
+    /// Which of the three the viewer changed; the others are kept only so that the page and the player agree. A choice
+    /// saved before this was written down says nothing about it, and then nothing counts as the viewer's.
+    public let versionPicked, audioPicked, subtitlePicked: Bool
+
+    init(source: String, audio: Int?, subtitle: Int?, audioTrack: String?, subtitleTrack: String?,
+         versionPicked: Bool = false, audioPicked: Bool = false, subtitlePicked: Bool = false) {
+        self.source = source; self.audio = audio; self.subtitle = subtitle
+        self.audioTrack = audioTrack; self.subtitleTrack = subtitleTrack
+        self.versionPicked = versionPicked; self.audioPicked = audioPicked; self.subtitlePicked = subtitlePicked
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(source: try c.decode(String.self, forKey: .source), audio: try c.decodeIfPresent(Int.self, forKey: .audio),
+                  subtitle: try c.decodeIfPresent(Int.self, forKey: .subtitle), audioTrack: try c.decodeIfPresent(String.self, forKey: .audioTrack),
+                  subtitleTrack: try c.decodeIfPresent(String.self, forKey: .subtitleTrack),
+                  versionPicked: try c.decodeIfPresent(Bool.self, forKey: .versionPicked) ?? false,
+                  audioPicked: try c.decodeIfPresent(Bool.self, forKey: .audioPicked) ?? false,
+                  subtitlePicked: try c.decodeIfPresent(Bool.self, forKey: .subtitlePicked) ?? false)
+    }
+
+    /// The same file and tracks, whoever chose them.
+    public func plays(_ other: PlayChoice?) -> Bool {
+        other.map { source == $0.source && audio == $0.audio && subtitle == $0.subtitle } ?? false
+    }
+}
+
+/// What the viewer decided, for a player that makes the rest of the choice itself. Nil leaves that part to it.
+public struct PickedRows: Equatable, Sendable {
+    public let source: String?
+    public let audio, subtitle: Int?
 }
 
 public enum PlayChoices {
+    /// The versions a list can offer: one without an ID can't be asked for, and two with the same one are the same file.
+    public static func choosable(_ sources: [MediaSource]) -> [MediaSource] {
+        var seen: Set<String> = []
+        return sources.filter { source in
+            guard let id = source.id, !id.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+            return seen.insert(id).inserted
+        }
+    }
+
     /// Something to choose: a second version, a second language or commentary, or any subtitles at all.
     public static func offered(_ sources: [MediaSource]) -> Bool {
         sources.count > 1 || sources.contains { $0.tracks("Audio").count > 1 || !$0.tracks("Subtitle").isEmpty }
@@ -26,10 +66,26 @@ public enum PlayChoices {
            subtitle: PlaybackSelection.defaultStream(streams: source.mediaStreams, type: "Subtitle", serverIndex: source.defaultSubtitleStreamIndex, preferredLanguage: preferredLanguage))
     }
 
-    public static func of(_ source: MediaSource, audio: Int?, subtitle: Int?) -> PlayChoice {
+    public static func of(_ source: MediaSource, audio: Int?, subtitle: Int?,
+                          versionPicked: Bool = false, audioPicked: Bool = false, subtitlePicked: Bool = false) -> PlayChoice {
         PlayChoice(source: source.id ?? "", audio: audio.flatMap { $0 >= 0 ? $0 : nil }, subtitle: subtitle,
                    audioTrack: source.tracks("Audio").first { $0.index == audio }?.signature,
-                   subtitleTrack: source.tracks("Subtitle").first { $0.index == subtitle }?.signature)
+                   subtitleTrack: source.tracks("Subtitle").first { $0.index == subtitle }?.signature,
+                   versionPicked: versionPicked, audioPicked: audioPicked, subtitlePicked: subtitlePicked)
+    }
+
+    public static func onAudio(_ current: PlayChoice, _ source: MediaSource, _ index: Int) -> PlayChoice {
+        of(source, audio: index, subtitle: current.subtitle, versionPicked: current.versionPicked, audioPicked: true, subtitlePicked: current.subtitlePicked)
+    }
+
+    public static func onSubtitle(_ current: PlayChoice, _ source: MediaSource, _ index: Int) -> PlayChoice {
+        of(source, audio: current.audio, subtitle: index, versionPicked: current.versionPicked, audioPicked: current.audioPicked, subtitlePicked: true)
+    }
+
+    /// A track means nothing without its file, so a picked track names the version too.
+    public static func picked(_ choice: PlayChoice) -> PickedRows {
+        PickedRows(source: choice.versionPicked || choice.audioPicked || choice.subtitlePicked ? choice.source : nil,
+                   audio: choice.audioPicked ? choice.audio : nil, subtitle: choice.subtitlePicked ? choice.subtitle : nil)
     }
 
     /// `saved` against the files the title has now. Nil once its version is gone. A track found under another number
@@ -37,7 +93,9 @@ public enum PlayChoices {
     public static func resolve(_ saved: PlayChoice, _ sources: [MediaSource]) -> PlayChoice? {
         guard let source = sources.first(where: { $0.id == saved.source }) else { return nil }
         let subtitle = saved.subtitle == -1 ? -1 : find(source.tracks("Subtitle"), saved.subtitle, saved.subtitleTrack)
-        return of(source, audio: find(source.tracks("Audio"), saved.audio, saved.audioTrack), subtitle: subtitle)
+        let audio = find(source.tracks("Audio"), saved.audio, saved.audioTrack)
+        return of(source, audio: audio, subtitle: subtitle, versionPicked: saved.versionPicked,
+                  audioPicked: saved.audioPicked && audio != nil, subtitlePicked: saved.subtitlePicked && subtitle != nil)
     }
 
     /// The same tracks on another version: the very same one if it's there, else one in the same language, else that
@@ -50,8 +108,10 @@ public enum PlayChoices {
             return tracks.first { $0.signature == signature }?.index
                 ?? language.flatMap { wanted in tracks.first { $0.language?.lowercased() == wanted }?.index }
         }
-        return of(to, audio: carried("Audio", current.audio, current.audioTrack) ?? usual.audio,
-                  subtitle: current.subtitle == -1 ? -1 : (carried("Subtitle", current.subtitle, current.subtitleTrack) ?? usual.subtitle))
+        let audio = carried("Audio", current.audio, current.audioTrack)
+        let subtitle = current.subtitle == -1 ? -1 : carried("Subtitle", current.subtitle, current.subtitleTrack)
+        return of(to, audio: audio ?? usual.audio, subtitle: subtitle ?? usual.subtitle, versionPicked: true,
+                  audioPicked: current.audioPicked && audio != nil, subtitlePicked: current.subtitlePicked && subtitle != nil)
     }
 
     /// Where the chosen version starts. A server that keeps a place for each version has the last word once this one has
@@ -59,6 +119,13 @@ public enum PlayChoices {
     public static func position(title: ItemUserData, version: ItemUserData) -> Int64 {
         let newer = version.lastPlayedDate.map { $0 >= (title.lastPlayedDate ?? "") } ?? false
         return newer || version.playbackPositionTicks > 0 ? version.playbackPositionTicks : title.playbackPositionTicks
+    }
+
+    /// Where a version other than the title's own file resumes, in ticks. Without both places read there is nothing to
+    /// compare, and the one the page showed stands: the title's own could be another version's.
+    public static func start(page: Int64, title: ItemUserData?, version: ItemUserData?) -> Int64 {
+        guard let title, let version else { return page }
+        return position(title: title, version: version)
     }
 
     /// "4K · English · Subtitles off". A part that says nothing (no subtitles to turn off, a language nobody named) is left out.

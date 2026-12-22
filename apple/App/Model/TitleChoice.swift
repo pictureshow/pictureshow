@@ -48,9 +48,10 @@ enum PlayChoiceStore {
     /// file's first version, the server's tracks, then what this viewer last chose for the series.
     func load(app: AppModel, item: MediaItem) async {
         guard let account = app.account, let client = app.client, ["Movie", "Episode", "Video"].contains(item.type), !item.isMissing,
-              app.downloads.local(account, itemID: item.id) == nil, PlayChoices.offered(item.mediaSources),
-              let first = item.mediaSources.first else { current = nil; return }
-        self.account = account; self.item = item; sources = item.mediaSources
+              app.downloads.local(account, itemID: item.id) == nil else { current = nil; return }
+        let listed = PlayChoices.choosable(item.mediaSources)
+        guard PlayChoices.offered(listed), let first = listed.first else { current = nil; return }
+        self.account = account; self.item = item; sources = listed
         settings = try? await client.configuration(account: account)
         let own = PlayChoices.usual(first, preferredLanguage: Self.language)
         let subtitle = Captions.usableDefaultIndex(source: first) ?? -1
@@ -62,7 +63,8 @@ enum PlayChoiceStore {
            let source = sources.first(where: { $0.id == saved.source }) {
             // A kind of track the file no longer has goes back to that file's own.
             let rest = PlayChoices.usual(source, preferredLanguage: Self.language)
-            current = PlayChoices.of(source, audio: saved.audio ?? rest.audio, subtitle: saved.subtitle ?? rest.subtitle)
+            current = PlayChoices.of(source, audio: saved.audio ?? rest.audio, subtitle: saved.subtitle ?? rest.subtitle,
+                                     versionPicked: saved.versionPicked, audioPicked: saved.audioPicked, subtitlePicked: saved.subtitlePicked)
         } else { current = usual }
         await readVersion(client)
     }
@@ -95,7 +97,7 @@ enum PlayChoiceStore {
         return groups
     }
 
-    /// One pick saves all three as the page shows them, so what the line says is what opens.
+    /// One pick saves all three as the page shows them, so what the line says is what opens, and which one was picked.
     func choose(_ group: String, _ key: String, app: AppModel) {
         guard let current, let account, let item, let source = sources.first(where: { $0.id == current.source }) else { return }
         let next: PlayChoice
@@ -103,13 +105,17 @@ enum PlayChoiceStore {
         case "version":
             guard let other = sources.first(where: { $0.id == key }) else { return }
             next = PlayChoices.onVersion(current, from: source, to: other, preferredLanguage: Self.language)
-        case "audio": next = PlayChoices.of(source, audio: Int(key), subtitle: current.subtitle)
-        default: next = PlayChoices.of(source, audio: current.audio, subtitle: Int(key))
+        case "audio":
+            guard let index = Int(key) else { return }
+            next = PlayChoices.onAudio(current, source, index)
+        default:
+            guard let index = Int(key) else { return }
+            next = PlayChoices.onSubtitle(current, source, index)
         }
-        guard next != current else { return }
+        guard !next.plays(current) else { return }
         self.current = next
         // Picking the usual again forgets it, so a later change of the usual rules still applies.
-        PlayChoiceStore.save(account, item.id, next == usual ? nil : next)
+        PlayChoiceStore.save(account, item.id, next.plays(usual) ? nil : next)
         if next.source != current.source, let client = app.client { Task { await readVersion(client) } }
     }
 

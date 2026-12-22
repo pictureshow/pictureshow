@@ -76,8 +76,15 @@ struct PlayerOverlays: View {
                 .animation(.easeInOut(duration: pictureZoomSeconds), value: zoom.zoomed && zoomShown)
             }
             if controller.isBuffering, controller.error == nil {
-                ProgressView().controlSize(.large).tint(.white)
-                    .allowsHitTesting(false)
+                VStack(spacing: 18) {
+                    ProgressView().controlSize(.large).tint(.white)
+                    if let line = controller.waitingLine {
+                        Text(line).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center)
+                            .frame(maxWidth: platformValue(tv: 760, touch: 320)).shadow(color: .black, radius: 6)
+                    }
+                }
+                .allowsHitTesting(false)
+                .onChange(of: controller.waitingLine) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
             if let error = controller.error {
                 PlayerError(message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
