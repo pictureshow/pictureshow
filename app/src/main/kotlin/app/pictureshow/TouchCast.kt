@@ -370,7 +370,9 @@ internal fun TouchCastChooser(
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("cast:chooser")) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                TextButton(onDismiss, Modifier.heightIn(min = 48.dp).offset(x = 12.dp)) { Text(if (extras.here == null) "Cancel" else "Done") }
+                TextButton(onDismiss, Modifier.heightIn(min = 48.dp).offset(x = 12.dp)) {
+                    Text(if (extras.here == null) "Cancel" else "Done")
+                }
             }
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (onThisDevice != null) {
@@ -415,7 +417,8 @@ internal fun TouchCastChooser(
 @Composable
 private fun ChooserRow(icon: ImageVector, label: String, details: List<String>, tag: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
+            .clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -41,6 +41,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pictureshow.core.Account
@@ -188,7 +191,14 @@ internal fun TouchCatalogHome(
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     var homeMenu by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TouchCatalogHeading("Pictureshow", Modifier.weight(1f))
+                        // One word: on a narrow phone it shrinks rather than breaking in two.
+                        BasicText(
+                            "Pictureshow",
+                            Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.headlineMedium.copy(color = LocalContentColor.current),
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(12.sp, MaterialTheme.typography.headlineMedium.fontSize)
+                        )
                         if (onDevices != null) {
                             IconButton(onClick = onDevices, modifier = Modifier.testTag("touch:devices")) {
                                 Icon(
@@ -1083,6 +1093,15 @@ private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<Strin
 @Composable
 internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDetailAction?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // At large type half a phone holds one word a line, so the two sit under each other instead.
+        if (fromStart != null && maxWidth / LocalDensity.current.fontScale < TOUCH_PLAY_SIDE_BY_SIDE) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cell = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                TouchDetailActionButton(primary.copy(reserve = emptyList()), cell)
+                TouchDetailActionButton(fromStart.copy(reserve = emptyList(), requested = false), cell)
+            }
+            return@BoxWithConstraints
+        }
         val half = ((maxWidth - 8.dp) / 2).coerceAtLeast(0.dp)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
@@ -1094,6 +1113,8 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
         }
     }
 }
+
+private val TOUCH_PLAY_SIDE_BY_SIDE = 240.dp
 
 internal val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
 

@@ -3,15 +3,18 @@
  */
 package app.pictureshow
 
+import android.app.Application
 import android.content.Intent
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** A wrong place saved here overwrites the viewer's own, silently. */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class ExternalPlayerTest {
     private val film = 6_000_000L
 
