@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import app.pictureshow.core.playback.SleepTimer
+import app.pictureshow.core.playback.SleepTimerChoice
 import kotlinx.coroutines.delay
 
 /** PLAY-34: the sleep timer of one player, shared by every item it plays so a timed choice spans episodes. */
@@ -50,11 +51,16 @@ internal fun rememberSleepTimer(host: PlaybackHostState, sleep: PlayerSleepState
         if (sleep == null) return@LaunchedEffect
         while (true) {
             now.longValue = PlayerSleepState.now()
+            if (sleep.timer.choice == SleepTimerChoice.Off) break
+            // A group shares one timeline: a timer set before joining would pause everyone, with no row left to turn it off.
+            if (host.output.syncParticipating()) {
+                sleep.timer = sleep.timer.choose(SleepTimerChoice.Off, now.longValue)
+                break
+            }
             if (sleep.fireIfDue(host, now.longValue)) {
                 fired()
                 break
             }
-            if (!sleep.timer.choice.timed) break
             delay(1_000)
         }
     }
@@ -63,7 +69,8 @@ internal fun rememberSleepTimer(host: PlaybackHostState, sleep: PlayerSleepState
 }
 
 internal fun PlayerSleepState.fireIfDue(host: PlaybackHostState, nowMs: Long = PlayerSleepState.now()): Boolean {
-    if (!timer.due(nowMs, host.ended)) return false
+    // While the next episode is on its way the pause would land on the one that is closing: the next player fires instead.
+    if (host.switching || host.output.syncParticipating() || !timer.due(nowMs, host.ended)) return false
     PlaybackDiagnostics.write("sleep-timer fired choice=${timer.choice} item=${host.item.id} ended=${host.ended}")
     if (!host.ended) host.output.pause()
     timer = timer.fire(host.item.id)
@@ -72,17 +79,24 @@ internal fun PlayerSleepState.fireIfDue(host: PlaybackHostState, nowMs: Long = P
 
 /**
  * A download plays one file per screen, so its next episode, or the same title streamed instead, is a new player. The
- * player that leaves hands its timer to the title it leaves for; any other title starts with none.
+ * player that leaves hands its timer to the title it leaves for; any other title starts with none, and so does that one
+ * when it is opened later instead.
  */
 internal class PlayerSleepCarry {
-    private var left: Pair<String, SleepTimer>? = null
+    private class Left(val itemId: String, val timer: SleepTimer, val atMs: Long)
 
-    fun leave(itemId: String, timer: SleepTimer) {
-        left = itemId to timer
+    private var left: Left? = null
+
+    fun leave(itemId: String, timer: SleepTimer, nowMs: Long = PlayerSleepState.now()) {
+        left = Left(itemId, timer, nowMs)
     }
 
-    fun take(itemId: String): SleepTimer? = left?.takeIf { it.first == itemId }?.second.also { left = null }
+    fun take(itemId: String, nowMs: Long = PlayerSleepState.now()): SleepTimer? =
+        left?.takeIf { it.itemId == itemId && nowMs - it.atMs <= SLEEP_CARRY_MS }?.timer.also { left = null }
 }
+
+/** Long enough for the next player to open on a slow phone. */
+private const val SLEEP_CARRY_MS = 15_000L
 
 /** The phone's and tablet's players; touched only from the main thread. */
 internal val touchSleepCarry = PlayerSleepCarry()
