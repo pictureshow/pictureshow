@@ -152,7 +152,6 @@ internal fun PlayerViewing(
     item: MediaItem,
     startMs: Long,
     onCurrentItem: (MediaItem) -> Unit,
-    sleepCarry: PlayerSleepCarry? = null,
     content: @Composable (MediaItem, Long, (MediaItem) -> Unit) -> Unit
 ) {
     val entryOrigin = LocalPlaybackStartOrigin.current
@@ -161,7 +160,7 @@ internal fun PlayerViewing(
     val offline = LocalOfflinePlayback.current
     LaunchedEffect(current) { onCurrentItem(current) }
     // PLAY-34: one sleep timer for the whole viewing, so a timed choice keeps counting into the next episode.
-    val sleep = remember(account.key, item.id) { PlayerSleepState(sleepCarry?.take(item.id) ?: SleepTimer()) }
+    val sleep = remember(account.key, item.id) { PlayerSleepState(playerSleepCarry.take(item.id) ?: SleepTimer()) }
     key(current.id) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPlaybackStartOrigin provides if (current.id == item.id) entryOrigin else PlaybackStartOrigin.SavedResume,
@@ -169,7 +168,7 @@ internal fun PlayerViewing(
         ) {
             content(current, start) { next ->
                 if (offline != null) {
-                    if (offline.next?.advance(next) == true) sleepCarry?.leave(next.id, sleep.timer)
+                    if (offline.next?.advance(next) == true) playerSleepCarry.leave(next.id, sleep.timer)
                 } else {
                     start = app.pictureshow.core.resumeStartPositionMs(next.userData.playbackPositionTicks)
                     current = next
@@ -1628,7 +1627,10 @@ internal fun PlayerItemScreen(
                                 OutputReconnectPlayer(output, { state.audioIndex to state.subtitleIndex }) { next ->
                                     extraPanel = null
                                     chooserRequest = null
-                                    host.closeForStream(next)
+                                    host.closeForStream {
+                                        sleep?.let { playerSleepCarry.leave(item.id, it.timer) }
+                                        next()
+                                    }
                                 }
                             )
                         }, onClose = { close(closeChooser) })

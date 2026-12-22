@@ -98,8 +98,8 @@ internal class PlayerSleepCarry {
 /** Long enough for the next player to open on a slow phone. */
 private const val SLEEP_CARRY_MS = 15_000L
 
-/** The phone's and tablet's players; touched only from the main thread. */
-internal val touchSleepCarry = PlayerSleepCarry()
+/** Every player on this device, phone and TV alike; touched only from the main thread. */
+internal val playerSleepCarry = PlayerSleepCarry()
 
 internal const val DIALOGUE_BOOST_PASSTHROUGH = "Unavailable with passthrough"
 

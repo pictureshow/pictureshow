@@ -194,7 +194,6 @@ internal class TouchPlayerOptions(
     val onPictureInPicture: (() -> Unit)? = null,
     /** Why the server is converting this, when it is; Playback info has the rest and how to fix it (PLAY-27). */
     val converting: String? = null,
-    val watchTogether: Boolean = false,
     /** Why Watch together can't be used here. */
     val watchTogetherUnavailable: String? = null,
     val onWatchTogether: () -> Unit = {}
@@ -292,12 +291,10 @@ private fun TouchOptions(host: PlaybackHostState, options: TouchPlayerOptions, o
                 onOpen(TouchPlayerSheet.Info)
             }
         }
-        if (options.watchTogether) {
-            add {
-                TouchOptionRow(stringResource(R.string.sync_title), "touch:syncplay", reason = options.watchTogetherUnavailable) {
-                    onDismiss()
-                    options.onWatchTogether()
-                }
+        add {
+            TouchOptionRow(stringResource(R.string.sync_title), "touch:syncplay", reason = options.watchTogetherUnavailable) {
+                onDismiss()
+                options.onWatchTogether()
             }
         }
     }
@@ -335,7 +332,7 @@ private fun TouchTracks(
             reconnect.accept(
                 OutputReconnectPlayer(host.output, { host.state.audioIndex to host.state.subtitleIndex }) { stream ->
                     host.closeForStream {
-                        sleep?.let { touchSleepCarry.leave(host.item.id, it.timer) }
+                        sleep?.let { playerSleepCarry.leave(host.item.id, it.timer) }
                         stream()
                     }
                 }
@@ -518,7 +515,10 @@ private fun TouchDelayStep(delta: Int, sign: String, name: String, enabled: Bool
 /** Short enough to sit between the two buttons: "In sync", "+0.3 s". */
 internal fun touchDelayValue(milliseconds: Int): String = when {
     milliseconds == 0 -> "In sync"
-    else -> "${if (milliseconds > 0) "+" else "\u2212"}${String.format(java.util.Locale.getDefault(), "%.1f", abs(milliseconds) / 1000.0)} s"
+    else -> {
+        val seconds = String.format(java.util.Locale.getDefault(), "%.1f", abs(milliseconds) / 1000.0)
+        "${if (milliseconds > 0) "+" else "\u2212"}$seconds s"
+    }
 }
 
 /** This title's quality, a page of Options. */
