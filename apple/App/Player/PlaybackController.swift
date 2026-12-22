@@ -132,6 +132,11 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // SYN-10: AirPlay can't carry a group's timeline at launch; the viewer leaves the group to use it.
         player.allowsExternalPlayback = sync == nil
         player.appliesMediaSelectionCriteriaAutomatically = false
+        // Settings' usual speed. A group shares one clock and live TV has nothing to run ahead into, so both stay at 1x.
+        if sync == nil, !isLive {
+            let usual = UserDefaults.standard.object(forKey: LookSettings.speed) as? Double ?? 1
+            if PlaybackSpeeds.canApply(usual, encodedOutput: false) { player.defaultRate = Float(usual) }
+        }
         attachObservers()
         app.activeController = self
         nowPlaying.attach(self)
@@ -153,7 +158,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     // MARK: Tracks
 
-    var source: MediaSource? { decision?.source ?? item.mediaSources.first }
+    /// The version picked on the title's page, for this opening.
+    private var pickedSource: MediaSource?
+    var source: MediaSource? { decision?.source ?? pickedSource ?? item.mediaSources.first }
     var audioStreams: [MediaStream] {
         if let local { return LocalTracks.streams(local, type: "audio") }
         return source?.mediaStreams.filter { $0.type == "Audio" } ?? []
@@ -186,9 +193,11 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                                             preferredLanguages: preferred)
     }
 
+    private var extrasRead = false
     private func readExtras() {
         extrasTask?.cancel()
         let id = item.id
+        extrasRead = false
         extrasTask = Task { [weak self, client, account] in
             async let prefs = try? client.configuration(account: account)
             let extras = try? await client.playbackExtras(account: account, itemID: id)
@@ -197,6 +206,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 self.item.trickplay = extras.trickplay
                 if let current = self.player.currentItem { self.installChapters(current) }
             }
+            if let self, self.item.id == id { self.extrasRead = true }
             let settings = await prefs
             if !Task.isCancelled { self?.languages = settings }
         }
@@ -261,23 +271,18 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         for key in ["remoteBitrateMbps", "meteredBitrateMbps"] where fields[key] as? Int == 0 { fields[key] = NSNull() }
         return PlaybackTuning(fields)
     }()
-    let subtitleStyle = PlaybackSubtitleStyle(UserDefaults.standard.dictionaryRepresentation())
+    private(set) var subtitleStyle = PlaybackSubtitleStyle(UserDefaults.standard.dictionaryRepresentation())
+    /// The viewer changed how subtitles look from the player: the next line is drawn the new way.
+    func subtitleLookChanged() {
+        subtitleStyle = PlaybackSubtitleStyle(UserDefaults.standard.dictionaryRepresentation())
+        if let current = player.currentItem { applySubtitleStyle(current) }
+        objectWillChange.send()
+    }
     private var loweredEstimate: Int?
     private var lastSample: Double = -1
-    private var network: PlaybackNetwork {
-        let host = account.server.url.host(percentEncoded: false)?.lowercased() ?? ""
-        var v4 = in_addr()
-        var v6 = in6_addr()
-        var local = host == "localhost" || host.hasSuffix(".local") || host == "::1"
-        if inet_pton(AF_INET, host, &v4) == 1 {
-            let parts = withUnsafeBytes(of: v4) { Array($0) }
-            local = [10, 127].contains(parts[0]) || (parts[0] == 172 && (16...31).contains(parts[1])) ||
-                (parts[0] == 192 && parts[1] == 168) || (parts[0] == 169 && parts[1] == 254)
-        } else if inet_pton(AF_INET6, host, &v6) == 1 {
-            local = local || PlaybackNetwork.uniqueLocalAddress(withUnsafeBytes(of: v6) { Array($0) })
-        }
-        return .classify(metered: MusicNetwork.shared.metered, localEndpoint: local)
-    }
+    /// Looked up before each title opens; a name for a server at home counts as home only while it leads there.
+    private var serverIsHere = false
+    private var network: PlaybackNetwork { .classify(metered: MusicNetwork.shared.metered, localEndpoint: serverIsHere) }
 
     private var streamingPreferences: PlaybackPreferences {
         var value = app.preferences.playback
@@ -322,6 +327,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         if let local { await startLocal(local); return }
         let mine = generation
         do {
+            serverIsHere = await MediaRequests.onThisNetwork(account.server.url)
             let full = try await client.item(account: account, id: item.id)
             // Dismissed or replaced while the server answered: nothing opens for a viewing that moved on.
             guard !finished, mine == generation else { return }
@@ -336,8 +342,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             async let next = following(full)
             let resumeTicks = resumePosition(full.userData.playbackPositionTicks)
             readExtras()
-            let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
-            try await load(startTicks: resumeTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1, opening: true)
+            try await open(full, startTicks: resumeTicks)
             self.segments = await segments ?? []
             self.nextEpisode = await next ?? nil
         } catch is CancellationError {
@@ -346,6 +351,28 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         } catch {
             if !finished { self.error = error.localizedDescription }
         }
+    }
+
+    /// Opens a title with what its page said would play (PLAY-65), or as usual when nothing was picked or the picked
+    /// file is gone. A picked version starts from its own place where the server keeps one.
+    private func open(_ full: MediaItem, startTicks: Int64, first: Bool = true, previousEpisode: MediaSource? = nil) async throws {
+        let mine = generation
+        pickedSource = nil
+        guard let saved = PlayChoiceStore.read(account, full.id), let picked = PlayChoices.resolve(saved, full.mediaSources),
+              let file = full.mediaSources.first(where: { $0.id == picked.source }) else {
+            try await load(startTicks: startTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex,
+                           subtitle: full.mediaSources.first.flatMap(Captions.usableDefaultIndex) ?? -1, opening: true, previousEpisode: previousEpisode)
+            return
+        }
+        var start = startTicks
+        if picked.source != full.id, full.mediaSources.count > 1, !(first && (fromStart || requestedStartTicks != nil)), sync == nil,
+           let own = try? await client.item(account: account, id: picked.source).userData {
+            start = resumePosition(PlayChoices.position(title: full.userData, version: own), first: first)
+        }
+        guard !finished, mine == generation else { throw CancellationError() }
+        pickedSource = file
+        try await load(startTicks: start, audio: picked.audio ?? file.defaultAudioStreamIndex,
+                       subtitle: picked.subtitle ?? Captions.usableDefaultIndex(source: file) ?? -1, opening: true)
     }
 
     /// Negotiates and opens the stream. Text subtitles are always fetched separately and drawn by the app, so
@@ -374,7 +401,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         func owned<T>(_ work: () async throws -> T) async throws -> T {
             do { return try await work() } catch { guard current else { throw CancellationError() }; throw error }
         }
-        let carry = opening ? client.seriesTrackCarry(account: account, item: item, handoff: sync != nil) : nil
+        let carry = opening && pickedSource == nil ? client.seriesTrackCarry(account: account, item: item, handoff: sync != nil) : nil
         let preferences = streamingPreferences
         // A direct file would start with its own embedded audio, ignoring the stream pinned in PlaybackInfo.
         let pinAudio = !isLive && audio != nil && audioStreams.count > 1
@@ -421,7 +448,13 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // only ever fetches the server's own same-origin URL, so those never apply to it.
         let url = try ServerPlaybackURL.make(decisionURL: next.url, server: account.server.url, token: account.accessToken,
                                              requiredHeaders: next.isLive ? [:] : next.headers)
-        let playerItem = AVPlayerItem(url: url)
+        #if os(tvOS)
+        let opened = await addingScrubPreviews(to: url, next)
+        guard current else { await discard(next); throw CancellationError() }
+        #else
+        let opened = url
+        #endif
+        let playerItem = AVPlayerItem(asset: MediaRequests.asset(opened))
         playerItem.externalMetadata = metadata()
         installChapters(playerItem)
         applySubtitleStyle(playerItem)
@@ -449,6 +482,24 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         loadCues(for: next)
     }
 
+    #if os(tvOS)
+    /// The system scrubber's pictures, for a stream the server repackages or converts. Nothing here can stop the film: when
+    /// they can't be had in time it opens as it is.
+    private var scrubPreviews: ScrubPreviews?
+    var systemPreviews: Bool { scrubPreviews != nil }
+    private func addingScrubPreviews(to url: URL, _ decision: PlayDecision) async -> URL {
+        scrubPreviews?.stop(); scrubPreviews = nil
+        guard decision.method != .directPlay, !decision.isLive, local == nil, let source = decision.source.id else { return url }
+        for _ in 0..<60 where !extrasRead { try? await Task.sleep(for: .milliseconds(25)) }
+        guard let info = PlaybackExtras.chooseTrickplay(item: item, mediaSourceID: source, preferredWidth: 320),
+              let ticks = decision.source.runTimeTicks ?? item.runTimeTicks, ticks > 0 else { return url }
+        let previews = ScrubPreviews(master: url, pictures: .init(item: item, source: source, info: info, seconds: Ticks.seconds(ticks), account: account, client: client))
+        guard let address = await previews.start() else { return url }
+        scrubPreviews = previews
+        return address
+    }
+    #endif
+
     /// Releases a negotiation nobody will play: its encoder, and a live source this client opened.
     private func discard(_ decision: PlayDecision) async {
         try? await client.stopEncoding(account: account, decision: decision)
@@ -464,6 +515,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             app.syncPlay.changed()
         }
         finished = true
+        #if os(tvOS)
+        scrubPreviews?.stop()
+        #endif
         timerTask?.cancel(); extrasTask?.cancel(); markerTask?.cancel()
         generation += 1
         let decision = self.decision
@@ -731,16 +785,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         transitionTask = Task {
             started = true
             do {
+                serverIsHere = await MediaRequests.onThisNetwork(account.server.url)
                 let full = try await client.item(account: account, id: next.id)
                 guard !finished, mine == generation else { return }
                 item = full
                 async let segments = try? client.segments(account: account, itemID: full.id)
                 async let after = following(full)
                 readExtras()
-                let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
-                try await load(startTicks: resumePosition(full.userData.playbackPositionTicks, first: false),
-                               audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1,
-                               opening: true, previousEpisode: previousEpisode)
+                try await open(full, startTicks: resumePosition(full.userData.playbackPositionTicks, first: false), first: false, previousEpisode: previousEpisode)
                 self.segments = await segments ?? []
                 self.nextEpisode = await after ?? nil
             } catch is CancellationError {
@@ -1067,7 +1119,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                         path: "Videos/\(ServerURLs.encode(itemID))/\(ServerURLs.encode(sourceID))/Subtitles/\(index)/0/Stream.vtt",
                         query: [URLQueryItem(name: "CopyTimestamps", value: "true")])
                     let url = try ServerPlaybackURL.make(decisionURL: reference, server: account.server.url, token: account.accessToken)
-                    let (data, response) = try await URLSession.shared.data(from: url)
+                    let (data, response) = try await URLSession.shared.data(for: MediaRequests.adding(URLRequest(url: url)))
                     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                     let parsed = try TextSubtitles.parse(data: data, format: "vtt")
                     guard !Task.isCancelled else { return }
@@ -1378,7 +1430,7 @@ extension PlaybackController {
         liveReopens += 1
         liveOpened = Date()
         log.notice("Reopening live item attempt=\(self.liveReopens)")
-        let playerItem = AVPlayerItem(url: url)
+        let playerItem = AVPlayerItem(asset: MediaRequests.asset(url))
         playerItem.externalMetadata = metadata()
         installChapters(playerItem)
         applySubtitleStyle(playerItem)

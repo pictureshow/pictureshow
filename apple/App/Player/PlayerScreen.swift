@@ -56,7 +56,7 @@ struct PlayerOverlays: View {
             if let cue = controller.cue {
                 GeometryReader { geometry in
                     let rect = subtitleRect(geometry)
-                    let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 130) : platformValue(tv: 80, touch: 36)
+                    let bottom: CGFloat = controlsVisible ? platformValue(tv: 220, touch: 176) : platformValue(tv: 80, touch: 36)
                     VStack {
                         if controller.subtitleStyle.position != "Top" { Spacer() }
                         SubtitleText(style: controller.subtitleStyle, text: cue, scale: controller.subtitleScale, background: controller.subtitleBackground)
@@ -440,20 +440,11 @@ struct SystemPlayer: UIViewControllerRepresentable {
     private func menus() -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
         var options: [UIMenuElement] = []
-        if !controller.grouped {
-            if !controller.isLive {
-                if controller.duration > 0, !controller.chapters.isEmpty || !controller.item.trickplay.isEmpty {
-                    options.append(UIAction(title: "Seek with preview", image: UIImage(systemName: "film")) { _ in showPreview() })
+        if !controller.grouped, !controller.isLive {
+            options.append(UIMenu(title: "Speed", options: .singleSelection, children: PlaybackSpeeds.choices.map { rate in
+                UIAction(title: rate == 1 ? "Normal" : PlaybackSpeeds.label(rate), state: controller.speed == rate ? .on : .off) { [weak controller] _ in
+                    controller?.setSpeed(rate)
                 }
-                options.append(UIMenu(title: "Speed", options: .singleSelection, children: PlaybackSpeeds.choices.map { rate in
-                    UIAction(title: PlaybackSpeeds.label(rate), state: controller.speed == rate ? .on : .off) { [weak controller] _ in
-                        controller?.setSpeed(rate)
-                    }
-                }))
-            }
-            options.append(UIMenu(title: "Sleep timer", options: .singleSelection, children: controller.timerChoices.map { choice in
-                UIAction(title: choice.label(movie: controller.item.type == "Movie"),
-                         state: controller.sleepTimer.choice == choice ? .on : .off) { [weak controller] _ in controller?.setTimer(choice) }
             }))
         }
         if !controller.isLive && controller.local == nil {
@@ -461,6 +452,16 @@ struct SystemPlayer: UIViewControllerRepresentable {
                 UIAction(title: PlaybackQuality.choiceLabel(rate),
                          state: controller.quality.overrideMbps == rate ? .on : .off) { [weak controller] _ in controller?.setQuality(rate) }
             }))
+        }
+        if !controller.grouped {
+            options.append(UIMenu(title: "Sleep timer", options: .singleSelection, children: controller.timerChoices.map { choice in
+                UIAction(title: choice.label(movie: controller.item.type == "Movie"),
+                         state: controller.sleepTimer.choice == choice ? .on : .off) { [weak controller] _ in controller?.setTimer(choice) }
+            }))
+        }
+        if !controller.grouped, !controller.isLive, !controller.systemPreviews, controller.duration > 0, !controller.chapters.isEmpty || !controller.item.trickplay.isEmpty {
+            // Only for a file played as it is: the system's scrubber takes its pictures from a stream's playlist, and a file has none.
+            options.append(UIAction(title: "Seek with preview", image: UIImage(systemName: "film")) { _ in showPreview() })
         }
         if zoom.offered {
             // PLAY-63: Android TV's button, with the same words.
@@ -505,7 +506,7 @@ struct SystemPlayer: UIViewControllerRepresentable {
             ]))
         }
         if target.playable {
-            subtitleItems.append(UIMenu(options: .displayInline, children: [UIAction(title: "Download subtitles", image: UIImage(systemName: "arrow.down.circle")) { _ in findSubtitles() }]))
+            subtitleItems.append(UIMenu(options: .displayInline, children: [UIAction(title: "Find subtitles", image: UIImage(systemName: "arrow.down.circle")) { _ in findSubtitles() }]))
         }
         if !subtitles.isEmpty || target.playable || controller.local != nil {
             menus.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: subtitleItems))
@@ -569,6 +570,7 @@ struct PlayerContent: View {
     @State private var scrubbing: Double?
     @State private var showingGroup = false
     @State private var findingSubtitles = false
+    @State private var sheet: PlayerSheet?
     @StateObject private var pip = PictureInPictureHost()
     @StateObject private var turn = PlayerTurn()
     /// Read so a rotation re-evaluates `topClearance`.
@@ -659,7 +661,7 @@ struct PlayerContent: View {
                 }
             }
             .padding(.trailing, 24)
-            .padding(.bottom, controlsVisible ? 110 : 40)
+            .padding(.bottom, controlsVisible ? 156 : 40)
             .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -677,6 +679,14 @@ struct PlayerContent: View {
         .sheet(isPresented: $findingSubtitles) {
             SubtitleDownloadView(client: controller.client, account: controller.account, target: controller.subtitleDownloadTarget) { adopted, streams in
                 controller.adoptDownloadedSubtitle(adopted, streams: streams)
+            }
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .tracks: PlayerTracksSheet(controller: controller) { after { findingSubtitles = true } }
+            case .options:
+                PlayerOptionsSheet(controller: controller, zoom: zoom, pictureInPicture: pictureInPictureOffered ? { after(startPictureInPicture) } : nil,
+                                   watchTogether: controller.sync != nil && controller.app.syncPlay.participating ? { after { showingGroup = true } } : nil)
             }
         }
         // Presented from the whole screen, not the top bar, so hiding the controls can't take the sheet down with them.
@@ -698,6 +708,7 @@ struct PlayerContent: View {
         }
         .onChange(of: controller.isPlaying) { scheduleHide() }
         .onChange(of: showingGroup) { scheduleHide() }
+        .onChange(of: sheet) { scheduleHide() }
         // TOUCH-15: the window follows the gate: no error or loading card, no finished title, nothing on AirPlay.
         .onChange(of: PictureInPictureHost.settings(for: controller), initial: true) { _, settings in pip.update(settings) }
         .onChange(of: pip.active) { _, active in
@@ -707,6 +718,7 @@ struct PlayerContent: View {
                 // Sheets and menus close on entering the window; the controls come back with the full player.
                 findingSubtitles = false
                 showingGroup = false
+                sheet = nil
                 scrubbing = nil
                 hideTask?.cancel()
                 controlsVisible = false
@@ -717,7 +729,17 @@ struct PlayerContent: View {
         }
     }
 
-    /// TOUCH-15: More offers Picture in picture while the gate and AVKit allow it.
+    /// The next sheet, or the window, opens once this sheet is away.
+    private func after(_ open: @escaping () -> Void) { Task { try? await Task.sleep(for: .milliseconds(450)); open() } }
+
+    private func startPictureInPicture() {
+        #if DEBUG
+        if PictureInPictureHost.preview { pip.willStart(); return }
+        #endif
+        pip.start()
+    }
+
+    /// TOUCH-15: Options offers Picture in picture while the gate and AVKit allow it.
     private var pictureInPictureOffered: Bool {
         #if DEBUG
         // The iOS Simulator reports no picture-in-picture (OBSERVED on iOS 18 and 27 runtimes), so captures of the menu
@@ -725,55 +747,6 @@ struct PlayerContent: View {
         if PictureInPictureHost.preview { return PictureInPicture.allowed(controller.pictureInPictureState(tvInterface: false, deviceSupports: true)) }
         #endif
         return PictureInPictureHost.settings(for: controller).allowed && pip.possible
-    }
-
-    private var moreMenu: some View {
-        Menu {
-            if !controller.grouped {
-                if !controller.isLive {
-                    Picker("Speed", selection: Binding(get: { controller.speed }, set: controller.setSpeed)) {
-                        ForEach(PlaybackSpeeds.choices, id: \.self) { Text(PlaybackSpeeds.label($0)).tag($0) }
-                    }.pickerStyle(.menu)
-                }
-                Picker("Sleep timer", selection: Binding(get: { controller.sleepTimer.choice }, set: controller.setTimer)) {
-                    ForEach(controller.timerChoices, id: \.rawValue) { Text($0.label(movie: controller.item.type == "Movie")).tag($0) }
-                }.pickerStyle(.menu)
-            }
-            if !controller.isLive && controller.local == nil {
-                Picker("Quality", selection: Binding(get: { controller.quality.overrideMbps }, set: controller.setQuality)) {
-                    ForEach(PlaybackQuality.choices, id: \.self) { Text(PlaybackQuality.choiceLabel($0)).tag($0) }
-                }.pickerStyle(.menu)
-            }
-            if !controller.chapters.isEmpty {
-                Menu("Chapters") {
-                    ForEach(controller.chapters, id: \.index) { chapter in
-                        Button("\(chapter.start)  \(chapter.name)") { controller.seek(to: Ticks.seconds(chapter.startTicks)) }
-                    }
-                }
-            }
-            Text(controller.methodDescription)
-            if zoom.offered {
-                // PLAY-63: Android's More item, with the same words.
-                Button { zoom.toggle() } label: {
-                    Label(zoom.zoomed ? "Whole frame" : "Zoom to picture",
-                          systemImage: zoom.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityIdentifier("player-picture-zoom")
-            }
-            if pictureInPictureOffered {
-                Button {
-                    #if DEBUG
-                    if PictureInPictureHost.preview { pip.willStart(); return }
-                    #endif
-                    pip.start()
-                } label: { Label("Picture in picture", systemImage: "pip.enter") }
-                    .accessibilityIdentifier("player-pip")
-            }
-        } label: {
-            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
-        }
-        .accessibilityLabel("Options")
-        .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
     }
 
     private var controls: some View {
@@ -797,6 +770,7 @@ struct PlayerContent: View {
                 } else {
                     scrubber
                 }
+                sheetButtons.padding(.top, 2).padding(.horizontal, -12)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -828,11 +802,11 @@ struct PlayerContent: View {
     }
 
     /// Whether the conversion notice clears the centre buttons and the room captions take above the controls: from the
-    /// lowest a caption sat with the controls up (else the usual 130 pt clearance), the tallest caption so far. A taller
+    /// lowest a caption sat with the controls up (else the usual 176 pt clearance), the tallest caption so far. A taller
     /// caption later hides the notice again rather than sit under it.
     private func noticeFits(in geometry: GeometryProxy) -> Bool {
         guard noticeFrame.height > 0 else { return false }
-        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - 130
+        let bottom = captionBottom ?? geometry.frame(in: .global).maxY - 176
         // Measured once a caption has shown; until then two lines at the viewer's size, if subtitles are on.
         let reserve = captionTallest > 0 ? captionTallest : controller.selectedSubtitle >= 0 ? 2 * 20 * controller.subtitleScale * 1.25 : 0
         let captionTop = bottom - reserve
@@ -863,8 +837,6 @@ struct PlayerContent: View {
             if controller.sync != nil, controller.app.syncPlay.participating {
                 SyncGroupChip(sync: controller.app.syncPlay) { showingGroup = true }
             }
-            trackMenu
-            moreMenu
             // SYN-10: AirPlay can't follow a group's timeline; the viewer is asked to leave the group first.
             if controller.sync != nil && controller.app.syncPlay.participating {
                 SyncAirPlayButton(sync: controller.app.syncPlay) { [weak controller] in controller?.airPlayAfterLeaving() }
@@ -875,53 +847,21 @@ struct PlayerContent: View {
         }
     }
 
-    private var trackMenu: some View {
-        Menu {
-            let audio = controller.audioStreams
-            if audio.count > 1 {
-                Picker("Audio", selection: Binding(get: { controller.selectedAudio ?? -1 }, set: { controller.selectAudio($0) })) {
-                    ForEach(controller.rows("Audio"), id: \.index) { Text($0.label).tag($0.index) }
-                }
-                .pickerStyle(.menu)
-            } else if controller.decision != nil || controller.local != nil, let notice = TrackMenuNotice.empty(type: "Audio", tracks: audio.count) {
-                Section("Audio") { MenuNotice(text: notice) }
-            }
-            if let notice = TrackMenuNotice.empty(type: "Subtitle", tracks: controller.subtitleStreams.count) {
-                // PLAY-08: one line instead of a lone Off.
-                Section("Subtitles") { MenuNotice(text: notice) }
-            } else {
-                Picker("Subtitles", selection: Binding(get: { controller.selectedSubtitle }, set: { controller.selectSubtitle($0) })) {
-                    ForEach(controller.rows("Subtitle"), id: \.index) { Text($0.label).tag($0.index) }
-                }
-                .pickerStyle(.menu)
-            }
-            switch controller.subtitleTimingOffer {
-            case .none: EmptyView()
-            case .burnedIn: Section("Subtitle timing") { MenuNotice(text: SubtitleTiming.burnedIn) }
-            case .adjustable:
-                // PLAY-11: the menu stays open so several presses add up.
-                Section {
-                    Button { controller.adjustSubtitleTiming(-1) } label: { Label("Earlier", systemImage: "minus.circle") }
-                        .disabled(!SubtitleTiming.canStep(controller.subtitleDelayMs, by: -1))
-                        .menuActionDismissBehavior(.disabled)
-                    Button { controller.adjustSubtitleTiming(0) } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
-                        .disabled(controller.subtitleDelayMs == 0)
-                        .menuActionDismissBehavior(.disabled)
-                    Button { controller.adjustSubtitleTiming(1) } label: { Label("Later", systemImage: "plus.circle") }
-                        .disabled(!SubtitleTiming.canStep(controller.subtitleDelayMs, by: 1))
-                        .menuActionDismissBehavior(.disabled)
-                } header: {
-                    Text("\(SubtitleTiming.label(controller.subtitleDelayMs)). \(SubtitleTiming.help)")
-                }
-            }
-            if controller.subtitleDownloadTarget.playable {
-                Button { findingSubtitles = true } label: { Label("Download subtitles…", systemImage: "arrow.down.circle") }
-            }
-        } label: {
-            Image(systemName: "captions.bubble").font(.title3).frame(width: 44, height: 44)
+    /// The player's two sheets, named, at the foot of the picture where a thumb is.
+    private var sheetButtons: some View {
+        HStack(spacing: 8) {
+            sheetButton("Audio & subtitles", "captions.bubble", .tracks)
+            sheetButton("Options", "slider.horizontal.3", .options)
+            Spacer(minLength: 0)
         }
-        .accessibilityLabel("Audio & subtitles")
-        .simultaneousGesture(TapGesture().onEnded { hideTask?.cancel() })
+    }
+
+    private func sheetButton(_ title: String, _ symbol: String, _ sheet: PlayerSheet) -> some View {
+        Button { hideTask?.cancel(); self.sheet = sheet } label: {
+            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).lineLimit(1)
+                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var centerButtons: some View {
@@ -996,7 +936,7 @@ struct PlayerContent: View {
         hideTask = Task {
             try? await Task.sleep(for: .seconds(10))
             // The group sheet and the AirPlay question are anchored in the controls; they stay while either is open.
-            if !Task.isCancelled, scrubbing == nil, !showingGroup, controller.app.syncPlay.airPlayConsent == nil { controlsVisible = false }
+            if !Task.isCancelled, scrubbing == nil, !showingGroup, sheet == nil, controller.app.syncPlay.airPlayConsent == nil { controlsVisible = false }
         }
     }
 }
@@ -1174,18 +1114,7 @@ struct PlayerTurnState: Equatable {
     }
 }
 
-/// A line of information in a SwiftUI menu. A bare `Text` there becomes a disabled menu item, which iOS draws in the
-/// faint disabled grey (about 2.5:1 on the dark menu); an enabled item draws in the label colour. Choosing it only
-/// closes the menu.
-private struct MenuNotice: View {
-    let text: String
-    var body: some View {
-        Button {} label: { Text(text) }
-            .accessibilityRemoveTraits(.isButton)
-    }
-}
 #endif
-
 
 private struct SleepCurtain: View {
     @ObservedObject var controller: PlaybackController
