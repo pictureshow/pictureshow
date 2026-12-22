@@ -21,8 +21,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -356,26 +354,25 @@ class TouchDetailPendingTest {
         compose.onNodeWithTag("touch:detail:from-start").assertExists()
     }
 
-    // A portrait tablet's 640 dp put "Resume from 0:35" on two lines in five cells; below 720 dp it gets the phone's grid.
-    @Config(qualifiers = "w680dp-h900dp-port-xhdpi")
-    @Test
-    fun aPortraitTabletUsesThePhonesGrid() {
+    // A tablet has the phone's page: Play, then one row of icons, held to the left instead of stretched across.
+    private fun assertTabletActions() {
         Page(fresh(resumable))
         val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
-        val played = compose.onNodeWithTag("touch:detail:played").getBoundsInRoot()
-        assertTrue(primary.bottom <= played.top, "Watched is below Play: $primary $played")
+        val icons = listOf("played", "favorite", "tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot() }
+        assertEquals(1, icons.map { it.top }.distinct().size, icons.toString())
+        assertTrue(primary.bottom <= icons.first().top)
+        val start = compose.onNodeWithTag("touch:detail:from-start").getBoundsInRoot()
+        assertEquals(500f, start.right.value, 1f)
+        assertEquals(start.right.value, icons.last().right.value, 1f)
     }
 
-    private fun assertFiveCellsOnALine() {
-        Page(fresh(resumable))
-        val primary = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
-        val played = compose.onNodeWithTag("touch:detail:played").getBoundsInRoot()
-        assertEquals(primary.top, played.top)
-    }
+    @Config(qualifiers = "w760dp-h1000dp-port-xhdpi")
+    @Test
+    fun anUprightTabletHasThePhonesActions() = assertTabletActions()
 
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     @Test
-    fun aLandscapeTabletKeepsFiveCellsOnALine() = assertFiveCellsOnALine()
+    fun aTabletHeldSidewaysHasThePhonesActions() = assertTabletActions()
 
     // Turned, a phone keeps its icon row: the page has one design either way up.
     @Config(qualifiers = "w914dp-h411dp-land-xxhdpi")
@@ -385,16 +382,6 @@ class TouchDetailPendingTest {
         val tops = listOf("played", "favorite", "tv").map { compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top }
         assertEquals(1, tops.distinct().size, tops.toString())
         assertTrue(compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot().bottom <= tops.first())
-    }
-
-    // On a line of its own (an upright tablet, beside its poster), Play on TV's label shares a centre with Play's, chevron or not.
-    @Config(qualifiers = "w760dp-h1000dp-port-xhdpi")
-    @Test
-    fun playOnTvsLabelSharesPlaysCentre() {
-        Page(fresh())
-        val play = compose.onNodeWithTag("touch:detail:primary").getBoundsInRoot()
-        val label = compose.onAllNodesWithText("Play on TV", useUnmergedTree = true).onFirst().getBoundsInRoot()
-        assertEquals(((play.left + play.right) / 2).value, ((label.left + label.right) / 2).value, 1f)
     }
 
     // Catalog B1, as picked 2026-12-17: Play's line, then one row of icons with the TV's actions behind one of them.
@@ -420,16 +407,6 @@ class TouchDetailPendingTest {
         assertEquals(listOf("next:film"), page.remote)
     }
 
-    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
-    @Test
-    fun wideArrangementHoldsOneLine() {
-        Page(fresh(resumable))
-        val tops = listOf("primary", "from-start", "played", "favorite", "tv").map {
-            compose.onNodeWithTag("touch:detail:$it").getBoundsInRoot().top
-        }
-        assertEquals(1, tops.distinct().size, tops.toString())
-    }
-
     @Test fun anAcceptedPlayDisablesTheOtherPlaysUnderTheirPlainNames() {
         val page = Page(pending())
         page.tap("from-start")
@@ -450,19 +427,6 @@ class TouchDetailPendingTest {
         control.performClick()
         page.settle(400)
         assertEquals("Expanded", compose.onNodeWithTag("touch:detail:tv").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
-    }
-
-    // Phone N2: the chevron stays at the button's end whatever the wording, so it doesn't hop when the page is ready.
-    @Config(qualifiers = "w760dp-h1000dp-port-xhdpi")
-    @Test
-    fun theTvChevronStaysAtTheButtonsEnd() {
-        val page = Page(pending())
-        fun gap() = compose.onNodeWithTag("touch:detail:tv").performScrollTo().getBoundsInRoot().right -
-            compose.onNodeWithTag("touch:detail:tv:chevron", useUnmergedTree = true).getBoundsInRoot().right
-        assertEquals(16f, gap().value, 1f)
-        page.state = fresh(resumable)
-        page.settle()
-        assertEquals(16f, gap().value, 1f)
     }
 
     // Catalog B7: the reason reads first and Retry stays pinned beside it.

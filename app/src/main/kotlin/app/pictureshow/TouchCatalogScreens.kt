@@ -680,11 +680,12 @@ internal fun TouchCatalogDetail(
         val findSubtitles: (() -> Unit)? = onSubtitleDownload
             ?.takeIf { item != null && subtitleDownloadOffered(item.type) && !item.isMissing }
             ?.let { find -> { item?.let(find) } }
-        val heroPage = item != null && item.type in TOUCH_PLAYABLE_DETAILS && !shortWindow && maxWidth < TOUCH_HERO_MAX_WIDTH
+        val heroPage = item != null && item.type in TOUCH_PLAYABLE_DETAILS && !shortWindow
+        val wide = maxWidth >= TOUCH_HERO_WIDE
         // One height whatever art there is: a card can open this page before the read that names its art, and nothing may move.
         val heroHeight = if (heroPage) touchHeroHeight(maxWidth, pageHeight) else 0.dp
         if (heroPage) {
-            TouchDetailHeroArt(requireNotNull(item), state.account, list, heroHeight, state.loading)
+            TouchDetailHeroArt(requireNotNull(item), state.account, list, maxWidth, heroHeight, pageHeight, state.loading)
             TouchDetailHeroStrip(list, heroHeight)
         }
         val episodeList = rememberTouchEpisodes(state)
@@ -711,7 +712,8 @@ internal fun TouchCatalogDetail(
                     if (heroPage && item != null) {
                         val show = discovery.firstOrNull { it.key == "season" }?.entries?.firstOrNull()
                         TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave, show?.let { { onDiscovery(it) } })
-                        phoneActions()
+                        // On a tablet Play and the icons keep a hand's width at the left, under the title.
+                        Box(if (wide) Modifier.widthIn(max = 480.dp) else Modifier) { phoneActions() }
                         // PLAY-17: under the actions, so the line moves none of them.
                         state.finishedLine?.let { line ->
                             Text(
@@ -730,7 +732,9 @@ internal fun TouchCatalogDetail(
                             )
                         }
                         // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
-                        app.pictureshow.core.nextCardOverview(item.overview)?.let { TouchDetailSummary(it) }
+                        app.pictureshow.core.nextCardOverview(item.overview)?.let { summary ->
+                            Box(if (wide) Modifier.widthIn(max = 640.dp) else Modifier) { TouchDetailSummary(summary) }
+                        }
                         TouchDetailGenresAndAdditions(item, page.additions)
                         return@Column
                     }
@@ -754,7 +758,7 @@ internal fun TouchCatalogDetail(
                                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (item.type in listOf("Movie", "Episode", "Video", "Series", "Season")) {
-                                        if (shortWindow) phoneActions() else TouchDetailActionGrid(page.actions)
+                                        phoneActions()
                                         // PLAY-17: under the grid, so the line moves none of its actions.
                                         state.finishedLine?.let { line ->
                                             Text(
@@ -774,31 +778,6 @@ internal fun TouchCatalogDetail(
                                                 startDownload
                                             )
                                         }
-                                        val downloadButton: (@Composable (Modifier) -> Unit)? =
-                                            if (downloadOffered) {
-                                                { modifier ->
-                                                    OutlinedButton(
-                                                        onClick = startDownload,
-                                                        enabled = !state.busy && !state.loading,
-                                                        modifier = modifier.heightIn(min = 48.dp).testTag("touch:detail:download")
-                                                    ) { Text("Download") }
-                                                }
-                                            } else {
-                                                null
-                                            }
-                                        val subtitlesButton: (@Composable (Modifier) -> Unit)? =
-                                            if (findSubtitles != null) {
-                                                { modifier ->
-                                                    OutlinedButton(
-                                                        onClick = findSubtitles,
-                                                        enabled = !state.loading,
-                                                        modifier = modifier.heightIn(min = 48.dp).testTag("touch:detail:subtitles")
-                                                    ) { Text(androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)) }
-                                                }
-                                            } else {
-                                                null
-                                            }
-                                        if (!shortWindow) TouchDetailMoreActions(downloadButton, subtitlesButton)
                                     }
                                     // An importer's id in place of a summary ("vid:v12044gd…") is left out, as on TV.
                                     app.pictureshow.core.nextCardOverview(item.overview)?.let { Text(it, Modifier.widthIn(max = 640.dp)) }
@@ -1019,57 +998,6 @@ internal fun TouchCatalogDetail(
 }
 
 /**
- * One primary, the pair that changes this title's state, and the TV's actions gathered behind one control, so the
- * title and overview stay near the top. Every cell is as tall as its longest wording: pending, requested and fresh
- * labels never reflow it.
- */
-@Composable
-private fun TouchDetailActionGrid(actions: List<TouchDetailAction>) {
-    val primary = actions.first { it.target == "primary" }
-    val fromStart = actions.firstOrNull { it.target == "from-start" }?.takeIf(TouchDetailAction::visible)
-    val played = actions.first { it.target == "played" }
-    val favorite = actions.first { it.target == "favorite" }
-    val tv = actions.filter { it.target in TOUCH_TV_ACTIONS }
-    val cell = Modifier.fillMaxHeight()
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("touch:detail:actions")) {
-        // Five cells only with the room to hold "Resume from 0:35" on a line; a portrait tablet's 640 dp doesn't.
-        if (maxWidth >= 720.dp) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.weight(2f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TouchDetailActionButton(primary, cell.weight(1f))
-                    fromStart?.let { TouchDetailActionButton(it, cell.weight(1f)) }
-                }
-                TouchDetailActionButton(played, cell.weight(1f))
-                TouchDetailActionButton(favorite, cell.weight(1f))
-                TouchDetailTvActions(tv, cell.weight(1f))
-            }
-        } else {
-            val threeAcross = maxWidth >= TOUCH_DETAIL_THREE_ACROSS
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TouchDetailActionButton(primary, cell.weight(1f))
-                    fromStart?.let { TouchDetailActionButton(it, cell.weight(1f)) }
-                }
-                // A tablet's column holds the three secondary cells on one line, so the overview stays in the first screen.
-                if (threeAcross) {
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TouchDetailActionButton(played, cell.weight(1f))
-                        TouchDetailActionButton(favorite, cell.weight(1f))
-                        TouchDetailTvActions(tv, cell.weight(1f))
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TouchDetailActionButton(played, cell.weight(1f))
-                        TouchDetailActionButton(favorite, cell.weight(1f))
-                    }
-                    TouchDetailTvActions(tv, Modifier.fillMaxWidth(), centerOnButton = true)
-                }
-            }
-        }
-    }
-}
-
-/**
  * What a poster beside the text shows: a show's episode has only a wide still, which a poster's frame cuts to a sliver,
  * so it shows the show's own. A saved clip (no show artwork behind it) keeps its upright picture.
  */
@@ -1108,47 +1036,14 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
         val half = (maxWidth - 8.dp) / 2
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
-            TouchDetailActionButton(primary.copy(reserve = listOf("Play when ready")), cell.weight(1f), compact = true)
+            TouchDetailActionButton(primary.copy(reserve = listOf("Play when ready")), cell.weight(1f))
             fromStart?.let {
                 val wordings = listOf("Play from start when ready", "Start requested", "Start unavailable")
-                TouchDetailActionButton(it.copy(reserve = wordings, requested = false), cell.widthIn(max = half), compact = true)
+                TouchDetailActionButton(it.copy(reserve = wordings, requested = false), cell.widthIn(max = half))
             }
         }
     }
 }
-
-/**
- * Download and Find subtitles share a line where the column has the room, each as wide as its words: stretched over a
- * tablet's column, Download alone was the widest thing on the page. On a phone each keeps its own line.
- */
-@Composable
-private fun TouchDetailMoreActions(download: (@Composable (Modifier) -> Unit)?, subtitles: (@Composable (Modifier) -> Unit)?) {
-    if (download == null && subtitles == null) return
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= TOUCH_DETAIL_TWO_ACROSS) {
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("touch:detail:more-actions"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val cell = Modifier.widthIn(min = TOUCH_DETAIL_MORE_MIN).fillMaxHeight()
-                download?.invoke(cell)
-                subtitles?.invoke(cell)
-            }
-        } else {
-            Column(Modifier.testTag("touch:detail:more-actions"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                download?.invoke(Modifier.fillMaxWidth())
-                subtitles?.invoke(Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-/** Room for Mark unwatched, Favorite and Play on TV side by side, each with its icon or chevron. */
-internal val TOUCH_DETAIL_THREE_ACROSS = 560.dp
-
-/** Room for Download and Find subtitles side by side. */
-internal val TOUCH_DETAIL_TWO_ACROSS = 440.dp
-private val TOUCH_DETAIL_MORE_MIN = 176.dp
 
 internal val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
 
@@ -1173,21 +1068,13 @@ private fun TouchDetailWording(wording: String, modifier: Modifier = Modifier, s
 }
 
 @Composable
-private fun TouchDetailReservedWording(label: String, reserve: List<String>) {
-    Box(contentAlignment = Alignment.Center) {
-        reserve.forEach { wording -> TouchDetailWording(wording, Modifier.alpha(0f), spoken = false) }
-        TouchDetailWording(label)
-    }
-}
-
-@Composable
-private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier, compact: Boolean = false) {
+private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifier) {
     val icon = action.icon ?: "check".takeIf { action.requested }
     val content: @Composable RowScope.() -> Unit = {
-        // The reserve is measured beside an icon's width, so a check arriving cannot wrap the label and move the row.
+        // The longest wording holds the button's size, so no label moves the row.
         Box(contentAlignment = Alignment.Center) {
             action.reserve.forEach { wording ->
-                TouchDetailWording(wording, Modifier.alpha(0f).padding(start = if (compact) 0.dp else 24.dp), spoken = false)
+                TouchDetailWording(wording, Modifier.alpha(0f), spoken = false)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
@@ -1201,7 +1088,7 @@ private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifie
     val sized = modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
         action.state?.let { stateDescription = it }
     }
-    val padding = PaddingValues(horizontal = if (compact) 8.dp else 12.dp, vertical = 8.dp)
+    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
     val disabledLabel = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     if (action.target == "primary") {
         Button(
@@ -1225,63 +1112,12 @@ private fun TouchDetailActionButton(action: TouchDetailAction, modifier: Modifie
     }
 }
 
-private val TOUCH_CHEVRON_END = 16.dp
-
-/** The chevron and the gap before it. */
-private val TOUCH_CHEVRON_ROOM = 22.dp
-
 /** A button that opens a menu says so: a reader hears whether it is open and what a double tap will do. */
 internal fun Modifier.touchMenuButton(expanded: Boolean, openLabel: String, statePrefix: String? = null, open: () -> Unit) = semantics {
     stateDescription = listOfNotNull(statePrefix, if (expanded) "Expanded" else "Collapsed").joinToString(", ")
     onClick(label = openLabel) {
         open()
         true
-    }
-}
-
-/** The TV's four actions behind one control. Its wording follows whichever request was accepted. */
-@Composable
-private fun TouchDetailTvActions(actions: List<TouchDetailAction>, modifier: Modifier, centerOnButton: Boolean = false) {
-    var expanded by remember { mutableStateOf(false) }
-    val lead = actions.firstOrNull(TouchDetailAction::requested) ?: actions.first()
-    val enabled = actions.any(TouchDetailAction::enabled)
-    val density = LocalDensity.current
-    var buttonWidth by remember { mutableStateOf(0.dp) }
-    Box(modifier.onSizeChanged { buttonWidth = with(density) { it.width.toDp() } }) {
-        OutlinedButton(
-            onClick = { expanded = true },
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth().fillMaxHeight().heightIn(min = 48.dp).testTag("touch:detail:tv")
-                .touchMenuButton(expanded, "Show TV actions") { expanded = true },
-            // On a line of its own the label balances the chevron, so it shares a centre with Play above. A narrow cell can't spare that.
-            contentPadding = PaddingValues(
-                start = if (centerOnButton) TOUCH_CHEVRON_END + TOUCH_CHEVRON_ROOM else 12.dp,
-                end = TOUCH_CHEVRON_END,
-                top = 8.dp,
-                bottom = 8.dp
-            ),
-            border = touchOutlineBorder(enabled),
-            colors = ButtonDefaults.outlinedButtonColors(disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        ) {
-            // The wording takes what's left, so the chevron stays at the button's end whatever it says.
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                // Room for "from start" too: that action arrives with a resume point, and must not grow the button then.
-                val fromStart = "Play on TV from start"
-                TouchDetailReservedWording(
-                    lead.label,
-                    actions.flatMap(TouchDetailAction::reserve) + listOf("$fromStart when ready", "$fromStart requested")
-                )
-            }
-            Spacer(Modifier.width(TOUCH_CHEVRON_ROOM - 18.dp))
-            Icon(
-                touchActionIcon("chevron-down"),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp).testTag("touch:detail:tv:chevron")
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.width(buttonWidth)) {
-            actions.forEach { action -> TouchTvMenuItem(action) { expanded = false } }
-        }
     }
 }
 

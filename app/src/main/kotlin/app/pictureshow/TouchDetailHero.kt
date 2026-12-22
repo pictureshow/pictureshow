@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.DropdownMenu
@@ -75,12 +76,12 @@ import coil3.request.transformations
 import coil3.size.Size
 
 /*
- * An upright phone's title page (operator's pick, 2026-12-17): the picture fills the top behind the title's own logo, as
- * on the TV, then Play, one row of small labelled icons, and the description, all on the first screen.
+ * A title page on an upright phone and on a tablet (operator's pick, 2026-12-17): the picture fills the top behind the
+ * title's own logo, as on the TV, then Play, one row of small labelled icons, and the description, all on the first screen.
  */
 
-/** Up to this width the page leads with its picture; a tablet or a turned phone sets a poster beside the text. */
-internal val TOUCH_HERO_MAX_WIDTH = 600.dp
+/** From this width, a tablet's, the words and actions keep to the left and the picture leaves room beside the rail. */
+internal val TOUCH_HERO_WIDE = 600.dp
 
 private val TOUCH_HERO_LOGO = 84.dp
 
@@ -90,20 +91,39 @@ private val TOUCH_HERO_OVERLAP = 64.dp
 private fun heroArt(item: MediaItem): ImageRef? = heroBackdrop(item)
     ?: item.imageTags["Primary"]?.takeIf { it.isNotBlank() && !artworkWithheld(item) }?.let { ImageRef(item.id, "Primary", it) }
 
-/** As wide as the phone and square, but never more than half of a short one's height. */
-internal fun touchHeroHeight(width: Dp, height: Dp): Dp = width.coerceAtMost(height * 0.5f)
+/**
+ * As wide as the phone and square, but never more than half of a short one's height. A tablet held sideways gives it more,
+ * and the overview still ends on the first screen.
+ */
+internal fun touchHeroHeight(width: Dp, height: Dp): Dp = width.coerceAtMost(height * if (width > height) 0.62f else 0.5f)
+
+/** A tablet's picture has no hard edge beside the rail, and held [sideways] it runs out under the words. */
+internal fun touchHeroSide(ground: Color, sideways: Boolean): Brush = if (sideways) {
+    Brush.horizontalGradient(0f to ground, 0.12f to ground.copy(alpha = 0.86f), 0.55f to Color.Transparent)
+} else {
+    Brush.horizontalGradient(0f to ground, 0.1f to Color.Transparent)
+}
 
 /** Behind the page, from the window's top edge, and leaving with the page as it scrolls. */
 @Composable
-internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyListState, height: Dp, loading: Boolean) {
+internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyListState, width: Dp, height: Dp, page: Dp, loading: Boolean) {
     val art = heroArt(item)
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     val ground = MaterialTheme.colorScheme.background
     val poster = art?.type == "Primary"
-    // The words stand on the page's own ground, so a wide still ends above them and keeps more of its width.
-    val shown = (height + with(LocalDensity.current) { statusBar.toDp() }) * if (poster) 1f else 0.78f
+    val wide = width >= TOUCH_HERO_WIDE
+    val sideways = wide && width > page
+    val shown = with(LocalDensity.current) { statusBar.toDp() } + when {
+        // Beside the words, so it can be as tall as a whole still needs.
+        sideways -> page * 0.8f
+        // The words stand on the page's own ground, so a wide still ends above them and keeps more of its width.
+        poster -> height
+        else -> height * 0.78f
+    }
+    // Sideways the whole width would cut a still to a strip, so it stands at the right and runs into the page, as on TV.
+    val across = if (sideways) (shown * (16f / 9f)).coerceAtMost(width) else width
     Box(
-        Modifier.fillMaxWidth().height(shown).testTag("touch:detail:hero").graphicsLayer {
+        Modifier.padding(start = width - across).fillMaxWidth().height(shown).testTag("touch:detail:hero").graphicsLayer {
             val gone = list.firstVisibleItemIndex > 0
             translationY = -statusBar - if (gone) 0f else list.firstVisibleItemScrollOffset.toFloat()
             alpha = if (gone) 0f else 1f
@@ -145,6 +165,9 @@ internal fun TouchDetailHeroArt(item: MediaItem, account: Account, list: LazyLis
                 }
             )
         )
+        if (wide) {
+            Box(Modifier.fillMaxSize().background(touchHeroSide(ground, sideways)))
+        }
     }
 }
 
@@ -238,7 +261,7 @@ private fun TouchHeroLogo(logo: ImageRef, account: Account, name: String, headin
             alignment = Alignment.BottomStart,
             onSuccess = { shown = true },
             onError = { shown = false },
-            modifier = Modifier.fillMaxWidth(0.72f).height(TOUCH_HERO_LOGO).clearAndSetSemantics {}
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(0.72f).height(TOUCH_HERO_LOGO).clearAndSetSemantics {}
         )
     }
 }

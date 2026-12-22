@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SwipeToDismissBox
@@ -98,12 +99,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -347,23 +350,33 @@ private fun MusicNowSong(
                 .graphicsLayer { alpha = if (coverHidden()) 0f else 1f }.shadow(12.dp, MaterialTheme.shapes.small).testTag("music:art")
         )
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            val size = musicTitleSize(row.track.title, if (short) 20 else 24)
-            Text(
-                row.track.title,
-                Modifier.testTag("music:now:title").semantics { liveRegion = LiveRegionMode.Polite },
-                fontSize = size,
-                lineHeight = size * 1.18f,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = if (short) {
-                    2
-                } else if (LocalDensity.current.fontScale > 1.4f) {
-                    4
-                } else {
-                    8
-                },
-                overflow = TextOverflow.Ellipsis
-            )
+            BoxWithConstraints {
+                val full = musicTitleSize(row.track.title, if (short) 20 else 24)
+                // One long word is drawn smaller rather than broken in two, down to where it would read as the artist's line.
+                val measurer = rememberTextMeasurer()
+                val style = LocalTextStyle.current.copy(fontSize = full, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+                val word = remember(row.track.title, style) {
+                    row.track.title.split(' ').maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
+                }
+                val size = full * ((constraints.maxWidth - 2) / word.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 1f)
+                Text(
+                    row.track.title,
+                    Modifier.testTag("music:now:title").semantics { liveRegion = LiveRegionMode.Polite },
+                    fontSize = size,
+                    lineHeight = size * 1.18f,
+                    letterSpacing = 0.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = if (short) {
+                        2
+                    } else if (LocalDensity.current.fontScale > 1.4f) {
+                        4
+                    } else {
+                        8
+                    },
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             row.track.artist?.takeIf(String::isNotBlank)?.let {
                 Text(
                     it,

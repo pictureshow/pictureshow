@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pictureshow.core.Account
@@ -135,11 +137,15 @@ internal fun TouchMusicDetail(
         val wide = maxWidth >= 600.dp
         val columns = musicColumns(maxWidth)
         val edge = if (wide) 24.dp else 16.dp
+        // Sideways a photo as wide as the page is a strip that cuts off heads, so it stands beside the title and the buttons.
+        val sideways = wide && !short && maxWidth > windowHeight
+        val tall = if (sideways) photoHeight + 112.dp else photoHeight
+        val across = if (sideways) (tall * (16f / 9f)).coerceAtMost(maxWidth) else maxWidth
         val passed = { if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat() }
         MusicPhotoImage(
             photo,
             account,
-            Modifier.fillMaxWidth().offset { IntOffset(0, -clock.roundToPx()) }.height(photoHeight)
+            Modifier.align(Alignment.TopEnd).width(across).offset { IntOffset(0, -clock.roundToPx()) }.height(tall)
                 .graphicsLayer {
                     // Slower than the page, and out of the way once the page has covered it.
                     val by = passed()
@@ -150,11 +156,13 @@ internal fun TouchMusicDetail(
                     drawContent()
                     // The clock's and the buttons' shade, then the page's own ground, up past however tall the title stands.
                     drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent))
-                    val words = (size.height - titleHeight - 40.dp.toPx()).coerceIn(0f, size.height * 0.5f) / size.height
+                    val above = if (sideways) size.height else size.height - titleHeight - 40.dp.toPx()
+                    val words = above.coerceIn(0f, size.height * 0.5f) / size.height
                     val solid = words + (1f - words) * 0.5f
                     drawRect(
                         Brush.verticalGradient(words to Color.Transparent, solid to ground.copy(alpha = 0.66f), 1f to ground)
                     )
+                    if (wide && !short) drawRect(touchHeroSide(ground, sideways))
                 },
             cover = photoSource?.cover
         )

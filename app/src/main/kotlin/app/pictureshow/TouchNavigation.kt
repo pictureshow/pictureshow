@@ -194,7 +194,7 @@ internal fun TouchShell(
                 val clock = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
                 Box(
                     Modifier.weight(1f).fillMaxSize().drawWithContent {
-                        clipRect(top = if (rail) 0f else -clock) { this@drawWithContent.drawContent() }
+                        clipRect(top = -clock) { this@drawWithContent.drawContent() }
                     }
                 ) { content() }
                 above()

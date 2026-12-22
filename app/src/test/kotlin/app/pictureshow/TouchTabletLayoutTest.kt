@@ -65,15 +65,14 @@ class TouchTabletLayoutTest {
 
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot().top
 
-    // A 7-inch tablet in landscape, beside the navigation rail: three secondary actions on one line, Download and Find
-    // subtitles on the next, and the overview inside the first screen.
+    // A 7-inch tablet in landscape, beside the navigation rail: every action but Play in one row,
+    // and the overview inside the first screen.
     @Config(qualifiers = "w880dp-h560dp-land-xhdpi")
     @Test
     fun aTabletDetailKeepsItsActionsCompactAndTheOverviewInView() {
         showDetail()
-        assertEquals(top("touch:detail:played"), top("touch:detail:favorite"))
-        assertEquals(top("touch:detail:played"), top("touch:detail:tv"))
-        assertEquals(top("touch:detail:download"), top("touch:detail:subtitles"))
+        val row = listOf("played", "favorite", "tv", "download", "subtitles").map { top("touch:detail:$it") }
+        assertEquals(1, row.distinct().size, row.toString())
         val window = compose.onRoot().getUnclippedBoundsInRoot().bottom
         val text = compose.onNodeWithText(overview).getUnclippedBoundsInRoot()
         assertTrue(text.bottom <= window, "overview ends at ${text.bottom}, below the window's $window")
