@@ -4,6 +4,12 @@ extension SharedPorts {
     static let playbackPorts = SharedPorts(
         run: PlaybackPorts.run,
         rows: """
+        frame-rate-match.avoid-pulldown|frame-rate-match/frame-rate-mode
+        frame-rate-match.fifty-for-twenty-five|frame-rate-match/frame-rate-mode
+        frame-rate-match.lowest-multiple|frame-rate-match/frame-rate-mode
+        frame-rate-match.native-fractional|frame-rate-match/frame-rate-mode
+        frame-rate-match.preserve-hdr|frame-rate-match/frame-rate-mode
+        frame-rate-match.same-resolution|frame-rate-match/frame-rate-mode
         play-11.burned-in-line|subtitle-timing/burned-in
         play-11.can-step-at-limit|subtitle-timing/can-step
         play-11.can-step-below-limit|subtitle-timing/can-step
@@ -31,6 +37,35 @@ extension SharedPorts {
         play-11.step-earlier|subtitle-timing/step
         play-11.step-later|subtitle-timing/step
         play-11.step-off-grid|subtitle-timing/step
+        playback-engine.automatic-audio-codec-conversion-uses-mpv|playback-engine/engine
+        playback-engine.automatic-bitrate-stays-platform|playback-engine/engine
+        playback-engine.automatic-container-conversion-uses-mpv|playback-engine/engine
+        playback-engine.automatic-direct-play-stays-platform|playback-engine/engine
+        playback-engine.automatic-level-stays-platform|playback-engine/engine
+        playback-engine.automatic-live-stays-platform|playback-engine/engine
+        playback-engine.automatic-mixed-reasons-stay-platform|playback-engine/engine
+        playback-engine.automatic-mpv-failed-does-not-retry-mpv|playback-engine/engine
+        playback-engine.automatic-mpv-still-converts-stays-platform|playback-engine/engine
+        playback-engine.automatic-mpv-unavailable-stays-platform|playback-engine/engine
+        playback-engine.automatic-music-stays-platform|playback-engine/engine
+        playback-engine.automatic-no-reasons-stays-platform|playback-engine/engine
+        playback-engine.automatic-offline-stays-platform|playback-engine/engine
+        playback-engine.automatic-reason-case-ignored|playback-engine/engine
+        playback-engine.automatic-subtitle-codec-conversion-uses-mpv|playback-engine/engine
+        playback-engine.automatic-syncplay-stays-platform|playback-engine/engine
+        playback-engine.first-frame.buffered-ready-decoded-goes-platform|playback-engine/first-frame
+        playback-engine.first-frame.buffered-ready-passthrough-retries-decoded|playback-engine/first-frame
+        playback-engine.first-frame.buffered-under-ready-waits|playback-engine/first-frame
+        playback-engine.first-frame.ceiling-decoded-goes-platform|playback-engine/first-frame
+        playback-engine.first-frame.ceiling-without-buffer-retries-decoded|playback-engine/first-frame
+        playback-engine.first-frame.not-loaded-waits|playback-engine/first-frame
+        playback-engine.first-frame.picture-shown-waits|playback-engine/first-frame
+        playback-engine.first-frame.slow-network-under-ceiling-waits|playback-engine/first-frame
+        playback-engine.mpv-converting-still-uses-mpv|playback-engine/engine
+        playback-engine.mpv-direct-play-uses-mpv|playback-engine/engine
+        playback-engine.mpv-failed-this-viewing-uses-platform|playback-engine/engine
+        playback-engine.mpv-live-uses-platform|playback-engine/engine
+        playback-engine.mpv-unavailable-uses-platform|playback-engine/engine
         playback-settings.active-read.emits-before-transfer-end|playback-settings/active-read-bandwidth
         playback-settings.active-read.eof-does-not-flush|playback-settings/active-read-bandwidth
         playback-settings.active-read.local-excluded|playback-settings/active-read-bandwidth
@@ -135,6 +170,19 @@ extension SharedPorts {
         playback-start.rewatch-of-watched-item-starts-at-zero|playback-start/press-resumes
         playback-start.saved|playback-start/start-position
         playback-start.syncplay-server-position|playback-start/start-position
+        player-finish.boost-availability|player-finish/dialogue-boost-availability
+        player-finish.boost-compressor-curve|player-finish/dialogue-boost-compressor
+        player-finish.sleep-30-counts-across-autoplayed-episodes|player-finish/sleep-timer
+        player-finish.sleep-end-of-episode-holds-next|player-finish/sleep-timer
+        player-finish.sleep-off-and-rechoose|player-finish/sleep-timer
+        player-overlay-layout.card-above-row-does-not-move-it|player-overlay-layout/transport-placement
+        player-overlay-layout.center-without-overlays|player-overlay-layout/transport-placement
+        player-overlay-layout.letterbox-fallback-respects-safe-bottom|player-overlay-layout/transport-placement
+        player-overlay-layout.letterbox-when-video-covered|player-overlay-layout/transport-placement
+        player-overlay-layout.next-card-on-right|player-overlay-layout/transport-placement
+        player-overlay-layout.notice-on-left|player-overlay-layout/transport-placement
+        player-overlay-layout.portrait-fitted-video|player-overlay-layout/transport-placement
+        player-overlay-layout.side-cutout-keeps-whole-targets|player-overlay-layout/transport-placement
         player-quality.automatic|player-quality/label
         player-quality.choices|player-quality/choices
         player-quality.home-context|player-quality/context
@@ -165,6 +213,58 @@ extension SharedPorts {
         quality-auto-floor.unknown-source-not-a-measured-rate|quality-auto-floor/stream-bitrate
         quality-auto-floor.unknown-stream|quality-auto-floor/case
         quality-auto-floor.url-ceiling-cannot-inflate-clock|quality-auto-floor/stream-bitrate
+        seek-previews.days-left-done|seek-previews/days-left
+        seek-previews.days-left-no-earlier|seek-previews/days-left
+        seek-previews.days-left-no-progress|seek-previews/days-left
+        seek-previews.days-left-one-night|seek-previews/days-left
+        seek-previews.days-left-rounds-up|seek-previews/days-left
+        seek-previews.days-left-too-soon|seek-previews/days-left
+        seek-previews.eligible-at-interval|seek-previews/eligible
+        seek-previews.eligible-bluray-folder|seek-previews/eligible
+        seek-previews.eligible-disc-image|seek-previews/eligible
+        seek-previews.eligible-no-runtime|seek-previews/eligible
+        seek-previews.eligible-short-interval|seek-previews/eligible
+        seek-previews.eligible-shorter-than-interval|seek-previews/eligible
+        seek-previews.library-kind-books|seek-previews/library-kind
+        seek-previews.library-kind-boxsets|seek-previews/library-kind
+        seek-previews.library-kind-homevideos|seek-previews/library-kind
+        seek-previews.library-kind-livetv|seek-previews/library-kind
+        seek-previews.library-kind-mixed|seek-previews/library-kind
+        seek-previews.library-kind-movies|seek-previews/library-kind
+        seek-previews.library-kind-musicvideos|seek-previews/library-kind
+        seek-previews.library-kind-music|seek-previews/library-kind
+        seek-previews.library-kind-none|seek-previews/library-kind
+        seek-previews.library-kind-playlists|seek-previews/library-kind
+        seek-previews.library-kind-tvshows|seek-previews/library-kind
+        seek-previews.mode-exact-jellyfin-default|seek-previews/mode
+        seek-previews.mode-exact-old-server|seek-previews/mode
+        seek-previews.mode-keyframes|seek-previews/mode
+        seek-previews.mode-off-no-library|seek-previews/mode
+        seek-previews.mode-off-only-music|seek-previews/mode
+        seek-previews.options-back-to-keyframes-keeps-grid|seek-previews/options-for
+        seek-previews.options-exact-again-unchanged|seek-previews/options-for
+        seek-previews.options-exact-from-off-keeps-grid|seek-previews/options-for
+        seek-previews.options-keyframes-from-off|seek-previews/options-for
+        seek-previews.options-keyframes-old-server-unchanged|seek-previews/options-for
+        seek-previews.options-off-unchanged|seek-previews/options-for
+        seek-previews.options-upgrade-from-custom-grid|seek-previews/options-for
+        seek-previews.options-upgrade-from-jellyfin-grid|seek-previews/options-for
+        seek-previews.options-upgrade-from-upgrade-grid|seek-previews/options-for
+        seek-previews.percent-0-of-0|seek-previews/percent
+        seek-previews.percent-0-of-15013|seek-previews/percent
+        seek-previews.percent-1000-of-1000|seek-previews/percent
+        seek-previews.percent-31-of-311|seek-previews/percent
+        seek-previews.percent-5-of-3|seek-previews/percent
+        seek-previews.percent-999-of-1000|seek-previews/percent
+        seek-previews.progress-empty|seek-previews/progress
+        seek-previews.progress-exact-jellyfin-default|seek-previews/progress
+        seek-previews.progress-exact-upgrading|seek-previews/progress
+        seek-previews.progress-keyframes|seek-previews/progress
+        seek-previews.snapshot-count-dropped|seek-previews/kept-snapshot
+        seek-previews.snapshot-first|seek-previews/kept-snapshot
+        seek-previews.snapshot-keeps-stored|seek-previews/kept-snapshot
+        seek-previews.snapshot-mode-changed|seek-previews/kept-snapshot
+        seek-previews.snapshot-too-old|seek-previews/kept-snapshot
         settings-presentation.always-burn-viewer-consequence|settings-presentation/burn-consequence
         settings-presentation.capability-consequence.Detected.23|settings-presentation/capability-consequence
         settings-presentation.capability-consequence.Detected.29|settings-presentation/capability-consequence

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import Foundation
+import CoreGraphics
 @testable import PictureshowCore
 
 enum PlaybackPorts {
@@ -9,6 +10,9 @@ enum PlaybackPorts {
         try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))
     }
     static func nullable(_ value: Any?) -> Any { value ?? NSNull() }
+    static func decode<T: Decodable>(_ type: T.Type, _ value: Any?) throws -> T {
+        try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: playRequired(value)))
+    }
     static func run(_ suite: String, _ op: String, _ vector: Object, _ document: Object) throws -> Any {
         let input = try playRequired(vector["input"] as? Object)
         func int(_ key: String) -> Int { input[key] as! Int }
@@ -87,6 +91,85 @@ enum PlaybackPorts {
             case "passthrough-configurable": return PlaybackLabels.canConfigure(enabled: flag("passthrough"), downmix: flag("downmix"), supported: flag("supported"))
             case "passthrough-summary": return PlaybackLabels.passthroughSummary(enabled: flag("enabled"), supported: Set(input["supported"] as! [String]), checking: flag("checking"), downmix: flag("downmix"))
             case "burn-consequence": return PlaybackLabels.burnConsequence(text("value"))
+            default: break
+            }
+        case "seek-previews":
+            typealias P = SeekPreviewPolicy
+            func mode(_ key: String) throws -> P.Mode { try playRequired(P.Mode(rawValue: text(key))) }
+            func snapshot(_ key: String) throws -> P.Snapshot? {
+                guard let value = input[key] as? Object else { return nil }
+                return try decode(P.Snapshot.self, value)
+            }
+            switch op {
+            case "library-kind": return P.isVideoLibrary(input["collectionType"] as? String)
+            case "mode":
+                let options = try decode(P.Options.self, input["options"])
+                return try options.mode(libraries: decode([P.Library].self, input["libraries"])).rawValue
+            case "options-for":
+                let options = try decode(P.Options.self, input["options"])
+                let result = try options.options(for: mode("target"), current: mode("currentMode"))
+                return ["keyframeOnly": nullable(result.keyframeOnly), "intervalMs": result.intervalMs, "grid": try json(result.grid)] as Object
+            case "eligible": return try decode(P.Item.self, input["item"]).eligible(intervalMs: int("intervalMs"))
+            case "progress":
+                return try json(P.progress(items: decode([P.Item].self, input["items"]), options: decode(P.Options.self, input["options"]), mode: mode("mode")))
+            case "percent": return nullable(P.percent(done: int("done"), total: int("total")))
+            case "days-left":
+                let now = try decode(P.Snapshot.self, input["now"])
+                return try nullable(now.daysLeft(earlier: snapshot("earlier"), remaining: int("remaining")))
+            case "kept-snapshot":
+                let now = try decode(P.Snapshot.self, input["now"])
+                let previous = (input["storedMode"] as? String).flatMap(P.Mode.init(rawValue:))
+                return try json(now.kept(stored: snapshot("stored"), storedMode: previous, mode: mode("mode")))
+            default: break
+            }
+        case "player-overlay-layout":
+            func rect(_ sides: [Int]) -> CGRect {
+                CGRect(x: sides[0], y: sides[1], width: sides[2] - sides[0], height: sides[3] - sides[1])
+            }
+            let point = PlayerTransport.placement(
+                viewport: CGSize(width: int("width"), height: int("height")), panelHeight: CGFloat(int("panelHeight")),
+                video: rect(input["video"] as! [Int]), blockers: (input["blockers"] as! [[Int]]).map(rect),
+                transport: CGSize(width: int("transportWidth"), height: int("transportHeight")),
+                safeArea: (input["safeArea"] as? [Int]).map(rect), clearance: CGFloat(input["clearance"] as? Double ?? 0))
+            return ["x": point.x, "y": point.y]
+        case "frame-rate-match":
+            let current = try decode(PlaybackDisplayMode.self, input["current"])
+            let supported = try decode([PlaybackDisplayMode].self, input["supported"])
+            return nullable(current.matching(frameRate: (input["receivedFrameRate"] as! NSNumber).floatValue, supported: supported)?.id)
+        case "playback-engine":
+            if op == "first-frame" {
+                let action = PlaybackEnginePolicy.firstFrame(loaded: flag("loaded"), firstFrame: flag("firstFrame"),
+                    dataReadyForMs: input["dataReadyForMs"] as? Int, loadedForMs: int("loadedForMs"), passthrough: flag("passthrough"))
+                return ["action": action.rawValue]
+            }
+            let policy = PlaybackEnginePolicy(preferMpv: text("choice") == "Mpv", available: flag("mpvAvailable"),
+                live: flag("live"), offline: flag("offline"), syncPlay: flag("syncPlay"), audio: flag("audio"), failed: input["mpvFailed"] as? Bool ?? false)
+            let result = policy.choose(method: text("platformMethod"), reasons: input["platformReasons"] as! [String], mpvMethod: input["mpvMethod"] as? String)
+            return ["engine": result.engine == .platform ? "Media3" : "Mpv", "askedMpv": result.askedMpv] as Object
+        case "player-finish":
+            switch op {
+            case "sleep-timer":
+                var timer = PlayerSleepTimer()
+                return try (input["steps"] as! [Object]).map { step -> Object in
+                    let now = step["at"] as! Int, item = step["item"] as! String
+                    if let choice = step["choose"] as? String {
+                        timer.choose(try playRequired(PlayerSleepTimer.Choice(rawValue: choice)), nowMs: now)
+                    }
+                    if step["wake"] as? Bool == true { timer.wake() }
+                    let fired = timer.tick(nowMs: now, item: item, ended: step["ended"] as? Bool == true)
+                    return ["fired": fired, "asleep": timer.asleep, "caption": nullable(timer.caption(nowMs: now)),
+                            "allowsAutomaticNext": timer.allowsAutomaticNext(item: item)]
+                }
+            case "dialogue-boost-availability":
+                return (input["cases"] as! [Object]).map {
+                    DialogueCompressor.availability(encodedAudio: $0["encodedAudio"] as! Bool, engineSupports: $0["engineSupports"] as! Bool)
+                }
+            case "dialogue-boost-compressor":
+                func curve(_ compressor: DialogueCompressor) -> Object {
+                    let gains = (input["levelsDb"] as! [NSNumber]).map { (compressor.gainDb($0.doubleValue) * 100).rounded() / 100 }
+                    return ["gainDb": gains, "makeupDb": compressor.makeupDb]
+                }
+                return ["Dialogue": curve(.dialogue), "Night": curve(.night), "ceilingDbtp": DialogueCompressor.ceilingDbtp] as Object
             default: break
             }
         case "subtitle-timing":
