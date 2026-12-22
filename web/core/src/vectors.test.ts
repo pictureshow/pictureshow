@@ -78,7 +78,7 @@ import * as rc28 from "./rc28";
 import * as playbackInformation from "./playback-information";
 import * as playbackFormats from "./playback-formats";
 import * as catalogReturn from "./catalog-return";
-import { controlProjection, controlSuites, runControlCase } from "./control";
+import { controlProjection, controlSuites, reduceQueue, runControlCase } from "./control";
 import { playerSuites, playerOperations, tuningOperations, playerVector } from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
 import { browseSliceVectors } from "./browse-slice-vectors.test-support";
@@ -90,6 +90,14 @@ import { normalizeHomePreferences } from "./home-editor";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 import { lyricLineAt, parseLyrics } from "./music-lyrics";
+import * as musicCatalog from "./music-catalog";
+import * as musicBrowse from "./music-browse";
+import * as musicPhoto from "./music-photo";
+import * as musicQueue from "./music-queue";
+import * as musicSession from "./music-session";
+import * as musicReports from "./music-reports";
+import * as musicQuality from "./music-quality";
+import * as musicPlaylists from "./music-playlists";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -134,15 +142,6 @@ const pendingPortSuites = new Set([
     "playback-info-reasons",
     "settings-presentation",
     "playback-settings-layout",
-    "music-catalog",
-    "music-queue",
-    "music-session",
-    "music-reports",
-    "music-quality",
-    "music-playlists",
-    // MUS-12 artist photo and the long-list sort, filter and letter rules (Android music design A, 12-19): web port owed.
-    "music-browse",
-    "music-photo",
     // MUS-10 offline music (Android leg 169): web has no in-app offline library at launch (OFF-PD04).
     "music-offline",
     "remote-targets",
@@ -217,6 +216,16 @@ const catalogSuites = new Set([
     "search-presentation",
     "discovery",
     "grid-navigation",
+]);
+const musicSuites = new Set([
+    "music-catalog",
+    "music-queue",
+    "music-session",
+    "music-reports",
+    "music-quality",
+    "music-playlists",
+    "music-browse",
+    "music-photo",
 ]);
 const pendingApplicationCases = new Map([
     // TOUCH-11 Back and TOUCH-15 picture-in-picture (Android phone leg 162): web touch port owed.
@@ -365,6 +374,7 @@ for (const file of files) {
             "live-dvr",
             "hero-switch",
             ...catalogSuites,
+            ...musicSuites,
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites, "playback-settings",
@@ -385,6 +395,221 @@ for (const file of files) {
                 it(c.id, () =>
                     expect(runSyncStayVector(c)).toEqual(c.expected),
                 );
+        });
+        continue;
+    }
+    if (musicSuites.has(suite.suite)) {
+        const musicOnce = (operation: string, i: any): unknown => {
+            switch (operation) {
+                case "section":
+                    return musicCatalog.musicSectionRequest(
+                        i.section,
+                        i.library,
+                        "SortName",
+                        false,
+                        i.start ?? 0,
+                    );
+                case "artist-albums":
+                    return musicCatalog.musicArtistAlbumsRequest(
+                        i.artist,
+                        i.role,
+                        i.library ?? null,
+                    );
+                case "genre-tracks":
+                    return musicCatalog.musicGenreTracksRequest(
+                        i.genre,
+                        i.library,
+                        i.start ?? 0,
+                    );
+                case "order":
+                    return musicCatalog.orderTracks(i.tracks).map((t) => t.Id);
+                case "discs":
+                    return musicCatalog.albumDiscs(i.tracks);
+                case "artist-line":
+                    return musicCatalog.trackArtistLine(i.track, i.albumArtist);
+                case "page":
+                    return (
+                        i.pages as { ids: string[]; total: number }[]
+                    ).reduce<musicCatalog.MusicPageState>(
+                        (s, p) => musicCatalog.mergeMusicPage(s, p.ids, p.total),
+                        { ids: [], offset: 0, total: 0, ended: false },
+                    );
+                case "list-state":
+                    return musicCatalog.musicListState(
+                        i.loading,
+                        i.items,
+                        i.kind ? { kind: i.kind, status: i.status } : null,
+                    );
+                case "playable":
+                    return musicCatalog.playableTracks(i.tracks).map((t) => t.Id);
+                case "recently-played":
+                    return musicCatalog
+                        .musicRecentlyPlayedShelf(i.tracks, i.limit)
+                        .map((item) => ({
+                            id: item.Id,
+                            type: item.Type,
+                            name: item.Name,
+                            image: item.ImageTags?.Primary ?? "",
+                        }));
+                case "image":
+                    return imageUrl("http://s", i.item, 100);
+                case "entries":
+                    return musicQueue.musicEntries(i.media, i.first);
+                case "permutation":
+                    return musicQueue.musicPermutation(i.ids, i.seed);
+                case "window":
+                    return {
+                        window: musicQueue.musicWindow(i),
+                        repeats: musicQueue.musicOutputRepeats(i),
+                    };
+                case "plan":
+                    return musicQueue.planWindow(i.held, i.playing ?? null, i.target);
+                case "id-batches": {
+                    const batches = musicCatalog.musicIdBatches(i.ids);
+                    return {
+                        sizes: batches.map((b) => b.length),
+                        firsts: batches.map((b) => b[0]),
+                        maxJoinedLength: batches.reduce(
+                            (m, b) => Math.max(m, b.join(",").length),
+                            0,
+                        ),
+                    };
+                }
+                case "decision":
+                    return musicQueue.musicPlayDecision(i);
+                case "create-body":
+                    return musicPlaylists.createPlaylistBody(
+                        i.name,
+                        i.viewer,
+                        i.items,
+                        Boolean(i.isPublic),
+                    );
+                case "rename-body":
+                    return musicPlaylists.renamePlaylistBody(i.name);
+                case "ceiling":
+                    return musicQuality.musicBitrateCeiling(
+                        i.quality,
+                        Boolean(i.metered),
+                    );
+                case "profile": {
+                    const p = musicQuality.musicDeviceProfile(
+                        i.decoders,
+                        i.ceiling,
+                    );
+                    return {
+                        MaxStreamingBitrate: p.MaxStreamingBitrate,
+                        MaxStaticMusicBitrate: p.MaxStaticMusicBitrate,
+                        MusicStreamingTranscodingBitrate:
+                            p.MusicStreamingTranscodingBitrate,
+                        direct: p.DirectPlayProfiles.map(
+                            (d) => `${d.Container}:${d.AudioCodec}`,
+                        ),
+                        conversion: p.TranscodingProfiles.map(
+                            (t) =>
+                                `${t.Container}:${t.AudioCodec}:${t.Protocol}:${t.VideoCodec}`,
+                        ),
+                    };
+                }
+                case "output":
+                    return musicQuality.musicOutputFacts(
+                        i.source,
+                        i.method,
+                        i.route,
+                        i.ceiling,
+                        i.reasons ?? [],
+                    );
+                case "photo-artists":
+                    return musicPhoto.musicPhotoArtists(i.item);
+                case "artist-photo":
+                    return musicPhoto.artistPhoto(i.item);
+                case "browse":
+                    return musicBrowse.musicBrowseRequest(
+                        i.section,
+                        "lib",
+                        i.sort,
+                        {
+                            favorites: i.favorites != null,
+                            genreId: i.genre ?? null,
+                            decade: i.decade ?? null,
+                        },
+                        i.start ?? 0,
+                    );
+                case "letter":
+                    return musicBrowse.musicLetterRequest(
+                        i.section,
+                        "lib",
+                        {},
+                        i.letter,
+                    );
+                case "letter-starts":
+                    return musicBrowse.musicLetterStarts(i.before, i.total);
+                case "letter-at":
+                    return musicBrowse.musicLetterAt(
+                        musicBrowse.musicLetterStarts(i.before, i.total),
+                        i.index,
+                    );
+                default:
+                    throw new Error("Unknown music operation: " + operation);
+            }
+        };
+        const musicStep = (operation: string, state: any, event: any): any => {
+            switch (operation) {
+                case "queue":
+                    return reduceQueue(state, event);
+                case "session":
+                    return musicSession.reduceMusicSession(state, event);
+                case "report":
+                    return musicReports.reduceMusicReport(state, event);
+                case "playlist":
+                    return musicPlaylists.reducePlaylistEdit(state, event);
+                default:
+                    throw new Error("Unknown music step operation: " + operation);
+            }
+        };
+        const musicProject = (actual: any, expected: any): any => {
+            if (
+                expected !== null &&
+                typeof expected === "object" &&
+                !Array.isArray(expected)
+            ) {
+                if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+                    return actual;
+                }
+                const out: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(expected)) {
+                    out[k] = musicProject(
+                        Object.hasOwn(actual, k) ? actual[k] : null,
+                        v,
+                    );
+                }
+                return out;
+            }
+            return actual;
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    if (!c.steps) {
+                        const actual = musicOnce(c.operation, c.input);
+                        if (c.exact != null) {
+                            expect(actual).toEqual(c.expected);
+                        } else {
+                            expect(
+                                musicProject(actual, c.expected),
+                            ).toEqual(c.expected);
+                        }
+                    } else {
+                        let state = c.state;
+                        for (const step of c.steps) {
+                            const out = musicStep(c.operation, state, step.event);
+                            expect(
+                                musicProject(out, step.expected),
+                            ).toEqual(step.expected);
+                            state = c.operation === "queue" ? out.queue : out;
+                        }
+                    }
+                });
+            }
         });
         continue;
     }

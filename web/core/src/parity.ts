@@ -574,6 +574,13 @@ export function imageUrl(
               parentThumb() ||
               own("Primary")
             : own("Primary") ||
+              (item.AlbumId?.trim() && item.AlbumPrimaryImageTag?.trim()
+                  ? {
+                        id: item.AlbumId,
+                        type: "Primary",
+                        tag: item.AlbumPrimaryImageTag,
+                    }
+                  : null) ||
               (item.SeriesId && item.SeriesPrimaryImageTag?.trim()
                   ? {
                         id: item.SeriesId,

@@ -662,18 +662,37 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
             return rejectQueue(q, "invalid-entries");
         if (op === "play-now") {
             if (namedIds.length === 0) return rejectQueue(q, "invalid-entries");
+            const added = [...namedIds, ...continuation];
+            const permutation = event.permutation;
+            const shuffled = Array.isArray(permutation) && permutation.length > 0;
+            if (shuffled) {
+                if (
+                    permutation.some((x: unknown) => typeof x !== "string") ||
+                    permutation.length !== added.length ||
+                    new Set(permutation).size !== added.length ||
+                    added.some((id) => !permutation.includes(id))
+                ) {
+                    return rejectQueue(q, "invalid-permutation");
+                }
+            }
+            const order = shuffled ? [...permutation] : added;
+            const start = event.entry ?? order[0];
+            if (typeof start !== "string" || !added.includes(start)) {
+                return rejectQueue(q, "missing-entry");
+            }
+            const before = order.slice(0, order.indexOf(start));
             next = {
                 ...q,
                 entries: [...named, ...automatic],
-                order: [...namedIds, ...continuation],
-                current: namedIds[0],
+                order,
+                current: start,
                 positionTicks: "0",
                 paused: false,
                 history: [],
-                visited: [],
+                visited: before,
                 failed: [],
                 automatic: continuation,
-                shuffled: false,
+                shuffled,
             };
             next = invalidateCompletion(next);
         } else {
@@ -768,6 +787,26 @@ function queueEditEvent(input: Dict, event: Dict): Dict {
         if (completion !== q.completion) return rejectQueue(q, "duplicate-completion");
         const advanced = queueAdvance(q, op, event);
         return queueResult(advanced.queue, advanced.outcome, removed);
+    } else if (op === "jump") {
+        const entry = event.entry;
+        if (typeof entry !== "string" || !q.order.includes(entry)) {
+            return rejectQueue(q, "missing-entry");
+        }
+        const before = q.order.slice(0, q.order.indexOf(entry));
+        const history = [
+            ...q.history,
+            ...(q.current && q.current !== entry ? [q.current] : []),
+        ].filter((x: string) => x !== entry);
+        next = {
+            ...q,
+            current: entry,
+            history,
+            visited: before,
+            positionTicks: "0",
+            paused: false,
+            failed: [],
+        };
+        next = invalidateCompletion(next);
     } else if (op === "retry") {
         next = { ...q, failed: [], paused: false, positionTicks: "0" };
         next = invalidateCompletion(next);
@@ -1048,7 +1087,7 @@ function modeEvent(state: Dict, event: Dict): Dict {
 }
 
 const queueEventFields: Record<string, string[]> = {
-    "play-now": ["op", "revision", "generation", "entries", "automatic", "operationId"],
+    "play-now": ["op", "revision", "generation", "entries", "automatic", "entry", "permutation", "operationId"],
     "play-next": ["op", "revision", "generation", "entries", "automatic", "operationId"],
     append: ["op", "revision", "generation", "entries", "automatic", "operationId"],
     remove: ["op", "revision", "generation", "entry", "operationId"],
@@ -1064,6 +1103,7 @@ const queueEventFields: Record<string, string[]> = {
     pause: ["op", "revision", "generation", "operationId"],
     shuffle: ["op", "revision", "generation", "permutation", "operationId"],
     unshuffle: ["op", "revision", "generation", "operationId"],
+    jump: ["op", "revision", "generation", "entry", "operationId"],
 };
 const ownerEventFields: Record<string, string[]> = {
     replace: ["op", "identity"],
@@ -1183,6 +1223,10 @@ export function controlProjection(actual: unknown, expected: unknown, path = "ex
         return selected;
     }
     return actual;
+}
+
+export function reduceQueue(state: unknown, event: unknown): Dict {
+    return queueEditEvent(defaultState("queue", state), eventFor("queue", event));
 }
 
 export function runControlCase(suite: string, value: unknown) {
