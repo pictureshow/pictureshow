@@ -98,6 +98,14 @@ import * as musicSession from "./music-session";
 import * as musicReports from "./music-reports";
 import * as musicQuality from "./music-quality";
 import * as musicPlaylists from "./music-playlists";
+import * as playbackStart from "./playback-start";
+import * as playbackSettings from "./playback-settings";
+import { PlaybackSettingsPresentation } from "./settings-presentation";
+import {
+    touchTransportPlacement,
+    type LayoutRect,
+} from "./touch-transport-placement";
+import * as touchWindow from "./touch-player-window";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -138,9 +146,7 @@ const pendingPortSuites = new Set([
     "frame-rate-match",
     // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
     "playback-engine",
-    "playback-start",
-    "playback-info-reasons",
-    "settings-presentation",
+    // Measured Android Compose layout/dialog geometry specs with no core rule function.
     "playback-settings-layout",
     // MUS-10 offline music (Android leg 169): web has no in-app offline library at launch (OFF-PD04).
     "music-offline",
@@ -198,10 +204,7 @@ const pendingPortSuites = new Set([
     "sync-group-social-summary-and-picker-role",
 
     "live-presentation",
-    "player-overlay-layout",
-    // Native player paint/geometry and clearance adapter remain owed.
-    "touch-player-director-clearance-paint-edges",
-    // Native seek/orientation ink and TV overflow paint remain owed UI adapters.
+    // Measured Android Compose bitmap pixel-ink and TV overflow specs with no core rule function.
     "player-control-affordances",
 ]);
 const catalogSuites = new Set([
@@ -228,29 +231,6 @@ const musicSuites = new Set([
     "music-photo",
 ]);
 const pendingApplicationCases = new Map([
-    // TOUCH-11 Back and TOUCH-15 picture-in-picture (Android phone leg 162): web touch port owed.
-    ["touch-back-sheet-first", "touch-player-back"],
-    ["touch-back-menu-next", "touch-player-back"],
-    ["touch-back-controls-showing-exits", "touch-player-back"],
-    ["touch-pip-playing-video", "touch-pip-allowed"],
-    ["touch-pip-never-on-tv", "touch-pip-allowed"],
-    ["touch-pip-device-without-feature", "touch-pip-allowed"],
-    ["touch-pip-no-video-yet", "touch-pip-allowed"],
-    ["touch-pip-error-card", "touch-pip-allowed"],
-    ["touch-pip-loading-next", "touch-pip-allowed"],
-    ["touch-pip-leaving", "touch-pip-allowed"],
-    ["touch-pip-finished", "touch-pip-allowed"],
-    ["touch-pip-handed-off", "touch-pip-allowed"],
-    ["touch-pip-actions-playing", "touch-pip-actions"],
-    ["touch-pip-actions-paused", "touch-pip-actions"],
-    ["touch-pip-actions-live-no-timeshift", "touch-pip-actions"],
-    ["touch-pip-actions-live-at-edge", "touch-pip-actions"],
-    ["touch-pip-aspect-1080p", "touch-pip-aspect"],
-    ["touch-pip-aspect-unknown", "touch-pip-aspect"],
-    ["touch-pip-aspect-scope-clamped", "touch-pip-aspect"],
-    ["touch-pip-aspect-tall-clamped", "touch-pip-aspect"],
-    ["touch-pip-aspect-anamorphic-dvd", "touch-pip-aspect"],
-    ["touch-pip-aspect-4x3", "touch-pip-aspect"],
     ["quick-connect-code-pasted-with-spaces", "quick-connect-code"],
     ["quick-connect-code-too-short", "quick-connect-code"],
     ["quick-connect-code-too-long", "quick-connect-code"],
@@ -377,7 +357,13 @@ for (const file of files) {
             ...musicSuites,
             ...controlSuites,
             ...pendingPortSuites,
-            ...playerSuites, "playback-settings",
+            ...playerSuites,
+            "playback-settings",
+            "playback-start",
+            "playback-info-reasons",
+            "settings-presentation",
+            "player-overlay-layout",
+            "touch-player-director-clearance-paint-edges",
             "music-lyrics",
             "sync-stay",
         ].includes(suite.suite) ||
@@ -631,11 +617,484 @@ for (const file of files) {
         });
         continue;
     }
-    if (suite.suite==="playback-settings") {
-        describe("shared "+file,()=>{
-            for(const c of suite.cases) {
-                if(tuningOperations.includes(c.operation)) it(c.id,()=>expect(playerVector(suite.suite,c.operation,c.input)).toEqual(c.expected));
-                else it.todo(c.id+" (web settings port owed)");
+    if (suite.suite === "playback-start") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "start-position":
+                            actual = playbackStart.playbackStartPosition(
+                                i.positionMs,
+                                i.origin,
+                                i.rewindSeconds,
+                            );
+                            break;
+                        case "press-start":
+                            actual = playbackStart.pressStartPositionMs(
+                                i.action === "from-start",
+                                i.cardTicks,
+                                i.freshTicks,
+                            );
+                            break;
+                        case "press-resumes":
+                            actual = playbackStart.pressResumes(
+                                i.playsAgain,
+                                i.played,
+                                i.cardTicks,
+                            );
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown playback-start operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "playback-info-reasons") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    const codes: string[] = i.reasons ?? [];
+                    const decision = {
+                        method: i.method,
+                        source: i.source,
+                        transcodeReasons: codes,
+                    };
+                    const lines = [
+                        ...(codes.length
+                            ? playbackInformation.playbackInfoReasons(decision)
+                            : []),
+                        ...playbackInformation.playbackInfoObservations(
+                            decision,
+                            i.received,
+                            playbackInformation.CONVERSION_DEVICE,
+                            i.receiverAudio,
+                        ),
+                    ];
+                    expect(lines).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "settings-presentation") {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    const i = c.input;
+                    const p = PlaybackSettingsPresentation;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "passthrough-configurable":
+                            actual = p.canConfigurePassthrough(
+                                i.passthrough,
+                                i.downmix,
+                                i.supported,
+                            );
+                            break;
+                        case "passthrough-summary":
+                            actual = p.passthroughSummary(
+                                i.enabled,
+                                i.supported,
+                                i.checking,
+                                i.downmix,
+                            );
+                            break;
+                        case "subtitle-label":
+                            actual = p.subtitleValueLabel(i.value);
+                            break;
+                        case "credits-label":
+                            actual = p.postCreditsLabel(i.value);
+                            break;
+                        case "channel-label":
+                            actual = p.audioChannelLabel(i.value);
+                            break;
+                        case "passthrough-label":
+                            actual = p.passthroughLabel(i.value);
+                            break;
+                        case "burn-consequence":
+                            actual = p.burnConsequence(i.value);
+                            break;
+                        case "capability-label":
+                            actual = p.capabilityLabel(i.value);
+                            break;
+                        case "capability-consequence":
+                            actual = p.capabilityConsequence(i.value, i.hdr);
+                            break;
+                        default:
+                            throw new Error(
+                                "Unknown settings-presentation operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "player-overlay-layout") {
+        const toRect = (r: number[]): LayoutRect => ({
+            left: r[0],
+            top: r[1],
+            right: r[2],
+            bottom: r[3],
+        });
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    expect(c.operation).toBe("transport-placement");
+                    const i = c.input;
+                    const actual = touchTransportPlacement(
+                        i.width,
+                        i.height,
+                        i.panelHeight,
+                        toRect(i.video),
+                        i.blockers.map(toRect),
+                        i.transportWidth,
+                        i.transportHeight,
+                        i.safeArea
+                            ? toRect(i.safeArea)
+                            : { left: 0, top: 0, right: i.width, bottom: i.height },
+                    );
+                    expect(actual).toEqual(c.expected);
+                });
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "touch-player-director-clearance-paint-edges") {
+        const toRect = (r: number[]): LayoutRect => ({
+            left: r[0],
+            top: r[1],
+            right: r[2],
+            bottom: r[3],
+        });
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                if (c.placementCase) {
+                    it(c.id, () => {
+                        const p = c.placementCase;
+                        const safe = toRect(p.safeArea);
+                        const blockers: LayoutRect[] = p.blockers.map(toRect);
+                        const offset = touchTransportPlacement(
+                            p.width,
+                            p.height,
+                            p.panelHeight,
+                            toRect(p.video),
+                            blockers,
+                            p.transportWidth,
+                            p.transportHeight,
+                            safe,
+                            p.clearance,
+                        );
+                        const left = p.width / 2 + offset.x - p.transportWidth / 2;
+                        const row: LayoutRect = {
+                            left,
+                            top: offset.y,
+                            right: left + p.transportWidth,
+                            bottom: offset.y + p.transportHeight,
+                        };
+                        const panelTop = p.height - p.panelHeight;
+                        expect(
+                            row.left >= safe.left &&
+                                row.right <= safe.right &&
+                                row.top >= safe.top &&
+                                row.bottom <= Math.min(safe.bottom, panelTop),
+                        ).toBe(p.expected.insideSafeViewport);
+                        const minClearance = p.expected.minimumBlockerClearance;
+                        for (const b of blockers) {
+                            expect(
+                                row.right + minClearance <= b.left ||
+                                    row.left >= b.right + minClearance ||
+                                    row.bottom + minClearance <= b.top ||
+                                    row.top >= b.bottom + minClearance,
+                            ).toBe(true);
+                        }
+                        const lowerGap = panelTop - row.bottom;
+                        expect(lowerGap).toBeGreaterThanOrEqual(
+                            p.expected.minimumPanelClearance,
+                        );
+                        const blockerBottom = Math.max(
+                            ...blockers.map((b) => b.bottom),
+                        );
+                        const upperGap = row.top - blockerBottom;
+                        expect(Math.abs(upperGap - lowerGap)).toBeLessThanOrEqual(
+                            p.expected.maximumFreeBandGapImbalance,
+                        );
+                    });
+                } else {
+                    // Android Compose rendered bitmap pixel-paint/ink profile with no core rule function.
+                    it.todo(c.id);
+                }
+            }
+        });
+        continue;
+    }
+    if (suite.suite === "playback-settings") {
+        const projectorFixture = {
+            name: "Projector 1080p HDR10",
+            videoDecoders: [
+                {
+                    codec: "H264",
+                    profiles: ["Constrained Baseline", "Baseline", "Main", "High"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxFrameRateAtMaxSize: 30,
+                },
+                {
+                    codec: "HEVC",
+                    profiles: ["Main", "Main 10"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HLG"],
+                },
+                {
+                    codec: "VP9",
+                    profiles: ["Profile 0", "Profile 2"],
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HLG"],
+                },
+            ],
+            display: {
+                width: 1920,
+                height: 1080,
+                refreshRate: 60,
+                hdrFormats: ["HDR10", "HLG"],
+            },
+            audioDecoders: [
+                { codec: "AAC", maxChannels: 8 },
+                { codec: "AC3", maxChannels: 6 },
+                { codec: "EAC3", maxChannels: 8 },
+                { codec: "DTS", maxChannels: 8 },
+                { codec: "OPUS", maxChannels: 8 },
+                { codec: "FLAC", maxChannels: 8 },
+                { codec: "MP3", maxChannels: 2 },
+                { codec: "VORBIS", maxChannels: 8 },
+                { codec: "ALAC", maxChannels: 8 },
+                { codec: "MP2", maxChannels: 2, hardware: false },
+                { codec: "TRUEHD", maxChannels: 8, hardware: false },
+            ],
+            audioOutput: { pcmChannels: 2, passthrough: [] },
+            settings: {
+                maxStreamingBitrate: 200_000_000,
+                passthroughEnabled: false,
+            },
+        };
+        const streamerFixture = {
+            name: "4K Dolby Vision streamer",
+            videoDecoders: [
+                {
+                    codec: "H264",
+                    profiles: ["Constrained Baseline", "Baseline", "Main", "High"],
+                    maxLevel: { major: 5, minor: 2 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                },
+                {
+                    codec: "HEVC",
+                    profiles: ["Main", "Main 10"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HDR10_PLUS", "HLG", "DOLBY_VISION"],
+                    dolbyVisionProfiles: [5, 8],
+                },
+                {
+                    codec: "VP9",
+                    profiles: ["Profile 0", "Profile 2"],
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HLG"],
+                },
+                {
+                    codec: "AV1",
+                    profiles: ["Main"],
+                    maxLevel: { major: 5, minor: 1 },
+                    maxWidth: 3840,
+                    maxHeight: 2160,
+                    maxFrameRate: 60,
+                    maxBitDepth: 10,
+                    hdrFormats: ["HDR10", "HDR10_PLUS", "HLG"],
+                },
+            ],
+            display: {
+                width: 3840,
+                height: 2160,
+                refreshRate: 60,
+                hdrFormats: ["HDR10", "HDR10_PLUS", "HLG", "DOLBY_VISION"],
+            },
+            audioDecoders: [
+                { codec: "AAC", maxChannels: 8 },
+                { codec: "AC3", maxChannels: 6 },
+                { codec: "EAC3", maxChannels: 8 },
+                { codec: "OPUS", maxChannels: 8 },
+                { codec: "FLAC", maxChannels: 8 },
+                { codec: "MP3", maxChannels: 2 },
+                { codec: "VORBIS", maxChannels: 8 },
+                { codec: "DTS", maxChannels: 8, hardware: false },
+                { codec: "TRUEHD", maxChannels: 8, hardware: false },
+            ],
+            audioOutput: {
+                pcmChannels: 8,
+                passthrough: [
+                    "AC3",
+                    "EAC3",
+                    "EAC3_JOC",
+                    "TRUEHD",
+                    "DTS",
+                    "DTS_HD",
+                ],
+            },
+            settings: {
+                maxStreamingBitrate: 120_000_000,
+                passthroughEnabled: true,
+            },
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    if (tuningOperations.includes(c.operation)) {
+                        expect(
+                            playerVector(suite.suite, c.operation, c.input),
+                        ).toEqual(c.expected);
+                        return;
+                    }
+                    const i = c.input;
+                    let actual: unknown;
+                    switch (c.operation) {
+                        case "active-read-bandwidth": {
+                            const meter =
+                                new playbackSettings.ActiveReadBandwidth();
+                            const samples: playbackSettings.ActiveReadBandwidthSample[] =
+                                [];
+                            for (const read of i.reads) {
+                                if (read.reset) meter.reset();
+                                const s = meter.record(
+                                    read.bytes,
+                                    read.endedNanos - read.beganNanos,
+                                    i.network,
+                                    i.fullSpeed,
+                                );
+                                if (s) samples.push(s);
+                            }
+                            actual = samples;
+                            break;
+                        }
+                        case "information-reason":
+                            actual = playbackInformation.playbackInfoReason(
+                                i.reason,
+                                {
+                                    tuning: i.tuning,
+                                    activeBitrate: i.activeBitrate,
+                                },
+                            );
+                            break;
+                        case "tuning-json":
+                            actual = playbackSettings.parsePlaybackTuningJson(
+                                i.raw,
+                            );
+                            break;
+                        case "style-json":
+                            actual = playbackSettings.parseSubtitleStyleJson(
+                                i.raw,
+                            );
+                            break;
+                        case "subtitle-style":
+                            actual = playbackSettings.normalizeSubtitleStyle(
+                                i.style,
+                            );
+                            break;
+                        case "unique-local-address":
+                            actual = playbackSettings.isUniqueLocalAddress(
+                                i.addressBytes,
+                            );
+                            break;
+                        case "audio-output": {
+                            const effective =
+                                playbackSettings.effectiveCapabilities({
+                                    ...streamerFixture,
+                                    settings: {
+                                        ...streamerFixture.settings,
+                                        tuning: i.tuning ?? {},
+                                    },
+                                });
+                            actual = {
+                                passthrough: [
+                                    ...effective.audioOutput.passthrough,
+                                ].sort(),
+                                pcmChannels: effective.audioOutput.pcmChannels,
+                                maximumInputChannels: Math.max(
+                                    ...effective.audioDecoders.map(
+                                        (d: any) => d.maxChannels,
+                                    ),
+                                ),
+                            };
+                            break;
+                        }
+                        case "hdr-profile": {
+                            const detected =
+                                i.fixture === "projector"
+                                    ? projectorFixture
+                                    : streamerFixture;
+                            const effective =
+                                playbackSettings.effectiveCapabilities({
+                                    ...detected,
+                                    settings: {
+                                        ...detected.settings,
+                                        tuning: i.tuning ?? {},
+                                    },
+                                });
+                            const profile = referenceProfile(effective);
+                            const ranges = profile.CodecProfiles.filter(
+                                (p: any) => p.Codec === "hevc",
+                            )
+                                .flatMap((p: any) => p.Conditions)
+                                .find(
+                                    (cond: any) =>
+                                        cond.Property === "VideoRangeType",
+                                )
+                                .Value.split("|");
+                            actual = {
+                                hdr10: ranges.includes("HDR10"),
+                                dolbyVision: ranges.includes("DOVI"),
+                                hdr10Plus: ranges.includes("HDR10Plus"),
+                                detectedDolbyVision:
+                                    detected.display.hdrFormats.includes(
+                                        "DOLBY_VISION",
+                                    ),
+                            };
+                            break;
+                        }
+                        default:
+                            throw new Error(
+                                "Unknown playback-settings operation: " +
+                                    c.operation,
+                            );
+                    }
+                    expect(actual).toEqual(c.expected);
+                });
             }
         });
         continue;
@@ -1005,6 +1464,29 @@ for (const file of files) {
                         break;
                     case "media-badges":
                         value = family.mediaBadges(i.source);
+                        break;
+                    case "touch-player-back":
+                        value = touchWindow.touchPlayerBack(
+                            i.sheetOpen,
+                            i.menuOpen,
+                        );
+                        break;
+                    case "touch-pip-allowed":
+                        value = touchWindow.pictureInPictureAllowed(i);
+                        break;
+                    case "touch-pip-actions":
+                        value = touchWindow.pictureInPictureActions(
+                            i.primary,
+                            i.canSeekBack,
+                            i.canSeekForward,
+                        );
+                        break;
+                    case "touch-pip-aspect":
+                        value = touchWindow.pictureInPictureAspect(
+                            i.width,
+                            i.height,
+                            i.pixelRatio,
+                        );
                         break;
                     case "audio-track-index":
                         value = audioTrackIndex(
