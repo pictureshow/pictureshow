@@ -78,17 +78,19 @@ final class MediaHeaderTests: XCTestCase {
         let base = "http://127.0.0.1:\(server.port)"
         let player = AVPlayer()
         for path in ["/master.m3u8", "/film.mp4", "/moved.mp4"] {
-            player.replaceCurrentItem(with: AVPlayerItem(asset: MediaRequests.asset(URL(string: base + path)!, fields: fields)))
+            let asked = URL(string: base + path)!, place = await MediaRequests.settled(asked, fields: fields)
+            player.replaceCurrentItem(with: AVPlayerItem(asset: MediaRequests.asset(place, fields: ServerURLs.isSameOrigin(asked, place) ? fields : [:])))
             player.play()
             await waitFor { server.seen.contains { $0.path == (path == "/master.m3u8" ? "/0.ts" : path) } }
         }
         await waitFor(4) { !elsewhere.seen.isEmpty }
         player.replaceCurrentItem(with: nil)
-        for path in ["/master.m3u8", "/main.m3u8", "/0.ts", "/film.mp4"] {
+        for path in ["/master.m3u8", "/main.m3u8", "/0.ts", "/film.mp4", "/moved.mp4"] {
             let asked = server.seen.filter { $0.path == path }
             XCTAssertFalse(asked.isEmpty, "\(path) was never asked for")
             XCTAssertTrue(asked.allSatisfy { $0.header == "let-me-in" }, "\(path) went without the header")
         }
+        XCTAssertFalse(elsewhere.seen.isEmpty, "a film the server keeps elsewhere still opens")
         XCTAssertTrue(elsewhere.seen.allSatisfy { $0.header == nil }, "another host was given the header")
     }
 

@@ -17,6 +17,22 @@ enum MediaRequests {
         return fields.isEmpty ? AVURLAsset(url: url) : AVURLAsset(url: url, options: [fieldsKey: fields])
     }
 
+    /// Where a stream of such a server really is. The system's player follows a redirect wherever it leads and takes the
+    /// headers along (OBSERVED on iOS 27), so the app follows it first: an address that leaves the server is opened as
+    /// what it is, another host's, which `asset` gives nothing.
+    static func settled(_ url: URL, fields: [String: String]? = nil) async -> URL {
+        let fields = fields ?? HeaderStore.fields(for: url)
+        guard !fields.isEmpty else { return url }
+        var request = adding(URLRequest(url: url, timeoutInterval: 10), fields: fields)
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        guard let (bytes, response) = try? await staying.bytes(for: request) else { return url }
+        bytes.task.cancel()
+        guard let answer = response as? HTTPURLResponse, let place = answer.url else { return url }
+        guard (300..<400).contains(answer.statusCode), let next = answer.value(forHTTPHeaderField: "Location") else { return place }
+        return URL(string: next, relativeTo: place)?.absoluteURL ?? url
+    }
+    private static let staying = URLSession(configuration: .ephemeral, delegate: OriginRedirects(), delegateQueue: nil)
+
     static func adding(_ request: URLRequest, fields: [String: String]? = nil) -> URLRequest {
         guard let url = request.url else { return request }
         var result = request
