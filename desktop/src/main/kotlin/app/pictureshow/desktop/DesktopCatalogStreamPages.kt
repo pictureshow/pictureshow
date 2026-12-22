@@ -225,7 +225,7 @@ internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
 internal fun LetterRail(state: DesktopState, c: DesktopController, modifier: Modifier = Modifier) {
     if (state.sortBy != "SortName" || state.catalog.railIds.isNullOrEmpty()) return
     val available = remember(state.catalog.railNames) { state.catalog.railNames.map(::jumpLetter).toSet() }
-    if (!letterRailShown(state.sortBy, available.toList(), state.total)) return
+    if (!letterRailShown(state.sortBy, available.toList(), state.total.takeIf { it > 0 })) return
     // Pilot 172 D5: 27 entries at 22 dp ran past the window at 1280x800. Entries shrink to share the height the page
     // gives the rail, down to [LETTER_MIN] (still a pointer target); below that the rail scrolls, with a visible bar.
     BoxWithConstraints(modifier.width(36.dp).fillMaxHeight()) {
