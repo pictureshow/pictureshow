@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /** Small original navigation marks, kept in code alongside their destinations. */
-internal fun touchNavIcon(route: String): ImageVector = ImageVector.Builder(
+fun touchNavIcon(route: String): ImageVector = ImageVector.Builder(
     name = route,
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
@@ -67,7 +67,7 @@ internal fun touchNavIcon(route: String): ImageVector = ImageVector.Builder(
                 close()
             }
             // Requests (Seerr): a plus in a frame, "ask for something to be added".
-            SEERR_ROUTE -> {
+            "seerr" -> {
                 moveTo(3f, 3f)
                 lineTo(21f, 3f)
                 lineTo(21f, 21f)
@@ -129,7 +129,7 @@ internal fun touchNavIcon(route: String): ImageVector = ImageVector.Builder(
 }.build()
 
 /** Small original action marks: a check, two chevrons and a heart, outlined or filled. */
-internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
+fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
     name = kind,
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
