@@ -34,6 +34,7 @@ import app.pictureshow.core.control.castReach
 import app.pictureshow.core.control.castReattach
 import app.pictureshow.core.control.castReattachState
 import app.pictureshow.core.control.castSubtitles
+import app.pictureshow.core.control.castUnplayed
 import app.pictureshow.core.control.castUrlBase
 import app.pictureshow.core.control.reduceCast
 import app.pictureshow.core.control.reduceCastSession
@@ -316,6 +317,9 @@ internal class CastSenderHost(
     private var foreground = false
     private var loadedUrls: Map<String, String> = emptyMap()
     private var reported: CastReport? = null
+
+    /** The queue moved on to an item that is still loading: the server hears of it when it plays (CAST-04b). */
+    private var startOwed = false
     private var localAlive = false
     private var reconnectJob: Job? = null
 
@@ -1183,6 +1187,7 @@ internal class CastSenderHost(
         val active = session
         val report = reportFor()
         reported = report
+        startOwed = false
         if (active != null && report != null) {
             queueReport {
                 gateway.reportStart(active, report)
@@ -1217,8 +1222,10 @@ internal class CastSenderHost(
         val active = session ?: return
         val value = reportFor() ?: return
         reported = value
+        val start = startOwed
+        startOwed = false
         queueReport {
-            gateway.reportProgress(active, value)
+            if (start) gateway.reportStart(active, value) else gateway.reportProgress(active, value)
             rememberClosedLiveSources(active)
         }
     }
@@ -1448,6 +1455,7 @@ internal class CastSenderHost(
         handoff = null
         prepared = emptyMap()
         reported = null
+        startOwed = false
         mutable.update { CastUi(capability = it.capability, routes = it.routes, chooserOpen = it.chooserOpen, localStart = it.localStart) }
     }
 
@@ -2013,13 +2021,15 @@ internal class CastSenderHost(
                 val active = session
                 val nextReport = reportFor()
                 reported = nextReport
+                val owed = cast?.observed?.let(::castUnplayed) == true
+                startOwed = owed
                 if (active != null && nextReport != null) {
                     queueReport {
                         if (oldReport != null) {
                             gateway.reportStopped(active, oldReport)
                             oldReport.playSessionId?.let { gateway.stopEncoding(active, it) }
                         }
-                        gateway.reportStart(active, nextReport)
+                        if (!owed) gateway.reportStart(active, nextReport)
                     }
                 }
             }

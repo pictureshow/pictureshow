@@ -216,7 +216,7 @@ fun reduceCast(state: CastState, event: CastEvent): CastState {
             val target = event.identity ?: s.owner.owner
             if (s.owner.owner.kind == "cast" && (s.link != "connected" || s.observed == null)) {
                 s.copy(reason = "not-attached")
-            } else if (s.owner.owner.kind == "cast" && s.observed?.let(::unplayed) == true) {
+            } else if (s.owner.owner.kind == "cast" && s.observed?.let(::castUnplayed) == true) {
                 s.copy(reason = "not-started")
             } else {
                 viaOwner(s, OwnerEvent("report", identity = target, sequence = event.sequence)) { it }
@@ -472,7 +472,7 @@ private fun endedNotice(reason: String?) = when (reason) {
 private val OBSERVING_PHASES = listOf("awaiting-ready", "returning", "return-uncertain", "disconnected", "active")
 
 /** Still loading at zero: the receiver has no position yet, which is not a position of zero. */
-private fun unplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in listOf("playing", "paused", "idle")
+fun castUnplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in listOf("playing", "paused", "idle")
 
 /**
  * A status as this viewing should hold it. While the receiver loads (another audio track, a rejoin) it says zero, and a
@@ -481,7 +481,7 @@ private fun unplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in lis
 fun castHeldPlace(s: CastState, o: CastObservation): CastObservation {
     val on = s.observed?.entry ?: s.owner.intent.entry
     val place = s.observed?.ticks ?: s.startTicks ?: s.owner.intent.ticks
-    if (!unplayed(o) || place <= 0 || (o.entry != null && o.entry != on)) return o
+    if (!castUnplayed(o) || place <= 0 || (o.entry != null && o.entry != on)) return o
     val seek = s.commands?.pending?.takeIf { it.result == "sent" }?.ticks
     return if (seek != null && seek <= CAST_SEEK_TOLERANCE_TICKS) o else o.copy(ticks = place)
 }
