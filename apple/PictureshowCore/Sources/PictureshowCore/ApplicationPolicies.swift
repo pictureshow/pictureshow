@@ -155,7 +155,34 @@ public enum PlaybackExtras {
     }
     public static func adjacentEpisode(current: MediaItem, items: [MediaItem]) -> MediaItem? { guard current.type == "Episode", let series = current.seriesId, !series.isEmpty, let index = items.firstIndex(where: { $0.id == current.id }), index + 1 < items.count else { return nil }; let next = items[index+1]; return next.id != current.id && next.type == "Episode" ? next : nil }
 }
-public struct PersonCredit: Codable, Equatable, Sendable, Identifiable { public var id: String; public var name: String; public var type: String?; public var role: String?; public init(id: String, name: String, type: String? = nil, role: String? = nil) { self.id = id; self.name = name; self.type = type; self.role = role }; enum CodingKeys: String, CodingKey { case id = "Id", name = "Name", type = "Type", role = "Role" } }
+public struct PersonCredit: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var type: String?
+    public var role: String?
+    public var primaryImageTag: String?
+
+    public init(id: String, name: String, type: String? = nil, role: String? = nil) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.role = role
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id = "Id", name = "Name", type = "Type", role = "Role", primaryImageTag = "PrimaryImageTag"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Unknown person"
+        type = try c.decodeIfPresent(String.self, forKey: .type)
+        role = try c.decodeIfPresent(String.self, forKey: .role).map(ServerText.clean)
+        primaryImageTag = try c.decodeIfPresent(String.self, forKey: .primaryImageTag)
+    }
+}
+
 public struct PublicUser: Codable, Sendable, Identifiable { public var id: String; public var name: String; enum CodingKeys: String, CodingKey { case id = "Id", name = "Name" } }
 /// CAT-14: the search groups in their fixed order. Music groups (MUS-01) come after every video group; CAT-14b (`SearchGroupOrder`) reorders within each half by what was typed.
 public enum SearchKind: String, CaseIterable, Sendable {

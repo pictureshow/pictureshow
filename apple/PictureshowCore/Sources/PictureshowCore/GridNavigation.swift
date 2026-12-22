@@ -23,8 +23,22 @@ public enum GridNavigation {
     public static func holdRelease(index: Int, columns: Int, count: Int, pageFailed: Bool = false) -> GridVerticalMove {
         verticalMove(index: index, columns: columns, count: count, down: true, loadingMore: false, pageFailed: pageFailed)
     }
+    public static let sorts = [
+        ("SortName", "Name"), ("DateCreated", "Date added"), ("PremiereDate", "Release date"),
+        ("DatePlayed", "Date played"), ("CommunityRating", "Community rating"), ("CriticRating", "Critic rating"),
+        ("OfficialRating", "Parental rating"), ("Runtime", "Runtime"), ("PlayCount", "Play count"), ("Random", "Random")
+    ]
+    public static func sortHasDirection(_ field: String) -> Bool { field != "Random" }
+    public static func defaultSortDescending(_ field: String) -> Bool {
+        ["DateCreated", "PremiereDate", "DatePlayed", "CommunityRating", "CriticRating", "Runtime", "PlayCount"].contains(field)
+    }
+    public static func positionLabel(focusedIndex: Int, total: Int) -> String? {
+        guard focusedIndex >= 0, total > 0 else { return nil }
+        return "\(min(focusedIndex, total - 1) + 1) / \(total)"
+    }
     public static func stripDetail(sortBy: String, descending: Bool) -> String {
-        let title = ["SortName": "Name", "DateCreated": "Date added", "PremiereDate": "Release date"][sortBy] ?? "Name"
+        let (field, title) = sorts.first { $0.0 == sortBy } ?? sorts[0]
+        if !sortHasDirection(field) { return title }
         return "\(title), \(descending ? "descending" : "ascending")"
     }
     public static func fixedHeadCollapses(fontScale: Float, contentFocused: Bool, assistiveServiceInUse: Bool) -> Bool {
@@ -36,9 +50,13 @@ public enum GridNavigation {
 }
 
 public enum ServerLabels {
+    static func isMachineName(_ name: String) -> Bool {
+        let pattern = #"^(?:[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$"#
+        return name.lowercased().range(of: pattern, options: .regularExpression) != nil
+    }
     public static func label(_ server: Server, all: [Server]) -> String {
         let name = server.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty { return server.url.absoluteString }
+        if name.isEmpty || isMachineName(name) { return server.url.absoluteString }
         var seen = Set<String>()
         let repeats = all.filter { seen.insert("\($0.id)\u{0}\($0.url.absoluteString)").inserted }
             .filter { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame }.count > 1

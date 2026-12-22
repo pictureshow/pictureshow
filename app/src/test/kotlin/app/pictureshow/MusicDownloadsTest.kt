@@ -152,4 +152,22 @@ class MusicDownloadsTest {
         assertFalse(musicListenFinished(1_200_000_000, 2_400_000_000))
         assertFalse(musicListenFinished(1_200_000_000, null))
     }
+
+    /** OFF-16 for MUS-10: an album on a card that is out says so and offers no Play; one that is partly here plays that part. */
+    @Test fun anAlbumOnACardThatIsOutSaysSoAndPlaysOnlyWhatIsHere() {
+        val album = OfflineCollection("al", OfflineCollectionKind.album, "Album", itemIds = listOf("1", "2"))
+        val lib = library(entry("1"), entry("2"), collections = listOf(album))
+        fun head(away: Set<String>) = offlineSections(lib, OfflineNetwork.unmetered, away = away).ready.single()
+        val both = setOf(entry("1").id, entry("2").id)
+        assertEquals(OFFLINE_CARD_OUT, head(both).status)
+        assertFalse(OfflineAction.Play in head(both).actions)
+        assertTrue(OfflineAction.Delete in head(both).actions)
+        val part = head(setOf(entry("1").id))
+        assertEquals("1 of 2 tracks are on the SD card. Put it back to play them.", part.status)
+        assertTrue(OfflineAction.Play in part.actions)
+        assertEquals("2", part.entry.itemId)
+        val play = offlineMusicPlay(account, lib.within(setOf(entry("1").id)), part.entry, "al") { null }!!
+        assertEquals(listOf("2"), play.tracks.map { it.id })
+        assertTrue(OfflineAction.Play in head(emptySet()).actions)
+    }
 }

@@ -24,7 +24,7 @@ esac
 
 while IFS=$'\t' read -r folder archive sha url; do
   if [[ ! -f "$source_dir/$archive" ]]; then
-    curl -fsSL --retry 2 "$url" -o "$source_dir/$archive"
+    bash desktop/tools/packaging/fetch-source.sh "$url" "$sha" "$source_dir/$archive"
   fi
   printf '%s  %s\n' "$sha" "$source_dir/$archive" | shasum -a 256 -c
   tar -xf "$source_dir/$archive" -C "$source_dir"

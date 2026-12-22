@@ -588,8 +588,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         .also { StartupProbe.mark("home:configuration") }
                 }
                 val resume = async { session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
+                val preferencesRead = async { session.homePreferences.read(account) }
                 val next = async {
-                    session.call(account) { nextUp(account) }.also { page ->
+                    // Asked with this device's rule so the row needn't wait, and again when the one Home just loaded differs.
+                    val rule = session.homePreferences.saved(account).nextUp
+                    val early = session.call(account) { nextUpRow(account, rule) }
+                    val loaded = preferencesRead.await().preferences.nextUp
+                    (if (loaded == rule) early else session.call(account) { nextUpRow(account, loaded) }).also { page ->
                         StartupProbe.mark("home:nextUp")
                         // HOME-12: Continue watching waits for these dates, or a show watched last night would sit
                         // behind every older half-watched title until the next reload.
@@ -616,7 +621,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         }
                     }
                 }
-                val preferences = session.homePreferences.read(account)
+                val preferences = preferencesRead.await()
                 StartupProbe.mark("home:preferences")
                 val context = HomeRowContext(account, session, preferences.preferences, libraryRead)
                 val sources = (preferences.preferences.pins.distinctBy { it.key }.map(::pinRowSource) + homeRowSources())
@@ -793,6 +798,8 @@ data class CatalogGridState(
     val refreshError: String? = null,
     val filters: app.pictureshow.core.LibraryFilters = app.pictureshow.core.LibraryFilters(),
     val list: Boolean = false,
+    val wide: Boolean = false,
+    val size: app.pictureshow.core.PosterSize = app.pictureshow.core.PosterSize.Medium,
     val preferenceStatus: String? = null,
     /** BROWSE-05: every title's id and server sort name in the grid's order, read for the letter rail under Name sort. */
     val railIds: List<String> = emptyList(),
@@ -802,6 +809,15 @@ data class CatalogGridState(
     /** BROWSE-08: a read of this grid has found something; a later sort, filter or failed reload doesn't forget it. */
     val heldAny: Boolean = false
 )
+
+/** What the View button changes: pictures or a list, their shape and their size. */
+data class LibraryView(
+    val list: Boolean = false,
+    val wide: Boolean = false,
+    val size: app.pictureshow.core.PosterSize = app.pictureshow.core.PosterSize.Medium
+)
+
+internal val CatalogGridState.view: LibraryView get() = LibraryView(list, wide, size)
 
 /** BROWSE-05: the rail shows under Name sort while the titles fall under at least two entries. */
 internal val CatalogGridState.railLetters: List<String>
@@ -852,7 +868,13 @@ class CatalogGridViewModel(
             val preferences = session.homePreferences.read(account).preferences.libraries[preferenceKey]
             if (preferences != null && generation == 0) {
                 mutableState.update {
-                    it.copy(sortBy = preferences.sortBy, descending = preferences.descending, list = preferences.list)
+                    it.copy(
+                        sortBy = preferences.sortBy,
+                        descending = preferences.descending,
+                        list = preferences.list,
+                        wide = preferences.wide,
+                        size = preferences.size
+                    )
                 }
                 // A page the grid asked for before the saved sort arrived would have read the names in another order.
                 railGeneration = -1
@@ -882,13 +904,21 @@ class CatalogGridViewModel(
         if (retryPage || !refreshing) load()
     }
 
-    fun displayList(list: Boolean) {
-        mutableState.update { it.copy(list = list) }
+    /** BROWSE-06: how this library is drawn; it stays that way, here and on the viewer's other devices. */
+    fun display(view: LibraryView) {
+        mutableState.update { it.copy(list = view.list, wide = view.wide, size = view.size) }
         saveDisplay()
     }
 
+    /** How many titles [filters] would leave; null when the server can't say. */
+    suspend fun count(filters: app.pictureshow.core.LibraryFilters): Int? =
+        (session.call(account) { items(account, query(state.value.copy(filters = filters), 0, 1)) } as? ClientResult.Success)
+            ?.value?.totalRecordCount
+
     private fun saveDisplay() {
-        val display = app.pictureshow.core.LibraryDisplay(state.value.sortBy, state.value.descending, state.value.list)
+        val display = state.value.let {
+            app.pictureshow.core.LibraryDisplay(it.sortBy, it.descending, it.list, it.wide, it.size)
+        }
         viewModelScope.launch {
             val saved = session.homePreferences.change(account) { it.copy(libraries = it.libraries + (preferenceKey to display)) }
             mutableState.update { it.copy(preferenceStatus = saved.status) }

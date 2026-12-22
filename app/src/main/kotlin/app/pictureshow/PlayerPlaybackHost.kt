@@ -53,6 +53,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -321,6 +322,18 @@ internal class PlaybackHostState(
         } else {
             output.setSubtitleDelayMs(milliseconds)
         }
+    }
+
+    /** SET-25: one press of Back or Forward, whichever button, key or tap asks. */
+    val skipBackMs: Long get() = localPreferences.tuning.skipBackMs
+    val skipForwardMs: Long get() = localPreferences.tuning.skipForwardMs
+
+    var audioDelayMs by mutableIntStateOf(0)
+
+    /** PLAY-64: for this viewing, like the subtitles' delay. It moves without a restart, so a held button needs no wait. */
+    fun adjustAudioDelay(milliseconds: Int) {
+        audioDelayMs = milliseconds
+        output.setAudioDelayMs(milliseconds)
     }
     var probe by mutableStateOf<DeviceCapabilityProbe?>(null)
     var controller by mutableStateOf<PlaybackSession?>(null)
@@ -783,16 +796,35 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             // streaming keeps its exact position: the viewer was just watching it here.
             val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
             try {
+                val chosenLoad = if (offline == null && handoff == null && !localCopy && item.type in PLAY_CHOICE_TYPES) {
+                    async {
+                        chosenOpening(
+                            account,
+                            catalog,
+                            item,
+                            preferences.choices,
+                            startMs,
+                            resumes = startOrigin == PlaybackStartOrigin.SavedResume
+                        ) { opensWith(context, http, clientIdentity(context, account, identity), account, it, preferences)?.id }
+                    }
+                } else {
+                    null
+                }
                 localPreferences = preferences.read()
                 network = playbackNetwork(context, account.server.url)
                 output.passthroughEnabled = localPreferences.passthrough && !localPreferences.tuning.downmix
                 output.matchFrameRate = localPreferences.tuning.matchFrameRate
                 output.disabledPassthrough = localPreferences.tuning.disabledPassthrough
                 output.mpvSubtitles = localPreferences.appearance
+                output.skipBackMs = skipBackMs
+                output.skipForwardMs = skipForwardMs
+                output.tuning = localPreferences.tuning
                 // PLAY-35: live TV has no row to see or change it by, so it plays as broadcast.
                 output.setDialogueBoost(
                     if (isLive) app.pictureshow.core.playback.DialogueBoostMode.Off else localPreferences.tuning.dialogueBoost
                 )
+                // SET-27: live TV can't run faster than it's broadcast, and a group keeps one speed.
+                if (!isLive && sync?.participating != true) output.startSpeed(localPreferences.tuning.normalized().defaultSpeed)
                 val activeProbe = DeviceCapabilityProbe(context, effectiveSettings)
                 probe = activeProbe
                 val clientIdentity =
@@ -850,6 +882,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         }
                     }
                 val report = Any()
+                var chosen: ChosenOpening? = null
                 val capabilityChanges = PlaybackCapabilityChanges { controller?.routeChanged() }
                 val localOwner = LocalVideoOwnerAdapter(
                     app.pictureshow.core.control.ViewingIdentity(
@@ -903,7 +936,18 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     },
                     diagnostic = PlaybackDiagnostics::write,
                     allowLiveCompletion = item.type != "TvChannel",
-                    trackCarry = trackCarry
+                    trackCarry = trackCarry,
+                    // A title with a choice of its own follows what the viewer changes while watching it.
+                    onPicked = { now ->
+                        chosen?.saved?.let { before ->
+                            // The viewing may be closing, and its scope with it.
+                            reportScope.launch {
+                                withContext(NonCancellable) {
+                                    preferences.choices.save(account, item.id, now.copy(versionPicked = before.versionPicked))
+                                }
+                            }
+                        }
+                    }
                 )
                 controller = session
                 output.onStop = { if (sync?.transport("stop") != true) finish(reason = "system-stop") }
@@ -960,10 +1004,12 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 }
                 activeProbe.observe(notifyInitial = false) { capabilityChanges.observed(it.revision) }
                 val routeStartMs = startMs
-                startMs = freshStart.await()
+                chosen = chosenLoad?.await()
+                // Play from start stays zero; a resume uses the place of the version that plays, where the server keeps one.
+                startMs = chosen?.startMs ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
-                session.start(initialPositionMs, handoff?.tracks)
+                session.start(initialPositionMs, handoff?.tracks ?: chosen?.tracks)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

@@ -40,7 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
-/** Round 6 Part F2 fixes: A&S list keeps Off visible, Playback settings return focus, clean Dialogue boost & headers. */
+/** Round 6 Part F2 fixes: A&S list keeps Off visible, Options return focus, clean Dialogue boost & headers. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -138,9 +138,9 @@ class PlayerFixRoundTest {
 
         // The drawer can receive input before the delayed window-focus signal allows the retry.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithTag("player:dialogue-boost").assertIsFocused()
+        compose.onNodeWithTag("player:sleep-timer").assertIsFocused()
         compose.runOnIdle { focused.value = true }
-        compose.onNodeWithTag("player:dialogue-boost").assertIsFocused()
+        compose.onNodeWithTag("player:sleep-timer").assertIsFocused()
     }
 
     @Test

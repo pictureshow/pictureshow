@@ -2,6 +2,10 @@
 // Copyright (c) Legitimate LLC.
 import SwiftUI
 import PictureshowCore
+#if os(tvOS)
+import CoreImage
+import CoreImage.CIFilterBuiltins
+#endif
 
 /// Step 1: choose or type a server.
 struct SignInFlowView: View {
@@ -9,6 +13,11 @@ struct SignInFlowView: View {
     var isAddingAccount = false
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
+    @State private var pending: SignInHeaders?
+    @State private var editingHeaders = false
+    @State private var headers: [CustomHeader] = []
+    @State private var field = ""
+    @State private var value = ""
     @State private var connecting = false
     @State private var error: String?
     @State private var server: Server?
@@ -28,7 +37,7 @@ struct SignInFlowView: View {
             .frame(maxWidth: .infinity)
         }
         .pageBackground()
-        .navigationDestination(item: $server) { server in UserPickerView(server: server) }
+        .navigationDestination(item: $server) { server in UserPickerView(server: server, pending: pending) }
         .toolbar {
             if isAddingAccount {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -128,6 +137,36 @@ struct SignInFlowView: View {
                 .submitLabel(.go)
                 .onSubmit { Task { await connect() } }
                 .accessibilityLabel("Server address")
+                .onChange(of: address) {
+                    pending = nil
+                    headers = []
+                    value = ""
+                }
+            Button(editingHeaders ? "Hide headers" : "Custom headers (\(headers.count))") {
+                editingHeaders.toggle()
+            }
+            if editingHeaders {
+                Text("Sent only to this HTTPS server. Saved in Keychain when you sign in.").font(.footnote)
+                ForEach(headers, id: \.name) { header in
+                    Button("Remove \(header.name)", role: .destructive) { headers.removeAll { $0 == header } }
+                }
+                TextField("Header name", text: $field).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
+                    #endif
+                SecureField("Header value", text: $value)
+                    #if os(iOS)
+                    .textFieldStyle(.roundedBorder)
+                    #endif
+                Button("Add header") {
+                    do {
+                        let replacing = headers.contains { $0.name.lowercased() == field.lowercased() }
+                        let added = try CustomHeader.validate(name: field, value: value, existingCount: headers.count, replacingExisting: replacing).get()
+                        headers = added.merged(into: headers)
+                        field = ""; value = ""; self.error = nil
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(Theme.warning)
@@ -150,7 +189,12 @@ struct SignInFlowView: View {
         connecting = true; error = nil
         defer { connecting = false }
         do {
-            let found = try await AppModel.makeClient(deviceID: DeviceIdentity.make()).discover(address: text)
+            let draft = ServerHeaders.pendingOrigins(text).first.flatMap { SignInHeaders(origin: $0, headers: headers) }
+            guard headers.isEmpty || draft != nil else { self.error = "Use an HTTPS address for custom headers."; return }
+            let addressToTry = draft != nil && !text.contains("://") ? "https://" + text : text
+            let found = try await AppModel.makeClient(deviceID: DeviceIdentity.make(), pending: draft).discover(address: addressToTry)
+            guard draft?.matches(serverURL: found.url.absoluteString) != false else { throw ClientError.unsafeStreamURL }
+            pending = draft
             app.remember(found)
             server = found
         } catch {
@@ -168,6 +212,7 @@ extension Server: @retroactive Hashable, @retroactive Identifiable {
 struct UserPickerView: View {
     @EnvironmentObject private var app: AppModel
     let server: Server
+    var pending: SignInHeaders? = nil
     @State private var users: [PublicUser] = []
     @State private var quickConnect = false
     @State private var loaded = false
@@ -184,7 +229,7 @@ struct UserPickerView: View {
                 }
                 VStack(alignment: .leading, spacing: 14) {
                     if quickConnect {
-                        NavigationLink { QuickConnectView(server: server, deviceID: deviceID) } label: {
+                        NavigationLink { QuickConnectView(server: server, deviceID: deviceID, pending: pending) } label: {
                             Label("Use Quick Connect", systemImage: "qrcode").frame(maxWidth: platformValue(tv: 520, touch: .infinity))
                         }
                         .primaryAction()
@@ -219,10 +264,10 @@ struct UserPickerView: View {
         }
         .pageBackground()
         .navigationDestination(isPresented: $showCredentials) {
-            PasswordView(server: server, username: credentialsUser ?? "", deviceID: deviceID)
+            PasswordView(server: server, username: credentialsUser ?? "", deviceID: deviceID, pending: pending)
         }
         .task {
-            let client = AppModel.makeClient(deviceID: deviceID)
+            let client = AppModel.makeClient(deviceID: deviceID, pending: pending)
             async let users = try? client.publicUsers(server: server)
             async let qc = try? client.quickConnectEnabled(server: server)
             self.users = await users ?? []
@@ -261,6 +306,7 @@ struct PasswordView: View {
     let server: Server
     @State var username: String
     let deviceID: String
+    var pending: SignInHeaders? = nil
     /// The name picked from the user list; nil when the viewer types one, so the field stays editable.
     private let pickedName: String?
     @State private var password = ""
@@ -269,7 +315,8 @@ struct PasswordView: View {
     @FocusState private var field: Field?
     enum Field { case username, password }
 
-    init(server: Server, username: String, deviceID: String) {
+    init(server: Server, username: String, deviceID: String, pending: SignInHeaders? = nil) {
+        self.pending = pending
         self.server = server
         self._username = State(initialValue: username)
         self.deviceID = deviceID
@@ -329,7 +376,8 @@ struct PasswordView: View {
         working = true; error = nil
         defer { working = false }
         do {
-            let account = try await AppModel.makeClient(deviceID: deviceID).signIn(server: server, username: name, password: password)
+            let account = try await AppModel.makeClient(deviceID: deviceID, pending: pending).signIn(server: server, username: name, password: password)
+            try HeaderStore.save(pending, server: account.server)
             app.signedIn(account)
         } catch ClientError.invalidCredentials {
             error = "That username and password didn't work. Check them and try again."
@@ -344,6 +392,7 @@ struct QuickConnectView: View {
     @EnvironmentObject private var app: AppModel
     let server: Server
     let deviceID: String
+    var pending: SignInHeaders? = nil
     @State private var code: String?
     @State private var error: String?
 
@@ -351,7 +400,15 @@ struct QuickConnectView: View {
         VStack(spacing: 28) {
             Text("Quick Connect").font(.largeTitle.weight(.bold))
             if let code {
-                Text(code.map(String.init).joined(separator: " "))
+                HStack(spacing: 48) {
+                    #if os(tvOS)
+                    if let url = QuickConnectApproval.approvalURL(serverURL: server.url.absoluteString, code: code),
+                       let image = qr(url) {
+                        Image(uiImage: image).interpolation(.none).resizable().frame(width: 240, height: 240)
+                            .padding(24).background(.white).accessibilityLabel("Scan to approve sign-in")
+                    }
+                    #endif
+                    Text(code.map(String.init).joined(separator: " "))
                     .font(.system(size: platformValue(tv: 120, touch: 56), weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(Theme.accent)
@@ -359,6 +416,7 @@ struct QuickConnectView: View {
                     #if os(iOS)
                     .textSelection(.enabled)
                     #endif
+                }
                 // AUTH-05: name where the code goes, in Pictureshow first and then in any other Jellyfin app.
                 Text(platformValue(
                     tv: "On a phone signed in to this server, open Pictureshow → Settings → Approve a TV sign-in. Or in another Jellyfin app, open Settings → Quick Connect. Then enter this code.",
@@ -378,8 +436,17 @@ struct QuickConnectView: View {
         .task { await run() }
     }
 
+    #if os(tvOS)
+    private func qr(_ url: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(url.utf8)
+        guard let output = filter.outputImage, let cg = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+    #endif
+
     private func run() async {
-        let client = AppModel.makeClient(deviceID: deviceID)
+        let client = AppModel.makeClient(deviceID: deviceID, pending: pending)
         do {
             let state = try await client.initiateQuickConnect(server: server)
             code = state.code
@@ -388,6 +455,7 @@ struct QuickConnectView: View {
                 let status = try await client.quickConnectStatus(server: server, secret: state.secret)
                 if status.authenticated {
                     let account = try await client.authenticateQuickConnect(server: server, secret: state.secret)
+                    try HeaderStore.save(pending, server: account.server)
                     app.signedIn(account)
                     return
                 }

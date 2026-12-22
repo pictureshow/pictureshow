@@ -251,6 +251,7 @@ class PlaybackBufferingTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
         session.start(0)
         runCurrent()
+        session.ready() // Only a film that has played reports a stop.
         session.buffering(true)
         runCurrent()
         session.close()

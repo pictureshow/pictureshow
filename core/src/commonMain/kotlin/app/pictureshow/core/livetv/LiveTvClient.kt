@@ -85,10 +85,17 @@ class MemoryLivePendingWrites : LivePendingWrites {
 
 class LiveTvClient(
     private val http: HttpClient,
-    private val identity: ClientIdentity,
+    private val identity: () -> ClientIdentity,
     private val pendingWrites: LivePendingWrites = MemoryLivePendingWrites(),
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) : LiveTvService {
+    constructor(
+        http: HttpClient,
+        identity: ClientIdentity,
+        pendingWrites: LivePendingWrites = MemoryLivePendingWrites(),
+        nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    ) : this(http, { identity }, pendingWrites, nowMillis)
+
     private val json = Json { ignoreUnknownKeys = true }
     private val writes = Mutex()
 
@@ -101,7 +108,7 @@ class LiveTvClient(
     ): Pair<Int, String>? = withTimeoutOrNull(ApiTimeouts.REQUEST_MILLIS) {
         val response = http.request("${account.server.url.trimEnd('/')}/$path") {
             this.method = method
-            headers.append(HttpHeaders.Authorization, AuthorizationHeader.build(identity.forAccount(account), account.accessToken))
+            headers.append(HttpHeaders.Authorization, AuthorizationHeader.build(identity().forAccount(account), account.accessToken))
             url.parameters.append("userId", account.user.id)
             parameters.forEach { (key, value) -> url.parameters.append(key, value) }
             if (body != null) {

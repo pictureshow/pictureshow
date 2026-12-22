@@ -47,7 +47,7 @@ class IdentityServiceTest {
             }
         )
         HttpClient(engine).use { http ->
-            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), { "Test TV" })
             val account =
                 Account(Server("s", "Test", "https://media.example.test", "12.0.0"), User("u", "Sam"), "fake", deviceId = "viewer-device")
             val page = assertIs<ClientResult.Success<app.pictureshow.core.ItemPage>>(
@@ -61,7 +61,7 @@ class IdentityServiceTest {
     @Test
     fun deviceIdentityFailureIsAnActionableResultBeforeAnyNetworkRequest() = runTest {
         HttpClient(MockEngine { error("No network request should be made without a device ID") }).use { http ->
-            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), { "Test TV" })
             val result = assertIs<ClientResult.Failure>(service.probe("media.example.test"))
             assertEquals(ErrorKind.LOCAL_STORAGE, result.error.kind)
             val account = Account(Server("s", "Test", "https://media.example.test", "12.0.0"), User("u", "Sam"), "fake")
@@ -102,7 +102,7 @@ class IdentityServiceTest {
             }
         )
         HttpClient(engine).use { http ->
-            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), { "Test TV" })
             val account =
                 Account(Server("s", "Test", "https://media.example.test", "12.0.0"), User("u", "Sam"), "fake", deviceId = "viewer-device")
             assertIs<ClientResult.Success<JsonObject>>(service.displayPreferences(account))
@@ -143,7 +143,7 @@ class IdentityServiceTest {
     @Test
     fun quickConnectIdentityFailureEndsWithAnErrorState() = runTest {
         HttpClient(MockEngine { error("No request should be made") }).use { http ->
-            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(brokenPreferences), { "Test TV" })
             val states = service.quickConnect(Server("s", "Home", "https://media.example.test", "12.0.0")).toList()
             assertEquals(1, states.size)
             assertEquals(ErrorKind.LOCAL_STORAGE, assertIs<QuickConnectState.Failed>(states.single()).error.kind)

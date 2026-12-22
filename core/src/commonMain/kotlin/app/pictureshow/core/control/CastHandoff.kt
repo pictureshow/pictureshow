@@ -205,6 +205,8 @@ fun reduceCast(state: CastState, event: CastEvent): CastState {
             val target = event.identity ?: s.owner.owner
             if (s.owner.owner.kind == "cast" && (s.link != "connected" || s.observed == null)) {
                 s.copy(reason = "not-attached")
+            } else if (s.owner.owner.kind == "cast" && s.observed?.let(::unplayed) == true) {
+                s.copy(reason = "not-started")
             } else {
                 viaOwner(s, OwnerEvent("report", identity = target, sequence = event.sequence)) { it }
             }
@@ -457,8 +459,23 @@ private fun endedNotice(reason: String?) = when (reason) {
 
 private val OBSERVING_PHASES = listOf("awaiting-ready", "returning", "return-uncertain", "disconnected", "active")
 
+/** Still loading at zero: the receiver has no position yet, which is not a position of zero. */
+private fun unplayed(o: CastObservation) = o.ticks <= 0 && o.playerState !in listOf("playing", "paused", "idle")
+
+/**
+ * A status as this viewing should hold it. While the receiver loads (another audio track, a rejoin) it says zero, and a
+ * Stop or a report then would save that: the last place on the same item stands until it plays. A seek to the start is meant.
+ */
+fun castHeldPlace(s: CastState, o: CastObservation): CastObservation {
+    val on = s.observed?.entry ?: s.owner.intent.entry
+    val place = s.observed?.ticks ?: s.owner.intent.ticks
+    if (!unplayed(o) || place <= 0 || (o.entry != null && o.entry != on)) return o
+    val seek = s.commands?.pending?.takeIf { it.result == "sent" }?.ticks
+    return if (seek != null && seek <= CAST_SEEK_TOLERANCE_TICKS) o else o.copy(ticks = place)
+}
+
 private fun observe(state: CastState, event: CastEvent): CastState {
-    val o = event.observation ?: return state.copy(reason = "invalid-observation")
+    val o = event.observation?.let { castHeldPlace(state, it) } ?: return state.copy(reason = "invalid-observation")
     val s = if (o.mediaSession < 0) state else state.copy(emptyStatus = false)
     val target = s.owner.candidate ?: s.owner.owner
     val idle = o.playerState == "idle" || o.mediaSession < 0

@@ -50,10 +50,18 @@ internal fun filterChipLabel(filters: LibraryFilters): String = filters.constrai
     if (it ==
         0
     ) {
-        "Filters"
+        "Filter"
     } else {
-        "Filters ($it)"
+        "Filter ($it)"
     }
+}
+
+/** What is filtered, in the library's own strip: the first two choices by name, then how many more. */
+internal fun filterSummary(filters: LibraryFilters): String? {
+    val keys = filters.constraintKeys()
+    if (keys.isEmpty()) return null
+    val named = keys.take(2).joinToString(" · ") { filters.constraintLabel(it) }
+    return if (keys.size > 2) "$named +${keys.size - 2}" else named
 }
 
 internal fun filterConstraintLabel(filters: LibraryFilters, key: String): String = filters.constraintLabel(key)

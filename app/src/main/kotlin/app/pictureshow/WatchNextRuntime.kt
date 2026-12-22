@@ -18,6 +18,7 @@ import app.pictureshow.core.AccountStore
 import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.ErrorKind
+import app.pictureshow.core.NextUpRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -123,7 +124,9 @@ internal class WatchNextCoordinator(
     /** Fires when the lock opens or closes, so the rows follow it. */
     private val lockChanges: Flow<Any?> = emptyFlow(),
     /** Reads what [admitted] needs (the saved PINs) before the first refresh. */
-    private val prepare: suspend () -> Unit = {}
+    private val prepare: suspend () -> Unit = {},
+    /** SET-32: which of them the viewer wants on the TV's home screen; read at each refresh. */
+    private val titles: () -> LauncherTitles = { LauncherTitles.WatchingAndNext }
 ) : Application.ActivityLifecycleCallbacks {
     private val requests = Channel<Unit>(Channel.CONFLATED)
 
@@ -150,11 +153,12 @@ internal class WatchNextCoordinator(
                         // Clear removed and signed-out viewers' launcher dismissal history as well as published rows (AUTH-10).
                         val prefixes = accounts.snapshots.value.privateStateOwners.map { "${watchAccountKey(it)}:" }.toSet()
                         sync.retainSavedAccounts(prefixes)
-                        sync.retainAccount(account)
+                        val wanted = titles()
+                        sync.retainAccount(account.takeUnless { wanted == LauncherTitles.Nothing })
                         dismissals.retainAccounts(prefixes)
-                        if (account == null) return@collectLatest
+                        if (account == null || wanted == LauncherTitles.Nothing) return@collectLatest
                         val resume = catalog.resume(account)
-                        val next = catalog.nextUp(account)
+                        val next = catalog.nextUpRow(account, accounts.snapshots.value.homePreferences[account.key]?.nextUp ?: NextUpRule())
                         // AccountStore can change while either request is in flight, including token expiration.
                         if (accounts.snapshots.value.currentAccount != account || !admitted(account)) return@collectLatest
                         val failure = listOf(resume, next).filterIsInstance<ClientResult.Failure>().firstOrNull()
@@ -167,7 +171,7 @@ internal class WatchNextCoordinator(
                         sync.replace(
                             account,
                             (resume as ClientResult.Success).value.items,
-                            (next as ClientResult.Success).value.items,
+                            (next as ClientResult.Success).value.items.takeIf { wanted == LauncherTitles.WatchingAndNext }.orEmpty(),
                             System.currentTimeMillis()
                         )
                     } catch (cancelled: CancellationException) {

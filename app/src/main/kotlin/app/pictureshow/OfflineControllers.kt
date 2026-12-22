@@ -151,9 +151,11 @@ internal fun rememberOfflineDownloads(
         engine.networkChanged()
         while (true) {
             network = measuredNetwork(context)
+            engine.cardsChanged()
             delay(2_000)
         }
     }
+    val away by engine.away.collectAsState()
     val open = rememberSaveable(account.key) { mutableStateOf(listOf<String>()) }
     val controller = remember(account.key) { OfflineDownloadsController(account, engine, scope, onPlay, open) }
     val library = libraries[account.key] ?: OfflineLibrary()
@@ -163,7 +165,8 @@ internal fun rememberOfflineDownloads(
     val places by produceState(emptyMap<String, Long>(), store, items, settled, conflicts) {
         value = withContext(Dispatchers.IO) { store.resumeTicks(items) }
     }
-    return OfflineDownloadsView(controller, library, offlineSections(library, network, tv, controller.open, places), conflicts, network)
+    val sections = offlineSections(library, network, tv, controller.open, places, away[account.key].orEmpty())
+    return OfflineDownloadsView(controller, library, sections, conflicts, network)
 }
 
 /** One preview's choices. Held apart from its screens so TV and touch can't drift on what gets downloaded. */
@@ -181,6 +184,9 @@ internal class OfflinePreviewController(
     var cellular by mutableStateOf(false)
     var warning by mutableStateOf<String?>(null)
     var started by mutableStateOf(false)
+
+    /** Why the last Download did nothing. */
+    var notStarted by mutableStateOf<String?>(null)
 
     fun load(itemId: String, seriesId: String?, seasonId: String?, title: String) {
         scope.launch {
@@ -236,8 +242,9 @@ internal class OfflinePreviewController(
         val items = selectedItems()
         if (items.isEmpty() || started) return
         started = true
+        notStarted = null
         scope.launch {
-            items.forEach { item ->
+            val all = items.map { item ->
                 val own = if (preset.isConvertedVideo) {
                     // Each episode's own indexes: a season's files needn't agree on which index is which language.
                     val base = sourceTracks("Audio").filter { it.index in audio }.map { it.language }
@@ -249,8 +256,10 @@ internal class OfflinePreviewController(
                 }
                 val choice = OfflineChoice(item.id, preset, own, subtitles.toList(), cellular)
                 engine.enqueue(account, item, choice, warning.takeIf { preset == OfflinePreset.original })
-            }
-            onDone()
+            }.all { it }
+            if (all) return@launch onDone()
+            started = false
+            notStarted = offlineNotStartedText(engine.libraries.value[account.key])
         }
     }
 }

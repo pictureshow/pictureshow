@@ -30,12 +30,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
@@ -45,7 +41,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -130,7 +125,7 @@ class ConversionNoticeTest {
         compose.onNodeWithText("Converting this video for this TV").assertExists()
         compose.onNodeWithText(
             "Its video format won't play on this TV, so the server converts it. A 1080p H.264 copy would play as it is. " +
-                "Press Down, then Playback settings, Playback info."
+                "Press Down, then Options, Playback info."
         ).assertExists()
         // The remote still drives the focused control.
         compose.onNodeWithTag("play").assertIsFocused()
@@ -345,47 +340,5 @@ class ConversionNoticeTest {
         assertFalse(cuesNearTop(listOf(cue(-1f, Cue.LINE_TYPE_NUMBER))), "negative lines count from the bottom")
         assertFalse(cuesNearTop(listOf(cue(0.85f, Cue.LINE_TYPE_FRACTION))), "positioned bottom cue")
         assertFalse(cuesNearTop(emptyList()))
-    }
-
-    @Test fun settingsSwitchHasItsOwnRowAfterAudioPassthroughAndTurnsTheNoticeOff() {
-        var state by mutableStateOf(PlaybackSettingsState(loading = false))
-        compose.setContent {
-            MaterialTheme {
-                PlaybackSettingsScreen(
-                    state,
-                    "PCM only",
-                    onLocal = { state = state.copy(local = it(state.local)) },
-                    onServer = { _, _ -> },
-                    onRetry = {},
-                    onBack = {}
-                )
-            }
-        }
-        assertTrue(state.local.conversionNotice, "default is on")
-        assertTrue(PlaybackPreferences.decode().conversionNotice, "a missing stored value is on")
-        assertEquals(false, PlaybackPreferences.decode(conversionNotice = false).conversionNotice)
-        compose.onNodeWithText("Conversion notice").assertExists()
-        compose.onNodeWithText("Shows why a video or song needs conversion for this TV.").assertDoesNotExist()
-        val toggle = compose.onNodeWithTag("settings:conversion-notice").fetchSemanticsNode()
-        assertEquals("On", toggle.config.getOrNull(SemanticsProperties.StateDescription))
-        assertEquals(Role.Switch, toggle.config.getOrNull(SemanticsProperties.Role))
-        assertEquals(ToggleableState.On, toggle.config.getOrNull(SemanticsProperties.ToggleableState))
-        compose.onNodeWithTag("settings:advanced:Playback").requestFocusNow()
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        compose.waitForIdle()
-        compose.onNodeWithTag("settings:conversion-notice").assertIsFocused()
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitForIdle()
-        compose.runOnIdle { assertEquals(false, state.local.conversionNotice) }
-        compose.onNodeWithText("Conversion notice").assertExists()
-        val disabled = compose.onNodeWithTag("settings:conversion-notice").fetchSemanticsNode()
-        assertEquals("Off", disabled.config.getOrNull(SemanticsProperties.StateDescription))
-        assertEquals(ToggleableState.Off, disabled.config.getOrNull(SemanticsProperties.ToggleableState))
-    }
-
-    private fun SemanticsNodeInteraction.requestFocusNow() {
-        performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.waitForIdle()
-        assertIsFocused()
     }
 }

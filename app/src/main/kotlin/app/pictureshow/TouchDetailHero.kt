@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -314,7 +312,11 @@ internal fun TouchDetailHeroActions(
     onDownload: (() -> Unit)?,
     downloadEnabled: Boolean,
     onSubtitles: (() -> Unit)?,
-    subtitlesEnabled: Boolean
+    subtitlesEnabled: Boolean,
+    /** What Play will open, when there is something to choose (PLAY-65). */
+    choice: PlayChoiceState? = null,
+    /** Everything else this title offers; Find subtitles is in it. */
+    menu: TitleMenuState? = null
 ) {
     val primary = actions.first { it.target == "primary" }
     val fromStart = actions.firstOrNull { it.target == "from-start" }?.takeIf(TouchDetailAction::visible)
@@ -323,8 +325,13 @@ internal fun TouchDetailHeroActions(
     Column(Modifier.fillMaxWidth().testTag("touch:detail:actions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // One the library doesn't have says so in Play's place, and has nothing to play.
         TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else primary.icon), fromStart)
+        choice?.let { TouchPlayChoiceLine(it, Modifier.align(Alignment.CenterHorizontally)) }
         val findSubtitles = androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)
-        val offered = listOfNotNull("Download".takeIf { onDownload != null }, "Subtitles".takeIf { onSubtitles != null })
+        val offered = listOfNotNull(
+            "Download".takeIf { onDownload != null },
+            "Subtitles".takeIf { onSubtitles != null && menu == null },
+            "More".takeIf { menu != null }
+        )
         TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {
             val cell = Modifier.weight(1f)
             val watched = played.state?.startsWith("Watched") == true
@@ -347,7 +354,15 @@ internal fun TouchDetailHeroActions(
                 on = favorite.icon == "heart",
                 onClick = favorite.onClick
             )
-            TouchHeroTv(actions.filter { it.target in TOUCH_TV_ACTIONS }, cell)
+            val tv = actions.first { it.target == "on-tv" }
+            TouchHeroIcon(
+                touchActionIcon("cast"),
+                touchHeroCaption("Play on TV", tv.label),
+                tv.label,
+                tv.enabled,
+                cell.testTag("touch:detail:on-tv").semantics { tv.state?.let { stateDescription = it } },
+                onClick = tv.onClick
+            )
             if (onDownload != null) {
                 TouchHeroIcon(
                     touchActionIcon("download"),
@@ -358,7 +373,7 @@ internal fun TouchDetailHeroActions(
                     onClick = onDownload
                 )
             }
-            if (onSubtitles != null) {
+            if (onSubtitles != null && menu == null) {
                 TouchHeroIcon(
                     playerActionIcon("cc"),
                     "Subtitles",
@@ -367,6 +382,10 @@ internal fun TouchDetailHeroActions(
                     cell.testTag("touch:detail:subtitles"),
                     onClick = onSubtitles
                 )
+            }
+            if (menu != null) {
+                TouchHeroIcon(touchActionIcon("more"), "More", "More", true, cell.testTag("touch:detail:more"), onClick = menu::open)
+                TouchTitleMenu(menu)
             }
         }
     }
@@ -442,47 +461,6 @@ internal fun TouchHeroIcon(
             )
         }
     }
-}
-
-/** The TV's actions behind one icon. Its wording follows whichever request was accepted. */
-@Composable
-private fun TouchHeroTv(actions: List<TouchDetailAction>, modifier: Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    val lead = actions.firstOrNull(TouchDetailAction::requested) ?: actions.first()
-    Box(modifier) {
-        TouchHeroIcon(
-            touchActionIcon("cast"),
-            touchHeroCaption("Play on TV", lead.label),
-            lead.label,
-            actions.any(TouchDetailAction::enabled),
-            Modifier.fillMaxWidth().testTag("touch:detail:tv").touchMenuButton(expanded, "Show TV actions") { expanded = true },
-            onClick = { expanded = true }
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = MaterialTheme.shapes.medium) {
-            actions.forEach { action -> TouchTvMenuItem(action) { expanded = false } }
-        }
-    }
-}
-
-/** One row of the TV's menu, the same on a phone's icon and a tablet's button. */
-@Composable
-internal fun TouchTvMenuItem(action: TouchDetailAction, close: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(action.label) },
-        enabled = action.enabled,
-        onClick = {
-            close()
-            action.onClick()
-        },
-        trailingIcon = if (action.requested) {
-            { Icon(touchActionIcon("check"), contentDescription = null, modifier = Modifier.size(18.dp)) }
-        } else {
-            null
-        },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
-            action.state?.let { stateDescription = it }
-        }
-    )
 }
 
 private const val TOUCH_SUMMARY_LINES = 4

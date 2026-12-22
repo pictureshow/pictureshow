@@ -290,12 +290,14 @@ class TouchPlayerQualityContextRegressionTest {
         val position = host.position
         val override = host.qualityOverrideMbps
         assertNull(override)
-        compose.onNodeWithTag("touch:quality").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         advance(input.number("menuSettleMs"))
-        compose.onNodeWithTag("player:quality-choice:auto").assertIsDisplayed()
+        compose.onNodeWithTag("touch:open:Quality").performClick()
+        advance(input.number("menuSettleMs"))
+        compose.onNodeWithTag("touch:quality:auto").assertIsDisplayed()
         assertTrue(expected.flag("automaticDetailReachable"))
         compose.onNodeWithText("$context\n$factA", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithTag("touch:sheet:done").performClick()
         advance(input.number("menuSettleMs"))
         compose.onNodeWithTag("touch:panel").assertIsDisplayed()
         compose.runOnIdle {
@@ -366,7 +368,9 @@ class TouchPlayerQualityContextRegressionTest {
         val sheetExpected = sheet.expected()
         assertNativeProfile(sheet)
         val sheetName = sheetInput.getValue("sheet").jsonPrimitive.content
-        compose.onNodeWithTag("touch:open:$sheetName").performScrollTo().performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
+        settleNativeFrames("options-open", sheetInput.number("sheetSettleMs"))
+        compose.onNodeWithTag("touch:open:$sheetName").performClick()
         settleNativeFrames("sheet-open", sheetInput.number("sheetSettleMs"))
         assertTrue(sheetExpected.flag("sheetVisible"))
         compose.onNodeWithTag("touch:sheet:$sheetName").assertIsDisplayed()

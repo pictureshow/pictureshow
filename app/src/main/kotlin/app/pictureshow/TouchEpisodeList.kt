@@ -196,7 +196,7 @@ private fun TouchEpisodeRow(item: MediaItem, account: Account, enabled: Boolean,
         ) {
             Box(Modifier.width(136.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)) {
                 TouchCatalogArtwork(item, account, true, Modifier.matchParentSize())
-                CatalogWatchedBadge(item, Modifier.align(Alignment.TopStart).padding(4.dp))
+                if (appearance().ticks) CatalogWatchedBadge(item, Modifier.align(Alignment.TopStart).padding(4.dp))
                 CatalogResumeBar(item, modifier = Modifier.align(Alignment.BottomStart))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

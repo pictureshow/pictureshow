@@ -376,7 +376,7 @@ class ServerHeadersTest {
         val sealed = store.sealSignInHeaders(SignInHeaders(server.url, listOf(CustomHeader("CF-Access-Client-Secret", "top-secret"))))
         val mockHttp = HttpClient(MockEngine { respond("[]") })
         val service =
-            PersistentIdentityService(mockHttp, DeviceIdentityStore(prefs), "Test TV") { HttpClient(MockEngine { respond("[]") }) }
+            PersistentIdentityService(mockHttp, DeviceIdentityStore(prefs), { "Test TV" }) { HttpClient(MockEngine { respond("[]") }) }
         startKoin {
             modules(
                 module {

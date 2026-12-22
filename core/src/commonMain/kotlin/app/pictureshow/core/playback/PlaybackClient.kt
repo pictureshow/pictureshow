@@ -358,8 +358,12 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
     private fun failure(kind: ErrorKind, message: String) = ClientResult.Failure(ClientError(kind, message))
 
     companion object {
-        fun playbackInfoRequest(account: Account, capabilities: DeviceCapabilities, playback: PlaybackRequest): PlaybackInfoRequest =
-            PlaybackInfoRequest(
+        fun playbackInfoRequest(account: Account, capabilities: DeviceCapabilities, playback: PlaybackRequest): PlaybackInfoRequest {
+            val tuning = capabilities.settings.tuning
+            // SET-34 is about video, and never undoes a recovery that needs the picture copied as it is.
+            val convertAll = tuning.convert == ConvertVideo.Everything && !playback.audio && !playback.requireVideoStreamCopy
+            val originals = tuning.playOriginals || playback.audio
+            return PlaybackInfoRequest(
                 userId = account.user.id,
                 maxStreamingBitrate = capabilities.settings.maxStreamingBitrate,
                 startTimeTicks = Ticks.of(playback.startPosition),
@@ -377,11 +381,12 @@ class PlaybackClient(private val client: HttpClient, private val identity: Clien
                     capabilities.settings.tuning.normalized().maxAudioChannels
                 },
                 alwaysBurnInSubtitleWhenTranscoding = capabilities.settings.tuning.subtitleBurnIn == SubtitleBurnIn.Always,
-                enableDirectPlay = playback.enableDirectPlay,
-                enableDirectStream = playback.enableDirectStream,
-                allowVideoStreamCopy = playback.allowVideoStreamCopy,
+                enableDirectPlay = playback.enableDirectPlay && originals && !convertAll,
+                enableDirectStream = playback.enableDirectStream && !convertAll,
+                allowVideoStreamCopy = playback.allowVideoStreamCopy && !convertAll,
                 allowAudioStreamCopy = playback.allowAudioStreamCopy
             )
+        }
     }
 }
 

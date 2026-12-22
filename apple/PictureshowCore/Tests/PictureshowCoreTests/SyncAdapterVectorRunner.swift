@@ -152,7 +152,7 @@ extension SyncVectorRunner {
         if c["profile"]?.content == "authoritative-directional-transport" {
             try fields(c, ["id", "profile", "input", "expected"])
             try fields(input, ["snapshot"])
-            try fields(expected, ["previousEnabled", "nextEnabled", "playEnabled", "membershipRetained"])
+            try fields(expected, ["previousEnabled", "nextEnabled", "playEnabled", "membershipRetained", "focusAfterNextDisabledIn", "unrelatedFocusRetained"])
             let snapshot = try obj(input, "snapshot")
             let world = SyncFakeWorld()
             world.serverOffsetMillis = 0
@@ -175,6 +175,21 @@ extension SyncVectorRunner {
             try check(sent == wanted, "\(id): requests \(sent)")
             try check(engine.membership.queue == queue, "\(id): no optimistic queue change")
             try check(engine.participating == (try strictBool(expected, "membershipRetained")), "\(id): membership")
+            if expected["focusAfterNextDisabledIn"] != nil {
+                let doc = try document("sync-group-social-summary-and-picker-role")
+                guard let last = doc["cases"]?.items?.first(where: { $0["id"]?.content == "native-direction-none-last" })?["input"]?["snapshot"] else {
+                    throw fail("missing last-entry snapshot")
+                }
+                engine.receive(SyncFakeWorld.update("PlayQueue", data: "{\"Reason\":\"NewPlaylist\"," + last.rendered.dropFirst()))
+                let end = SyncGroupTransport(engine)
+                try check(!end.nextEnabled, "Next still enabled at end")
+                let recovered = end.focus(after: surface, focused: "next", recovery: false)
+                try check(try strings(expected, "focusAfterNextDisabledIn").contains("sync:" + recovered), id)
+                let unrelated = try text(expected, "unrelatedFocusRetained")
+                let retained = surface.focus(after: end, focused: String(unrelated.dropFirst(5)), recovery: false)
+                try check("sync:" + retained == unrelated, id)
+                return 9
+            }
             return 6
         }
         try fields(c, ["id", "input", "expected"])

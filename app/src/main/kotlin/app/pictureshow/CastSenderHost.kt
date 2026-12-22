@@ -37,6 +37,8 @@ import app.pictureshow.core.control.castSubtitles
 import app.pictureshow.core.control.castUrlBase
 import app.pictureshow.core.control.reduceCast
 import app.pictureshow.core.control.reduceCastSession
+import app.pictureshow.core.playback.PlayChoice
+import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
@@ -91,6 +93,19 @@ internal class CastPlayRequest(
     val shuffled: Boolean = false,
     val continueEpisodes: Boolean = true
 )
+
+/** A title from its page. The receiver decides whatever the viewer left alone, so it can play the file as it is. */
+internal fun castTitleRequest(item: CastPlayItem, startMs: Long, choice: PlayChoice?, onThisDevice: () -> Unit): CastPlayRequest {
+    val picked = choice?.let(PlayChoices::picked)
+    return CastPlayRequest(
+        listOf(item),
+        startMs = startMs,
+        mediaSourceId = picked?.sourceId,
+        audioStreamIndex = picked?.audioIndex,
+        subtitleStreamIndex = picked?.subtitleIndex,
+        onThisDevice = onThisDevice
+    )
+}
 
 internal data class CastPlayItem(
     val id: String,
@@ -1918,7 +1933,7 @@ internal class CastSenderHost(
             return
         }
         val before = cast?.observed?.playerState?.takeIf { cast?.owner?.phase == "active" && cast?.owner?.owner?.kind == "cast" }
-        val incoming = observation(status)
+        val incoming = observation(status).let { seen -> cast?.let { app.pictureshow.core.control.castHeldPlace(it, seen) } ?: seen }
         dispatch(CastEvent("observe", observation = incoming, nowMs = nowMs()), status)
         val after = cast?.observed?.playerState?.takeIf { cast?.owner?.phase == "active" }
         val nowEntry = cast?.observed?.entry
@@ -2004,12 +2019,15 @@ internal class CastSenderHost(
             return
         }
         val item = record.items.first { it.entry == entry }
+        // One still loading says zero; what was stored for it is the viewer's place until it plays.
+        val loading = status.positionMs <= 0 && status.playerState !in listOf("playing", "paused")
+        val placeTicks = if (loading && record.currentEntry == entry) record.ticks else status.positionMs * MS_TO_TICKS
         reported = CastReport(
             item.itemId,
             item.mediaSourceId,
             item.playSessionId,
             playMethod(item.method),
-            status.positionMs * MS_TO_TICKS,
+            placeTicks,
             status.playerState == "paused",
             item.liveStreamId,
             item.ownedLiveStreamId
@@ -2027,7 +2045,7 @@ internal class CastSenderHost(
         val intent =
             ControlIntent(
                 entry = entry,
-                ticks = status.positionMs * MS_TO_TICKS,
+                ticks = placeTicks,
                 paused = status.playerState == "paused",
                 queue = projection.order
             )

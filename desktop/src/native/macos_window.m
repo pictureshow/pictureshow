@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
- * Geometry-only AppKit probe, independent of JOGL/libmpv.
+ * AppKit window controls and system music controls, independent of JOGL/libmpv.
  */
 #import <Cocoa/Cocoa.h>
+#import <MediaPlayer/MediaPlayer.h>
 #import <objc/runtime.h>
 static char desktopChromeObserverKey;
 static char desktopChromeActionsKey;
@@ -32,7 +33,7 @@ static char desktopChromeActionsKey;
 -(void)run;
 @end
 @implementation PSWindowCall
--(void)run{NSLog(@"PSWindowCall run %@",NSThread.currentThread);self.block();}
+-(void)run{self.block();}
 @end
 static void onMain(void(^block)(void)) {
  if(NSThread.isMainThread){block();return;}
@@ -136,4 +137,156 @@ int ps_window_desktop_chrome(void *ptr) {
   }
  });
  return configured;
+}
+
+// MUS-05. The desktop worker owns the session. MediaPlayer callbacks only queue
+// commands, so neither the system nor AppKit waits for the player or the JVM.
+typedef NS_ENUM(int, PSMusicCommand) {
+ PSPlay=1, PSPause, PSToggle, PSPrevious, PSNext, PSSeek, PSStop, PSSkip
+};
+
+@interface PSMusicSession : NSObject {
+ NSMutableArray<NSArray<NSNumber *> *> *_events;
+ NSMutableArray<dispatch_block_t> *_removals;
+ NSTimeInterval _lastTime;
+ int _lastKey;
+}
+@property(copy) NSString *artPath;
+@property(strong) MPMediaItemArtwork *artwork;
+-(void)attach:(MPRemoteCommandCenter *)center;
+-(void)detach;
+-(int)poll:(double *)seconds;
+@end
+
+@implementation PSMusicSession
+-(void)bind:(MPRemoteCommand *)command code:(PSMusicCommand)code {
+ __weak PSMusicSession *weakSelf=self;
+ id token=[command addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+  PSMusicSession *session=weakSelf;
+  if(!session) return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
+  double seconds=0;
+  if(code==PSSeek) seconds=((MPChangePlaybackPositionCommandEvent *)event).positionTime;
+  if(code==PSSkip) {
+   seconds=((MPSkipIntervalCommandEvent *)event).interval;
+   if(event.command==MPRemoteCommandCenter.sharedCommandCenter.skipBackwardCommand) seconds=-seconds;
+  }
+  @synchronized(session) {
+   if(!session->_events) return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
+   // A play/pause press can arrive as both a toggle and an explicit command.
+   // Match the system event time exactly so two quick presses still work.
+   int key=code<=PSToggle ? PSToggle : code;
+   if(event.timestamp>0 && event.timestamp==session->_lastTime && key==session->_lastKey)
+    return MPRemoteCommandHandlerStatusSuccess;
+   session->_lastTime=event.timestamp;
+   session->_lastKey=key;
+   [session->_events addObject:@[@(code),@(seconds)]];
+  }
+  return MPRemoteCommandHandlerStatusSuccess;
+ }];
+ [_removals addObject:^{ [command removeTarget:token]; command.enabled=NO; }];
+}
+-(void)attach:(MPRemoteCommandCenter *)center {
+ _events=[NSMutableArray array];
+ _removals=[NSMutableArray array];
+ [self bind:center.playCommand code:PSPlay];
+ [self bind:center.pauseCommand code:PSPause];
+ [self bind:center.togglePlayPauseCommand code:PSToggle];
+ [self bind:center.previousTrackCommand code:PSPrevious];
+ [self bind:center.nextTrackCommand code:PSNext];
+ [self bind:center.changePlaybackPositionCommand code:PSSeek];
+ [self bind:center.stopCommand code:PSStop];
+ [self bind:center.skipForwardCommand code:PSSkip];
+ [self bind:center.skipBackwardCommand code:PSSkip];
+ center.playCommand.enabled=YES;
+ center.pauseCommand.enabled=YES;
+ center.togglePlayPauseCommand.enabled=YES;
+ center.stopCommand.enabled=YES;
+}
+-(void)detach {
+ @synchronized(self) { _events=nil; }
+ for(dispatch_block_t remove in _removals) remove();
+ [_removals removeAllObjects];
+}
+-(int)poll:(double *)seconds {
+ @synchronized(self) {
+  NSArray<NSNumber *> *event=_events.firstObject;
+  if(!event) return 0;
+  [_events removeObjectAtIndex:0];
+  if(seconds) *seconds=event[1].doubleValue;
+  return event[0].intValue;
+ }
+}
+@end
+
+static PSMusicSession *musicSession;
+
+static NSString *musicString(const char *text) {
+ return [NSString stringWithUTF8String:text ?: ""] ?: @"";
+}
+
+int ps_music_publish(void *window, const char *title, const char *artist, const char *album, const char *artPath,
+                     double durationSeconds, double positionSeconds, int playing, int canPrevious, int canNext) {
+ @autoreleasepool {
+  NSString *path=musicString(artPath);
+  BOOL changed=![path isEqualToString:musicSession.artPath];
+  NSData *bytes=changed && path.length ? [NSData dataWithContentsOfFile:path] : nil;
+  onMain(^{
+   MPRemoteCommandCenter *center=MPRemoteCommandCenter.sharedCommandCenter;
+   MPNowPlayingInfoCenter *info=MPNowPlayingInfoCenter.defaultCenter;
+   if(!center || !info) return;
+   if(!musicSession) {
+    musicSession=[PSMusicSession new];
+    [musicSession attach:center];
+   }
+   BOOL seekable=durationSeconds>0;
+   center.previousTrackCommand.enabled=canPrevious!=0;
+   center.nextTrackCommand.enabled=canNext!=0;
+   center.changePlaybackPositionCommand.enabled=seekable;
+   // Control Center can replace Previous and Next with skip buttons.
+   BOOL skip=seekable && !canPrevious && !canNext;
+   center.skipForwardCommand.enabled=skip;
+   center.skipBackwardCommand.enabled=skip;
+   if(changed) {
+    musicSession.artPath=path;
+    musicSession.artwork=nil;
+    NSImage *image=bytes ? [[NSImage alloc] initWithData:bytes] : nil;
+    if(image.isValid) {
+     musicSession.artwork=[[MPMediaItemArtwork alloc] initWithBoundsSize:image.size
+       requestHandler:^NSImage *(CGSize size) { return image; }];
+    }
+   }
+   NSMutableDictionary *card=[@{
+    MPMediaItemPropertyTitle:musicString(title),
+    MPMediaItemPropertyArtist:musicString(artist),
+    MPMediaItemPropertyAlbumTitle:musicString(album),
+    MPNowPlayingInfoPropertyMediaType:@(MPNowPlayingInfoMediaTypeAudio),
+    MPNowPlayingInfoPropertyElapsedPlaybackTime:@(positionSeconds),
+    MPNowPlayingInfoPropertyPlaybackRate:@(playing ? 1.0 : 0.0),
+    MPNowPlayingInfoPropertyDefaultPlaybackRate:@1.0
+   } mutableCopy];
+   if(seekable) card[MPMediaItemPropertyPlaybackDuration]=@(durationSeconds);
+   if(musicSession.artwork) card[MPMediaItemPropertyArtwork]=musicSession.artwork;
+   info.nowPlayingInfo=card;
+   MPNowPlayingPlaybackState state=playing ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
+   if(info.playbackState!=state) info.playbackState=state;
+  });
+  return musicSession!=nil;
+ }
+}
+
+int ps_music_poll(double *seekSeconds) {
+ @autoreleasepool { return [musicSession poll:seekSeconds]; }
+}
+
+void ps_music_clear(void) {
+ @autoreleasepool {
+  if(!musicSession) return;
+  onMain(^{
+   [musicSession detach];
+   musicSession=nil;
+   MPNowPlayingInfoCenter *info=MPNowPlayingInfoCenter.defaultCenter;
+   info.playbackState=MPNowPlayingPlaybackStateStopped;
+   info.nowPlayingInfo=nil;
+  });
+ }
 }

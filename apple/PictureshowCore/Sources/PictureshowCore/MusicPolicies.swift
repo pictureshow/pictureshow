@@ -41,7 +41,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Untitled"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Untitled"
         sortName = try c.decodeIfPresent(String.self, forKey: .sortName)
         disc = try c.decodeIfPresent(Int.self, forKey: .disc); number = try c.decodeIfPresent(Int.self, forKey: .number)
         artistNames = try c.decodeIfPresent([Credit].self, forKey: .artists)?.map(\.name) ?? []
@@ -59,7 +59,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
         parentBackdropTags = try c.decodeIfPresent([String].self, forKey: .parentBackdropTags) ?? []
         parentThumbID = try c.decodeIfPresent(String.self, forKey: .parentThumbID); parentThumbTag = try c.decodeIfPresent(String.self, forKey: .parentThumbTag)
     }
-    public var isAvailable: Bool { location != "Virtual" }
+    public var isAvailable: Bool { location?.lowercased() != "virtual" }
     public func artistLine(albumCredit: String? = nil) -> String? {
         let names = artistNames.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: ", ")
         let line = names.isEmpty ? (albumArtist ?? "") : names
@@ -135,7 +135,7 @@ public enum MusicCatalog {
             let album: String
             if item.type == "MusicAlbum" { album = item.id }
             else if item.type == "Audio" {
-                let id = item.albumID?.trimmingCharacters(in: .whitespaces) ?? ""
+                let id = item.albumID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 album = id.isEmpty ? "song:\(item.id)" : id
             } else { album = "item:\(item.id)" }
             if groups[album] == nil { order.append(album); groups[album] = [] }
@@ -150,9 +150,9 @@ public enum MusicCatalog {
                 let one = group[0]
                 return ShelfTile(id: one.id, type: one.type, name: one.name, image: one.imageTags["Primary"] ?? "")
             }
-            let song = group[0], name = song.album.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? song.name
-            let tag = song.albumImageTag.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? ""
-            return ShelfTile(id: song.albumID!.trimmingCharacters(in: .whitespaces), type: "MusicAlbum", name: name, image: tag)
+            let song = group[0], name = song.album.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? song.name
+            let tag = song.albumImageTag.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? ""
+            return ShelfTile(id: song.albumID!.trimmingCharacters(in: .whitespacesAndNewlines), type: "MusicAlbum", name: name, image: tag)
         }
     }
 

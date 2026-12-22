@@ -26,6 +26,9 @@ class PlaybackPreferencesStore(private val preferences: DataStore<Preferences>) 
     val values: Flow<PlaybackPreferences> = preferences.data.map(::decode)
     suspend fun read(): PlaybackPreferences = values.first()
 
+    /** PLAY-65: what a title opens with, kept beside the settings it stands in for. */
+    val choices = PlayChoiceStore(preferences)
+
     suspend fun update(change: (PlaybackPreferences) -> PlaybackPreferences) {
         preferences.edit { data ->
             val next = change(decode(data))

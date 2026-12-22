@@ -94,6 +94,7 @@ internal fun PlaybackInformationContent(
     activeBitrate: Int? = null,
     adaptiveNotice: String? = null,
     receiverAudio: Boolean = false,
+    state: PlaybackState = PlaybackState(),
     /** PLAY-60: this title's engine and the switch, or null where mpv can't play this viewing. */
     engineChoice: PlaybackEngineChoice? = null,
     onEngine: (PlaybackEngineChoice) -> Unit = {},
@@ -190,12 +191,22 @@ internal fun PlaybackInformationContent(
                 )
             } else {
                 val mpv = decision.engine == PlaybackEngine.Mpv
+                val lead = playbackInformationLead(
+                    decision,
+                    state.copy(subtitleIndex = subtitleIndex),
+                    CONVERSION_NOTICE_DEVICE,
+                    tuning,
+                    activeBitrate ?: 0
+                )
                 Text(
-                    PlaybackInformation.method(decision),
+                    lead.title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold
                 )
+                lead.lines.forEach {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                }
                 InformationLine(
                     stringResource(R.string.engine_title) + ": " +
                         stringResource(if (mpv) R.string.engine_info_mpv else R.string.engine_info_media3),
@@ -210,7 +221,8 @@ internal fun PlaybackInformationContent(
                 }
                 val tracks = rememberReceivedTracks(player)
                 val sections = playbackInformationSections(
-                    decision, audioIndex, subtitleIndex, qualityMbps, tracks, tuning, activeBitrate, adaptiveNotice, receiverAudio
+                    decision, audioIndex, subtitleIndex, qualityMbps, tracks, tuning, activeBitrate, adaptiveNotice, receiverAudio,
+                    CONVERSION_NOTICE_DEVICE
                 )
                 sections.forEach { section ->
                     InformationSection(section.title) {
@@ -268,6 +280,8 @@ private fun InformationLine(line: String, modifier: Modifier = Modifier) {
 internal const val PLAYBACK_INFORMATION_NOTE =
     "Server metadata may describe the converted stream. Received formats are read from the player; missing values are not estimated."
 
+internal const val PLAYBACK_INFORMATION_FILE = "The file"
+
 internal const val PLAYBACK_SPEED_NOTE = "Pitch is preserved. Resets to 1× next time."
 
 /** What both modes offer in the speed panel: encoded audio can't change rate, so only what it allows is listed. */
@@ -276,7 +290,30 @@ internal fun availablePlaybackSpeeds(state: PlaybackSpeedState): List<Float> =
 
 internal data class PlaybackInformationSection(val title: String, val lines: List<String>, val reasons: Boolean = false)
 
-/** PLAY-26's content, in its order: why first, then what the server reports, then what this device received. */
+/** What Playback info opens with: what is happening, in a few words, and why. */
+internal class PlaybackInformationLead(val title: String, val lines: List<String>)
+
+internal fun playbackInformationLead(
+    decision: PlayDecision,
+    state: PlaybackState,
+    device: String,
+    tuning: app.pictureshow.core.playback.PlaybackTuning,
+    maxBitrate: Int
+): PlaybackInformationLead {
+    val explanation = PlaybackInformation.explanation(decision, state.subtitleIndex, device, (maxBitrate / 1_000_000).takeIf { it > 0 })
+    val converting = decision.method == app.pictureshow.core.playback.PlayMethod.Transcode
+    return when {
+        converting && (state.converted != null || explanation.kind != "remux") -> PlaybackInformationLead(
+            "The server is converting this",
+            listOf(conversionReason(decision, state, device, tuning, maxBitrate)) +
+                explanation.remedies.takeIf { state.converted == null }.orEmpty()
+        )
+        explanation.kind == "direct" -> PlaybackInformationLead("Playing the original file", emptyList())
+        else -> PlaybackInformationLead("Playing at original quality", listOf(explanation.summary))
+    }
+}
+
+/** PLAY-26's content after its lead: the file, what this device plays, then the server's reasons in its own terms. */
 internal fun playbackInformationSections(
     decision: PlayDecision,
     audioIndex: Int,
@@ -286,16 +323,11 @@ internal fun playbackInformationSections(
     tuning: app.pictureshow.core.playback.PlaybackTuning = app.pictureshow.core.playback.PlaybackTuning(),
     activeBitrate: Int? = null,
     adaptiveNotice: String? = null,
-    receiverAudio: Boolean = false
+    receiverAudio: Boolean = false,
+    device: String = "this device"
 ): List<PlaybackInformationSection> = buildList {
     val source = decision.mediaSource
     adaptiveNotice?.let { add(PlaybackInformationSection("Quality", listOf(it))) }
-    if (decision.method == app.pictureshow.core.playback.PlayMethod.Transcode) {
-        val why = PlaybackInformation.reasons(decision, qualityMbps, tuning, activeBitrate, audioIndex).filterNot {
-            adaptiveNotice != null && it.startsWith("Quality is capped")
-        }
-        add(PlaybackInformationSection("Why the server converts this stream", why, reasons = true))
-    }
     val receivedGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
     val received = receivedGroup?.let { group ->
         (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let(group::getTrackFormat)
@@ -314,14 +346,15 @@ internal fun playbackInformationSections(
     val observations = PlaybackInformation.observations(
         decision,
         PlaybackInformation.ReceivedVideo(received?.width, received?.height, receivedCodec),
+        device = device,
         receiverAudio = receiverAudio
     )
-    if (observations.isNotEmpty()) add(PlaybackInformationSection("Playback on this device", observations))
+    val converting = decision.method == app.pictureshow.core.playback.PlayMethod.Transcode
     val video = source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }
     val audio = source.mediaStreams.firstOrNull { it.type == MediaStreamType.Audio && it.index == audioIndex }
     add(
         PlaybackInformationSection(
-            "Server-reported media",
+            PLAYBACK_INFORMATION_FILE,
             buildList {
                 add("Container: ${PlaybackInformation.codec(source.container)}")
                 add("Total bitrate: ${PlaybackInformation.bitrate(source.bitrate)}")
@@ -336,8 +369,9 @@ internal fun playbackInformationSections(
     )
     add(
         PlaybackInformationSection(
-            "Stream received by this device",
+            "What $device plays",
             buildList {
+                if (!converting) addAll(observations)
                 listOf(C.TRACK_TYPE_VIDEO to "Video", C.TRACK_TYPE_AUDIO to "Audio").forEach { (type, label) ->
                     val group = tracks.groups.firstOrNull { it.type == type && it.isSelected }
                     val format = group?.let { selected ->
@@ -358,6 +392,12 @@ internal fun playbackInformationSections(
             }
         )
     )
+    if (converting) {
+        val why = PlaybackInformation.reasons(decision, qualityMbps, tuning, activeBitrate, audioIndex).filterNot {
+            adaptiveNotice != null && it.startsWith("Quality is capped")
+        }
+        add(PlaybackInformationSection("The server's reasons", why + observations, reasons = true))
+    }
 }
 
 /** The player's current tracks, following its changes. */

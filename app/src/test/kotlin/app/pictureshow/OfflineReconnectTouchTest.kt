@@ -82,31 +82,31 @@ class OfflineReconnectTouchTest {
                 MaterialTheme(colorScheme = darkColorScheme()) { TouchPlayerContent(account, host) }
             }
         }
-        compose.onNodeWithTag("touch:open:Audio").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:sheet:Audio").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:sheet:Tracks").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun await(tag: String) = compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun sheetGone() = compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:sheet:Audio").fetchSemanticsNodes().isEmpty() }
+    private fun sheetGone() = compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:sheet:Tracks").fetchSemanticsNodes().isEmpty() }
 
     @Test fun `rows mark what needs a connection`() {
         launch()
-        compose.onNodeWithTag("touch:track:6").assertTextContains("Japanese", substring = true)
-        compose.onNodeWithTag("touch:track:6").assertTextContains("needs a connection", substring = true)
-        compose.onNodeWithTag("touch:track:1").assertTextContains("English", substring = true)
-        compose.onNodeWithTag("touch:track:1").assert(hasText("needs a connection", substring = true).not())
+        compose.onNodeWithTag("touch:track:Audio:6").assertTextContains("Japanese", substring = true)
+        compose.onNodeWithTag("touch:track:Audio:6").assertTextContains("needs a connection", substring = true)
+        compose.onNodeWithTag("touch:track:Audio:1").assertTextContains("English", substring = true)
+        compose.onNodeWithTag("touch:track:Audio:1").assert(hasText("needs a connection", substring = true).not())
     }
 
     @Test fun `an online player's sheet has no such rows`() {
         launch(offline = false)
-        compose.onNodeWithTag("touch:track:1").assertIsDisplayed()
-        compose.onNodeWithTag("touch:track:6").assertDoesNotExist()
+        compose.onNodeWithTag("touch:track:Audio:1").assertIsDisplayed()
+        compose.onNodeWithTag("touch:track:Audio:6").assertDoesNotExist()
     }
 
     @Test fun `tapping one offers the choice in the sheet, and staying closes it with nothing changed`() {
         launch()
-        compose.onNodeWithTag("touch:track:6").performClick()
+        compose.onNodeWithTag("touch:track:Audio:6").performClick()
         await("reconnect:stream")
         compose.onNodeWithTag("reconnect:message").assertTextContains("Japanese isn't in this download", substring = true)
         compose.onNodeWithTag("reconnect:stay").performClick()
@@ -120,14 +120,14 @@ class OfflineReconnectTouchTest {
 
     @Test fun `a metered connection is named in the offer`() {
         launch(network = "metered")
-        compose.onNodeWithTag("touch:track:6").performClick()
+        compose.onNodeWithTag("touch:track:Audio:6").performClick()
         await("reconnect:stream")
         compose.onNodeWithTag("reconnect:message").assertTextContains("mobile data", substring = true)
     }
 
     @Test fun `no connection says so and OK closes`() {
         launch(network = "none")
-        compose.onNodeWithTag("touch:track:6").performClick()
+        compose.onNodeWithTag("touch:track:Audio:6").performClick()
         await("reconnect:ok")
         compose.onNodeWithTag("reconnect:message").assertTextContains("no connection", substring = true)
         compose.onNodeWithTag("reconnect:stream").assertDoesNotExist()
@@ -138,7 +138,7 @@ class OfflineReconnectTouchTest {
 
     @Test fun `streaming settles, ends this session and moves with the picked track, not via Back`() {
         launch { settleGate = CompletableDeferred() }
-        compose.onNodeWithTag("touch:track:6").performClick()
+        compose.onNodeWithTag("touch:track:Audio:6").performClick()
         await("reconnect:stream")
         compose.onNodeWithTag("reconnect:stream").performClick()
         await("reconnect:stay")
@@ -157,7 +157,7 @@ class OfflineReconnectTouchTest {
 
     @Test fun `a failed settle stays on the download and says so`() {
         launch { settled = OfflineSettleResult.Failed }
-        compose.onNodeWithTag("touch:track:6").performClick()
+        compose.onNodeWithTag("touch:track:Audio:6").performClick()
         await("reconnect:stream")
         compose.onNodeWithTag("reconnect:stream").performClick()
         await("reconnect:ok")
@@ -170,7 +170,7 @@ class OfflineReconnectTouchTest {
 
     @Test fun `dismissing the sheet is a no`() {
         launch { settleGate = CompletableDeferred() }
-        compose.onNodeWithTag("touch:track:6").performClick()
+        compose.onNodeWithTag("touch:track:Audio:6").performClick()
         await("reconnect:stream")
         compose.onNodeWithTag("reconnect:stream").performClick()
         await("reconnect:stay")

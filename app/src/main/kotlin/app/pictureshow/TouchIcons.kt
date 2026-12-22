@@ -148,6 +148,31 @@ internal fun touchActionIcon(kind: String): ImageVector = ImageVector.Builder(
                 lineTo(3f, 10f)
                 close()
             }
+            "tv", "phone", "computer" -> {
+                fun box(left: Float, top: Float, right: Float, bottom: Float) {
+                    moveTo(left, top)
+                    lineTo(right, top)
+                    lineTo(right, bottom)
+                    lineTo(left, bottom)
+                    close()
+                }
+                when (kind) {
+                    "phone" -> {
+                        box(6f, 2f, 18f, 22f)
+                        box(8f, 5f, 16f, 18f)
+                    }
+                    "tv" -> {
+                        box(2f, 4f, 22f, 18f)
+                        box(4f, 6f, 20f, 16f)
+                        box(8f, 19f, 16f, 21f)
+                    }
+                    else -> {
+                        box(4f, 5f, 20f, 17f)
+                        box(6f, 7f, 18f, 15f)
+                        box(2f, 18f, 22f, 20f)
+                    }
+                }
+            }
             "drag" -> {
                 for (y in listOf(8f, 14f)) {
                     moveTo(4f, y)

@@ -69,7 +69,7 @@ verify_source() {
 }
 fetch_source() {
   local url=$1 digest=$2 dest=$3
-  curl -fsSL --retry 2 "$url" -o "$dest"
+  bash "$tools/../packaging/fetch-source.sh" "$url" "$digest" "$dest"
   verify_source "$digest" "$dest"
 }
 

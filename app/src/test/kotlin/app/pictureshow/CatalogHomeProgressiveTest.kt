@@ -10,6 +10,7 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.HomePreferences
 import app.pictureshow.core.ItemPage
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.NextUpRule
 import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
@@ -203,6 +204,28 @@ class CatalogHomeProgressiveTest {
         runCurrent()
         assertEquals(listOf("watching", "latest:movies", "latest:shows", "libraries"), vm.state.value.rows.map { it.key })
         assertFalse(vm.state.value.settling)
+    }
+
+    /** The rule changed on another device: this Home shows Next up by the rule it just loaded, not by the one it had. */
+    @Test fun nextUpFollowsTheRuleHomeJustLoaded() = runTest(dispatcher) {
+        holdLatest = false
+        val asked = mutableListOf<NextUpRule>()
+        val rule = NextUpRule(30, true)
+        val other = object : app.pictureshow.core.CatalogService by service {
+            override suspend fun nextUpRow(account: Account, rule: NextUpRule, parentId: String): ClientResult<ItemPage> {
+                asked += rule
+                val name = if (rule.rewatches) "again" else "stale"
+                return ClientResult.Success(ItemPage(listOf(MediaItem(name, name, "Episode", seriesId = "series-$name"))))
+            }
+
+            override suspend fun displayPreferences(account: Account): ClientResult<JsonObject> =
+                ClientResult.Success(homePreferencesDocument(JsonObject(emptyMap()), HomePreferences(nextUp = rule)))
+        }
+        val vm = CatalogHomeViewModel(account, CatalogSession(other, AccountStore(NoPersistence))).also { store.put("home", it) }
+        runCurrent()
+        assertEquals(listOf(NextUpRule(), rule), asked)
+        val shown = vm.state.value.rows.flatMap { it.items }.map { it.id }
+        assertTrue("again" in shown && "stale" !in shown, shown.toString())
     }
 
     private object NoPersistence : TextPersistence {

@@ -111,16 +111,30 @@ public enum SubtitleTiming {
     public static let help = "Use Later if captions appear too early."
     public static let burnedIn = "These subtitles are encoded into the video. Timing and appearance cannot be changed."
 
-    /// The delay after one Earlier (-1) or Later (+1) press, clamped and kept on the 100 ms grid.
-    public static func step(_ ms: Int, by direction: Int) -> Int {
-        let next = ms + direction.signum() * stepMs
-        return min(limitMs, max(-limitMs, next / stepMs * stepMs))
+    public static func normalize(_ ms: Int) -> Int {
+        min(limitMs, max(-limitMs, ms)) / stepMs * stepMs
     }
 
-    public static func canStep(_ ms: Int, by direction: Int) -> Bool { step(ms, by: direction) != ms }
+    public static func step(_ ms: Int, by direction: Int) -> Int {
+        normalize(normalize(ms) + direction.signum() * stepMs)
+    }
 
-    /// "Timing: in sync", or the signed delay and which way it moves the captions ("Timing: +1,200 ms (later)").
-    public static func label(_ ms: Int) -> String {
+    public static func heldStep(_ ms: Int, by direction: Int, heldMs: Int) -> Int {
+        let stride = heldMs < 1_000 ? stepMs : (heldMs < 2_000 ? 2 : 5) * stepMs
+        let sign = direction.signum()
+        guard sign != 0 else { return normalize(ms) }
+        let bucket = floor(Double(normalize(ms) * sign) / Double(stride))
+        return normalize(sign * (Int(bucket) + 1) * stride)
+    }
+
+    public static func section(subtitleOn: Bool, burnedIn: Bool) -> String {
+        subtitleOn ? (burnedIn ? "BurnedIn" : "Controls") : "Hidden"
+    }
+
+    public static func canStep(_ ms: Int, by direction: Int) -> Bool { step(ms, by: direction) != normalize(ms) }
+
+    public static func label(_ delay: Int) -> String {
+        let ms = normalize(delay)
         if ms == 0 { return "Timing: in sync" }
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US")

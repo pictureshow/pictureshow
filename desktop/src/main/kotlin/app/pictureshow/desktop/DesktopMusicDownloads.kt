@@ -200,6 +200,8 @@ internal fun OfflineEntry.desktopMusicTrack(art: File?): DesktopMusicTrack = Des
     album = labels.album,
     albumId = labels.albumId,
     artUrl = art?.toURI()?.toString(),
+    albumArtistId = labels.albumArtistId,
+    artistId = labels.artistId,
     durationTicks = runtimeTicks
 )
 

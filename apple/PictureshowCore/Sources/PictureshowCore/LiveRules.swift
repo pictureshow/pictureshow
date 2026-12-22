@@ -16,6 +16,14 @@ public enum LiveRules {
     /// An ISO-8601 instant with an explicit zone (`Z` or `±hh:mm`), fractional seconds of any length, as epoch milliseconds.
     /// Local times without a zone are not instants and return nil.
     public static func instant(_ iso: String?) -> Int64? {
+        guard let (seconds, nanos) = instantParts(iso) else { return nil }
+        let (ms, overflow) = seconds.multipliedReportingOverflow(by: 1000)
+        guard !overflow else { return nil }
+        let (result, tooLarge) = ms.addingReportingOverflow(Int64(nanos / 1_000_000))
+        return tooLarge ? nil : result
+    }
+
+    static func instantParts(_ iso: String?) -> (Int64, Int)? {
         guard let text = iso else { return nil }
         let u = Array(text.utf8)
         func digits(_ at: Int, _ count: Int) -> Int? {
@@ -29,7 +37,7 @@ public enum LiveRules {
         if i < u.count, u[i] == 45 || u[i] == 43 { yearSign = u[i] == 45 ? -1 : 1; i += 1 }
         var yearDigits = 0
         while i + yearDigits < u.count, u[i + yearDigits] >= 48, u[i + yearDigits] <= 57 { yearDigits += 1 }
-        guard yearDigits >= 4, let y = digits(i, yearDigits) else { return nil }
+        guard (4...9).contains(yearDigits), let y = digits(i, yearDigits) else { return nil }
         i += yearDigits
         guard i < u.count, u[i] == 45, let month = digits(i + 1, 2), i + 3 < u.count, u[i + 3] == 45, let day = digits(i + 4, 2) else { return nil }
         i += 6
@@ -75,7 +83,7 @@ public enum LiveRules {
         let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
         let days = Int64(era) * 146_097 + Int64(doe) - 719_468
         let seconds = days * 86_400 + Int64(hour * 3600 + minute * 60 + second) - Int64(offset)
-        return seconds * 1000 + Int64(nanos / 1_000_000)
+        return (seconds, nanos)
     }
 
     /// Exact half-open overlap with a bounded (at most 24 hour) UTC window, duplicates removed, ordered by start, channel, id.

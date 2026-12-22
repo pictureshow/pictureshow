@@ -9,13 +9,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import app.pictureshow.core.Account
+import app.pictureshow.core.CatalogService
+import app.pictureshow.core.HomePreferences
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.homeCardSubtitle
 import app.pictureshow.core.missingItemLabel
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 /** The viewer's local date, `yyyy-MM-dd`, for "Aired" or "Airs" on a missing episode (CAT-21). */
 internal fun localToday(): String = java.time.LocalDate.now().toString()
@@ -30,24 +38,40 @@ internal fun homeRowSubtitle(row: HomeRow, item: MediaItem): String? = missingIt
         if (caption == null && library == null) null else homeCardSubtitle(item, caption, library)
     }
 
+/** The viewer's Home layout for Settings, null until it is read, and how to change it (kept on the server with the rest). */
+@Composable
+internal fun rememberHomeLayout(
+    catalog: CatalogSession,
+    account: Account?
+): Pair<HomePreferences?, ((HomePreferences) -> HomePreferences) -> Unit> {
+    var layout: HomePreferences? by remember(account?.key) { mutableStateOf<HomePreferences?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(catalog, account?.key) { layout = account?.let { catalog.homePreferences.read(it).preferences } }
+    return layout to { change ->
+        if (account != null) {
+            layout = layout?.let(change)
+            // Begun at once: leaving in the same moment would otherwise end it before it started.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { layout = catalog.homePreferences.change(account, change).preferences }
+        }
+    }
+}
+
 /**
- * HOME-12's Settings switch: on gives Next up its own Home row; off (the default) folds it into Continue watching.
- * Null until the viewer's Home layout has been read, so the switch never shows a guess.
+ * Edit Home, opened from Settings: the same editor over Home's own model, so Home shows the change at once. Null while
+ * Home isn't in the back stack (an entry straight into Settings).
  */
 @Composable
-internal fun rememberSeparateNextUp(catalog: CatalogSession, account: Account?): Pair<Boolean?, (Boolean) -> Unit> {
-    var separate: Boolean? by remember(account?.key) { mutableStateOf<Boolean?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(catalog, account?.key) {
-        separate = account?.let { !catalog.homePreferences.read(it).preferences.mergeWatching }
+internal fun rememberHomeEditor(nav: NavController, account: Account, catalog: CatalogSession, service: CatalogService): (() -> Unit)? {
+    val home = remember(nav) { runCatching { nav.getBackStackEntry("home") }.getOrNull() } ?: return null
+    val vm: CatalogHomeViewModel = koinViewModel(viewModelStoreOwner = home, parameters = { parametersOf(account, catalog) })
+    var editing by rememberSaveable { mutableStateOf(false) }
+    if (editing) {
+        val state by vm.state.collectAsStateWithLifecycle()
+        HomeCustomization(state, account, service, vm::customize) { editing = false }
     }
-    return separate to { value: Boolean ->
-        if (account != null) {
-            separate = value
-            scope.launch {
-                separate = !catalog.homePreferences.change(account) { it.copy(mergeWatching = !value) }.preferences.mergeWatching
-            }
-        }
+    return {
+        vm.customizationOpened()
+        editing = true
     }
 }
 

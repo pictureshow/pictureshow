@@ -91,6 +91,9 @@ internal class Media3PlaybackOutput(
     internal fun applySyncRate(rate: Float, player: Player) = viewingSpeed.syncRate(rate, player)
     internal fun endSyncRate() = applySync { viewingSpeed.endSyncRate(mutablePlayer.value) }
 
+    /** SET-27: call before the first player is built. */
+    fun startSpeed(value: Float) = viewingSpeed.startAt(value)
+
     fun setSpeed(value: Float) {
         viewingSpeed.select(value, mutablePlayer.value)
         PlaybackDiagnostics.write("speed requested=$value effective=${speed.value.speed} pitch=1.0 positionMs=${position().milliseconds}")
@@ -123,6 +126,15 @@ internal class Media3PlaybackOutput(
 
     /** PLAY-35: read by every player this output builds, so a change applies to the audio playing now. */
     val dialogueBoost = DialogueBoostControl()
+
+    /** SET-33 and SET-34: read by every player this output builds. */
+    var tuning: app.pictureshow.core.playback.PlaybackTuning = app.pictureshow.core.playback.PlaybackTuning()
+        set(value) {
+            field = value.normalized()
+            dialogueBoost.gainDb = if (field.downmix) field.downmixBoostDb else 0
+        }
+    private val softwareVideo get() = tuning.decoder == app.pictureshow.core.playback.DecoderChoice.Software
+    private val longerBuffer get() = tuning.buffer == app.pictureshow.core.playback.BufferChoice.Longer
     private val fdDiagnostics = PlaybackFdDiagnostics()
     private var activePlayer: ExoPlayer? = null
 
@@ -236,11 +248,21 @@ internal class Media3PlaybackOutput(
     private var deferredMkvCues: DeferredMkvCues? = null
     var passthroughEnabled: Boolean = true
     val subtitleDelayMs: Int get() = subtitleDelay.milliseconds
+    private val audioDelay = AudioDelay()
+
+    /** SET-25: what a headset's or the notification's skip moves by; set before the player is built. */
+    var skipBackMs = 10_000L
+    var skipForwardMs = 10_000L
 
     /** PLAY-35: applies at once to the engine playing now and to every one this output opens later. */
     fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
         dialogueBoost.mode = mode
-        mpv?.dialogueBoost(mode)
+        mpv?.dialogueBoost(mode, dialogueBoost.gainDb)
+    }
+
+    /** PLAY-64: moves while playing, in the engine playing now and every one this output opens later. */
+    fun setAudioDelayMs(milliseconds: Int) {
+        if (audioDelay.set(milliseconds)) mpv?.audioDelayMs(audioDelay.milliseconds)
     }
 
     fun setSubtitleDelayMs(milliseconds: Int) {
@@ -262,6 +284,8 @@ internal class Media3PlaybackOutput(
         val snapshot = completedPosition ?: mutablePlayer.value?.let(::boundedPlaybackPosition) ?: saved
         return if (mutablePauseIntent.value || !mutableForeground.value) snapshot.copy(paused = true) else snapshot
     }
+
+    override fun received(): Long? = mpvProxy?.received ?: loadDiagnostics?.received
 
     override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
         releasePlayer(closeSession = false)
@@ -401,7 +425,9 @@ internal class Media3PlaybackOutput(
                     passthroughEnabled,
                     captions,
                     disabledPassthrough,
-                    dialogueBoost
+                    dialogueBoost,
+                    audioDelay,
+                    softwareVideo
                 ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)
@@ -434,9 +460,9 @@ internal class Media3PlaybackOutput(
                 .setPlaybackLooper(playbackThread.looper)
                 .setTrackSelector(selector)
                 .setMediaSourceFactory(sourceWrapper?.invoke(sourceFactory) ?: sourceFactory)
-                .setLoadControl(createPictureshowLoadControl())
-                .setSeekBackIncrementMs(10_000)
-                .setSeekForwardIncrementMs(10_000)
+                .setLoadControl(createPictureshowLoadControl(longerBuffer))
+                .setSeekBackIncrementMs(skipBackMs)
+                .setSeekForwardIncrementMs(skipForwardMs)
                 .build()
         } catch (failure: Throwable) {
             deferredMkvCues?.cancel()
@@ -762,7 +788,11 @@ internal class Media3PlaybackOutput(
             externalSubtitles = subtitles,
             transcoding = decision.method == PlayMethod.Transcode,
             spdif = spdif,
-            subtitles = mpvSubtitles
+            subtitles = mpvSubtitles,
+            softwareVideo = softwareVideo,
+            longerBuffer = longerBuffer,
+            skipBackMs = skipBackMs,
+            skipForwardMs = skipForwardMs
         )
         val next = try {
             MpvPlayer(context, source)
@@ -775,7 +805,10 @@ internal class Media3PlaybackOutput(
         }
         mpv = next
         next.subtitleDelayMs(subtitleDelay.milliseconds)
-        if (dialogueBoost.mode != app.pictureshow.core.playback.DialogueBoostMode.Off) next.dialogueBoost(dialogueBoost.mode)
+        if (audioDelay.milliseconds != 0) next.audioDelayMs(audioDelay.milliseconds)
+        if (dialogueBoost.mode != app.pictureshow.core.playback.DialogueBoostMode.Off || dialogueBoost.gainDb > 0) {
+            next.dialogueBoost(dialogueBoost.mode, dialogueBoost.gainDb)
+        }
         PlaybackDiagnostics.write(
             decision,
             "open",
@@ -798,6 +831,8 @@ internal class Media3PlaybackOutput(
         }
         next.selectStream(MediaStreamType.Audio, audio)
         next.selectStream(MediaStreamType.Subtitle, subtitle)
+        // SET-27: the speed this viewing started at or was given; mpv opens at 1x by itself.
+        if (speed.value.speed != 1f) viewingSpeed.apply(next)
         val managed = ReopeningPlayer(next, ::playIntent)
         reopenState = managed
         val exposed = managed

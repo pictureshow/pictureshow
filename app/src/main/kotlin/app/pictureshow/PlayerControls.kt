@@ -339,3 +339,7 @@ internal class PlayerLastAction<T : Any> {
     /** The action that holds (or last held) focus, e.g. the opener of a sheet a key opened. */
     fun current(): T? = last
 }
+
+/** What a Back or Forward button is called: the seconds it really moves (SET-25). */
+internal fun skipLabel(forward: Boolean, milliseconds: Long): String =
+    "${if (forward) "Forward" else "Back"} ${milliseconds / 1_000} seconds"

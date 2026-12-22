@@ -442,7 +442,10 @@ class TvPlayerOverflowAffordanceRegressionTest {
         assertEquals(1, layouts.size)
         assertEquals(c.number("fontScale"), layouts.single().layoutInput.density.fontScale, .01f)
     }
+
+    /** The cases' first action is the gear, which has since been renamed Options. */
     private fun labels(c: Profile) = c.input.getValue("actionLabels").jsonArray.map { it.jsonPrimitive.content }
+        .map { if (it == "Playback settings") TV_PLAYER_OPTIONS else it }
 
     @Test fun largeFontOverflowHasVisiblePassiveProgressAndWholeFocusedLabels() {
         val c = profile("tv-action-overflow-large-font")
