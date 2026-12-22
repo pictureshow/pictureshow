@@ -50,6 +50,13 @@ public struct CustomHeader: Codable, Sendable, Equatable, CustomStringConvertibl
 
 public enum ServerHeaders {
     private static func canonicalIPv6(_ literal: String) -> String? {
+        // Darwin accepts zero-padded IPv4 octets in IPv6 tails. Such literals are
+        // ambiguous across clients and must never identify a credential origin.
+        if literal.contains(".") {
+            guard let tail = literal.split(separator: ":").last else { return nil }
+            let octets = tail.split(separator: ".", omittingEmptySubsequences: false)
+            guard octets.count == 4, octets.allSatisfy({ UInt8($0) != nil && ($0.count == 1 || $0.first != "0") }) else { return nil }
+        }
         var addr = in6_addr()
         guard literal.contains(":"), literal.utf8.count <= 45,
               literal.allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }),
