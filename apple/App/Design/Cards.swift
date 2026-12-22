@@ -7,6 +7,8 @@ import PictureshowCore
 enum Route: Hashable {
     case item(MediaItem)
     case library(MediaItem)
+    /// One genre of a library, on a page of its own.
+    case genre(MediaItem, String)
     case person(id: String, name: String)
     /// PHOTO-01: a photo opens full screen among its folder's photos, in the grid's order.
     case photo(MediaItem, sortBy: String, descending: Bool)
@@ -71,8 +73,11 @@ extension MediaItem {
 /// Small overlay showing watched state or how many episodes are left.
 struct WatchBadge: View {
     let item: MediaItem
+    @AppStorage(LookSettings.ticks) private var ticks = true
     var body: some View {
-        if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
+        if !ticks {
+            EmptyView()
+        } else if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
             Text("\(unplayed)")
                 .font(.caption.weight(.bold)).monospacedDigit()
                 .padding(.horizontal, 7).padding(.vertical, 3)

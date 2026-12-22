@@ -68,12 +68,44 @@ struct DownloadsView: View {
     var body: some View { DownloadsList(downloads: app.downloads) }
 }
 
+/// Downloads' place: the last card of Libraries, always there, saying what is saved or on its way.
+struct DownloadsTile: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject var downloads: Downloads
+
+    var body: some View {
+        Button { app.showingDownloads = true } label: {
+            Color.clear.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
+                .background(Theme.surface)
+                .overlay { Image(systemName: "arrow.down.to.line").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.muted).padding(.bottom, 26) }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Downloads").font(.headline)
+                        Text(state).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                    }.padding(12)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Downloads, \(state)").accessibilityAddTraits(.isButton)
+    }
+
+    private var state: String {
+        guard let account = app.account else { return "Nothing saved yet" }
+        let groups = downloads.manifest(account).map(DownloadGroup.groups) ?? []
+        let moving = groups.filter { $0.section == .active }.count
+        if moving > 0 { return moving == 1 ? "1 on its way" : "\(moving) on their way" }
+        let ready = groups.filter { $0.section == .ready }.count
+        if ready == 0 { return "Nothing saved yet" }
+        return "\(ready) saved · \(DownloadWords.bytes(downloads.usage(account).used))"
+    }
+}
+
 /// Observes the engine directly, so a progress tick redraws only download views.
 private struct DownloadsList: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var downloads: Downloads
     @State private var asking: OfflineEntry?
-    @State private var askingAll = false
     @State private var askingCollection: DownloadGroup?
     /// Albums and playlists whose tracks show below their row.
     @State private var open: Set<String> = []
@@ -114,7 +146,7 @@ private struct DownloadsList: View {
                 let lines = all.filter { $0.section == section }
                 if !lines.isEmpty { Section(title) { ForEach(lines) { group($0) } } }
             }
-            if let account { StorageSection(account: account, downloads: downloads, askingAll: $askingAll) }
+            if let account { StorageSection(account: account, downloads: downloads) }
         }
         .navigationTitle("Downloads")
         .confirmationDialog(asking.map { "Delete \($0.labels.title)?" } ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
@@ -129,12 +161,6 @@ private struct DownloadsList: View {
                 askingCollection = nil
             }
             Button("Cancel", role: .cancel) { askingCollection = nil }
-        }
-        .confirmationDialog("Delete all downloads?", isPresented: $askingAll, titleVisibility: .visible) {
-            Button("Delete all", role: .destructive) { if let account { downloads.deleteAll(account) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Everything downloaded for \(account?.username ?? "this viewer") is removed from this device.")
         }
     }
 
@@ -314,26 +340,52 @@ private struct PasswordRow: View {
     }
 }
 
+/// Settings' Downloads group: when they may run, how much room they may take, and what is saved.
+struct DownloadSettingsRows: View {
+    let account: Account
+    @ObservedObject var downloads: Downloads
+    @State private var askingAll = false
+
+    private static let steps: [Int64] = [2, 5, 10, 20, 50, 100].map { $0 * 1024 * 1024 * 1024 }
+
+    var body: some View {
+        let usage = downloads.usage(account)
+        let saved = !downloads.entries(account).isEmpty
+        // The current limit is always a selected option, even when it isn't one of the steps.
+        let cap = usage.cap ?? offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()) ?? Self.steps[2]
+        SettingsBlock {
+            SettingsToggle("Download over Wi-Fi only", note: "Off also uses mobile data.",
+                           isOn: Binding(get: { downloads.wifiOnly(account) }, set: { downloads.setWifiOnly(account, $0) }))
+            SettingsChoice("Most space downloads may use",
+                           note: [saved ? "\(DownloadWords.bytes(usage.used)) used now." : "Nothing saved yet.",
+                                  OfflineFiles.freeBytes().map { "\(DownloadWords.bytes($0)) free on this device." }].compactMap { $0 }.joined(separator: " "),
+                           selection: Binding(get: { cap }, set: { downloads.setCap(account, $0) }),
+                           options: Array(Set(Self.steps + [cap])).sorted().map { ($0, DownloadWords.bytes($0)) })
+        }
+        SettingsBlock {
+            SettingsLink("Your downloads", note: "Watch them, or remove some.") { DownloadsView() }
+            if saved { SettingsButton("Delete all downloads", role: .destructive) { askingAll = true } }
+        }
+        .confirmationDialog("Delete all downloads?", isPresented: $askingAll, titleVisibility: .visible) {
+            Button("Delete all", role: .destructive) { downloads.deleteAll(account) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Everything downloaded for \(account.username) is removed from this device.")
+        }
+    }
+}
+
 private struct StorageSection: View {
     let account: Account
     @ObservedObject var downloads: Downloads
-    @Binding var askingAll: Bool
-
-    private static let steps: [Int64] = [2, 5, 10, 20, 50, 100].map { $0 * 1024 * 1024 * 1024 }
 
     var body: some View {
         let usage = downloads.usage(account)
         Section {
             LabeledContent("Used by downloads", value: DownloadWords.bytes(usage.used))
             if let free = OfflineFiles.freeBytes() { LabeledContent("Free on this device", value: DownloadWords.bytes(free)) }
-            // The current limit is always a selected option, even when it isn't one of the steps.
-            let cap = usage.cap ?? offlineDefaultCap(quotaBytes: OfflineFiles.totalBytes()) ?? Self.steps[2]
-            Picker("Storage limit", selection: Binding(get: { cap }, set: { downloads.setCap(account, $0) })) {
-                ForEach(Array(Set(Self.steps + [cap])).sorted(), id: \.self) { Text(DownloadWords.bytes($0)).tag($0) }
-            }
-            Toggle("Download on Wi-Fi only", isOn: Binding(get: { downloads.wifiOnly(account) }, set: { downloads.setWifiOnly(account, $0) }))
         } header: { Text("Storage") } footer: {
-            Text("Downloads never remove each other to make room. Lowering the limit pauses the newest downloads that no longer fit.")
+            Text("Downloads never remove each other to make room. Wi-Fi only and the most space they may use are in Settings, under Downloads.")
         }
         // OFF-10: Apple's converted-download packages keep the address they came from, including the download-only
         // sign-in in it (observed in .movpkg playlists). Say so plainly, and how it ends.
@@ -342,9 +394,6 @@ private struct StorageSection: View {
                 Text("Compatible downloads keep a download-only sign-in inside their files, so anyone who copies them off this device could use it to reach your server until it ends. Signing out of this account ends it and deletes your downloads.")
                     .font(.footnote).foregroundStyle(.secondary)
             } header: { Text("Privacy") }
-        }
-        if !downloads.entries(account).isEmpty {
-            Section { Button("Delete all downloads", role: .destructive) { askingAll = true } }
         }
     }
 }
@@ -392,11 +441,11 @@ private struct DownloadControlBody: View {
                 } label: {
                     Label(entry.job.phase == .ready ? "Downloaded" : words, systemImage: entry.job.phase == .ready ? "checkmark.circle.fill" : "arrow.down.circle")
                 }
-                .secondaryAction()
+                .menuStyle(.button).titleIcon(on: entry.job.phase == .ready)
                 .accessibilityLabel(words)
             } else {
                 Button { choosing = true } label: { Label("Download", systemImage: "arrow.down.circle") }
-                    .secondaryAction()
+                    .titleIcon()
                     .sheet(isPresented: $choosing) { QualitySheet(item: item, account: account).environmentObject(app) }
             }
         }
