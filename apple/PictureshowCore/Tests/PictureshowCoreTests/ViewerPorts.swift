@@ -63,6 +63,28 @@ enum ViewerPorts {
                         "wanted": try HomeVectorRunner.object(hero.wantedArt(nowMillis: step.at)),
                         "wake": hero.nextWakeMillis(nowMillis: step.at) as Any? ?? NSNull()]
             }]
+        case "sync-group-list":
+            let list = try SyncPresentation.groupList(accessAllowed: read("accessAllowed"), policy: read("policy"),
+                busy: read("busy"), failed: read("failed"), count: read("count"))
+            return ["state": list.state.rawValue, "canCreate": list.canCreate] as [String: Any]
+        case "held-seek-step":
+            return try SeekSteps.heldStepMs(heldMs: read("heldMs"), durationMs: read("durationMs"))
+        case "held-seek-repeat":
+            return try SeekSteps.allowRepeat(repeatCount: read("repeatCount"), lastStepAtMs: read("lastStepAtMs"),
+                                             eventTimeMs: read("eventTimeMs"))
+        case "tv-player-back":
+            return try TVPlayerBackAction(controlsVisible: read("controlsVisible")).rawValue
+        case "tv-player-back-gate":
+            struct Press: Decodable { let path: BackPressGate.Path, nowMs: Int64 }
+            let events: [Press] = try read("events")
+            var gate = BackPressGate()
+            return events.map { gate.admit(path: $0.path, nowMs: $0.nowMs) }
+        case "next-episode-will-auto-advance":
+            return try PlaybackExtras.nextEpisodeWillAutoAdvance(countdownSeconds: read("countdownSeconds"),
+                syncParticipating: read("syncParticipating"), accessible: read("accessible"), foreground: read("foreground"),
+                pauseLatched: read("pauseLatched"), deferred: read("deferred"))
+        case "next-episode-countdown-progress":
+            return try PlaybackExtras.nextEpisodeCountdownProgress(remainingMs: read("remainingMs"), totalMs: read("totalMs"))
         default: throw NSError(domain: "Unknown viewer operation \(op)", code: 1)
         }
     }

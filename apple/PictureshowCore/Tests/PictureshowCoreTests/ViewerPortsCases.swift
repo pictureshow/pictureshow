@@ -13,6 +13,19 @@ extension SharedPorts {
         audio-track-viewer-choice|application/audio-track-index
         audio-track-zero-is-valid|application/audio-track-index
         audio.server-minus-one-falls-back|application/default-stream
+        held-seek-repeat-allowed-at-interval|application/held-seek-repeat
+        held-seek-repeat-allowed-without-prior-step|application/held-seek-repeat
+        held-seek-repeat-initial-always-allowed|application/held-seek-repeat
+        held-seek-repeat-throttled-under-interval|application/held-seek-repeat
+        held-seek-step-before-tier-two|application/held-seek-step
+        held-seek-step-capped-by-duration|application/held-seek-step
+        held-seek-step-initial|application/held-seek-step
+        held-seek-step-negative-held|application/held-seek-step
+        held-seek-step-short-clip-floor|application/held-seek-step
+        held-seek-step-tier-four|application/held-seek-step
+        held-seek-step-tier-three|application/held-seek-step
+        held-seek-step-tier-two|application/held-seek-step
+        held-seek-step-unknown-duration|application/held-seek-step
         hero-switch-art-ready-early-still-waits-the-settle|hero-switch/hero-switch
         hero-switch-budget-switches-without-the-missing-art|hero-switch/hero-switch
         hero-switch-first-focus-shows-at-once|hero-switch/hero-switch
@@ -34,11 +47,25 @@ extension SharedPorts {
         language-option-jpn|track-lists/language-preference-option
         language-option-pt-br|track-lists/language-preference-option
         language-option-und|track-lists/language-preference-option
+        next-episode-countdown-progress-clamped-high|application/next-episode-countdown-progress
+        next-episode-countdown-progress-half|application/next-episode-countdown-progress
+        next-episode-countdown-progress-zero-total|application/next-episode-countdown-progress
+        next-episode-will-auto-advance-accessible-off|application/next-episode-will-auto-advance
+        next-episode-will-auto-advance-countdown-off|application/next-episode-will-auto-advance
+        next-episode-will-auto-advance-default|application/next-episode-will-auto-advance
+        next-episode-will-auto-advance-paused-off|application/next-episode-will-auto-advance
+        next-episode-will-auto-advance-sync-off|application/next-episode-will-auto-advance
         runtime-label-short-clip-keeps-seconds|application/runtime-label
         server-label.a-container-hostname-is-its-address|application/server-label
         server-label.a-guid-name-is-its-address|application/server-label
         server-label.a-word-of-hex-letters-stays-a-name|application/server-label
         source-layouts-before-transcoded-count|track-lists/track-menu-rows
+        sync-group-list-empty|application/sync-group-list
+        sync-group-list-failed-is-not-empty|application/sync-group-list
+        sync-group-list-groups|application/sync-group-list
+        sync-group-list-join-only|application/sync-group-list
+        sync-group-list-loading|application/sync-group-list
+        sync-group-list-no-access|application/sync-group-list
         track-carry-source.entries-without-sources-are-skipped|application/track-carry-source
         track-carry-source.latest-other-episode|application/track-carry-source
         track-carry-source.nothing-played|application/track-carry-source
@@ -106,6 +133,11 @@ extension SharedPorts {
         track-lists.subtitles-off-then-preferred-then-alphabetical|track-lists/track-menu-rows
         track-lists.subtitles-preferred-sub-before-preferred-audio-undetermined-last|track-lists/track-menu-rows
         track-lists.subtitles-untitled-pgs-and-flag-titles|track-lists/track-menu-rows
+        tv-player-back-exits-with-controls-hidden|application/tv-player-back
+        tv-player-back-gate-allows-same-path-repeat|application/tv-player-back-gate
+        tv-player-back-gate-pairs-key-and-system|application/tv-player-back-gate
+        tv-player-back-gate-pairs-reverse-order-and-expires|application/tv-player-back-gate
+        tv-player-back-hides-visible-controls|application/tv-player-back
         untitled-subtitles-use-metadata-before-numbers|track-lists/track-menu-rows
         watching-empty|catalog-return/watching-place
         watching-first-showing-keeps-card|catalog-return/watching-place
