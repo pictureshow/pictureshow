@@ -345,6 +345,7 @@ struct DownloadSettingsRows: View {
     let account: Account
     @ObservedObject var downloads: Downloads
     @State private var askingAll = false
+    @State private var asking: OfflineCleanPreview?
 
     var body: some View {
         let usage = downloads.usage(account)
@@ -362,7 +363,16 @@ struct DownloadSettingsRows: View {
         }
         SettingsBlock {
             SettingsLink("Your downloads", note: "Watch them, or remove some.") { DownloadsView() }
+            if let watched = downloads.watched(account) {
+                SettingsButton("Remove what you've watched", note: "\(watched.titles.count == 1 ? "1 download" : "\(watched.titles.count) downloads"), \(DownloadWords.bytes(watched.bytes)).") { asking = watched }
+            }
             if saved { SettingsButton("Delete all downloads", role: .destructive) { askingAll = true } }
+        }
+        .confirmationDialog("Remove what you've watched?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { watched in
+            Button("Remove", role: .destructive) { for id in watched.entryIds { downloads.delete(account, id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { watched in
+            Text("This frees \(DownloadWords.bytes(watched.bytes)): \(watched.titles.formatted()).")
         }
         .confirmationDialog("Delete all downloads?", isPresented: $askingAll, titleVisibility: .visible) {
             Button("Delete all", role: .destructive) { downloads.deleteAll(account) }

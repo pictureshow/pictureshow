@@ -456,6 +456,7 @@ private struct TroubleshootingPage: View {
     @AppStorage(LookSettings.playOriginals) private var originals = true
     @AppStorage(LookSettings.convert) private var videos = ConversionChoices.Videos.whenNeeded
     @AppStorage(LookSettings.convertTo) private var format = ConversionChoices.Format.automatic
+    @AppStorage(LookSettings.loadAhead) private var loadAhead = false
 
     /// The server converts AV1 for every Apple device already, so that isn't a choice here.
     private static let choices: [(ConversionChoices.Videos, String)] = [(.whenNeeded, "Only when needed"), (.fourK, "4K videos"), (.everything, "Every video")]
@@ -474,6 +475,8 @@ private struct TroubleshootingPage: View {
                     case .hevc: return "Looks better on a slow connection, if your server can make it."
                     }
                 })
+                SettingsChoice("Loading ahead", note: "Longer keeps three minutes ready, to ride out a connection that drops.", selection: $loadAhead,
+                               options: [(false, "Automatic"), (true, "Longer")])
             }
         }
         #if os(tvOS)

@@ -503,6 +503,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         playerItem.externalMetadata = metadata()
         installChapters(playerItem)
         applySubtitleStyle(playerItem)
+        // SET-34. The player fills this while it plays; it still starts as soon as it can.
+        if UserDefaults.standard.bool(forKey: LookSettings.loadAhead), !next.isLive { playerItem.preferredForwardBufferDuration = 180 }
         pendingSeek = next.initialSeekSeconds > 1 ? next.initialSeekSeconds : nil
         askedSeconds = next.initialSeekSeconds
         observe(playerItem)

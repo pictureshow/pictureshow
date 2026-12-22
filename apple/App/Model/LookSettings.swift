@@ -15,6 +15,7 @@ enum LookSettings {
     static let playOriginals = "play.originals"
     static let convert = "play.convert"
     static let convertTo = "play.convertTo"
+    static let loadAhead = "play.loadAhead"
 
     static var conversion: ConversionChoices {
         let saved = UserDefaults.standard

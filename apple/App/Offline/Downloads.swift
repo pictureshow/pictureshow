@@ -531,6 +531,14 @@ struct DownloadOptions {
         for id in result.pauseJobs { apply(account.key, id, OfflineJobEvent(op: "pause", reason: "cap")) }
     }
 
+    /// OFF-06e: what this viewer has watched to the end, here or as the server last said, and what removing it would free.
+    func watched(_ account: Account) -> OfflineCleanPreview? {
+        guard let manifest = manifest(account) else { return nil }
+        let seen = manifest.entries.map(\.itemId).filter { outbox(account, $0)?.played ?? lastKnown(account, $0)?.played ?? false }
+        let preview = manifest.watchedPreview(played: Set(seen))
+        return preview.entryIds.isEmpty ? nil : preview
+    }
+
     func deleteAll(_ account: Account) {
         for entry in entries(account) { delete(account, entry.id) }
     }

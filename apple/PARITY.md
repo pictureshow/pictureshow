@@ -137,7 +137,7 @@ Reference: [feature acceptance](../spec/features/settings.md).
 | SET-25 | Implemented | The nine groups with Android's names, from the core. Shared cases. | |
 | SET-26 | Platform-dependent | iPhone and iPad: skip lengths and how long the controls stay. | Apple TV plays with the system's player, which sets both itself. |
 | SET-29 | Implemented | "Drop shows from Next up" and "Next up for shows you watch again" on the Home page, kept in the Home document every device shares. Shared cases; `HomeCatalogPolicyTests` checks that an edit keeps what other apps wrote. | |
-| SET-34 | Implemented | "Playback troubleshooting": play files as they are, what the server converts, and to what. | No AV1 row: the server converts AV1 for these devices already. |
+| SET-34 | Implemented | "Playback troubleshooting": play files as they are, what the server converts, to what, and how far the player loads ahead. | No AV1 row: the server converts AV1 for these devices already. The system picks the player and the decoder. |
 | OFF-17 | Implemented | Until the viewer chooses, downloads may use the largest offered size within a fifth of the storage, 50 GB at most. Shared cases. | |
 
 ## Information and support
