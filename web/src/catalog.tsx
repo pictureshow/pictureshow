@@ -1013,7 +1013,12 @@ function sameAction(a: PendingAction, b: PendingAction) {
 /** The page already names the show: "S1 E3 · 11m". */
 const episodeCaptions = (episodes: CatalogItem[]) =>
     Object.fromEntries(
-        episodes.map((episode) => [episode.Id, cardCaption(episode) ?? ""]),
+        episodes.map((episode) => [
+            episode.Id,
+            [episodeMarker(episode), runtimeLabel(episode.RunTimeTicks)]
+                .filter(Boolean)
+                .join(" · "),
+        ]),
     );
 export function Detail({
     client,
