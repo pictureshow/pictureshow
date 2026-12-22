@@ -91,7 +91,7 @@ final class SpecVectorTests:XCTestCase {
         var ids=Set<String>()
         let controlSuites:Set<String>=["session-owner","session-command","queue-edit","queue-order","playback-mode"]
         let musicSuites:Set<String>=["music-catalog","music-playlists","music-quality","music-queue","music-reports","music-session"]
-        let castSuites:Set<String>=["cast-capability","cast-session","cast-handoff"]
+        let castSuites:Set<String>=["cast-capability","cast-session","cast-handoff","cast-queue"]
         let remoteSuites:Set<String>=["remote-wire","remote-targets","remote-receive","remote-reconnect","remote-queue"]
         let offlineSuites = Set(OfflineVectorRunner.operations.keys)
         let traceSuites = controlSuites.union(musicSuites).union(castSuites).union(remoteSuites).union(offlineSuites)
@@ -129,7 +129,8 @@ final class SpecVectorTests:XCTestCase {
                     if learnedShape && (vector["operation"] != nil || suite == "live-source") { try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite) }
                     continue
                 }
-                if SharedPorts.runner(id) != nil {
+                let usesExistingRunner = suite == "reference" || offlineSuites.contains(suite) || castSuites.contains(suite)
+                if !usesExistingRunner, SharedPorts.runner(id) != nil {
                     guard !id.isEmpty, ids.insert(id).inserted else { throw NSError(domain: "Duplicate case \(id)", code: 1) }
                     try SpecCaseManifest.validate(id: id, suite: suite, operation: vector["operation"] as? String ?? "case")
                     continue
@@ -148,6 +149,7 @@ final class SpecVectorTests:XCTestCase {
                         "music-quality":["ceiling","profile","output"], "music-queue":["queue","entries","permutation","window","plan","decision"],
                         "music-reports":["report"], "music-session":["session"],
                         "cast-capability":["capability","controls","reach","profile","media"], "cast-session":["session","reattach"], "cast-handoff":["cast"],
+                        "cast-queue":["cast-queue","track-reload","profile-music"],
                         "remote-wire":["request","cap-note","parse","capabilities","advertised","socket-url","targets-path","relay-rights"],
                         "remote-targets":["targets","track-selected"], "remote-receive":["receive"], "remote-reconnect":["controller"], "remote-queue":["queue"]
                     ]
@@ -189,7 +191,7 @@ final class SpecVectorTests:XCTestCase {
             for vector in cases {
                 if pendingIDs.contains(text(vector, "id")) { continue }
                 if let operations, !operations.contains(text(vector,"operation")) { continue }
-                if suite != "reference", !offlineSuites.contains(suite), let run = SharedPorts.runner(text(vector, "id")) {
+                if suite != "reference", !offlineSuites.contains(suite), !castSuites.contains(suite), let run = SharedPorts.runner(text(vector, "id")) {
                     let id = text(vector, "id")
                     do {
                         let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)

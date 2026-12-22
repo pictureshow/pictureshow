@@ -4,6 +4,21 @@ extension SharedPorts {
     static let servicePorts = SharedPorts(
         run: ServicePorts.run,
         rows: """
+        cast-capability.audio-reload-does-not-need-text-edit-command|cast-capability/controls
+        cast-handoff.receiver-queue-and-pause-update-return-intent|cast-handoff/cast
+        cast-handoff.system-pause-updates-intent-through-app-command|cast-handoff/cast
+        cast-queue.audio-reload-clamps-to-duration|cast-queue/track-reload
+        cast-queue.duplicate-media-keeps-entry-identity|cast-queue/cast-queue
+        cast-queue.foreign-order-cannot-invent-media|cast-queue/cast-queue
+        cast-queue.missing-entry-never-falls-back-to-first-item|cast-queue/cast-queue
+        cast-queue.music-uses-receiver-audio-profile|cast-queue/profile-music
+        cast-queue.natural-end-wraps-only-repeat-all|cast-queue/cast-queue
+        cast-queue.paused-audio-reload-keeps-observed-moment|cast-queue/track-reload
+        cast-queue.receiver-order-wins-on-reattach|cast-queue/cast-queue
+        cast-queue.repeat-one-is-a-receiver-mode-not-a-second-advance|cast-queue/cast-queue
+        cast-queue.single-song-retains-queue-identity-for-repeat|cast-queue/cast-queue
+        cast-queue.unavailable-audio-cannot-load|cast-queue/track-reload
+        cast-session.pending-audio-load-retains-previous-confirmed-binding|cast-session/reattach
         catalog-sort-names-letter-rail|reference/http
         for-request.different-host-gets-nothing|server-headers/for-request
         for-request.different-port-gets-nothing|server-headers/for-request
