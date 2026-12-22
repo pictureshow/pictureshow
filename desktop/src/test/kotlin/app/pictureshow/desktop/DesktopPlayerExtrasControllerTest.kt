@@ -61,6 +61,8 @@ class DesktopPlayerExtrasControllerTest {
     private class Fixture : AutoCloseable {
         val requests = CopyOnWriteArrayList<String>()
         val starts = CopyOnWriteArrayList<String>(); val progress = CopyOnWriteArrayList<String>(); val stops = CopyOnWriteArrayList<String>()
+        /** A stop reported as failed moves no place on the server. */
+        val placedStops get() = stops.filterNot { "\"Failed\":true" in it }
         val asks = CopyOnWriteArrayList<String>()
         val executor = Executors.newCachedThreadPool()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -278,7 +280,8 @@ class DesktopPlayerExtrasControllerTest {
                     c.await { !it.busy }
                     val place = c.state.value.detail?.takeIf { it.id == "movie" }?.userData?.playbackPositionTicks
                     assertTrue(place == null || place == 300_000_000L, "$way: the page says $place")
-                    assertEquals(emptyList(), f.starts + f.progress + f.stops, "$way: nothing played, so nothing is reported")
+                    assertEquals(emptyList(), f.starts + f.progress + f.placedStops, "$way: nothing played, so no place is reported")
+                    assertEquals(if ("error" in way) 1 else 0, f.stops.size, way)
                 }
             }
         }
@@ -423,7 +426,7 @@ class DesktopPlayerExtrasControllerTest {
                 assertTrue("\"EnableDirectPlay\":false" in f.asks.last(), f.asks.last())
                 c.stopPlayback(); c.await { it.playback == null && !it.busy }
                 assertTrue(f.requests.none { it.startsWith("/UserPlayedItems") }, "${f.requests}")
-                assertEquals(emptyList(), f.stops.toList())
+                assertEquals(emptyList(), f.placedStops)
                 assertEquals(300_000_000L, c.state.value.detail?.userData?.playbackPositionTicks)
             }
         }
