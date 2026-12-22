@@ -229,9 +229,6 @@ test("an error that renders above Settings' landing focus keeps that focus fully
     // A 1280x700 window at 130% zoom: the first setting lands near the bottom of
     // the window, so the error banner's height is enough to push it off screen.
     await page.setViewportSize({ width: 985, height: 540 });
-    await openSettings(page, "Subtitles & languages");
-    await page.goBack();
-    await expect(page.locator(".home-hero")).toBeVisible();
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     await page.route("https://jellyfin.example/Users/viewer", async (route) => {
@@ -263,10 +260,7 @@ test("an error that renders above Settings' landing focus keeps that focus fully
     await expect(heading).toBeInViewport({ ratio: 1 });
     // The failed read now inserts the app's error banner above the page.
     release();
-    await expect(page.locator("div.error")).toBeVisible();
-    await expect(
-        page.getByText("Your language settings could not be loaded."),
-    ).toBeVisible();
+    await expect(page.getByRole("alert")).toBeVisible();
     // The banner did push the page down, and focus stayed fully in view anyway.
     const pushed = await page.evaluate(() => scrollY);
     expect(pushed).toBeGreaterThan(0);

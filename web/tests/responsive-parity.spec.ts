@@ -169,7 +169,7 @@ test("focused TV card metadata and selected track rows keep WCAG text contrast",
             .getByRole("button", { name: "Audio & subtitles", exact: true })
             .click();
         const selected = page
-            .getByRole("dialog")
+            .getByRole("radiogroup", { name: "Audio tracks" })
             .locator('[aria-checked="true"]');
         await selected.focus();
         await expect(selected).toBeFocused();

@@ -1000,7 +1000,6 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
         page.getByRole("button", { name: "Back 10 seconds" }),
     ).toHaveAttribute("aria-keyshortcuts", "J ArrowLeft");
     // The speaker button and M are one mute toggle.
-    await page.getByRole("button", { name: "Options", exact: true }).click();
     const speaker = page.getByRole("button", { name: "Mute", exact: true });
     await expect(speaker).toHaveAttribute("aria-keyshortcuts", "M");
     await speaker.click();
@@ -1019,7 +1018,6 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
     if (await page.evaluate(() => !!document.fullscreenElement))
         await page.keyboard.press("f");
     // The screen-reader choice lives in Settings only (W-12).
-    await page.keyboard.press("Escape");
     await page
         .getByRole("button", { name: "Audio & subtitles", exact: true })
         .click();

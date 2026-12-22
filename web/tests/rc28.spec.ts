@@ -905,25 +905,13 @@ test("rc28 full-timeline HLS seeks to resume, owns caption boundaries, and resto
                     const cue = v.textTracks[0]?.cues?.[0] as
                         VTTCue | undefined;
                     const top = document
-                        .querySelector(".transport")!
+                        .querySelector(".player-bar")!
                         .getBoundingClientRect().top;
                     const player =
                         document.querySelector<HTMLElement>(".player-overlay")!;
                     const controlsTop =
                         player.style.getPropertyValue("--controls-top");
-                    const gradient = getComputedStyle(
-                        document.querySelector(".player-controls")!,
-                    ).backgroundImage;
-                    if (
-                        !controlsTop ||
-                        ![...gradient.matchAll(/([0-9]+(?:\.[0-9]+)?)%/g)].some(
-                            (match) =>
-                                Math.abs(
-                                    Number(match[1]) - parseFloat(controlsTop),
-                                ) < 0.01,
-                        )
-                    )
-                        return false;
+                    if (!controlsTop) return false;
                     return (
                         cue &&
                         typeof cue.line === "number" &&

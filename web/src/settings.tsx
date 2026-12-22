@@ -713,12 +713,19 @@ export function Settings({
                         key={kind}
                         className="ps-choice"
                         data-focus={"settings:" + kind}
-                        aria-label={label}
+                        aria-describedby={help && "settings-help-" + kind}
                         onClick={() => navigate({ kind })}
                     >
                         <span className="choice-copy">
                             {label}
-                            {help && <small>{help}</small>}
+                            {help && (
+                                <small
+                                    id={"settings-help-" + kind}
+                                    aria-hidden="true"
+                                >
+                                    {help}
+                                </small>
+                            )}
                         </span>
                         <Icon name="chevron-right" />
                     </button>
@@ -757,7 +764,6 @@ export function Settings({
                     {groups.map((g) => (
                         <button
                             key={g.id}
-                            aria-label={g.title}
                             aria-describedby={"settings-inside-" + g.id}
                             aria-current={
                                 wide && g.id === open ? "true" : undefined
@@ -799,7 +805,10 @@ export function Settings({
                             <Icon name={g.icon} />
                             <span>
                                 {g.title}
-                                <small id={"settings-inside-" + g.id}>
+                                <small
+                                    id={"settings-inside-" + g.id}
+                                    aria-hidden="true"
+                                >
                                     {g.inside}
                                 </small>
                             </span>

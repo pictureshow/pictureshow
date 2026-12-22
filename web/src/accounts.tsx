@@ -102,9 +102,6 @@ export function AccountChooser({
                                         <button
                                             className="account-card"
                                             data-autofocus
-                                            aria-label={
-                                                "Continue as " + a.user.Name
-                                            }
                                             data-focus={
                                                 "account:" + accountKey(a)
                                             }
@@ -118,7 +115,12 @@ export function AccountChooser({
                                                     .charAt(0)
                                                     .toUpperCase()}
                                             </span>
-                                            {a.user.Name}
+                                            <span>
+                                                <span className="sr-only">
+                                                    Continue as{" "}
+                                                </span>
+                                                {a.user.Name}
+                                            </span>
                                             {a === current && (
                                                 <small>Signed in</small>
                                             )}

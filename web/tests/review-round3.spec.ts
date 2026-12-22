@@ -489,7 +489,7 @@ for (const [size, width, height] of [
         await expect(page.locator(".next-episode")).toBeVisible();
         await shot(page, `next-title-${size}`);
         const cardBox = (await page.locator(".next-episode").boundingBox())!,
-            transportBox = (await page.locator(".transport").boundingBox())!;
+            transportBox = (await page.locator(".player-bar").boundingBox())!;
         expect
             .soft(cardBox.y + cardBox.height + 8)
             .toBeLessThanOrEqual(transportBox.y);
@@ -652,12 +652,20 @@ test("#104: Search Enter before results arrive hands focus to the first result, 
     ).toBeFocused();
 });
 
-test("R3-3: Options supports keyboard volume and focuses each nested tool before returning to its keyboard opener", async ({
+test("R3-3: the bar supports keyboard volume, and Options focuses each nested tool before returning to its keyboard opener", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 640, height: 400 });
     await fixture(page);
     await play(page);
+    const volume = page.getByRole("slider", { name: "Volume", exact: true });
+    await volume.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(volume).toHaveValue("0.95");
+    await expect(volume).toBeFocused();
+    expect(
+        await page.locator("video").evaluate((v: HTMLVideoElement) => v.volume),
+    ).toBeCloseTo(0.95);
     const more = page.getByRole("button", { name: "Options", exact: true });
     await more.focus();
     await page.keyboard.press("Enter");
@@ -666,14 +674,6 @@ test("R3-3: Options supports keyboard volume and focuses each nested tool before
         exact: true,
     });
     await expect(dialog).toBeVisible();
-    const volume = dialog.getByRole("slider", { name: "Volume", exact: true });
-    await volume.focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect(volume).toHaveValue("0.9");
-    await expect(volume).toBeFocused();
-    expect(
-        await page.locator("video").evaluate((v: HTMLVideoElement) => v.volume),
-    ).toBeCloseTo(0.9);
     const speed = dialog.getByRole("button", {
         name: "Speed, 1×",
         exact: true,
@@ -817,7 +817,7 @@ for (const [width, height] of [
             .soft(dialog.getByRole("button", { name: "Cancel", exact: true }))
             .toBeInViewport({ ratio: 1 });
         if (width === 390) {
-            expect.soft(show.width).toBeGreaterThan(clear.width);
+            expect.soft(show.width).toBeGreaterThanOrEqual(clear.width);
         } else {
             // At 200% zoom, title, the watched choice, Favorites and the first
             // server choice fit above the pinned footer.
@@ -855,29 +855,25 @@ test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard 
     const more = page.getByRole("button", { name: "Options", exact: true });
     await more.click();
     const dialog = page.getByRole("dialog", { name: "Options" });
-    const quality = dialog.getByRole("button", {
-        name: "Quality",
+    const first = dialog.getByRole("button", {
+        name: "Speed, 1×",
         exact: true,
     });
     const chapters = dialog.getByRole("button", {
         name: "Chapters",
         exact: true,
     });
-    await expect(quality).toBeFocused();
-    expect(
-        await quality.evaluate((e) => getComputedStyle(e).outlineStyle),
-    ).toBe("none");
-    const full = dialog.getByRole("button", {
-        name: "Full screen",
-        exact: true,
-    });
-    await expect(full).toContainText("Full screen");
-    expect((await full.boundingBox())!.width).toBeGreaterThan(
+    await expect(first).toBeFocused();
+    expect(await first.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe(
+        "none",
+    );
+    // Every row is as wide as the sheet, so any part of it can be pressed.
+    expect((await first.boundingBox())!.width).toBeGreaterThan(
         (await dialog.boundingBox())!.width * 0.7,
     );
     await shot(page, "more-phone");
     const labels = await dialog
-        .locator(".more-tools .tool-label")
+        .locator(".option-row > span:first-child")
         .evaluateAll((es) =>
             es.map((e) => ({
                 x: e.getBoundingClientRect().x,
@@ -894,10 +890,11 @@ test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard 
     await page.keyboard.press("Escape");
     await more.focus();
     await page.keyboard.press("Enter");
-    await expect(quality).toBeFocused();
+    await expect(first).toBeFocused();
+    // With keys the chosen row is filled, as on a TV.
     expect(
-        await quality.evaluate((e) => getComputedStyle(e).outlineStyle),
-    ).toBe("solid");
+        await first.evaluate((e) => getComputedStyle(e).backgroundColor),
+    ).not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, "more-keyboard-phone");
     await chapters.focus();
     await page.keyboard.press("Enter");

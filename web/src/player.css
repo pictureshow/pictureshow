@@ -1250,6 +1250,20 @@ html[data-input="keyboard"]
         margin-top: 8px;
     }
 }
+/* Up next on an upright phone: Play now across the card, the other two share the line under it, and
+   the round buttons move up out of its way. */
+@media (max-width: 599px) and (min-height: 481px) {
+    .player-overlay .next-actions button {
+        flex: 1 1 0;
+        padding: 0 12px;
+    }
+    .player-overlay .next-actions button.primary {
+        flex-basis: 100%;
+    }
+    .player-overlay:has(.next-episode) .transport {
+        top: 38%;
+    }
+}
 /* While a picture of the landing place is up on a small window, the round buttons make room for it. */
 @media (max-width: 650px), (max-height: 480px) {
     .player-overlay
