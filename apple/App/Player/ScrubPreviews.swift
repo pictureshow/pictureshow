@@ -2,10 +2,10 @@
 // Copyright (c) Legitimate LLC.
 #if os(tvOS)
 import AVFoundation
-import CoreImage
 import Network
 import PictureshowCore
 import UIKit
+import VideoToolbox
 import os
 
 /// Pictures in the system player's own scrubber. Apple TV draws them from one place only, a track of single frames named
@@ -27,6 +27,7 @@ final class ScrubPreviews: @unchecked Sendable {
     private let master: URL
     private let pictures: Pictures
     private let size: CGSize
+    private let encoder: FrameEncoder
     /// Other apps on this device could reach a local port; without this they get nothing.
     private let secret = UUID().uuidString
     private var listener: NWListener?
@@ -42,14 +43,29 @@ final class ScrubPreviews: @unchecked Sendable {
         self.pictures = pictures
         // The encoder takes even sizes only; a wide film's sheets can have an odd height.
         size = CGSize(width: pictures.info.width & ~1, height: pictures.info.height & ~1)
+        encoder = FrameEncoder(width: pictures.info.width & ~1, height: pictures.info.height & ~1)
     }
 
     deinit { listener?.cancel() }
     func stop() { queue.async { [self] in listener?.cancel(); listener = nil; frames = [:] } }
 
-    /// False when the stream should open as it is.
-    func start() async -> Bool {
-        guard let blank = await encode(nil, at: 0), let codec = Self.codec(blank.header) else { return false }
+    /// False when the stream should open as it is. The film waits for this, so it never waits longer than the limit,
+    /// whatever the encoder, the server or the port does; a late yes is put away.
+    func start(within seconds: Double = 2.5) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let answered = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func answer(_ ready: Bool) -> Bool {
+                guard answered.withLock({ was in defer { was = true }; return !was }) else { return false }
+                continuation.resume(returning: ready)
+                return true
+            }
+            Task { let ready = await prepare(); if !answer(ready) { stop() } }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) { _ = answer(false) }
+        }
+    }
+
+    private func prepare() async -> Bool {
+        guard (2...4096).contains(size.width), (2...4096).contains(size.height), let blank = await encode(nil, at: 0), let codec = Self.codec(blank.header) else { return false }
         var request = MediaRequests.adding(URLRequest(url: master, timeoutInterval: 2))
         request.setValue("application/vnd.apple.mpegurl", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await Self.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
@@ -169,64 +185,9 @@ final class ScrubPreviews: @unchecked Sendable {
 
     /// One picture as one key frame that starts at its own time in the film. Nil draws a dark one.
     private func encode(_ image: UIImage?, at ms: Int64) async -> (header: Data, frame: Data)? {
-        let width = Int(size.width), height = Int(size.height)
-        guard width > 0, height > 0, let writer = try? Self.writer(width: width, height: height) else { return nil }
-        let parts = SegmentParts()
-        let start = CMTime(value: ms, timescale: 1000)
-        writer.writer.delegate = parts
-        writer.writer.initialSegmentStartTime = start
-        guard writer.writer.startWriting() else { return nil }
-        writer.writer.startSession(atSourceTime: start)
-        guard let buffer = Self.buffer(image?.cgImage, width: width, height: height, pool: writer.adaptor.pixelBufferPool) else { writer.writer.cancelWriting(); return nil }
-        for _ in 0..<50 where !writer.input.isReadyForMoreMediaData { try? await Task.sleep(for: .milliseconds(2)) }
-        guard writer.input.isReadyForMoreMediaData, writer.adaptor.append(buffer, withPresentationTime: start) else { writer.writer.cancelWriting(); return nil }
-        writer.input.markAsFinished()
-        writer.writer.endSession(atSourceTime: CMTime(value: ms + Int64(pictures.info.interval), timescale: 1000))
-        await writer.writer.finishWriting()
-        guard writer.writer.status == .completed, !parts.header.isEmpty, !parts.frame.isEmpty else { return nil }
-        return (parts.header, parts.frame)
-    }
-
-    private final class SegmentParts: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
-        var header = Data(), frame = Data()
-        func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData data: Data, segmentType: AVAssetSegmentType, segmentReport: AVAssetSegmentReport?) {
-            if segmentType == .initialization { header = data } else { frame += data }
-        }
-    }
-
-    private static func writer(width: Int, height: Int) throws -> (writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor) {
-        let writer = AVAssetWriter(contentType: .mpeg4Movie)
-        writer.outputFileTypeProfile = .mpeg4AppleHLS
-        writer.preferredOutputSegmentInterval = .indefinite
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: AVVideoProfileLevelH264MainAutoLevel, AVVideoMaxKeyFrameIntervalKey: 1,
-                                              AVVideoAllowFrameReorderingKey: false, AVVideoQualityKey: 0.7] as [String: Any]
-        ])
-        input.expectsMediaDataInRealTime = false
-        input.mediaTimeScale = 1000
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height
-        ])
-        guard writer.canAdd(input) else { throw CocoaError(.featureUnsupported) }
-        writer.add(input)
-        return (writer, input, adaptor)
-    }
-
-    private static func buffer(_ image: CGImage?, width: Int, height: Int, pool: CVPixelBufferPool?) -> CVPixelBuffer? {
-        var made: CVPixelBuffer?
-        if let pool { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) }
-        if made == nil { CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &made) }
-        guard let buffer = made else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        context.setFillColor(CGColor(red: 0.06, green: 0.06, blue: 0.08, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        if let image { context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height)) }
-        return buffer
+        guard let made = await encoder.encode(image?.cgImage) else { return nil }
+        return (FrameFile.header(configuration: made.configuration, width: Int(size.width), height: Int(size.height)),
+                FrameFile.frame(made.data, at: ms, lasting: Int64(pictures.info.interval)))
     }
 
     /// "avc1.4d401e", read from the frame's own header so the playlist never names a level the encoder didn't use.
@@ -234,5 +195,133 @@ final class ScrubPreviews: @unchecked Sendable {
         guard let at = header.range(of: Data("avcC".utf8)), header.count > at.upperBound + 3 else { return nil }
         return "avc1." + header[(at.upperBound + 1)...(at.upperBound + 3)].map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// One H.264 encoder kept for the whole film, since the scrubber asks for many pictures a second. VideoToolbox answers
+/// with an error where AVAssetWriter would raise an exception and take the film down with it.
+final class FrameEncoder: @unchecked Sendable {
+    private let width: Int, height: Int
+    private let queue = DispatchQueue(label: "app.pictureshow.scrub-encoder", qos: .userInitiated)
+    private var session: VTCompressionSession?
+    private var count: Int64 = 0
+
+    init(width: Int, height: Int) { self.width = width; self.height = height }
+    deinit { if let session { VTCompressionSessionInvalidate(session) } }
+
+    func encode(_ image: CGImage?) async -> (configuration: Data, data: Data)? {
+        await withCheckedContinuation { answer in
+            queue.async { [self] in
+                // The system ends a session when the app leaves the screen; the second try opens a new one.
+                if let made = once(image) { answer.resume(returning: made); return }
+                if let session { VTCompressionSessionInvalidate(session) }
+                session = nil
+                answer.resume(returning: once(image))
+            }
+        }
+    }
+
+    private func once(_ image: CGImage?) -> (configuration: Data, data: Data)? {
+        guard let session = session ?? open(), let buffer = buffer(image) else { return nil }
+        // Encoding order only: each frame's place in the film is written by FrameFile.
+        count += 1
+        var made: (Data, Data)?
+        let options = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+        let status = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: CMTime(value: count, timescale: 10),
+                                                     duration: CMTime(value: 1, timescale: 10), frameProperties: options, infoFlagsOut: nil) { status, _, sample in
+            guard status == noErr, let sample else { return }
+            made = Self.parts(sample)
+        }
+        guard status == noErr, VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid) == noErr else { return nil }
+        return made
+    }
+
+    private func open() -> VTCompressionSession? {
+        guard width > 0, height > 0 else { return nil }
+        var made: VTCompressionSession?
+        guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264,
+                                         encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
+                                         outputCallback: nil, refcon: nil, compressionSessionOut: &made) == noErr, let made else { return nil }
+        let settings: [CFString: Any] = [
+            kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Main_AutoLevel, kVTCompressionPropertyKey_AllowFrameReordering: false,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: 1, kVTCompressionPropertyKey_ExpectedFrameRate: 10,
+            kVTCompressionPropertyKey_AverageBitRate: max(1_000_000, width * height * 60)
+        ]
+        // A device that doesn't know one of these still makes a usable frame.
+        for (key, value) in settings { VTSessionSetProperty(made, key: key, value: value as CFTypeRef) }
+        session = made
+        return made
+    }
+
+    private static func parts(_ sample: CMSampleBuffer) -> (Data, Data)? {
+        guard let format = CMSampleBufferGetFormatDescription(sample),
+              let atoms = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any],
+              let configuration = atoms["avcC"] as? Data, let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
+        let length = CMBlockBufferGetDataLength(block)
+        guard length > 0 else { return nil }
+        var data = Data(count: length)
+        let copied = data.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+        return copied == noErr ? (configuration, data) : nil
+    }
+
+    private func buffer(_ image: CGImage?) -> CVPixelBuffer? {
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+        guard let buffer = made else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        let whole = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(red: 0.06, green: 0.06, blue: 0.08, alpha: 1))
+        context.fill(whole)
+        if let image { context.draw(image, in: whole) }
+        return buffer
+    }
+}
+
+/// The two halves of a fragmented MP4 holding single H.264 frames (ISO/IEC 14496-12): what the track is, then one frame.
+enum FrameFile {
+    static let timescale: UInt32 = 1000
+
+    static func header(configuration: Data, width: Int, height: Int) -> Data {
+        let matrix = join([0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000].map { u32($0) })
+        let entry = join([zeros(6), u16(1), zeros(16), u16(UInt16(width)), u16(UInt16(height)), u32(0x48_0000), u32(0x48_0000),
+                          zeros(4), u16(1), zeros(32), u16(24), u16(0xffff), box("avcC", configuration)])
+        let table = join([full("stsd", join([u32(1), box("avc1", entry)])), full("stts", u32(0)), full("stsc", u32(0)),
+                          full("stsz", zeros(8)), full("stco", u32(0))])
+        let reference = full("dref", join([u32(1), full("url ", Data(), flags: 1)]))
+        let information = join([full("vmhd", zeros(8), flags: 1), box("dinf", reference), box("stbl", table)])
+        let media = join([full("mdhd", join([zeros(8), u32(timescale), u32(0), u16(0x55c4), u16(0)])),
+                          full("hdlr", join([zeros(4), Data("vide".utf8), zeros(12), Data("Frames\0".utf8)])), box("minf", information)])
+        let track = join([full("tkhd", join([zeros(8), u32(1), zeros(4), u32(0), zeros(16), matrix, u32(UInt32(width) << 16), u32(UInt32(height) << 16)]), flags: 3),
+                          box("mdia", media)])
+        let movie = full("mvhd", join([zeros(8), u32(timescale), u32(0), u32(0x10000), u16(0x100), zeros(10), matrix, zeros(24), u32(2)]))
+        let extends = full("trex", join([u32(1), u32(1), zeros(12)]))
+        return join([box("ftyp", join([Data("iso6".utf8), u32(0), Data("iso6mp41".utf8)])),
+                     box("moov", join([movie, box("trak", track), box("mvex", extends)]))])
+    }
+
+    static func frame(_ data: Data, at milliseconds: Int64, lasting: Int64) -> Data {
+        let time = UInt64(max(0, milliseconds))
+        // The offset to the picture counts from the start of moof, so it is known only once moof's length is.
+        func moof(_ offset: Int) -> Data {
+            // One sample, with its own length, size and the mark of a frame that needs no other.
+            let sample = join([u32(1), u32(UInt32(offset)), u32(UInt32(max(1, lasting))), u32(UInt32(data.count)), u32(0x0200_0000)])
+            let track = join([full("tfhd", u32(1), flags: 0x20000), full("tfdt", join([u32(UInt32(time >> 32)), u32(UInt32(truncatingIfNeeded: time))]), version: 1),
+                              full("trun", sample, flags: 0x701)])
+            return box("moof", join([full("mfhd", u32(1)), box("traf", track)]))
+        }
+        return join([moof(moof(0).count + 8), box("mdat", data)])
+    }
+
+    private static func join(_ parts: [Data]) -> Data { parts.reduce(into: Data()) { $0.append($1) } }
+    private static func box(_ name: String, _ body: Data) -> Data { join([u32(UInt32(body.count + 8)), Data(name.utf8), body]) }
+    private static func full(_ name: String, _ body: Data, version: UInt8 = 0, flags: UInt32 = 0) -> Data {
+        box(name, join([u32(UInt32(version) << 24 | flags), body]))
+    }
+    private static func zeros(_ count: Int) -> Data { Data(count: count) }
+    private static func u16(_ value: UInt16) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+    private static func u32(_ value: UInt32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
 }
 #endif

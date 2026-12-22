@@ -92,8 +92,8 @@ final class MediaHeaderTests: XCTestCase {
         XCTAssertTrue(elsewhere.seen.allSatisfy { $0.header == nil }, "another host was given the header")
     }
 
-    func testOnlyTheServersOwnSecureOriginGetsThem() {
-        let saved = ["https://media.example.test": [CustomHeader(name: "X-Proxy-Key", value: "let-me-in")]]
+    func testOnlyTheServersOwnSecureOriginGetsThem() throws {
+        let saved = ["https://media.example.test": [try CustomHeader.validate(name: "X-Proxy-Key", value: "let-me-in").get()]]
         func fields(_ url: String) -> [String: String] { ServerHeaders.fields(for: URL(string: url)!, byOrigin: saved) }
         XCTAssertEqual(fields("https://media.example.test/Videos/1/stream.mp4"), ["X-Proxy-Key": "let-me-in"])
         XCTAssertEqual(fields("https://media.example.test:8443/Videos/1/stream.mp4"), [:])

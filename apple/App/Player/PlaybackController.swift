@@ -497,7 +497,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     var systemPreviews: Bool { scrubPreviews != nil }
     private func makeScrubPreviews(_ decision: PlayDecision) async -> ScrubPreviews? {
         guard decision.method != .directPlay, !decision.isLive, local == nil, let source = decision.source.id,
-              let url = try? ServerPlaybackURL.make(decisionURL: decision.url, server: account.server.url, token: account.accessToken, requiredHeaders: decision.headers) else { return nil }
+              let url = try? ServerPlaybackURL.make(decisionURL: decision.url, server: account.server.url, token: account.accessToken, requiredHeaders: decision.headers),
+              // The player sends an address's own headers to that address only, and this playlist would come from here.
+              HeaderStore.fields(for: url).isEmpty else { return nil }
         for _ in 0..<20 where !extrasRead { try? await Task.sleep(for: .milliseconds(25)) }
         guard let info = PlaybackExtras.chooseTrickplay(item: item, mediaSourceID: source, preferredWidth: 320),
               let ticks = decision.source.runTimeTicks ?? item.runTimeTicks, ticks > 0 else { return nil }
