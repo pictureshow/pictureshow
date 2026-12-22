@@ -37,6 +37,7 @@ public struct LibraryQuery: Equatable, Sendable {
     public var descending = false
     public var filters: Set<Filter> = []
     public var genres: Set<String> = []
+    public var facets = LibraryFilters()
 
     public init(parentID: String, collectionType: String?) {
         self.parentID = parentID; self.collectionType = collectionType
@@ -69,6 +70,6 @@ public struct LibraryQuery: Equatable, Sendable {
         }
         if !filters.isEmpty { items.append(URLQueryItem(name: "filters", value: Filter.allCases.filter(filters.contains).map(\.rawValue).joined(separator: ","))) }
         if !genres.isEmpty { items.append(URLQueryItem(name: "genres", value: genres.sorted().joined(separator: "|"))) }
-        return items
+        return items + facets.query
     }
 }

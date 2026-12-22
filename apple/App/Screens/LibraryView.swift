@@ -89,6 +89,12 @@ struct LibrariesView: View {
     @Published private(set) var loading = false
     @Published private(set) var error: String?
     @Published private(set) var genres: [String] = []
+    @Published var ratings: [String] = []
+    @Published var studios: [String] = []
+    @Published var years: [Int] = []
+    @Published var names: [String] = []
+    @Published var letters: [String] = []
+    @Published var offset = 0
     private var generation = 0
 
     init(library: MediaItem) {
@@ -99,14 +105,24 @@ struct LibrariesView: View {
         }
     }
 
-    var hasMore: Bool { total.map { items.count < $0 } ?? true }
+    var hasMore: Bool { total.map { offset + items.count < $0 } ?? true }
 
-    func reset(app: AppModel) async {
+    func reset(app: AppModel, at index: Int? = nil) async {
+        loading = false
+        offset = index ?? 0
+        if index == nil { names = []; letters = [] }
         generation += 1
         items = []; total = nil; error = nil
         UserDefaults.standard.set(query.sort.rawValue, forKey: "librarySort.\(query.parentID)")
         UserDefaults.standard.set(query.descending, forKey: "librarySortDescending.\(query.parentID)")
+        let mine = generation
         await loadMore(app: app)
+        if mine == generation, index == nil, query.sort == .name, (total ?? 0) >= 30,
+           let account = app.account, let client = app.client,
+           let found = try? await client.letterIndex(account: account, query: query), mine == generation {
+            names = found
+            letters = Catalog.letterJump(sortNames: found, letter: "").available
+        }
     }
 
     func loadMore(app: AppModel) async {
@@ -115,7 +131,7 @@ struct LibrariesView: View {
         let mine = generation
         defer { if mine == generation { loading = false } }
         do {
-            let page = try await client.libraryPage(account: account, query: query, startIndex: items.count, limit: 100)
+            let page = try await client.libraryPage(account: account, query: query, startIndex: offset + items.count, limit: 100)
             guard mine == generation else { return }
             items += page.items
             total = page.totalRecordCount
@@ -123,13 +139,18 @@ struct LibrariesView: View {
             app.expire(account)
         } catch is CancellationError {
         } catch {
-            if mine == generation { self.error = error.localizedDescription; total = items.count }
+            if mine == generation { self.error = error.localizedDescription; total = offset + items.count }
         }
     }
 
     func loadGenres(app: AppModel) async {
         guard genres.isEmpty, let account = app.account, let client = app.client else { return }
         genres = (try? await client.genres(account: account, parentID: query.parentID)) ?? []
+        guard let data = try? await client.catalogMetadata(account: account, kind: "facets", parentID: query.parentID),
+              let facets = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        years = (facets["Years"] as? [Int] ?? []).sorted(by: >)
+        ratings = facets["OfficialRatings"] as? [String] ?? []
+        studios = facets["Studios"] as? [String] ?? []
     }
 }
 
@@ -137,6 +158,20 @@ struct LibraryView: View {
     @EnvironmentObject private var app: AppModel
     let library: MediaItem
     @StateObject private var model: LibraryGridModel
+
+    @State private var chosen: Catalog.LibraryTab?
+    @State private var collections: [MediaItem] = []
+    @State private var picks: [HomeRow]?
+    @AppStorage("libraryList") private var list = false
+
+    private var tabs: [Catalog.LibraryTab] {
+        Catalog.libraryTabs(collectionType: library.collectionType, collections: collections.count, genres: model.genres.count)
+    }
+    private var tab: Catalog.LibraryTab { chosen ?? tabs.first ?? .library }
+    private var filtered: Bool { !model.query.filters.isEmpty || !model.query.genres.isEmpty || !model.query.facets.constraintKeys.isEmpty }
+    private func clear() {
+        model.query.filters = []; model.query.genres = []; model.query.facets = .init()
+    }
 
     init(library: MediaItem) {
         self.library = library
@@ -152,41 +187,116 @@ struct LibraryView: View {
                 Text(library.name).font(.title2.weight(.bold))
                 if let total = model.total { Text("\(total) titles").font(.callout).foregroundStyle(Theme.muted) }
                 Spacer()
-                controls
+                if tab == .library { controls }
             }
             .padding(.horizontal, Theme.gutter)
             .focusSection()
             #endif
-            if !model.query.filters.isEmpty || !model.query.genres.isEmpty { activeFilters }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: platformValue(tv: 56, touch: 22)) {
-                ForEach(model.items) { item in
-                    gridCard(item)
-                        .onAppear { if item.id == model.items.last?.id { Task { await model.loadMore(app: app) } } }
+            if !tabs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(tabs, id: \.self) { value in
+                            Button(value == .library ? "All" : value.rawValue) { chosen = value }
+                                .buttonStyle(.bordered)
+                                .tint(value == tab ? Color.accentColor : .secondary)
+                                .accessibilityAddTraits(value == tab ? .isSelected : [])
+                        }
+                    }.padding(.horizontal, Theme.gutter).padding(.vertical, 12)
                 }
             }
-            .padding(.horizontal, Theme.gutter)
-            .padding(.vertical, platformValue(tv: 30, touch: 12))
-            if model.loading { ProgressView().padding(30) }
-            if model.items.isEmpty, !model.loading {
-                if let error = model.error {
-                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load this library", message: error, actionTitle: "Try again") { Task { await model.reset(app: app) } }
-                } else if model.total == 0 {
-                    MessageView(symbol: "line.3.horizontal.decrease.circle", title: "No matches", message: "Nothing in \(library.name) matches these filters.", actionTitle: "Clear filters") {
-                        model.query.filters = []; model.query.genres = []
+            switch tab {
+            case .recommended:
+                if let picks, !picks.isEmpty {
+                    ForEach(picks) { row in
+                        Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions)
                     }
-                }
+                } else if picks == nil { ProgressView() }
+                else { Button("See all titles") { chosen = .library } }
+            case .collections:
+                LazyVGrid(columns: columns, spacing: Theme.cardSpacing) {
+                    ForEach(collections) { gridCard($0) }
+                }.padding(Theme.gutter)
+            case .genres:
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 380, touch: 150)))]) {
+                    ForEach(model.genres, id: \.self) { genre in
+                        Button { clear(); model.query.genres = [genre]; chosen = .library } label: {
+                            Text(genre).frame(maxWidth: .infinity, minHeight: 56)
+                        }.buttonStyle(.bordered)
+                    }
+                }.padding(Theme.gutter)
+            case .library:
+                titles
             }
         }
         .pageBackground()
         #if os(iOS)
         .navigationTitle(library.name)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { controls }
+            ToolbarItem(placement: .topBarTrailing) { if tab == .library { controls } }
         }
         #endif
-        .task { if model.items.isEmpty { await model.reset(app: app) } }
+        .task(id: app.catalogRevision) { await model.reset(app: app) }
+        .task { await model.loadGenres(app: app) }
+        .task(id: app.catalogRevision) {
+            guard !tabs.isEmpty, let account = app.account, let client = app.client else { return }
+            async let rows = client.recommendations(account: account, library: library)
+            let latest = (try? await client.latest(account: account, parentID: library.id)) ?? []
+            picks = (latest.isEmpty ? [] : [HomeRow(id: "latest", title: "Recently added", items: latest)]) + (await rows)
+        }
+        .task {
+            guard !tabs.isEmpty, let account = app.account, let client = app.client else { return }
+            var found: [MediaItem] = []
+            while !Task.isCancelled, let page = try? await client.browsePage(account: account, parentID: library.id,
+                    startIndex: found.count, recursive: true, includeItemTypes: "BoxSet"), !page.items.isEmpty {
+                found += page.items
+                if found.count >= page.totalRecordCount { break }
+            }
+            collections = found
+        }
         .onChange(of: model.query) { Task { await model.reset(app: app) } }
-        .onChange(of: app.catalogRevision) { Task { await model.reset(app: app) } }
+    }
+
+    @ViewBuilder private var titles: some View {
+            if filtered { activeFilters }
+            if Catalog.letterRailShown(sortBy: model.query.sort.rawValue, available: model.letters, total: model.total) {
+                LetterStrip(letters: model.letters) { letter in
+                    let index = Catalog.letterJump(sortNames: model.names, letter: letter).index
+                    if index >= 0 { Task { await model.reset(app: app, at: index) } }
+                }
+            }
+            if model.offset > 0 {
+                Button("Previous titles") { Task { await model.reset(app: app, at: max(0, model.offset - 100)) } }
+            }
+            LazyVGrid(columns: list ? [GridItem(.flexible())] : columns, alignment: .leading, spacing: platformValue(tv: 56, touch: 22)) {
+                ForEach(model.items) { item in
+                    Group {
+                        if list {
+                            NavigationLink(value: item.route(in: model.query)) {
+                                HStack {
+                                    ArtworkImage(url: app.account.flatMap { app.client?.artworkURL(account: $0, item: item, kind: .poster, width: 200) }, placeholderSymbol: item.symbol)
+                                        .frame(width: platformValue(tv: 90, touch: 56), height: platformValue(tv: 135, touch: 84)).clipped()
+                                    VStack(alignment: .leading) {
+                                        Text(item.name).font(.headline)
+                                        if let subtitle = item.cardSubtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    WatchBadge(item: item)
+                                }.contentShape(Rectangle())
+                            }.contextMenu { ItemActions(item: item) }
+                        } else { gridCard(item) }
+                    }.onAppear { if item.id == model.items.last?.id { Task { await model.loadMore(app: app) } } }
+                }
+            }.padding(Theme.gutter)
+            if model.loading { ProgressView().padding(30) }
+            if model.items.isEmpty, !model.loading {
+                if let error = model.error {
+                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load this library", message: error, actionTitle: "Try again") { Task { await model.reset(app: app) } }
+                } else if model.total == 0 {
+                    MessageView(symbol: "line.3.horizontal.decrease.circle", title: "No matches", message: "Nothing in \(library.name) matches these filters.", actionTitle: "Clear filters") {
+                        clear()
+                    }
+                }
+            }
     }
 
     private var columns: [GridItem] {
@@ -206,6 +316,18 @@ struct LibraryView: View {
     private var controls: some View {
         HStack(spacing: 18) {
             Menu {
+                Button { list.toggle() } label: { Label(list ? "Grid" : "List", systemImage: list ? "square.grid.2x2" : "list.bullet") }
+                if ["movies","tvshows","musicvideos"].contains(library.collectionType ?? "") {
+                    Button {
+                        guard let account = app.account, let client = app.client else { return }
+                        var query = model.query
+                        query.sort = .random
+                        Task {
+                            if let item = try? await client.libraryPage(account: account, query: query, limit: 1).items.first,
+                               app.account == account { app.play(item) }
+                        }
+                    } label: { Label("Shuffle", systemImage: "shuffle") }
+                }
                 Picker("Sort by", selection: Binding(get: { model.query.sort }, set: { sort in
                     model.query.descending = sort.defaultDescending; model.query.sort = sort
                 })) {
@@ -239,21 +361,40 @@ struct LibraryView: View {
                         }
                     }
                 }
-                if !model.query.filters.isEmpty || !model.query.genres.isEmpty {
-                    Button("Clear filters", role: .destructive) { model.query.filters = []; model.query.genres = [] }
+                Picker("Picture quality", selection: $model.query.facets.resolution) {
+                    Text("Any quality").tag(nil as LibraryFilters.Resolution?)
+                    ForEach([LibraryFilters.Resolution.sd, .hd, .fullHD, .uhd], id: \.self) { Text($0.summary).tag(Optional($0)) }
+                }.pickerStyle(.menu)
+                if !model.years.isEmpty {
+                    Picker("Year", selection: $model.query.facets.year) {
+                        Text("Any year").tag(nil as Int?)
+                        ForEach(model.years, id: \.self) { Text(String($0)).tag(Optional($0)) }
+                    }.pickerStyle(.menu)
                 }
+                facet("Age rating", model.ratings, $model.query.facets.officialRating)
+                facet("Studio", model.studios, $model.query.facets.studio)
+                if filtered { Button("Clear filters", action: clear) }
             } label: {
-                Label("Filter", systemImage: model.query.filters.isEmpty && model.query.genres.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                Label("Filter", systemImage: !filtered ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
             #if os(tvOS)
             .buttonStyle(TVActionStyle(prominent: false))
             #endif
-            .task { await model.loadGenres(app: app) }
+
+        }
+    }
+
+    @ViewBuilder private func facet(_ title: String, _ values: [String], _ value: Binding<String?>) -> some View {
+        if !values.isEmpty {
+            Picker(title, selection: value) {
+                Text("Any").tag(nil as String?)
+                ForEach(values, id: \.self) { Text($0).tag(Optional($0)) }
+            }.pickerStyle(.menu)
         }
     }
 
     private var activeFilters: some View {
-        let names = LibraryQuery.Filter.allCases.filter(model.query.filters.contains).map(\.title) + model.query.genres.sorted()
+        let names = LibraryQuery.Filter.allCases.filter(model.query.filters.contains).map(\.title) + model.query.genres.sorted() + model.query.facets.constraintKeys.map(model.query.facets.constraintLabel)
         return Text("Showing: " + names.joined(separator: ", "))
             .font(.footnote).foregroundStyle(Theme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -280,5 +421,21 @@ struct GridPoster: View {
             if let subtitle = item.cardSubtitle { Text(subtitle).font(.caption2).foregroundStyle(Theme.muted).lineLimit(1) }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct LetterStrip: View {
+    let letters: [String]
+    let jump: (String) -> Void
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(letters, id: \.self) { letter in
+                    Button { jump(letter) } label: {
+                        Text(letter).font(.headline).frame(minWidth: 44, minHeight: 44)
+                    }.accessibilityLabel("Jump to \(letter)")
+                }
+            }.padding(.horizontal, Theme.gutter).padding(.vertical, 8)
+        }
     }
 }

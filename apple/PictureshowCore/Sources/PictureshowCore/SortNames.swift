@@ -2,7 +2,7 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 
-public struct LibraryFilters: Codable, Sendable {
+public struct LibraryFilters: Equatable, Codable, Sendable {
     public enum Resolution: String, Codable, Sendable {
         case any = "ANY", sd = "SD", hd = "HD", fullHD = "FULL_HD", uhd = "UHD"
         var bounds: (Int?, Int?) {
@@ -51,5 +51,16 @@ extension JellyfinClient {
                      URLQueryItem(name: "limit", value: "10000")].filter { $0.value != nil } + filters.query
         let data = try await request(account: account, path: "Items", query: query)
         return try JSONDecoder().decode(ItemPage.self, from: data)
+    }
+}
+
+extension JellyfinClient {
+    public func letterIndex(account: Account, query: LibraryQuery) async throws -> [String] {
+        var parameters = query.queryItems(startIndex: 0, limit: 1, fields: "SortName").filter { $0.name != "limit" }
+        parameters += [URLQueryItem(name: "limit", value: "10000"),
+                       URLQueryItem(name: "enableImages", value: "false"),
+                       URLQueryItem(name: "enableUserData", value: "false")]
+        let data = try await request(account: account, path: "Items", query: parameters)
+        return try JSONDecoder().decode(ItemPage.self, from: data).items.map { $0.sortName ?? $0.name }
     }
 }
