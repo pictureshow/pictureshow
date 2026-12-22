@@ -75,8 +75,22 @@ internal const val OFFLINE_PASSWORD_STATUS = "Waiting for your password"
 internal const val OFFLINE_PASSWORD_REASON =
     "This server has Quick Connect off. Downloads need your password once, to get their own sign-in. It isn't saved."
 internal const val OFFLINE_PASSWORD_FAILED = "Could not confirm your password. Check it and your connection, then try again."
+internal const val OFFLINE_CARD_OUT = "On the SD card. Put it back to play this."
+
+private fun offlineCardOut(job: OfflineJob) =
+    if (job.phase == OfflinePhase.ready) OFFLINE_CARD_OUT else "Going to the SD card. Put it back to finish this."
+
 internal const val OFFLINE_RECOVERABLE_TEXT =
-    "This list couldn't be read. Nothing was deleted. If a newer version of Pictureshow saved it, updating the app brings it back."
+    "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
+        "If a newer version saved them, update the app."
+
+/** Why a download that was asked for isn't there: its list can't be read, or its place couldn't be written. */
+internal fun offlineNotStartedText(library: OfflineLibrary?): String = if (library?.recoverable == true) {
+    OFFLINE_RECOVERABLE_TEXT
+} else {
+    "The download didn't start, because this device couldn't save where to keep it. Free up some space and try again."
+}
+
 internal const val OFFLINE_UNREACHABLE_TEXT = app.pictureshow.core.HOME_UNREACHABLE_DOWNLOADS_TEXT
 
 private fun OfflineJob.waitingForPassword() = phase == OfflinePhase.failed && failure == OFFLINE_NEEDS_PASSWORD
@@ -87,6 +101,13 @@ internal fun OfflineLibrary.passwordNeeded(): Boolean = needsPassword || manifes
 /** Ready downloads this viewer can watch right now; an unreadable list promises nothing. */
 internal fun OfflineLibrary?.hasReadyDownloads(): Boolean =
     this != null && !recoverable && manifest.entries.any { it.job.phase == OfflinePhase.ready }
+
+/** Without what's on a memory card that is out, for whatever wants to play. */
+internal fun OfflineLibrary.within(away: Set<String>?): OfflineLibrary = if (away.isNullOrEmpty()) {
+    this
+} else {
+    copy(manifest = manifest.copy(entries = manifest.entries.filterNot { it.id in away }))
+}
 
 /** Home offers saved films in place of a bare error only when the server is out of reach and nothing else is on the page. */
 internal fun offlineHomeOffersDownloads(state: CatalogHomeState, library: OfflineLibrary?): Boolean =
@@ -178,7 +199,7 @@ internal fun offlineNotDownloadedSummary(tracks: List<OfflineTrack>): String? {
 internal fun offlineBytes(bytes: Long): String {
     val kib = 1024.0
     return when {
-        bytes >= kib * kib * kib -> "%.1f GB".format(bytes / (kib * kib * kib))
+        bytes >= kib * kib * kib -> java.text.DecimalFormat("0.#").format(bytes / (kib * kib * kib)) + " GB"
         bytes >= kib * kib -> "${(bytes / (kib * kib)).roundToInt()} MB"
         bytes >= kib -> "${(bytes / kib).roundToInt()} KB"
         else -> "$bytes bytes"
@@ -302,20 +323,23 @@ internal fun offlineSections(
     /** Albums and playlists whose tracks show below their row. */
     open: Set<String> = emptySet(),
     /** Where the next local viewing of each item starts, in ticks. */
-    places: Map<String, Long> = emptyMap()
+    places: Map<String, Long> = emptyMap(),
+    /** Downloads on a memory card that isn't in the device. */
+    away: Set<String> = emptySet()
 ): OfflineSections {
     val manifest: OfflineManifest = library.manifest
     fun row(entry: OfflineEntry, parent: String? = null): OfflineRow {
         val live = library.progress[entry.id]
+        val out = entry.id in away
         return OfflineRow(
             entry,
             entry.labels.title,
             offlineSubtitle(entry),
-            offlineStatus(entry.job, live, manifest.wifiOnly, network, entry.committedBytes(), tv),
+            if (out) offlineCardOut(entry.job) else offlineStatus(entry.job, live, manifest.wifiOnly, network, entry.committedBytes(), tv),
             live?.total?.takeIf {
                 it > 0 && entry.job.phase == OfflinePhase.transferring
             }?.let { (live.received.toFloat() / it).coerceIn(0f, 1f) },
-            offlineActions(entry.job, manifest.wifiOnly, network),
+            if (out) listOf(OfflineAction.Delete) else offlineActions(entry.job, manifest.wifiOnly, network),
             entry.tracks.filter { !it.available }.map { "${it.label} (${it.type})" },
             offlineNotDownloadedSummary(entry.tracks),
             offlineIndeterminate(entry.job, live),
@@ -348,7 +372,10 @@ internal fun offlineSections(
         val collection = collections.getValue(collectionId)
         val progress = manifest.collectionProgress(collectionId) ?: return@forEach
         val ordered = entries
-        val first = ordered.firstOrNull { it.job.phase == OfflinePhase.ready } ?: ordered.first()
+        val saved = ordered.filter { it.job.phase == OfflinePhase.ready }
+        val here = saved.filterNot { it.id in away }
+        val out = saved.size - here.size
+        val first = here.firstOrNull() ?: saved.firstOrNull() ?: ordered.first()
         val status = musicDownloadStatus(library, collectionId, network, tv)
         val ready = progress.phase == "ready"
         val isOpen = collectionId in open
@@ -357,14 +384,17 @@ internal fun offlineSections(
             first,
             collection.title,
             listOfNotNull(collection.artist, kind).joinToString(" · "),
-            if (ready) {
+            if (out > 0) {
+                // As its songs say: what's on a card that is out can't play from here.
+                if (here.isEmpty()) OFFLINE_CARD_OUT else "$out of ${progress.tracks} tracks are on the SD card. Put it back to play them."
+            } else if (ready) {
                 val count = if (progress.absent > 0) "${progress.ready} of ${progress.tracks}" else "${progress.ready}"
                 "$count track${if (progress.tracks == 1) "" else "s"} · ${offlineBytes(progress.readyBytes)}"
             } else {
                 status?.text ?: "${progress.ready} of ${progress.tracks} tracks"
             },
             status?.fraction,
-            listOfNotNull(OfflineAction.Play.takeIf { progress.ready > 0 }, OfflineAction.Tracks, OfflineAction.Delete),
+            listOfNotNull(OfflineAction.Play.takeIf { here.isNotEmpty() }, OfflineAction.Tracks, OfflineAction.Delete),
             emptyList(),
             statusIsError = progress.phase == "failed",
             key = "collection:$collectionId",
@@ -394,8 +424,7 @@ internal fun offlineSections(
 
 /** Cap steps, offered up to what the device can actually hold. */
 internal fun offlineCapSteps(totalBytes: Long?): List<Long> {
-    val gib = 1024L * 1024 * 1024
-    val steps = listOf(2L, 5L, 10L, 20L, 50L, 100L, 200L).map { it * gib }
+    val steps = app.pictureshow.core.offline.OFFLINE_CAP_STEPS
     return if (totalBytes == null) steps else steps.filter { it <= totalBytes }.ifEmpty { listOf(totalBytes / 2) }
 }
 

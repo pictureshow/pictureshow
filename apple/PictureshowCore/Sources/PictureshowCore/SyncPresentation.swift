@@ -279,13 +279,17 @@ public struct SyncGroupTransport: Equatable, Sendable {
     public let primary: String?
 
     public init(_ engine: SyncSessionEngine) {
-        let usable = engine.transportUsable, entries = engine.queueEntries, navigation = engine.navigation
+        self.init(usable: engine.transportUsable, entries: engine.queueEntries, navigation: engine.navigation,
+                  phase: engine.membership.phase, participating: engine.participating)
+    }
+
+    public init(usable: Bool, entries: Int, navigation: SyncNavigationAuthority?, phase: String, participating: Bool = true) {
         visible = SyncPresentation.transportAvailable(usable: usable, queueEntries: entries)
         previousEnabled = SyncPresentation.directionAvailable(usable: usable, queueEntries: entries, previous: true, navigation: navigation)
         nextEnabled = SyncPresentation.directionAvailable(usable: usable, queueEntries: entries, previous: false, navigation: navigation)
         playEnabled = visible
-        primary = SyncPresentation.playerPrimaryAction(participating: engine.participating, usable: usable, queueEntries: entries,
-                                                       phase: engine.membership.phase, localShowPlayButton: true)
+        primary = SyncPresentation.playerPrimaryAction(participating: participating, usable: usable, queueEntries: entries,
+                                                       phase: phase, localShowPlayButton: true)
     }
 }
 
@@ -296,6 +300,12 @@ public struct RemotePickerPresentation: Equatable, Sendable {
     public let title: String
     public let titleIsHeading = true
     public let offersThisDevice = false
+    /// Selection returns the chosen session to the owner. A picker by itself sends no command.
+    public func pick(session: String, onPick: (String) -> Void) {
+        guard !session.isEmpty else { return }
+        onPick(session)
+    }
+
     public init(mediaRequestPresent: Bool) {
         self.mediaRequestPresent = mediaRequestPresent
         title = SyncPresentation.remotePickerTitle(mediaRequestPresent: mediaRequestPresent)

@@ -59,7 +59,9 @@ internal fun TvPlayChoiceLine(choice: PlayChoiceState, enabled: Boolean, modifie
         Text("${choice.line}  \u203A", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (open) {
-        PlayerPanel(PLAY_CHOICE_TITLE, { open = false }, scrollable = false) { TvPlayChoiceSheet(choice) }
+        rememberReadyChoice(choice)?.let { ready ->
+            PlayerPanel(PLAY_CHOICE_TITLE, { open = false }, scrollable = false) { TvPlayChoiceSheet(ready) }
+        }
     }
 }
 

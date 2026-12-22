@@ -308,7 +308,7 @@ internal fun rememberTitleMenu(
         if (result.resultCode == Activity.RESULT_CANCELED && result.data == null) return@rememberLauncherForActivityResult
         val stopped = ExternalPlayer.stoppedAt(result.data, runtime.toLongOrNull()) ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val client = PlaybackClient(http, identity(context, account, identities))
+            val client = PlaybackClient(http, clientIdentity(context, account, identities))
             val ticks = stopped * 10_000
             client.reportStart(account, PlaybackProgressInfo(itemId, sourceId, playMethod = PlayMethod.DirectPlay, positionTicks = ticks))
             client.reportStopped(account, PlaybackStopInfo(itemId, sourceId, positionTicks = ticks))
@@ -346,7 +346,7 @@ internal fun rememberTitleMenu(
                 try {
                     external.launch(
                         Intent.createChooser(
-                            ExternalPlayer.intent(account, shown.id, source.id.orEmpty(), shown.name, start, subtitle),
+                            ExternalPlayer.intent(account.server, shown.id, source.id.orEmpty(), shown.name, start, subtitle),
                             "Open in another app"
                         )
                     )
@@ -361,7 +361,7 @@ internal fun rememberTitleMenu(
     ) { share(context, account, shown) }
 }
 
-private suspend fun identity(context: Context, account: Account, identities: DeviceIdentityStore) = ClientIdentity(
+internal suspend fun clientIdentity(context: Context, account: Account, identities: DeviceIdentityStore) = ClientIdentity(
     deviceDisplayName(context),
     account.deviceId?.takeIf(String::isNotBlank) ?: identities.getOrCreate(),
     BuildConfig.VERSION_NAME

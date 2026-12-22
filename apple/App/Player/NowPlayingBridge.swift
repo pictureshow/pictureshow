@@ -68,7 +68,7 @@ final class NowPlayingBridge {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: item.name,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: c.currentSeconds,
-            MPNowPlayingInfoPropertyPlaybackRate: c.isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: c.isPlaying ? Double(c.player.rate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
         ]
         if c.duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = c.duration }

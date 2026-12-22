@@ -72,7 +72,7 @@ async function recoveryGeometry(
             if (width < 600)
                 expect(
                     (await restart.boundingBox())!.height,
-                ).toBeLessThanOrEqual(49);
+                ).toBeLessThanOrEqual(56);
         } else if (state === "pending") {
             // The wait is told to screen readers only, so nothing on screen
             // can be covered by it or cover it (12-17: the pill read as
@@ -624,10 +624,11 @@ for (const selected of [-1, 4, 5]) {
         const start = f.reports.find((r) => r.path === "/Sessions/Playing")!;
         expect(start.body).not.toHaveProperty("SubtitleStreamIndex");
         await page
-            .getByRole("button", { name: "Subtitles", exact: true })
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
             .click();
         const active = page
-            .getByRole("dialog", { name: "Subtitles", exact: true })
+            .getByRole("dialog", { name: "Audio & subtitles", exact: true })
+            .getByRole("radiogroup", { name: "Subtitles tracks" })
             .getByRole("radio", { checked: true });
         await expect(active).toHaveAccessibleName(
             selected === -1 ? "Off" : selected === 4 ? /Arabic/ : /PGS/,
@@ -851,7 +852,9 @@ test("rc28 full-timeline HLS seeks to resume, owns caption boundaries, and resto
     ]);
     await activeAt(10.25, "Current");
     await activeAt(11.25, "Next");
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     // A negative delay moves the early cue before native zero. Its immutable
     // original must return when delay is reset, without another subtitle fetch.
     await page.getByRole("button", { name: "Earlier", exact: true }).click();
@@ -902,25 +905,13 @@ test("rc28 full-timeline HLS seeks to resume, owns caption boundaries, and resto
                     const cue = v.textTracks[0]?.cues?.[0] as
                         VTTCue | undefined;
                     const top = document
-                        .querySelector(".transport")!
+                        .querySelector(".player-bar")!
                         .getBoundingClientRect().top;
                     const player =
                         document.querySelector<HTMLElement>(".player-overlay")!;
                     const controlsTop =
                         player.style.getPropertyValue("--controls-top");
-                    const gradient = getComputedStyle(
-                        document.querySelector(".player-controls")!,
-                    ).backgroundImage;
-                    if (
-                        !controlsTop ||
-                        ![...gradient.matchAll(/([0-9]+(?:\.[0-9]+)?)%/g)].some(
-                            (match) =>
-                                Math.abs(
-                                    Number(match[1]) - parseFloat(controlsTop),
-                                ) < 0.01,
-                        )
-                    )
-                        return false;
+                    if (!controlsTop) return false;
                     return (
                         cue &&
                         typeof cue.line === "number" &&

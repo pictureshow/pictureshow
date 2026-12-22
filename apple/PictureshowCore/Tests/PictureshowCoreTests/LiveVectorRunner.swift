@@ -43,6 +43,14 @@ enum LiveVectorRunner {
         } else {
             let input = try XCTInput(vector)
             let operation = vector["operation"] as? String ?? ""
+            // The contract explicitly assigns the heading policy to pure runners. Focus moves
+            // and actual writes after a directional key require the native TV harness.
+            if suite == "live-presentation", operation == "review-header-navigation" {
+                let heading = LivePresentation.editorShouldRevealHeader(tv: try flag(input, "tv"), firstRowFocused: true)
+                guard let expected = vector["expected"] as? [String: Any] else { throw Malformed(description: "missing heading") }
+                try compare(heading, flag(expected, "fullHeadingVisible"), id: try string(vector, "id"))
+                return
+            }
             switch suite {
             case "live-presentation": actual = try presentation(operation, input)
             default: actual = try await guideOrDVR(operation, input)
@@ -237,13 +245,8 @@ enum LiveVectorRunner {
 
     // MARK: live-presentation
 
-    /// Android-only operations: Compose dp geometry, constants of Android surfaces, or Android navigation routing. They have no
-    /// Apple core rule; the native Apple views own their own measurements (reason recorded in PendingSpecCaseManifest).
-    static let androidOnlyPresentation: Set<String> = [
-        "tick", "lane-height", "ruler-height", "guide-channel-column", "focus-shift", "guide-scroll", "recording-shelf-pivot", "recording-shelf-tail",
-        "recording-caption-height", "compact-height", "disclosure-rotation", "program-content-inset", "quality-scroll-cues", "quality-overflow-affordance",
-        "live-seek-presentation", "recording-label-body", "recording-mutation-slot", "tv-review-surface", "review-header-navigation", "touch-parent",
-    ]
+    /// These assertions measure the painted Android TV review row at its actual font scale.
+    static let androidOnlyPresentation: Set<String> = ["tv-review-surface"]
 
     private static func liveWindow(_ value: Any?) throws -> ObservedLiveWindow? {
         guard let w = value as? [String: Any] else { return nil }
@@ -274,7 +277,36 @@ enum LiveVectorRunner {
 
     private static func presentation(_ operation: String, _ c: [String: Any]) throws -> Any {
         typealias P = LivePresentation
+        typealias L = LiveLayout
+        func n(_ key: String) throws -> Double { try double(c, key) }
         switch operation {
+        case "tick": return try L.tickX(Int(long(c, "tick")))
+        case "lane-height": return try L.laneHeight(tv: flag(c, "tv"), fontScale: n("fontScale"))
+        case "ruler-height":
+            return try L.rulerHeight(tv: flag(c, "tv"), fontScale: n("fontScale"), compact: c["compact"] as? Bool ?? false)
+        case "focus-shift":
+            return try L.focusShift(x: n("x"), width: n("width"), viewportLeft: n("viewportLeft"), viewportWidth: n("viewportWidth"))
+        case "recording-caption-height":
+            return try L.recordingCaptionHeight(fontScale: n("fontScale"), titleLine: n("titleLineHeight"), metadataLine: n("metadataLineHeight"))
+        case "recording-shelf-pivot":
+            return try L.shelfScroll(offset: n("offset"), size: n("size"), container: n("containerSize"), margin: n("margin"),
+                                     above: n("above"), heading: n("heading"), topInset: n("topInset"), bottomInset: n("bottomInset"))
+        case "recording-shelf-tail":
+            return try L.shelfTail(viewport: n("viewportHeight"), shelf: n("shelfHeight"), topInset: n("topInset"), padding: n("contentPadding"))
+        case "guide-scroll": return try L.guideScroll(offset: n("offset"), size: n("size"), container: n("container"))
+        case "compact-height": return try L.compact(height: n("heightDp"), tv: flag(c, "tv"))
+        case "disclosure-rotation": return try L.disclosureDegrees(expanded: flag(c, "expanded"))
+        case "program-content-inset": return try L.programInset(tv: flag(c, "tv"))
+        case "recording-mutation-slot": return L.recordingActionSize
+        case "recording-label-body": return L.recordingLabelMinimumHeight
+        case "quality-scroll-cues", "quality-overflow-affordance":
+            let cues = try L.qualityScrollCues(offset: n("offsetDp"), remaining: n("remainingDp"))
+            if operation == "quality-scroll-cues" { return [cues.above, cues.below] }
+            return ["above": cues.above, "below": cues.below, "dividerDp": L.qualityDividerWidth] as [String: Any]
+        case "live-seek-presentation":
+            return ["glyphDp": L.seekGlyphSize, "disabledAlpha": L.disabledSeekOpacity, "scrimAlpha": L.seekScrimOpacity] as [String: Any]
+        case "touch-parent": return nullable(TouchNavigation.tab(for: content(c["route"])))
+        case "guide-channel-column": return try L.channelWidth(tv: flag(c, "tv"), fontScale: n("fontScale"), window: n("windowDp"))
         case "text": return P.guideShowsText(width: try double(c, "width"))
         case "clock": return spaced(try time(c).clock(try string(c, "instant")))
         case "range": return spaced(try time(c).range(try string(c, "start"), try string(c, "end")))

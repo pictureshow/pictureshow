@@ -3,6 +3,7 @@
  */
 package app.pictureshow.core
 
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,7 +38,18 @@ data class HomePin(val kind: HomePinKind, val value: String = "") {
 }
 
 @Serializable
-data class LibraryDisplay(val sortBy: String = "SortName", val descending: Boolean = false, val list: Boolean = false)
+data class LibraryDisplay(
+    val sortBy: String = "SortName",
+    val descending: Boolean = false,
+    val list: Boolean = false,
+    /** Wide pictures instead of posters; a list ignores it. */
+    val wide: Boolean = false,
+    val size: PosterSize = PosterSize.Medium
+)
+
+/** How large a library draws its pictures. */
+@Serializable
+enum class PosterSize { Small, Medium, Large }
 
 @Serializable
 data class HomePreferences(
@@ -50,8 +62,27 @@ data class HomePreferences(
     val landing: String = "home",
     val libraries: Map<String, LibraryDisplay> = emptyMap(),
     /** HOME-15: optional personal Home rows the viewer enabled in the Home editor (off by default). */
-    val optionalRows: Set<String> = emptySet()
+    val optionalRows: Set<String> = emptySet(),
+    /** SET-29: which episodes Next up offers. */
+    val nextUp: NextUpRule = NextUpRule()
 )
+
+/**
+ * SET-29: [days] drops a show nobody has watched for longer than that, null keeps every show; [rewatches] also offers the
+ * next episode of a show watched before and started again.
+ */
+@Serializable
+data class NextUpRule(val days: Int? = null, val rewatches: Boolean = false) {
+    /** What Jellyfin's Next up is asked for on top of the usual; nothing when both are as they always were. */
+    fun parameters(now: Instant): Map<String, String?> = buildMap {
+        days?.takeIf { it > 0 }?.let { put("nextUpDateCutoff", (now - it.days).toString()) }
+        if (rewatches) put("enableRewatching", "true")
+    }
+
+    companion object {
+        val DAYS = listOf(null, 30, 90, 180, 365)
+    }
+}
 
 /** Null waits or preserves an already consumed landing; "home" consumes a safe fallback. */
 fun homeLanding(ready: Boolean, applied: Boolean, selection: String, libraryIds: Set<String>): String? {

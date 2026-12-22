@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { isHomeLatest } from "./fixtures";
+import { isHomeLatest, openSettings } from "./fixtures";
 import { test as base, expect, chromium, type Page } from "@playwright/test";
 import { fixture, signIn, movie } from "./fixtures";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -231,12 +231,9 @@ test("R3-1: saving a server language keeps the focused select after failure", as
         await route.fulfill({ status: 503, headers });
     });
     await signIn(page);
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Subtitles & languages");
     const select = page.getByRole("combobox", {
-        name: "Audio language",
+        name: "Spoken language",
         exact: true,
     });
     await select.focus();
@@ -335,7 +332,14 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
                     es.map((e) => (e as HTMLElement).dataset.focus),
                 ),
         )
-        .toEqual(["play", "restart", "favorite", "find-subtitles", "watched"]);
+        .toEqual([
+            "play",
+            "restart",
+            "favorite",
+            "find-subtitles",
+            "watched",
+            "devices",
+        ]);
 });
 for (const [size, width, height] of [
     ["desktop", 1280, 800],
@@ -423,10 +427,14 @@ for (const [size, width, height] of [
                 )
                 .toBeHidden();
             await expect
-                .soft(page.getByRole("button", { name: "More", exact: true }))
+                .soft(
+                    page.getByRole("button", { name: "Options", exact: true }),
+                )
                 .toBeVisible();
         }
-        await page.getByRole("button", { name: "Audio", exact: true }).click();
+        await page
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
+            .click();
         await page.getByRole("button", { name: "Done", exact: true }).click();
         await expect(page.locator("video")).toBeFocused();
         await page.keyboard.press("Space");
@@ -481,7 +489,7 @@ for (const [size, width, height] of [
         await expect(page.locator(".next-episode")).toBeVisible();
         await shot(page, `next-title-${size}`);
         const cardBox = (await page.locator(".next-episode").boundingBox())!,
-            transportBox = (await page.locator(".transport").boundingBox())!;
+            transportBox = (await page.locator(".player-bar").boundingBox())!;
         expect
             .soft(cardBox.y + cardBox.height + 8)
             .toBeLessThanOrEqual(transportBox.y);
@@ -644,28 +652,28 @@ test("#104: Search Enter before results arrive hands focus to the first result, 
     ).toBeFocused();
 });
 
-test("R3-3: More supports keyboard volume and focuses each nested tool before returning to its keyboard opener", async ({
+test("R3-3: the bar supports keyboard volume, and Options focuses each nested tool before returning to its keyboard opener", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 640, height: 400 });
     await fixture(page);
     await play(page);
-    const more = page.getByRole("button", { name: "More", exact: true });
-    await more.focus();
-    await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", {
-        name: "More controls",
-        exact: true,
-    });
-    await expect(dialog).toBeVisible();
-    const volume = dialog.getByRole("slider", { name: "Volume", exact: true });
+    const volume = page.getByRole("slider", { name: "Volume", exact: true });
     await volume.focus();
     await page.keyboard.press("ArrowLeft");
-    await expect(volume).toHaveValue("0.9");
+    await expect(volume).toHaveValue("0.95");
     await expect(volume).toBeFocused();
     expect(
         await page.locator("video").evaluate((v: HTMLVideoElement) => v.volume),
-    ).toBeCloseTo(0.9);
+    ).toBeCloseTo(0.95);
+    const more = page.getByRole("button", { name: "Options", exact: true });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", {
+        name: "Options",
+        exact: true,
+    });
+    await expect(dialog).toBeVisible();
     const speed = dialog.getByRole("button", {
         name: "Speed, 1×",
         exact: true,
@@ -679,7 +687,7 @@ test("R3-3: More supports keyboard volume and focuses each nested tool before re
     await expect(more).toBeFocused();
     await page.keyboard.press("Enter");
     await page
-        .getByRole("dialog", { name: "More controls" })
+        .getByRole("dialog", { name: "Options" })
         .getByRole("button", { name: "Playback info", exact: true })
         .focus();
     await page.keyboard.press("Enter");
@@ -801,36 +809,32 @@ for (const [width, height] of [
         const clear = (await dialog
             .getByRole("button", { name: "Clear all", exact: true })
             .boundingBox())!;
-        const cancel = (await dialog
-            .getByRole("button", { name: "Cancel", exact: true })
+        const show = (await dialog
+            .getByRole("button", { name: /^(Show|No) / })
             .boundingBox())!;
-        expect.soft(Math.abs(clear.y - cancel.y)).toBeLessThanOrEqual(2);
+        expect.soft(Math.abs(clear.y - show.y)).toBeLessThanOrEqual(2);
+        await expect
+            .soft(dialog.getByRole("button", { name: "Cancel", exact: true }))
+            .toBeInViewport({ ratio: 1 });
         if (width === 390) {
-            const apply = (await dialog
-                .getByRole("button", { name: "Apply", exact: true })
-                .boundingBox())!;
-            expect.soft(apply.width).toBeGreaterThan(clear.width * 1.8);
-            expect.soft(apply.y).toBeLessThan(clear.y);
+            expect.soft(show.width).toBeGreaterThanOrEqual(clear.width);
         } else {
-            // At 200% zoom, title, both toggle labels and the first two complete
-            // label/field pairs fit above the pinned footer, not just Genre.
+            // At 200% zoom, title, the watched choice, Favorites and the first
+            // server choice fit above the pinned footer.
             await expect
                 .soft(dialog.getByLabel("Genre", { exact: true }))
                 .toBeInViewport({ ratio: 1 });
-            await expect
-                .soft(dialog.getByLabel("Year", { exact: true }))
-                .toBeInViewport({ ratio: 1 });
-            const year = (await dialog
-                .getByLabel("Year", { exact: true })
+            const genre = (await dialog
+                .getByLabel("Genre", { exact: true })
                 .boundingBox())!;
             const footer = (await dialog
                 .locator(".library-filter-actions")
                 .boundingBox())!;
-            expect.soft(year.y + year.height).toBeLessThanOrEqual(footer.y);
+            expect.soft(genre.y + genre.height).toBeLessThanOrEqual(footer.y);
         }
     });
 }
-test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard keeps a visible focus ring", async ({
+test("R3 follow-up: pointer Options has quiet focus and labelled rows, keyboard keeps a visible focus ring", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -848,32 +852,28 @@ test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard kee
         }),
     );
     await play(page);
-    const more = page.getByRole("button", { name: "More", exact: true });
+    const more = page.getByRole("button", { name: "Options", exact: true });
     await more.click();
-    const dialog = page.getByRole("dialog", { name: "More controls" });
-    const quality = dialog.getByRole("button", {
-        name: "Quality",
+    const dialog = page.getByRole("dialog", { name: "Options" });
+    const first = dialog.getByRole("button", {
+        name: "Speed, 1×",
         exact: true,
     });
     const chapters = dialog.getByRole("button", {
         name: "Chapters",
         exact: true,
     });
-    await expect(quality).toBeFocused();
-    expect(
-        await quality.evaluate((e) => getComputedStyle(e).outlineStyle),
-    ).toBe("none");
-    const full = dialog.getByRole("button", {
-        name: "Full screen",
-        exact: true,
-    });
-    await expect(full).toContainText("Full screen");
-    expect((await full.boundingBox())!.width).toBeGreaterThan(
+    await expect(first).toBeFocused();
+    expect(await first.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe(
+        "none",
+    );
+    // Every row is as wide as the sheet, so any part of it can be pressed.
+    expect((await first.boundingBox())!.width).toBeGreaterThan(
         (await dialog.boundingBox())!.width * 0.7,
     );
     await shot(page, "more-phone");
     const labels = await dialog
-        .locator(".more-tools .tool-label")
+        .locator(".option-row > span:first-child")
         .evaluateAll((es) =>
             es.map((e) => ({
                 x: e.getBoundingClientRect().x,
@@ -890,10 +890,11 @@ test("R3 follow-up: pointer More has quiet focus and labelled rows, keyboard kee
     await page.keyboard.press("Escape");
     await more.focus();
     await page.keyboard.press("Enter");
-    await expect(quality).toBeFocused();
+    await expect(first).toBeFocused();
+    // With keys the chosen row is filled, as on a TV.
     expect(
-        await quality.evaluate((e) => getComputedStyle(e).outlineStyle),
-    ).toBe("solid");
+        await first.evaluate((e) => getComputedStyle(e).backgroundColor),
+    ).not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, "more-keyboard-phone");
     await chapters.focus();
     await page.keyboard.press("Enter");

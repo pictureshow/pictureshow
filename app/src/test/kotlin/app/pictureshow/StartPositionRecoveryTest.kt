@@ -20,6 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -106,6 +107,95 @@ class StartPositionRecoveryTest {
         session.close()
         runCurrent()
         assertEquals(1, gateway.stops.size)
+    }
+
+    /** Every way out before the first picture. The place the server has must stand, whatever this viewing was asked to start at. */
+    @Test
+    fun leavingBeforeAnythingPlayedTellsTheServerNoPlace() = runTest {
+        for (start in listOf(0L, 160_000L)) {
+            for (exit in listOf("back", "back-while-asking", "next", "audio-then-back", "quality-then-back", "seek-then-back")) {
+                val gateway = Gateway()
+                val output = Output()
+                var left = false
+                val session = PlaybackSession(gateway, output, backgroundScope, "en")
+                if (exit == "back-while-asking") gateway.answer = CompletableDeferred()
+                session.start(start)
+                runCurrent()
+                // A player that hasn't got anywhere yet says zero.
+                output.snapshot = PlaybackPosition(0, false)
+                when (exit) {
+                    "audio-then-back" -> session.select(MediaStreamType.Audio, 2)
+                    "quality-then-back" -> session.routeChanged()
+                    "seek-then-back" -> session.seek(5_000)
+                }
+                runCurrent()
+                if (exit == "next") session.closeForNext({ true }) { left = true } else session.close { left = true }
+                gateway.answer?.complete(Unit)
+                runCurrent()
+                assertTrue(gateway.starts.isEmpty(), exit)
+                assertTrue(gateway.stops.isEmpty(), "$exit from $start: ${gateway.stops}")
+                assertEquals(0, gateway.played, exit)
+                assertTrue(left, exit)
+            }
+        }
+    }
+
+    @Test
+    fun aStartThatFailsOnlyEverReportsAFailure() = runTest {
+        for (way in listOf("error", "silent")) {
+            val gateway = Gateway()
+            val output = Output().apply { if (way == "silent") arrived = 0 }
+            val session = PlaybackSession(gateway, output, backgroundScope, "en")
+            session.start(160_000)
+            runCurrent()
+            output.snapshot = PlaybackPosition(0, false)
+            if (way == "error") session.failed(false) else session.buffering(true)
+            advanceTimeBy(46_000)
+            runCurrent()
+            assertNotNull(session.state.value.error, way)
+            session.close()
+            runCurrent()
+            assertTrue(gateway.stops.all { it.failed }, "$way: the server changes no place on a failed stop")
+        }
+    }
+
+    @Test
+    fun leavingWhileAnotherStreamIsAskedForKeepsThePlaceOfTheSwitch() = runTest {
+        val gateway = Gateway()
+        val output = Output()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.ready()
+        runCurrent()
+        output.snapshot = PlaybackPosition(170_000, false)
+        gateway.answer = CompletableDeferred()
+        session.routeChanged()
+        runCurrent()
+        output.snapshot = PlaybackPosition(0, false)
+        session.close()
+        gateway.answer?.complete(Unit)
+        runCurrent()
+        assertEquals(1_700_000_000, gateway.stops.single().positionTicks)
+    }
+
+    @Test
+    fun aFileThatEndsBeforeItPlaysIsNotWatched() = runTest {
+        val gateway = Gateway()
+        val output = Output()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        assertFalse(session.ended(), "Cut off before the resume point")
+        runCurrent()
+        assertEquals(160_000L, gateway.requests.last().startPosition.inWholeMilliseconds, "The server is asked for the same place")
+        assertFalse(session.ended())
+        runCurrent()
+        assertNotNull(session.state.value.error)
+        session.close()
+        runCurrent()
+        assertEquals(0, gateway.played)
+        assertTrue(gateway.stops.all { it.failed })
     }
 
     @Test
@@ -200,6 +290,31 @@ class StartPositionRecoveryTest {
         runCurrent()
     }
 
+    /** Disks that take most of a minute to wake up: the film still gets its ten seconds, then the server's conversion. */
+    @Test
+    fun aFirstByteJustBeforeTheSilenceEndsStillGetsTenSeconds() = runTest {
+        for (firstByteAt in listOf(38_000L, 44_500L)) {
+            val gateway = Gateway()
+            val output = Output().apply { arrived = 0 }
+            val session = PlaybackSession(gateway, output, backgroundScope, "en")
+            session.start(160_000)
+            runCurrent()
+            session.buffering(true)
+            advanceTimeBy(firstByteAt)
+            output.arrived = 500_000
+            advanceTimeBy(9_500)
+            runCurrent()
+            assertNull(session.state.value.error, "First byte at $firstByteAt")
+            assertEquals(1, gateway.requests.size, "Ten seconds aren't over: $firstByteAt")
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertNull(session.state.value.error)
+            assertEquals(2, gateway.requests.size, "Then it is converted: $firstByteAt")
+            session.close()
+            runCurrent()
+        }
+    }
+
     @Test
     fun directPlaybackThatWasAlreadyReadyKeepsItsRouteDuringAnOrdinaryStall() = runTest {
         val gateway = Gateway()
@@ -281,8 +396,10 @@ class StartPositionRecoveryTest {
         val starts = mutableListOf<PlaybackProgressInfo>()
         val stops = mutableListOf<PlaybackStopInfo>()
         var played = 0
+        var answer: CompletableDeferred<Unit>? = null
         override suspend fun prepare(request: PlaybackRequest): ClientResult<PlayOutcome> {
             requests += request
+            answer?.await()
             return ClientResult.Success(
                 PlayOutcome.Play(
                     PlayDecision(

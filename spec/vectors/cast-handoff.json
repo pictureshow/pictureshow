@@ -10920,6 +10920,324 @@
           }
         }
       ]
+    },
+    {
+      "id": "cast-handoff.place-a-receiver-loading-at-zero-keeps-the-last",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "phase": "active",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "100",
+            "paused": false
+          },
+          "generation": "2"
+        },
+        "link": "connected",
+        "mediaSession": "7",
+        "observed": {
+          "mediaSession": "7",
+          "generation": "2",
+          "playerState": "playing",
+          "ticks": "1000000000",
+          "entry": "0:i"
+        },
+        "commands": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "observed": {
+            "entry": "0:i",
+            "ticks": "1000000000",
+            "paused": false
+          }
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "8",
+              "generation": "2",
+              "playerState": "loading",
+              "ticks": "0",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "observed": {
+              "ticks": "1000000000",
+              "playerState": "loading"
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "stop"
+          },
+          "expected": {
+            "effect": "stop-remote",
+            "returnTicks": "1000000000"
+          }
+        }
+      ],
+      "note": "Another audio track is loading there and Stop is pressed before it plays."
+    },
+    {
+      "id": "cast-handoff.place-a-receiver-playing-from-zero-is-believed",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "phase": "active",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "100",
+            "paused": false
+          },
+          "generation": "2"
+        },
+        "link": "connected",
+        "mediaSession": "7",
+        "observed": {
+          "mediaSession": "7",
+          "generation": "2",
+          "playerState": "playing",
+          "ticks": "1000000000",
+          "entry": "0:i"
+        },
+        "commands": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "observed": {
+            "entry": "0:i",
+            "ticks": "1000000000",
+            "paused": false
+          }
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "8",
+              "generation": "2",
+              "playerState": "loading",
+              "ticks": "0",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "observed": {
+              "ticks": "1000000000"
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "8",
+              "generation": "2",
+              "playerState": "playing",
+              "ticks": "0",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "observed": {
+              "ticks": "0"
+            }
+          }
+        }
+      ],
+      "note": "Once it plays, zero is where it is."
+    },
+    {
+      "id": "cast-handoff.place-the-next-item-loading-does-not-take-the-last-items-place",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "phase": "active",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "100",
+            "paused": false
+          },
+          "generation": "2"
+        },
+        "link": "connected",
+        "mediaSession": "7",
+        "observed": {
+          "mediaSession": "7",
+          "generation": "2",
+          "playerState": "playing",
+          "ticks": "1000000000",
+          "entry": "0:i"
+        },
+        "commands": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "observed": {
+            "entry": "0:i",
+            "ticks": "1000000000",
+            "paused": false
+          }
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "8",
+              "generation": "2",
+              "playerState": "loading",
+              "ticks": "0",
+              "entry": "1:j"
+            }
+          },
+          "expected": {
+            "observed": {
+              "ticks": "0",
+              "entry": "1:j"
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "report",
+            "sequence": "1"
+          },
+          "expected": {
+            "effect": "none",
+            "reason": "not-started"
+          }
+        }
+      ],
+      "note": "The queue moved on: the next item hasn't started, so there is nothing to report about it yet."
+    },
+    {
+      "id": "cast-handoff.place-rejoining-one-still-loading-keeps-the-place",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c2",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "phase": "disconnected",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "1000000000",
+            "paused": false
+          },
+          "generation": "2"
+        },
+        "link": "connected"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "8",
+              "generation": "2",
+              "playerState": "buffering",
+              "ticks": "0",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "owner": {
+              "phase": "active"
+            },
+            "observed": {
+              "ticks": "1000000000"
+            }
+          }
+        }
+      ],
+      "note": "Back on the link while the receiver still loads."
     }
   ]
 }

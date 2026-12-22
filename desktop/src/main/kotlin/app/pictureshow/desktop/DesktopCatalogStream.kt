@@ -93,8 +93,7 @@ private val QUEUE_PLAYABLE = setOf("Movie", "Episode", "Video")
 internal fun libraryQuery(library: MediaItem, sortBy: String, descending: Boolean, filters: LibraryFilters, startIndex: Int = 0, limit: Int = 60): BrowseQuery {
     val scope = if (library.type in setOf("CollectionFolder", "UserView")) libraryBrowseScope(library.collectionType) else LibraryBrowseScope(false)
     return BrowseQuery(library.id, includeItemTypes = scope.includeItemTypes, recursive = scope.recursive, sortBy = sortBy,
-        descending = descending, startIndex = startIndex, limit = limit, filters = filters,
-        seriesPictureFilter = scope.includeItemTypes == "Series")
+        descending = descending, startIndex = startIndex, limit = limit, filters = filters)
 }
 
 /**

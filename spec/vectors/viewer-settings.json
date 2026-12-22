@@ -131,6 +131,709 @@
         "automaticMs": 10000
       },
       "expected": 5000
+    },
+    {
+      "id": "viewer-settings.groups.phone-and-tablet",
+      "operation": "settings-groups",
+      "input": {
+        "downloads": true
+      },
+      "expected": [
+        "Account",
+        "Home",
+        "Appearance",
+        "Playback",
+        "Subtitles & languages",
+        "Sound & picture",
+        "Downloads",
+        "Devices & services",
+        "Help & about"
+      ]
+    },
+    {
+      "id": "viewer-settings.groups.tv-or-no-downloads",
+      "operation": "settings-groups",
+      "input": {
+        "downloads": false
+      },
+      "expected": [
+        "Account",
+        "Home",
+        "Appearance",
+        "Playback",
+        "Subtitles & languages",
+        "Sound & picture",
+        "Devices & services",
+        "Help & about"
+      ]
+    },
+    {
+      "id": "viewer-settings.next-up.as-before",
+      "operation": "next-up-query",
+      "input": {
+        "days": null,
+        "rewatches": false,
+        "now": "2026-12-21T12:00:00Z"
+      },
+      "expected": {}
+    },
+    {
+      "id": "viewer-settings.next-up.one-month",
+      "operation": "next-up-query",
+      "input": {
+        "days": 30,
+        "rewatches": false,
+        "now": "2026-12-21T12:00:00Z"
+      },
+      "expected": {
+        "nextUpDateCutoff": "2026-11-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "viewer-settings.next-up.rewatches",
+      "operation": "next-up-query",
+      "input": {
+        "days": null,
+        "rewatches": true,
+        "now": "2026-12-21T12:00:00Z"
+      },
+      "expected": {
+        "enableRewatching": "true"
+      }
+    },
+    {
+      "id": "viewer-settings.next-up.bad-days",
+      "operation": "next-up-query",
+      "input": {
+        "days": -1,
+        "rewatches": false,
+        "now": "2026-12-21T12:00:00Z"
+      },
+      "expected": {}
+    },
+    {
+      "id": "viewer-settings.louder.off",
+      "operation": "louder-sample",
+      "input": {
+        "sample": 0.5,
+        "gainDb": 0
+      },
+      "expected": 0.5
+    },
+    {
+      "id": "viewer-settings.louder.plain-gain",
+      "operation": "louder-sample",
+      "input": {
+        "sample": 0.1,
+        "gainDb": 6
+      },
+      "expected": 0.1995
+    },
+    {
+      "id": "viewer-settings.louder.never-clips",
+      "operation": "louder-sample",
+      "input": {
+        "sample": 0.9,
+        "gainDb": 9
+      },
+      "expected": 1.0
+    },
+    {
+      "id": "viewer-settings.louder.bends-before-full-scale",
+      "operation": "louder-sample",
+      "input": {
+        "sample": -0.5,
+        "gainDb": 6
+      },
+      "expected": -0.9394
+    },
+    {
+      "id": "viewer-settings.convert.as-before",
+      "operation": "conversion",
+      "input": {
+        "convert": "WhenNeeded",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": true,
+        "widest": 3840,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.every-video",
+      "operation": "conversion",
+      "input": {
+        "convert": "Everything",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": false,
+        "directStream": false,
+        "copyVideo": false,
+        "playsAv1": true,
+        "widest": 3840,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.every-video-leaves-music",
+      "operation": "conversion",
+      "input": {
+        "convert": "Everything",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": true,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": true,
+        "widest": 3840,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.every-video-leaves-a-sound-repair",
+      "operation": "conversion",
+      "input": {
+        "convert": "Everything",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": true
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": true,
+        "widest": 3840,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.4k",
+      "operation": "conversion",
+      "input": {
+        "convert": "FourK",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": true,
+        "widest": 1920,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.av1",
+      "operation": "conversion",
+      "input": {
+        "convert": "Av1",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": false,
+        "widest": 3840,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.4k-and-av1",
+      "operation": "conversion",
+      "input": {
+        "convert": "FourKAndAv1",
+        "playOriginals": true,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": false,
+        "widest": 1920,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.repack-first",
+      "operation": "conversion",
+      "input": {
+        "convert": "WhenNeeded",
+        "playOriginals": false,
+        "convertedFormat": "Automatic",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": false,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": true,
+        "widest": 3840,
+        "firstConverted": "hevc"
+      }
+    },
+    {
+      "id": "viewer-settings.convert.h264",
+      "operation": "conversion",
+      "input": {
+        "convert": "WhenNeeded",
+        "playOriginals": true,
+        "convertedFormat": "H264",
+        "audio": false,
+        "requireVideoStreamCopy": false
+      },
+      "expected": {
+        "directPlay": true,
+        "directStream": true,
+        "copyVideo": true,
+        "playsAv1": true,
+        "widest": 3840,
+        "firstConverted": "h264"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.in-progress",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": false,
+        "filters": {
+          "inProgress": true
+        }
+      },
+      "expected": {
+        "filters": "IsResumable"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.watched",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": false,
+        "filters": {
+          "watched": true
+        }
+      },
+      "expected": {
+        "isPlayed": "true"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.language-under-every-code",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": false,
+        "filters": {
+          "audio": {
+            "name": "English",
+            "codes": [
+              "en",
+              "eng"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "audioLanguages": "en,eng"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.subtitles-extras-trailer-tag",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": false,
+        "filters": {
+          "hasSubtitles": true,
+          "hasTrailer": true,
+          "hasExtras": true,
+          "tag": "heist",
+          "subtitles": {
+            "name": "French",
+            "codes": [
+              "fre"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "hasSubtitles": "true",
+        "hasTrailer": "true",
+        "hasSpecialFeature": "true",
+        "tags": "heist",
+        "subtitleLanguages": "fre"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.ended-shows",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": true,
+        "filters": {
+          "status": "Ended"
+        }
+      },
+      "expected": {
+        "seriesStatus": "Ended"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.4k-films",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": false,
+        "filters": {
+          "resolution": "UHD"
+        }
+      },
+      "expected": {
+        "minWidth": "3840"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.4k-shows",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": true,
+        "filters": {
+          "resolution": "UHD"
+        }
+      },
+      "expected": {
+        "is4K": "true"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.hd-shows",
+      "operation": "library-filter-query",
+      "input": {
+        "shows": true,
+        "filters": {
+          "resolution": "HD"
+        }
+      },
+      "expected": {
+        "isHd": "true"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.watch-states-exclude-each-other",
+      "operation": "watch-state",
+      "input": {
+        "filters": {
+          "unwatched": true,
+          "genre": "Drama"
+        },
+        "key": "in-progress",
+        "on": true
+      },
+      "expected": {
+        "inProgress": true,
+        "genre": "Drama"
+      }
+    },
+    {
+      "id": "viewer-settings.filter.languages-once-each",
+      "operation": "filter-languages",
+      "input": {
+        "facets": [
+          {
+            "Name": "French (fre)",
+            "Value": "fre"
+          },
+          {
+            "Name": "English (eng)",
+            "Value": "eng"
+          },
+          {
+            "Name": "English (en)",
+            "Value": "en"
+          },
+          {
+            "Name": "Unknown (und)",
+            "Value": ""
+          }
+        ]
+      },
+      "expected": [
+        {
+          "name": "English",
+          "codes": [
+            "eng",
+            "en"
+          ]
+        },
+        {
+          "name": "French",
+          "codes": [
+            "fre"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "viewer-settings.search-types.every-kind",
+      "operation": "search-types",
+      "input": {
+        "titles": [
+          "Movies",
+          "TV Shows",
+          "Episodes",
+          "People",
+          "Collections",
+          "Albums",
+          "Songs"
+        ],
+        "chosen": "Music"
+      },
+      "expected": {
+        "types": [
+          "All",
+          "Movies",
+          "Shows",
+          "Episodes",
+          "People",
+          "Music"
+        ],
+        "rows": [
+          "Albums",
+          "Songs"
+        ]
+      }
+    },
+    {
+      "id": "viewer-settings.search-types.one-kind-needs-no-choice",
+      "operation": "search-types",
+      "input": {
+        "titles": [
+          "Movies",
+          "Collections"
+        ],
+        "chosen": "All"
+      },
+      "expected": {
+        "types": [],
+        "rows": [
+          "Movies",
+          "Collections"
+        ]
+      }
+    },
+    {
+      "id": "viewer-settings.search-types.a-type-gone-shows-everything",
+      "operation": "search-types",
+      "input": {
+        "titles": [
+          "Movies",
+          "People"
+        ],
+        "chosen": "Episodes"
+      },
+      "expected": {
+        "types": [
+          "All",
+          "Movies",
+          "People"
+        ],
+        "rows": [
+          "Movies",
+          "People"
+        ]
+      }
+    },
+    {
+      "id": "viewer-settings.downloads-limit.128-gb-phone",
+      "operation": "downloads-starting-limit",
+      "input": {
+        "storageBytes": 118000000000
+      },
+      "expected": 21474836480
+    },
+    {
+      "id": "viewer-settings.downloads-limit.64-gb-phone",
+      "operation": "downloads-starting-limit",
+      "input": {
+        "storageBytes": 54000000000
+      },
+      "expected": 10737418240
+    },
+    {
+      "id": "viewer-settings.downloads-limit.large-tablet-stops-at-50",
+      "operation": "downloads-starting-limit",
+      "input": {
+        "storageBytes": 1000000000000
+      },
+      "expected": 53687091200
+    },
+    {
+      "id": "viewer-settings.downloads-limit.little-storage",
+      "operation": "downloads-starting-limit",
+      "input": {
+        "storageBytes": 6000000000
+      },
+      "expected": 1200000000
+    },
+    {
+      "id": "viewer-settings.downloads-limit.unknown-storage",
+      "operation": "downloads-starting-limit",
+      "input": {
+        "storageBytes": null
+      },
+      "expected": null
+    },
+    {
+      "id": "viewer-settings.discovered-server.named-keeps-its-address",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://nas.example.test:8096",
+          "Id": "a",
+          "Name": "Home"
+        },
+        "all": [
+          {
+            "Address": "http://nas.example.test:8096",
+            "Id": "a",
+            "Name": "Home"
+          },
+          {
+            "Address": "https://media.example.test:8920/jellyfin",
+            "Id": "b",
+            "Name": "3f9a1c0be472"
+          }
+        ]
+      },
+      "expected": "Home · http://nas.example.test:8096"
+    },
+    {
+      "id": "viewer-settings.discovered-server.a-container-id-is-its-address",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "https://media.example.test:8920/jellyfin",
+          "Id": "b",
+          "Name": "3f9a1c0be472"
+        },
+        "all": [
+          {
+            "Address": "http://nas.example.test:8096",
+            "Id": "a",
+            "Name": "Home"
+          },
+          {
+            "Address": "https://media.example.test:8920/jellyfin",
+            "Id": "b",
+            "Name": "3f9a1c0be472"
+          }
+        ]
+      },
+      "expected": "media.example.test"
+    },
+    {
+      "id": "viewer-settings.discovered-server.an-ip-address-drops-the-port",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://192.0.2.10:8096",
+          "Id": "c",
+          "Name": "a1b2c3d4e5f6"
+        },
+        "all": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "a1b2c3d4e5f6"
+          }
+        ]
+      },
+      "expected": "192.0.2.10"
+    },
+    {
+      "id": "viewer-settings.discovered-server.two-unnamed-at-one-host-keep-their-ports",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://192.0.2.10:8096",
+          "Id": "c",
+          "Name": "a1b2c3d4e5f6"
+        },
+        "all": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "a1b2c3d4e5f6"
+          },
+          {
+            "Address": "http://192.0.2.10:8097",
+            "Id": "d",
+            "Name": "0f1e2d3c4b5a"
+          }
+        ]
+      },
+      "expected": "192.0.2.10:8096"
+    },
+    {
+      "id": "viewer-settings.discovered-server.a-blank-name-is-its-address",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://tv.example.test:8096",
+          "Id": "f",
+          "Name": " "
+        },
+        "all": [
+          {
+            "Address": "http://tv.example.test:8096",
+            "Id": "f",
+            "Name": " "
+          }
+        ]
+      },
+      "expected": "tv.example.test"
+    },
+    {
+      "id": "viewer-settings.discovered-server.a-word-of-hex-letters-stays-a-name",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://cafe.example.test",
+          "Id": "e",
+          "Name": "cafe"
+        },
+        "all": [
+          {
+            "Address": "http://cafe.example.test",
+            "Id": "e",
+            "Name": "cafe"
+          }
+        ]
+      },
+      "expected": "cafe · http://cafe.example.test"
     }
   ]
 }

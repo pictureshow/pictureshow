@@ -146,7 +146,7 @@ export const BROWSER_DEVICE = "this browser";
 export const BROWSER_NOTICE_ACTIONS = {
     mouse: "Click this note for details and fixes.",
     touch: "Tap this note for details and fixes.",
-    keyboard: "Press Down, then choose Playback info.",
+    keyboard: "Press Down, then Options for Playback info.",
 } as const;
 export type NoticeInput = keyof typeof BROWSER_NOTICE_ACTIONS;
 
@@ -903,4 +903,209 @@ export function conversionExplanationVector(input: unknown): string {
         e.summary,
         ...e.remedies,
     ].join("\n");
+}
+
+function playbackInfoBitrate(bits: number | null | undefined): string {
+    if (bits == null || bits <= 0) return "Not reported";
+    if (bits < 1_000) return "<1 kbps";
+    if (bits < 1_000_000) return `${Math.trunc(bits / 1_000)} kbps`;
+    const hundredths = Math.trunc((bits + 5_000) / 10_000);
+    return `${Math.trunc(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")} Mbps`;
+}
+
+function playbackInfoCodec(value?: string | null): string {
+    return value && /^[A-Za-z0-9_.-]{1,32}$/.test(value)
+        ? value.toUpperCase()
+        : "Not reported";
+}
+
+export type PlaybackInfoReasonTuning = {
+    subtitleBurnIn?: string;
+    hdr?: string;
+    dolbyVision?: string;
+};
+
+export function playbackInfoReason(
+    code: string,
+    options: {
+        qualityMbps?: number | null;
+        tuning?: PlaybackInfoReasonTuning;
+        activeBitrate?: number | null;
+        videoCodec?: string | null;
+        audioCodec?: string | null;
+    } = {},
+): string {
+    const normalized = code.toLowerCase();
+    const { qualityMbps, tuning, activeBitrate, videoCodec, audioCodec } =
+        options;
+    if (normalized === "videocodecnotsupported" && videoCodec != null) {
+        return `This device cannot decode ${videoCodec}. The server converts the video. Try a version with a supported video codec.`;
+    }
+    if (normalized === "audiocodecnotsupported" && audioCodec != null) {
+        return `This device cannot decode ${audioCodec}. The server converts the audio. Choose a compatible audio track if available.`;
+    }
+    if (videoCodec != null) {
+        switch (normalized) {
+            case "videoprofilenotsupported":
+                return `This device does not support the ${videoCodec} codec profile. The server converts the video.`;
+            case "videolevelnotsupported":
+                return `${videoCodec} exceeds the decoder's supported codec level. The server converts the video.`;
+            case "videocodectagnotsupported":
+                return `This device does not recognize the ${videoCodec} codec tag. The server makes a compatible stream.`;
+            case "videobitdepthnotsupported":
+                return `This device cannot decode ${videoCodec} at this bit depth. The server converts the video.`;
+        }
+    }
+    if (normalized === "audioprofilenotsupported" && audioCodec != null) {
+        return `This device does not support the ${audioCodec} codec profile. The server converts the audio. Choose another audio track if available.`;
+    }
+    if (
+        normalized === "subtitlecodecnotsupported" &&
+        tuning?.subtitleBurnIn === "Always"
+    ) {
+        return "Your subtitle burn-in setting requires conversion of the video.";
+    }
+    if (
+        normalized === "videorangetypenotsupported" &&
+        (tuning?.hdr === "Disable" || tuning?.dolbyVision === "Disable")
+    ) {
+        return "HDR or Dolby Vision is disabled in Playback settings. The server converts the video.";
+    }
+    if (
+        (normalized === "containerbitrateexceedslimit" ||
+            normalized === "videobitratenotsupported") &&
+        activeBitrate != null &&
+        activeBitrate > 0
+    ) {
+        return `Quality is capped at ${playbackInfoBitrate(activeBitrate)} for this viewing. The server lowers the bitrate.`;
+    }
+    return transcodeReason(code, qualityMbps);
+}
+
+export type PlaybackInfoDecision = {
+    method: string;
+    source: {
+        DefaultAudioStreamIndex?: number | null;
+        MediaStreams?: Array<{
+            Type?: string;
+            Index?: number;
+            Codec?: string | null;
+            Profile?: string | null;
+            Width?: number | null;
+            Height?: number | null;
+        }>;
+    };
+    transcodeReasons?: string[];
+};
+
+export function playbackInfoReasons(
+    decision: PlaybackInfoDecision,
+    options: {
+        qualityMbps?: number | null;
+        tuning?: PlaybackInfoReasonTuning;
+        activeBitrate?: number | null;
+        audioIndex?: number | null;
+    } = {},
+): string[] {
+    if (decision.method !== "Transcode") return [];
+    const streams = decision.source.MediaStreams ?? [];
+    const video = streams.find((s) => s.Type === "Video");
+    const targetAudio =
+        options.audioIndex ?? decision.source.DefaultAudioStreamIndex;
+    const audio = streams.find(
+        (s) => s.Type === "Audio" && s.Index === targetAudio,
+    );
+    const baseVideo = playbackInfoCodec(video?.Codec);
+    const videoName =
+        baseVideo === "Not reported"
+            ? null
+            : video?.Profile && /^[A-Za-z0-9 ._-]{1,40}$/.test(video.Profile)
+              ? `${baseVideo} ${video.Profile}`
+              : baseVideo;
+    const baseAudio = playbackInfoCodec(audio?.Codec);
+    const audioName = baseAudio === "Not reported" ? null : baseAudio;
+    const list = [
+        ...new Set(
+            (decision.transcodeReasons ?? []).map((code) =>
+                playbackInfoReason(code, {
+                    ...options,
+                    videoCodec: videoName,
+                    audioCodec: audioName,
+                }),
+            ),
+        ),
+    ];
+    return list.length
+        ? list
+        : ["The server did not report why it is converting this stream."];
+}
+
+export type ReceivedVideo = {
+    width?: number | null;
+    height?: number | null;
+    codec?: string | null;
+};
+
+export function playbackInfoObservations(
+    decision: PlaybackInfoDecision,
+    received: ReceivedVideo,
+    device = CONVERSION_DEVICE,
+    receiverAudio = false,
+): string[] {
+    const out: string[] = [];
+    const source = (decision.source.MediaStreams ?? []).find(
+        (s) => s.Type === "Video",
+    );
+    const codes = new Set(
+        (decision.transcodeReasons ?? []).map((c) => c.toLowerCase()),
+    );
+    if (
+        source?.Width != null &&
+        source.Height != null &&
+        source.Width > 0 &&
+        source.Height > 0 &&
+        received.width != null &&
+        received.height != null &&
+        received.width > 0 &&
+        received.height > 0 &&
+        (source.Width !== received.width || source.Height !== received.height) &&
+        !codes.has("videoresolutionnotsupported")
+    ) {
+        out.push(
+            `Scaled from ${source.Width}×${source.Height} to ${received.width}×${received.height} during playback. The server did not report a resolution reason.`,
+        );
+    }
+    const before = playbackInfoCodec(source?.Codec);
+    const after = playbackInfoCodec(received.codec);
+    const canonical = (v: string) =>
+        v === "AVC" || v === "AVC1"
+            ? "H264"
+            : v === "H265" || v === "HVC1" || v === "HEV1"
+              ? "HEVC"
+              : v;
+    const codecReasons = [
+        "videocodecnotsupported",
+        "videoprofilenotsupported",
+        "videolevelnotsupported",
+        "videobitdepthnotsupported",
+        "videocodectagnotsupported",
+    ];
+    if (
+        before !== "Not reported" &&
+        after !== "Not reported" &&
+        canonical(before) !== canonical(after) &&
+        !codecReasons.some((c) => codes.has(c))
+    ) {
+        out.push(
+            `Video changed from ${before} to ${after} during playback. The server did not report a codec reason.`,
+        );
+    }
+    if (decision.method === "DirectPlay") {
+        out.push(
+            receiverAudio
+                ? `Video decoded by ${device}. Audio sent to your receiver for decoding.`
+                : `Decoded by ${device}.`,
+        );
+    }
+    return out;
 }

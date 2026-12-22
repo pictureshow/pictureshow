@@ -9,6 +9,22 @@ public enum CastVectorRunner {
     }
     public static func reduce(suite:String,operation:String,state:[String:Any],event:[String:Any]) throws -> [String:Any] {
         switch (suite,operation) {
+        case ("cast-queue", "cast-queue"):
+            let input = try CastJSON.normalize(event, defaults: ["entries":[String](), "media":[String](), "current":NSNull(),
+                                                                  "receiverOrder":[String](), "repeat":"off"], required: ["entries","media","current"])
+            let q = try CastPolicies.queue(entries: CastJSON.strings(input["entries"]), media: CastJSON.strings(input["media"]),
+                                           current: input["current"] as? String, receiverOrder: CastJSON.strings(input["receiverOrder"]),
+                                           repeatMode: CastJSON.string(input["repeat"]))
+            return ["order": q.order, "item": q.item as Any? ?? NSNull(), "next": q.next as Any? ?? NSNull(),
+                    "previous": q.previous as Any? ?? NSNull(), "repeat": q.repeatMode, "reason": q.reason as Any? ?? NSNull()]
+        case ("cast-queue", "track-reload"):
+            try CastJSON.fields(event, allowed: ["ticks","paused","available","durationTicks"], required: ["ticks","paused","available"])
+            let reload = try CastPolicies.trackReload(ticks: CastJSON.long(event["ticks"]), paused: CastJSON.boolean(event["paused"]),
+                                                      available: CastJSON.boolean(event["available"]), durationTicks: CastJSON.optionalLong(event["durationTicks"]))
+            return ["allowed": reload.allowed, "ticks": String(reload.ticks), "paused": reload.paused, "action": reload.action]
+        case ("cast-queue", "profile-music"):
+            try CastJSON.fields(event, allowed: [])
+            return CastMedia.deviceProfile(music: true)
         case ("cast-capability","capability"): return try CastPolicies.capability(event)
         case ("cast-capability","controls"): return try CastPolicies.controls(event)
         case ("cast-capability","reach"): return try CastPolicies.reach(event)
@@ -44,6 +60,21 @@ public enum CastVectorRunner {
     static func render(_ value:Any) -> String { guard let data = try? JSONSerialization.data(withJSONObject:value,options:[.sortedKeys,.fragmentsAllowed]), let s = String(data:data,encoding:.utf8) else { return "<invalid JSON>" }; return s }
     // Reviewed vector identities, containing no inputs or expected values.
     static let cases:[String:String] = [
+        "cast-capability.audio-reload-does-not-need-text-edit-command":"cast-capability/controls",
+        "cast-handoff.system-pause-updates-intent-through-app-command":"cast-handoff/cast",
+        "cast-handoff.receiver-queue-and-pause-update-return-intent":"cast-handoff/cast",
+        "cast-queue.duplicate-media-keeps-entry-identity":"cast-queue/cast-queue",
+        "cast-queue.receiver-order-wins-on-reattach":"cast-queue/cast-queue",
+        "cast-queue.natural-end-wraps-only-repeat-all":"cast-queue/cast-queue",
+        "cast-queue.repeat-one-is-a-receiver-mode-not-a-second-advance":"cast-queue/cast-queue",
+        "cast-queue.foreign-order-cannot-invent-media":"cast-queue/cast-queue",
+        "cast-queue.missing-entry-never-falls-back-to-first-item":"cast-queue/cast-queue",
+        "cast-queue.single-song-retains-queue-identity-for-repeat":"cast-queue/cast-queue",
+        "cast-queue.paused-audio-reload-keeps-observed-moment":"cast-queue/track-reload",
+        "cast-queue.unavailable-audio-cannot-load":"cast-queue/track-reload",
+        "cast-queue.audio-reload-clamps-to-duration":"cast-queue/track-reload",
+        "cast-queue.music-uses-receiver-audio-profile":"cast-queue/profile-music",
+        "cast-session.pending-audio-load-retains-previous-confirmed-binding":"cast-session/reattach",
         "cast-capability.tv-interface-keeps-the-sdk-out":"cast-capability/capability",
         "cast-capability.os-too-old":"cast-capability/capability",
         "cast-capability.browser-unsupported":"cast-capability/capability",

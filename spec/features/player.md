@@ -69,7 +69,7 @@ Android release lifecycle evidence logs `lifecycle foreground=<bool> paused=<boo
 
 Caption default retention (PLAY-10): before applying the system caption language or ranking, retain `DefaultSubtitleStreamIndex=-1` as Off or a nonnegative default that identifies an actual subtitle stream in the selected source. A default pointing to an absent stream or to audio/video is unusable and permits caption fallback, as does null/omitted. Jellyfin does not identify whether a valid default was remembered or chosen by its own language/default rules, so retain both, even in a different/unknown language or for image/forced subtitles. This can retain a server-selected image track that requires burn-in; honoring the per-item selection takes precedence over the text-first fallback. System captions fill a missing selection, rather than replacing the server selection. On Jellyfin 12, remembered Off is -1 and a computed no-default is null/omitted; do not collapse those values before this decision. Do not add a competing per-device remembered-choice store: the server is the cross-client authority. Reopening without a new panel choice still has automatic report provenance under PLAY-20, and omits the subtitle index in reports; accepting the server default is not a fresh explicit viewer choice. PLAY-31 is the one exception to retaining an episode's own default: when the series' played episodes newer than this one show a different choice, that choice (itself the server's memory for those episodes) replaces it and reports with viewer provenance, and when the audio carries to another language a subtitle worked out by the server's rule for that audio replaces it with automatic provenance. Reason (2026-12-06): Jellyfin keeps choices per item only, so without the carry every new episode reverts to the computed default right after the viewer chose otherwise. `caption-index` vectors define retention and fallback for all platforms.
 
-Slow start of an original (PLAY-02, Android; owed on the other platforms where they convert after a slow start): a resume that isn't ready ten seconds after its first byte of picture or sound is asked for again as a conversion at the same place, because an index that lists only the first frame makes the player decode from the beginning. Until that first byte arrives the file has not been tried, so the player keeps waiting for the original and, after ten seconds, says "Waiting for the server to send this title. You can go back and try again." A subtitle file that arrives doesn't count. After 45 seconds of silence it stops with "The server hasn't sent any of this title. Return to details and try again."
+Slow start of an original (PLAY-02, Android; owed on the other platforms where they convert after a slow start): a resume that isn't ready ten seconds after its first byte of picture or sound is asked for again as a conversion at the same place, because an index that lists only the first frame makes the player decode from the beginning. Those ten seconds are given in full however late that byte comes. Until it arrives the file has not been tried, so the player keeps waiting for the original and, after ten seconds, says "Waiting for the server to send this title. You can go back and try again." A subtitle file that arrives doesn't count. After 45 seconds of silence it stops with "The server hasn't sent any of this title. Return to details and try again."
 
 Transcoded end (PLAY-02, PLAY-18): Jellyfin's HLS media playlist declares a final segment for the runtime remainder even when it is shorter than one frame (a 60.031 s file in 3 s segments ends with `#EXTINF:0.031`). The running transcode never writes that segment, so the server answers its request with a new transcode seeked about 5 s earlier, whose timestamps run backwards; Chrome's demuxer rejects the append ("Parsed buffers not in DTS sequence") as a fatal media error seconds before the end (observed on Jellyfin 12, 2026-11-15). A client therefore does not request a closed playlist's last segment when it is shorter than 0.1 s and is not the only one. Independently, for a segmented stream the client demuxes itself, a stall or decoder error (not during a seek) with the final fragment buffered, the clock at the buffered end and within 1.5 s of the duration is natural completion, never Still waiting or an error; direct play and platform-native HLS keep the element's own end event. Web plays segmented streams through hls.js wherever Media Source Extensions exist in Chromium, even when Chromium reports native HLS (Chrome 157 does, and its built-in HLS fetches the sub-frame tail and fails about 3 s before the end; observed 2026-11-15); WebKit keeps its native HLS. After any failure the Play/Pause action reads Play. Web: `hls-end.ts` (hls.js playlist loader and end rule); native Safari HLS, Android and Apple are unchecked against the same item.
 
@@ -158,14 +158,30 @@ subtitles (PLAY-11), for this viewing, without a restart. On phone and tablet ea
 in Audio & subtitles: the name, earlier, "In sync" or "+0.3 s", later, and Reset only when there is something to undo.
 On TV each is a row under its list that opens the timing card. Subtitles the server burned in have no delay.
 
+**PLAY-20 (leaving before anything played, Android; owed on web and desktop).** A viewing that never got as far as playing
+sends no stop, however it is left: Back, Next, another track, version or quality while it opens, the app sent away or
+killed. The place it was asked to start at is not the viewer's place: it may be SET-18's few seconds earlier, or zero, and
+the server counts a title whose length it doesn't know as watched on any stop. A start that fails is reported as failed,
+which changes no place there; a download's own record leaves its place alone too. A channel still reports, to free its
+tuner. A stream that ends before it played, short of the title's end, is a cut-off file: it is asked for again as a
+conversion at the same place, then shown as an error, never as watched. `stop-report` and `ended-early` in
+`playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
+
 **PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what
 will play ("4K · English · Subtitles off"), only when there is more than one version, audio track or any subtitles to
 choose from. It opens one sheet, What to play: Version, Audio, Subtitles, those that apply. The lists stand in the
 player's order (PLAY-32) and the sheet opens with the chosen audio in view. Before a pick the line is worked out as the
 player will: the series' carried tracks, the system's captions, and with several versions the server's answer for this
-device. A pick holds for that title and viewer on this device; picking the usual again forgets it. Another version keeps
-the languages picked where it has them. A version starts from its own place where the server keeps one. A pick whose file
-or track is gone plays as usual. Play stays one press. `play-choice` vectors freeze the rule.
+device. A pick holds for that title and viewer on this device; picking the usual again forgets it. Only the row that was
+picked counts as the viewer's: the others play as the page shows them, are not reported as chosen (PLAY-20) and are left
+to a Cast receiver (CAST-01). A choice saved before rows were marked plays and counts as nobody's. A track picked in the
+player for such a title, or a subtitle downloaded there, replaces the saved pick once it has played, never when it was
+tapped: one that can't play would fail again next time. A version without an ID is not listed. Another version keeps the
+languages picked where it has them. A version starts from its own place where the server keeps one, whether it was
+picked or is the one this device gets; if that place can't be read at the press, the one the page showed stands. A pick
+whose file or track is gone plays as usual. Play stays one press. `play-choice` vectors freeze the rule; what is told
+about the picked row (`pick`, `handed`, `saved`), listable versions (`choosable`) and the unread place (`start`) are
+owed on the other platforms with the rest of PLAY-65.
 
 **The player's two sheets (Android).** Beside the transport and the seek bar the player has two buttons, with the same
 names on every screen: Audio & subtitles (tracks, both delays, how subtitles look, find subtitles) and Options (speed,

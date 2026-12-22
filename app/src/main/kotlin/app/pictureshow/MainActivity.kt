@@ -103,6 +103,7 @@ import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
+import app.pictureshow.core.discoveredServerLabel
 import app.pictureshow.core.playback.PassthroughEncoding
 import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.shortServerHost
@@ -663,7 +664,7 @@ internal fun Pictureshow(
                 Message(screen.error)
                 screen.discovered.forEachIndexed { index, server ->
                     Action(
-                        "${server.name} · ${server.address}",
+                        discoveredServerLabel(server, screen.discovered),
                         enabled = !screen.connecting,
                         modifier = if (index == 0) discoveryFocus.firstServer else Modifier
                     ) { vm.connectDiscovered(server.address) }
@@ -1267,44 +1268,46 @@ internal fun Pictureshow(
                 val profile: HomeViewModel = koinViewModel(key = "settings:${account.key}", parameters = { parametersOf(account) })
                 val profileState by profile.state.collectAsStateWithLifecycle()
                 val settingsContext = LocalContext.current
-                var accepted by remember { mutableStateOf("Checking…") }
                 var supportedPassthrough by remember { mutableStateOf(emptySet<PassthroughEncoding>()) }
                 DisposableEffect(Unit) {
                     val probe = DeviceCapabilityProbe(settingsContext)
                     fun update(capabilities: app.pictureshow.core.playback.DeviceCapabilities) {
                         supportedPassthrough = capabilities.audioOutput.passthrough
-                        accepted = passthroughEncodingLabels(supportedPassthrough)
                     }
                     probe.start(onChanged = ::update)
                     onDispose { probe.close() }
                 }
-                val separateNextUp = rememberSeparateNextUp(catalog, state.snapshot.currentAccount)
-                PlaybackSettingsScreen(
-                    screen,
-                    accepted,
-                    vm::local,
-                    vm::server,
-                    vm::reload,
-                    onBack = { nav.popBackStack() },
-                    onThisTv = { nav.navigate("this-tv") },
-                    onAbout = { nav.navigate("about") },
-                    onSupport = { nav.navigate("supporter") },
-                    onSyncPlay = sync::show,
-                    supportedPassthrough = supportedPassthrough,
-                    account = SettingsAccount(
-                        profileState.account.user.name,
-                        state.snapshot.serverDisplayName(account.server),
-                        account.server.url,
-                        account.server.version
+                val home = rememberHomeLayout(catalog, state.snapshot.currentAccount)
+                TvSettings(
+                    SettingsEnv(
+                        state = screen,
+                        onLocal = vm::local,
+                        onServer = { name, value -> vm.server(name, value) },
+                        onSwitch = { name, value -> vm.server(name, value) },
+                        onRetry = vm::reload,
+                        supportedPassthrough = supportedPassthrough,
+                        account = SettingsAccount(
+                            profileState.account.user.name,
+                            state.snapshot.serverDisplayName(account.server),
+                            account.server.url,
+                            account.server.version
+                        ),
+                        signingOut = profileState.busy,
+                        onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
+                        onSwitchServer = { nav.navigate("servers") { launchSingleTop = true } },
+                        onSignOut = profile::signOut,
+                        home = home.first,
+                        onHome = home.second,
+                        onEditHome = rememberHomeEditor(nav, account, catalog, catalogService),
+                        downloads = account.takeIf { offlineEngine != null },
+                        onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
+                        seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
+                        onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) },
+                        onThisDevice = { nav.navigate("this-tv") },
+                        onSupport = { nav.navigate("supporter") },
+                        onAbout = { nav.navigate("about") }
                     ),
-                    onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
-                    onSwitchServer = { nav.navigate("servers") { launchSingleTop = true } },
-                    onSignOut = profile::signOut,
-                    signingOut = profileState.busy,
-                    separateNextUp = separateNextUp.first,
-                    onSeparateNextUp = separateNextUp.second,
-                    seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
-                    onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) }
+                    onBack = { nav.popBackStack() }
                 )
             }
         }
@@ -1524,6 +1527,7 @@ internal fun Pictureshow(
                             onChanged = vm::reload,
                             onWatchTogether = sync::show
                         )
+                        ThemeMusic(account, screen.item ?: item, catalog)
                         CatalogDetail(
                             opened,
                             { nav.navigate(itemRoute(it)) },

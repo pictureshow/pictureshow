@@ -306,7 +306,7 @@ test("a film that plays to its end returns to a visible Finished line with Play 
         },
     );
     const play = page.locator('[data-focus="play"]');
-    await expect(play).toHaveText("▶ Play again");
+    await expect(play).toHaveText("Play again");
     await expect(play).toBeFocused();
     await expect(page.locator('[data-focus="restart"]')).toHaveCount(0);
 });

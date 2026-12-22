@@ -1,6 +1,20 @@
+import { Icon } from "./icons";
+import { Pin, proof, needsPin, useRelock, forgetPin } from "./profile";
+import { RemoteHost } from "./devices";
+import { Requests } from "./requests";
+import { forgetRequests } from "./seerr-client";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { TogetherHost } from "./together";
+import { MusicHost } from "./music";
+import { forgetMusic } from "./music-engine";
 import { LiveTelevision } from "./live-tv";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
     Jellyfin,
@@ -9,9 +23,11 @@ import {
     type Server,
     type Item,
 } from "@pictureshow/core";
-import { serverLabel } from "@pictureshow/core/parity";
 import { spatialKey } from "./navigation";
-import { RailLibraries } from "./home-rail";
+import { forgetHomePreferences } from "./home-store";
+import { viewerLibraries } from "./home-data";
+import { RailLibraries, useSideRail } from "./home-rail";
+import { serverLabel } from "@pictureshow/core/parity";
 import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
 import { Player } from "./player";
@@ -50,7 +66,8 @@ import { restorePageFocus } from "./page-focus";
 type Route =
     | CatalogRoute
     | InformationRoute
-    | { kind: "settings" | "accounts" | "live-tv" }
+    | { kind: "settings"; group?: string }
+    | { kind: "accounts" | "live-tv" }
     | {
           kind: "player";
           item: Item;
@@ -86,6 +103,9 @@ function App() {
         [storageError, setStorageError] = useState(initial.error);
     const labelOf = (s: { id: string; name: string; url: string }) =>
         serverLabel(s, saved?.servers ?? []);
+    /** SHELL-01: a server inside a sentence; one with no real name is "this server". */
+    const inSentence = (s: { id: string; name: string; url: string }) =>
+        displayServer(s, saved?.servers ?? []) ?? "this server";
     const [account, setAccount] = useState(() =>
             initial.saved?.accounts.find(
                 (a) => accountKey(a) === initial.saved?.current,
@@ -146,6 +166,13 @@ function App() {
         // player returns to (web-kofi F11): readers hear "Finished", and now
         // everyone sees it too. Cleared by the next viewing.
         [finished, setFinished] = useState<{ id: string; name: string }>();
+    const [locked, setLocked] = useState(() =>
+        account && needsPin(account) ? account : undefined,
+    );
+    useRelock(account, () => {
+        setLocked(account);
+        setStack([{ route: { kind: "home" } }]);
+    });
     const ringReturn = useRef(false);
     const device = useRef(
             (() => {
@@ -173,9 +200,53 @@ function App() {
         [server, account],
     );
     const route = stack.at(-1)!.route;
+    useLayoutEffect(() => {
+        const look = document.documentElement.dataset;
+        look.artwork = preferences.showArtwork ? "on" : "off";
+        look.marks = preferences.showMarks ? "on" : "off";
+        look.motion = preferences.lessMotion ? "less" : "full";
+    }, [preferences]);
     // The lit navigation item is the root stored on the page showing (TOUCH-02).
-    const navRoot = withRoots(stack).at(-1)!.root;
+    const rooted = withRoots(stack);
+    const pageRoot = rooted.at(-1)!.root;
+    // Inside a library, that library is the place: its own icon in the side bar, Libraries where
+    // the bar has no icons for them.
+    const [libraryIds, setLibraryIds] = useState<string[]>([]);
+    const sideRail = useSideRail();
+    const place = [...stack]
+        .reverse()
+        .reduce<string | undefined>(
+            (found, { route: r }, back) =>
+                found ??
+                (rooted[stack.length - 1 - back].root !== pageRoot
+                    ? undefined
+                    : r.kind === "live-tv"
+                      ? "live-tv"
+                      : r.kind === "detail" && libraryIds.includes(r.id)
+                        ? r.id
+                        : undefined),
+            undefined,
+        );
+    const navRoot =
+        route.kind === "accounts"
+            ? "settings"
+            : !place
+              ? pageRoot
+              : sideRail
+                ? undefined
+                : "libraries";
     const player = !!account && route.kind === "player";
+    useEffect(() => {
+        if (!account || !verified) return;
+        let live = true;
+        viewerLibraries(client).then(
+            (items) => live && setLibraryIds(items.map((i) => i.Id)),
+            () => {},
+        );
+        return () => {
+            live = false;
+        };
+    }, [client, account, verified]);
     const shortServer = server
         ? displayServer(server, saved?.servers ?? [])
         : null;
@@ -262,7 +333,13 @@ function App() {
             }
         }
     }
-    function select(a: Account) {
+    function select(a: Account, confirmed = false) {
+        if (!confirmed && needsPin(a, true)) {
+            setLocked(a);
+            return;
+        }
+        if (account) proof.delete(account);
+        setLocked(undefined);
         try {
             commit({ ...saved!, current: accountKey(a) });
             setAccount(a);
@@ -281,6 +358,8 @@ function App() {
         }
     }
     function signedIn(a: Account) {
+        proof.add(a);
+        setLocked(undefined);
         try {
             const others = saved!.accounts.filter(
                 (x) => accountKey(x) !== accountKey(a),
@@ -489,7 +568,7 @@ function App() {
     }, [stack, account, server, restoring, chooser]);
     // Retain safe catalog entries across reloads; never persist an Item DTO or an active player.
     useEffect(() => {
-        if (!account || !verified) return;
+        if (!account || !verified || locked) return;
         try {
             const safe = stack.filter((e) => e.route.kind !== "player");
             sessionStorage.setItem(
@@ -499,7 +578,7 @@ function App() {
         } catch {}
     }, [stack, account, verified]);
     useEffect(() => {
-        if (!account || !verified) return;
+        if (!account || !verified || locked) return;
         let live = true,
             generation = 0;
         // A hash event with an already-consumed URL must not dispose its pending read.
@@ -563,7 +642,7 @@ function App() {
             live = false;
             window.removeEventListener("hashchange", consume);
         };
-    }, [verified, client]);
+    }, [verified, client, locked]);
 
     async function logout() {
         if (busy) return;
@@ -577,6 +656,12 @@ function App() {
                 ),
                 current: undefined,
             });
+            forgetPin(account!);
+            forgetHomePreferences(account!);
+            forgetMusic(account!);
+            void forgetRequests(account!).catch(() =>
+                setError("Could not clear saved request settings."),
+            );
             setAccount(undefined);
             setVerified(false);
             setUsername("");
@@ -593,6 +678,8 @@ function App() {
         }
     }
     function login(s: Server) {
+        if (account) proof.delete(account);
+        setLocked(undefined);
         device.current = newDevice();
         try {
             sessionStorage.setItem("pictureshow.login.device", device.current);
@@ -668,6 +755,12 @@ function App() {
                 setStack([{ route: { kind: "home" } }]);
             }
             for (const a of doomed) {
+                forgetPin(a);
+                forgetHomePreferences(a);
+                forgetMusic(a);
+                void forgetRequests(a).catch(() =>
+                    setError("Could not clear saved request settings."),
+                );
                 try {
                     sessionStorage.removeItem(
                         "pictureshow.routes." + accountKey(a),
@@ -701,6 +794,11 @@ function App() {
                             );
                             setSaved(recovered);
                             setAccount(selected);
+                            setLocked(
+                                selected && needsPin(selected)
+                                    ? selected
+                                    : undefined,
+                            );
                             setServer(
                                 selected?.server ?? recovered.servers.at(-1),
                             );
@@ -719,6 +817,31 @@ function App() {
                 >
                     Retry saved sign-ins
                 </button>
+            </main>
+        );
+    if (locked)
+        return (
+            <main id="main">
+                <Pin
+                    key={accountKey(locked)}
+                    account={locked}
+                    action="unlock"
+                    close={() => {
+                        if (locked === account) {
+                            setAccount(undefined);
+                            setVerified(false);
+                            setChooser(true);
+                        }
+                        setLocked(undefined);
+                    }}
+                    done={() => {
+                        if (locked === account) {
+                            setLocked(undefined);
+                            setChooser(false);
+                        } else select(locked, true);
+                    }}
+                    forgot={() => login(locked.server)}
+                />
             </main>
         );
     const accounts = (
@@ -799,283 +922,325 @@ function App() {
                     </nav>
                 )}
             </header>
-            <main
-                id="main"
-                tabIndex={-1}
-                onClickCapture={(e) => {
-                    if (e.target instanceof Element)
-                        e.target
-                            .closest<HTMLElement>("[data-focus]")
-                            ?.focus({ preventScroll: true });
-                }}
-                className={
-                    player ? "theater" : account ? "app-content" : undefined
+            <MusicSession
+                open={(item, start) =>
+                    navigate({ kind: "player", item, start })
                 }
+                onError={fail}
+                client={client}
+                active={!!account && verified && !chooser}
+                video={player}
             >
-                <div className="topline">
-                    {(stack.length > 1 || chooser || (!account && server)) && (
-                        <button className="back" onClick={back}>
-                            ← Back
-                        </button>
-                    )}
-                    <span className="keyhint">
-                        Arrows to explore · Enter to choose · Back to return
-                    </span>
-                </div>
-                {error && (
-                    <div role="alert" className="error">
-                        <span id="app-error-message" className="error-message">
-                            {error}
-                        </span>
-                        {errorDetail?.message === error && (
-                            <details className="error-detail">
-                                <summary>More details</summary>
-                                <p>Other possible causes:</p>
-                                <ul>
-                                    {errorDetail.detail.map((d) => (
-                                        <li key={d}>{d}</li>
-                                    ))}
-                                </ul>
-                            </details>
+                {" "}
+                <main
+                    id="main"
+                    tabIndex={-1}
+                    onClickCapture={(e) => {
+                        if (e.target instanceof Element)
+                            e.target
+                                .closest<HTMLElement>("[data-focus]")
+                                ?.focus({ preventScroll: true });
+                    }}
+                    className={
+                        player ? "theater" : account ? "app-content" : undefined
+                    }
+                >
+                    <div className="topline">
+                        {(stack.length > 1 ||
+                            chooser ||
+                            (!account && server)) && (
+                            <button
+                                className="back"
+                                aria-label="Back"
+                                title="Back"
+                                onClick={back}
+                            >
+                                <Icon name="back" />
+                            </button>
                         )}
-                        <button onClick={() => setError("")}>Dismiss</button>
+                        <span className="keyhint">
+                            Arrows to explore · Enter to choose · Back to return
+                        </span>
                     </div>
-                )}
-                {chooser ? (
-                    accounts
-                ) : !server ? (
-                    <ServerForm
-                        busy={busy}
-                        remembered={saved.servers}
-                        onRemembered={login}
-                        onAccounts={
-                            saved.accounts.length
-                                ? () => setChooser(true)
-                                : undefined
-                        }
-                        onSubmit={async (address) => {
-                            if (busy) return;
-                            setBusy(true);
-                            setError("");
-                            try {
-                                const s = await Jellyfin.probe(
-                                    address,
-                                    device.current,
-                                );
-                                commit({
-                                    ...saved,
-                                    servers: [
-                                        ...saved.servers.filter(
-                                            (x) => x.id !== s.id,
-                                        ),
-                                        s,
-                                    ],
-                                });
-                                login(s);
-                            } catch (e) {
-                                fail(e);
-                            } finally {
-                                setBusy(false);
+                    {error && (
+                        <div role="alert" className="error">
+                            <span
+                                id="app-error-message"
+                                className="error-message"
+                            >
+                                {error}
+                            </span>
+                            {errorDetail?.message === error && (
+                                <details className="error-detail">
+                                    <summary>More details</summary>
+                                    <p>Other possible causes:</p>
+                                    <ul>
+                                        {errorDetail.detail.map((d) => (
+                                            <li key={d}>{d}</li>
+                                        ))}
+                                    </ul>
+                                </details>
+                            )}
+                            <button onClick={() => setError("")}>
+                                Dismiss
+                            </button>
+                        </div>
+                    )}
+                    {chooser ? (
+                        accounts
+                    ) : !server ? (
+                        <ServerForm
+                            busy={busy}
+                            remembered={saved.servers}
+                            onRemembered={login}
+                            onAccounts={
+                                saved.accounts.length
+                                    ? () => setChooser(true)
+                                    : undefined
                             }
-                        }}
-                    />
-                ) : !account ? (
-                    <SignIn
-                        key={server.id + device.current}
-                        client={client}
-                        label={labelOf(server)}
-                        initialUsername={username}
-                        onAccount={signedIn}
-                        onError={fail}
-                        onBack={() => {
-                            setServer(undefined);
-                            setError("");
-                        }}
-                    />
-                ) : restoring ? (
-                    <p role="status">Checking your sign-in…</p>
-                ) : !verified ? (
-                    <section>
-                        <h1>Could not verify your sign-in</h1>
-                        <p>
-                            Your saved account remains available. Check your
-                            connection and retry.
-                        </p>
-                        <button
-                            data-autofocus
-                            onClick={() => {
-                                setRestoring(true);
-                                setVerifyAttempt((x) => x + 1);
-                            }}
-                        >
-                            Retry sign-in check
-                        </button>
-                        <button onClick={() => setChooser(true)}>
-                            Remembered accounts
-                        </button>
-                    </section>
-                ) : route.kind === "home" ? (
-                    <Home
-                        key={generation}
-                        client={client}
-                        label={shortServer ?? ""}
-                        navigate={navigate}
-                        onError={fail}
-                        onSwitchUser={() => navigate({ kind: "accounts" })}
-                        onSignOut={logout}
-                    />
-                ) : route.kind === "libraries" ? (
-                    <Libraries
-                        key={accountKey(account)}
-                        client={client}
-                        navigate={navigate}
-                        onError={fail}
-                    />
-                ) : route.kind === "search" ? (
-                    <Search
-                        key={accountKey(account)}
-                        client={client}
-                        navigate={navigate}
-                        onError={fail}
-                    />
-                ) : route.kind === "live-tv" ? (
-                    <LiveTelevision
-                        key={accountKey(account)}
-                        client={client}
-                        onError={fail}
-                        openRecording={(item) =>
-                            navigate({
-                                kind: "player",
-                                item,
-                                start:
-                                    (item.UserData?.PlaybackPositionTicks ??
-                                        0) / 10000,
-                            })
-                        }
-                    />
-                ) : route.kind === "detail" ? (
-                    <Detail
-                        key={accountKey(account) + ":" + route.id}
-                        client={client}
-                        id={route.id}
-                        reportBarrier={returnBarrier}
-                        returnStop={returnStopHint}
-                        retryReport={returnReportRetry}
-                        navigate={navigate}
-                        onError={fail}
-                        onBack={rawBack}
-                        finished={
-                            finished?.id === route.id
-                                ? finished.name
-                                : undefined
-                        }
-                    />
-                ) : route.kind === "player" ? (
-                    <Player
-                        key={route.item.Id}
-                        client={client}
-                        item={route.item}
-                        start={route.start}
-                        queueNext={
-                            route.queue
-                                ? (route.queue.ids[route.queue.index + 1] ??
-                                  null)
-                                : undefined
-                        }
-                        preferences={preferences}
-                        onLeaving={(
-                            barrier: Promise<void>,
-                            retryReport?: () => Promise<void>,
-                            outcome?: "finished",
-                            stopped?: {
-                                positionTicks: number;
-                                naturalEnd: boolean;
-                            },
-                        ) => {
-                            void barrier.catch(() => {});
-                            const hint = stopped
-                                ? returnStop(
-                                      route.item,
-                                      stopped.positionTicks,
-                                      stopped.naturalEnd,
-                                  )
-                                : undefined;
-                            if (hint)
-                                void barrier
-                                    .catch(() => {})
-                                    .then(() => (hint.settled = true));
-                            setReturnStopHint(hint);
-                            setReturnBarrier(barrier);
-                            setReturnReportRetry(() => retryReport);
-                            if (outcome === "finished") {
-                                ringReturn.current = true;
-                                setAnnouncement("Finished");
-                                const back = stack.at(-2)?.route;
-                                if (back?.kind === "detail")
-                                    setFinished({
-                                        id: back.id,
-                                        name: route.item.Name,
+                            onSubmit={async (address) => {
+                                if (busy) return;
+                                setBusy(true);
+                                setError("");
+                                try {
+                                    const s = await Jellyfin.probe(
+                                        address,
+                                        device.current,
+                                    );
+                                    commit({
+                                        ...saved,
+                                        servers: [
+                                            ...saved.servers.filter(
+                                                (x) => x.id !== s.id,
+                                            ),
+                                            s,
+                                        ],
                                     });
-                            } else setFinished(undefined);
-                            rawBack();
-                        }}
-                        onBack={(message?: string) => {
-                            rawBack();
-                            if (message) setError(message);
-                        }}
-                        onExpired={fail}
-                        onNext={(item) => {
-                            if (route.queue) {
-                                // A queue keeps its collection or library page
-                                // under the player; only the player moves on.
+                                    login(s);
+                                } catch (e) {
+                                    fail(e);
+                                } finally {
+                                    setBusy(false);
+                                }
+                            }}
+                        />
+                    ) : !account ? (
+                        <SignIn
+                            key={server.id + device.current}
+                            client={client}
+                            label={labelOf(server)}
+                            initialUsername={username}
+                            onAccount={signedIn}
+                            onError={fail}
+                            onBack={() => {
+                                setServer(undefined);
+                                setError("");
+                            }}
+                        />
+                    ) : restoring ? (
+                        <p role="status">Checking your sign-in…</p>
+                    ) : !verified ? (
+                        <section>
+                            <h1>Could not verify your sign-in</h1>
+                            <p>
+                                Your saved account remains available. Check your
+                                connection and retry.
+                            </p>
+                            <button
+                                data-autofocus
+                                onClick={() => {
+                                    setRestoring(true);
+                                    setVerifyAttempt((x) => x + 1);
+                                }}
+                            >
+                                Retry sign-in check
+                            </button>
+                            <button onClick={() => setChooser(true)}>
+                                Remembered accounts
+                            </button>
+                        </section>
+                    ) : route.kind === "home" ? (
+                        <Home
+                            showClock={preferences.showClock}
+                            showLogo={preferences.showLogo}
+                            key={generation}
+                            client={client}
+                            label={shortServer ?? ""}
+                            navigate={navigate}
+                            onError={fail}
+                            onSwitchUser={() => navigate({ kind: "accounts" })}
+                            onSignOut={logout}
+                        />
+                    ) : route.kind === "libraries" ? (
+                        <Libraries
+                            key={accountKey(account)}
+                            client={client}
+                            navigate={navigate}
+                            onError={fail}
+                        />
+                    ) : route.kind === "search" ? (
+                        <Search
+                            key={accountKey(account)}
+                            client={client}
+                            navigate={navigate}
+                            onError={fail}
+                        />
+                    ) : route.kind === "live-tv" ? (
+                        <LiveTelevision
+                            key={accountKey(account)}
+                            client={client}
+                            onError={fail}
+                            openRecording={(item) =>
+                                navigate({
+                                    kind: "player",
+                                    item,
+                                    start:
+                                        (item.UserData?.PlaybackPositionTicks ??
+                                            0) / 10000,
+                                })
+                            }
+                        />
+                    ) : route.kind === "detail" ? (
+                        <Detail
+                            key={accountKey(account) + ":" + route.id}
+                            client={client}
+                            id={route.id}
+                            reportBarrier={returnBarrier}
+                            returnStop={returnStopHint}
+                            retryReport={returnReportRetry}
+                            navigate={navigate}
+                            onError={fail}
+                            onBack={rawBack}
+                            finished={
+                                finished?.id === route.id
+                                    ? finished.name
+                                    : undefined
+                            }
+                        />
+                    ) : route.kind === "player" ? (
+                        <Player
+                            key={route.item.Id}
+                            client={client}
+                            item={route.item}
+                            start={route.start}
+                            queueNext={
+                                route.queue
+                                    ? (route.queue.ids[route.queue.index + 1] ??
+                                      null)
+                                    : undefined
+                            }
+                            preferences={preferences}
+                            onCaptions={(v) => {
+                                const next = { ...preferences, ...v };
+                                localStorage.setItem(
+                                    "pictureshow.preferences",
+                                    JSON.stringify(next),
+                                );
+                                setPreferences(next);
+                            }}
+                            onLeaving={(
+                                barrier: Promise<void>,
+                                retryReport?: () => Promise<void>,
+                                outcome?: "finished",
+                                stopped?: {
+                                    positionTicks: number;
+                                    naturalEnd: boolean;
+                                },
+                            ) => {
+                                void barrier.catch(() => {});
+                                const hint = stopped
+                                    ? returnStop(
+                                          route.item,
+                                          stopped.positionTicks,
+                                          stopped.naturalEnd,
+                                      )
+                                    : undefined;
+                                if (hint)
+                                    void barrier
+                                        .catch(() => {})
+                                        .then(() => (hint.settled = true));
+                                setReturnStopHint(hint);
+                                setReturnBarrier(barrier);
+                                setReturnReportRetry(() => retryReport);
+                                if (outcome === "finished") {
+                                    ringReturn.current = true;
+                                    setAnnouncement("Finished");
+                                    const back = stack.at(-2)?.route;
+                                    if (back?.kind === "detail")
+                                        setFinished({
+                                            id: back.id,
+                                            name: route.item.Name,
+                                        });
+                                } else setFinished(undefined);
+                                rawBack();
+                            }}
+                            onBack={(message?: string) => {
+                                rawBack();
+                                if (message) setError(message);
+                            }}
+                            onExpired={fail}
+                            onNext={(item) => {
+                                if (route.queue) {
+                                    // A queue keeps its collection or library page
+                                    // under the player; only the player moves on.
+                                    const next: Entry[] = [
+                                        ...stack.slice(0, -1),
+                                        {
+                                            route: {
+                                                kind: "player",
+                                                item,
+                                                start: 0,
+                                                queue: {
+                                                    ids: route.queue.ids,
+                                                    index:
+                                                        route.queue.index + 1,
+                                                },
+                                            },
+                                        },
+                                    ];
+                                    appHistory.publish(next, true);
+                                    setStack(next);
+                                    return;
+                                }
+                                const detail: Entry[] = [
+                                    ...stack.slice(0, -2),
+                                    { route: { kind: "detail", id: item.Id } },
+                                ];
+                                appHistory.publish(detail, true);
                                 const next: Entry[] = [
-                                    ...stack.slice(0, -1),
+                                    ...detail,
                                     {
                                         route: {
                                             kind: "player",
                                             item,
                                             start: 0,
-                                            queue: {
-                                                ids: route.queue.ids,
-                                                index: route.queue.index + 1,
-                                            },
                                         },
                                     },
                                 ];
-                                appHistory.publish(next, true);
+                                appHistory.publish(next);
                                 setStack(next);
-                                return;
-                            }
-                            const detail: Entry[] = [
-                                ...stack.slice(0, -2),
-                                { route: { kind: "detail", id: item.Id } },
-                            ];
-                            appHistory.publish(detail, true);
-                            const next: Entry[] = [
-                                ...detail,
-                                { route: { kind: "player", item, start: 0 } },
-                            ];
-                            appHistory.publish(next);
-                            setStack(next);
-                        }}
-                    />
-                ) : route.kind === "settings" ? (
-                    <Settings
-                        client={client}
-                        value={preferences}
-                        onChange={setPreferences}
-                        navigate={navigate}
-                        onError={fail}
-                    />
-                ) : route.kind === "accounts" ? (
-                    accounts
-                ) : (
-                    <Information
-                        route={route as InformationRoute}
-                        navigate={navigate}
-                    />
-                )}
-            </main>
+                            }}
+                        />
+                    ) : route.kind === "settings" ? (
+                        <Settings
+                            forgot={() => login(account.server)}
+                            client={client}
+                            value={preferences}
+                            onChange={setPreferences}
+                            navigate={navigate}
+                            onError={fail}
+                            group={route.group}
+                        />
+                    ) : route.kind === "accounts" ? (
+                        accounts
+                    ) : (
+                        <Information
+                            route={route as InformationRoute}
+                            navigate={navigate}
+                        />
+                    )}
+                </main>
+            </MusicSession>
             <p className="sr-only app-announcement" aria-live="polite">
                 {announcement}
             </p>
@@ -1126,9 +1291,16 @@ function App() {
                     {rootKinds.map((kind) => (
                         <React.Fragment key={kind}>
                             {kind === "settings" && verified && (
-                                <RailLibraries onLiveTv={()=>navigate({kind:"live-tv"})}
+                                <Requests client={client} />
+                            )}
+                            {kind === "settings" && verified && (
+                                <RailLibraries
+                                    onLiveTv={() =>
+                                        navigate({ kind: "live-tv" })
+                                    }
                                     key={accountKey(account)}
                                     client={client}
+                                    current={sideRail ? place : undefined}
                                     open={(id) =>
                                         navigate({ kind: "detail", id })
                                     }
@@ -1176,8 +1348,8 @@ function App() {
                 <Confirmation
                     question={
                         confirmation.account
-                            ? `Remove ${confirmation.account.user.Name} on ${labelOf(confirmation.account.server)} from this browser?`
-                            : `Remove ${labelOf(confirmation.server!)} and ${saved.accounts.filter((a) => a.server.id === confirmation.server!.id).length} saved account(s) from this browser?`
+                            ? `Remove ${confirmation.account.user.Name} on ${inSentence(confirmation.account.server)} from this browser?`
+                            : `Remove ${inSentence(confirmation.server!)} and ${saved.accounts.filter((a) => a.server.id === confirmation.server!.id).length} saved account(s) from this browser?`
                     }
                     busy={busy}
                     error={confirmError}
@@ -1194,3 +1366,36 @@ function App() {
 }
 installLastInput();
 createRoot(document.getElementById("root")!).render(<App />);
+
+function MusicSession({
+    open,
+    onError,
+    client,
+    active,
+    video,
+    children,
+}: {
+    client: Jellyfin;
+    active: boolean;
+    open: (item: Item, start: number) => void;
+    onError: (e: unknown) => void;
+    video: boolean;
+    children: React.ReactNode;
+}) {
+    return active ? (
+        <MusicHost
+            onError={onError}
+            key={accountKey(client.account!)}
+            client={client}
+            video={video}
+        >
+            <TogetherHost client={client} open={open}>
+                <RemoteHost client={client} open={open}>
+                    {children}
+                </RemoteHost>
+            </TogetherHost>
+        </MusicHost>
+    ) : (
+        <>{children}</>
+    );
+}

@@ -53,11 +53,24 @@ export function Chapters({ client, item, navigate, ready }: Props) {
                             path = `Items/${encode(item.Id)}/Images/Chapter/${c.index}?tag=${encode(item.Chapters![c.index].ImageTag!)}&maxWidth=320`;
                         else if (tile) {
                             path = `Videos/${encode(item.Id)}/Trickplay/${tile.size}/${tile.page}.jpg?mediaSourceId=${encode(tile.id)}`;
+                            // The frame keeps its own shape and fills the tile from its middle, so a
+                            // 4:3 picture never shows a slice of the frame below it.
+                            const set = Object.values(
+                                    item.Trickplay?.[tile.id] ?? {},
+                                ).find((t) => t.Width === tile.size),
+                                tall = set
+                                    ? (set.Height / set.Width) * (16 / 9)
+                                    : 1,
+                                wide = Math.max(1, 1 / tall),
+                                high = Math.max(1, tall);
                             style = {
-                                width: tile.cols * 100 + "%",
-                                height: tile.rows * 100 + "%",
-                                left: -tile.col * 100 + "%",
-                                top: -tile.row * 100 + "%",
+                                width: tile.cols * wide * 100 + "%",
+                                height: tile.rows * high * 100 + "%",
+                                left:
+                                    (0.5 - (tile.col + 0.5) * wide) * 100 + "%",
+                                top:
+                                    (0.5 - (tile.row + 0.5) * high) * 100 + "%",
+                                clipPath: `inset(${(100 * tile.row) / tile.rows}% ${100 - (100 * (tile.col + 1)) / tile.cols}% ${100 - (100 * (tile.row + 1)) / tile.rows}% ${(100 * tile.col) / tile.cols}%)`,
                             };
                         } else if (back)
                             path = `Items/${encode(back.itemId)}/Images/Backdrop?tag=${encode(back.tag)}&maxWidth=320`;

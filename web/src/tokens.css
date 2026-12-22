@@ -233,6 +233,8 @@
   --space-tv-settingsPage: 48px;
   --space-tv-shelfCards: 18px;
   --space-tv-shelfInset: 16px;
+  --space-tv-safeSide: 48px;
+  --space-tv-safeTop: 27px;
   --space-tv-subtitleSafeGap: 12px;
   --timing-tv-playerControlsIdle: 10000ms;
   --timing-tv-searchDebounce: 300ms;
@@ -240,4 +242,14 @@
   --type-subtitle-scale-large: 1.25;
   --type-subtitle-scale-normal: 1;
   --type-subtitle-scale-small: 0.75;
+  --color-tv-action-primary: #E6E9F2FF;
+  --color-tv-action-secondary: #FFFFFF2E;
+  --color-tv-hero-facts: #E3E7F2FF;
+  --color-tv-hero-summary: #C9CFDDFF;
+  --color-tv-rail-content: #C3C9D8FF;
+  --color-tv-rail-focused: #F1F3F8FF;
+  --color-tv-rail-scrimOpen: #080A10FA;
+  --size-tv-home-heroHeight: 228px;
+  --size-tv-rail-collapsed: 72px;
+  --size-tv-rail-expanded: 248px;
 }

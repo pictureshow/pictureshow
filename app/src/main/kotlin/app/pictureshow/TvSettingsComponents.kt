@@ -286,6 +286,9 @@ internal fun TvSettingsSectionHeader(title: String, modifier: Modifier = Modifie
     }
 }
 
+/** Off where Left and Right move between the settings groups and the open one instead of stepping a value. */
+internal val LocalTvChoiceStepping = staticCompositionLocalOf { true }
+
 /** OK opens all options; Left/Right are optional shortcuts that also work in a long main-page list. */
 @Composable
 internal fun <T> TvSettingsChoiceRow(
@@ -304,11 +307,12 @@ internal fun <T> TvSettingsChoiceRow(
     val opener = remember { FocusRequester() }
     var picker by remember { mutableStateOf(false) }
     var restoreOpener by remember { mutableStateOf(false) }
+    val steps = LocalTvChoiceStepping.current
     TvSettingsRow(
         title,
         supportingText,
         modifier = modifier.focusRequester(opener).onPreviewKeyEvent { event ->
-            if (!enabled || event.key !in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            if (!steps || !enabled || event.key !in listOf(Key.DirectionLeft, Key.DirectionRight)) {
                 false
             } else {
                 if (event.type == KeyEventType.KeyDown) {
@@ -781,6 +785,7 @@ internal fun TvSettingsList(
     contentTopPadding: androidx.compose.ui.unit.Dp = 12.dp,
     /** What the list sits on, so its edge fades match: the raised sheet colour in a panel, the page colour on a page. */
     fill: Color = MaterialTheme.colorScheme.surface,
+    spacing: androidx.compose.ui.unit.Dp = 4.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val rememberedScroll = rememberScrollState()
@@ -825,7 +830,7 @@ internal fun TvSettingsList(
             Column(
                 Modifier.revealFocusAfterFontChange(scroll).fillMaxSize().verticalScroll(scroll)
                     .padding(start = 12.dp, end = 12.dp, top = contentTopPadding, bottom = if (minimalFocusScroll) 48.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing),
                 content = content
             )
         }

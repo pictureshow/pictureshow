@@ -319,7 +319,7 @@
         --home-inset: 20px;
     }
     .home-hero {
-        height: 340px;
+        height: 358px;
         padding: 96px var(--home-inset) 76px;
     }
     .home-hero::after {
@@ -390,5 +390,91 @@
     .home-page .catalog-shelf,
     .home-page::after {
         transition: none;
+    }
+}
+.home-tools {
+    position: absolute;
+    z-index: 4;
+    inset-inline-end: var(--home-inset);
+    top: 5rem;
+    display: flex;
+    gap: 0.5rem;
+}
+.home-tools > button {
+    font-size: 0.94rem;
+    background: #14131acc;
+}
+.home-tools > .devices-icon {
+    display: grid;
+    place-items: center;
+    padding: 0.55rem;
+    min-width: 46px;
+}
+@media (max-width: 445px) {
+    .home-tools > .edit-home {
+        padding: 0.5rem 0.75rem;
+    }
+}
+@media (max-width: 375px) {
+    .home-tools {
+        gap: 0.25rem;
+        inset-inline-end: 0.5rem;
+    }
+    .home-tools > .edit-home {
+        font-size: 0.82rem;
+        padding: 0.4rem 0.5rem;
+    }
+    .app-header.home-header .wordmark {
+        font-size: clamp(16px, 5.6vw, 21px);
+    }
+}
+.catalog-card .catalog-art.catalog-face {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+}
+@media (max-width: 999px) {
+    .home-tools {
+        top: 1rem;
+    }
+}
+.home-hero-copy {
+    text-shadow:
+        0 1px 3px #000,
+        0 2px 14px #000;
+}
+.home-clock {
+    right: auto;
+    inset-inline-end: var(--home-inset);
+}
+[dir="rtl"] .home-hero::after {
+    transform: scaleX(-1);
+}
+
+.library-feature {
+    --home-inset: clamp(1rem, 2vw, 2rem);
+    margin-block: 1rem;
+    border-radius: 1rem;
+    overflow: hidden;
+}
+.library-feature .home-hero {
+    height: clamp(16rem, 32vh, 24rem);
+    padding-block: 1.5rem;
+}
+.library-feature .home-title {
+    font-size: clamp(1.6rem, 3vw, 3rem);
+    -webkit-line-clamp: 2;
+}
+.library-feature .home-hero-copy {
+    max-height: 100%;
+    overflow: hidden;
+}
+@media (max-width: 600px) {
+    .library-feature .home-hero-copy {
+        width: 100%;
+    }
+    .library-feature .home-hero {
+        padding: 1.25rem;
+        align-items: flex-end;
     }
 }

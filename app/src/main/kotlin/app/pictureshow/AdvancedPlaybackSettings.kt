@@ -59,23 +59,16 @@ import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
 import app.pictureshow.core.playback.CapabilityOverride
 import app.pictureshow.core.playback.PassthroughEncoding
-import app.pictureshow.core.playback.PlaybackEngineChoice
 import app.pictureshow.core.playback.PlaybackSettingsPresentation
 import app.pictureshow.core.playback.PostCredits
 import app.pictureshow.core.playback.SubtitleBurnIn
 import app.pictureshow.core.playback.SubtitleStyle
 
-internal val playbackGroups = listOf(
-    "Network quality",
-    "Subtitle appearance",
-    "Subtitle conversion",
-    "Playback",
-    "Audio output",
-    "Video output"
-)
-
-/** The settings group of SET-15, also opened from the player's subtitle menu. */
+/** How subtitles look (SET-15), also opened from the player's subtitle menu. */
 internal const val SUBTITLE_APPEARANCE = "Subtitle appearance"
+
+/** SET-34: what to try when something won't play, kept off the pages people use every day. */
+internal const val TROUBLESHOOTING = "Playback troubleshooting"
 
 /** Settings opened over the video they change: the picture keeps its own light, or the change couldn't be judged. */
 internal val LocalSettingsOverVideo = staticCompositionLocalOf { false }
@@ -86,19 +79,38 @@ internal fun KeepVideoLight(window: android.view.Window?) {
     SideEffect { if (overVideo) window?.setDimAmount(0f) }
 }
 
-/** The same settings and consequences, presented with each surface's native controls. */
+/** Opens a page inside a group, on phones and tablets; null where the page opens over its group instead. */
+internal val LocalSettingsInnerPage = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** The rows of [page], as a page of their own. */
+@Composable
+internal fun TouchSettingsInnerPage(
+    page: String,
+    local: PlaybackPreferences,
+    onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit
+) {
+    if (page == TROUBLESHOOTING) return TroubleshootingRows(local, true, Modifier, onLocal)
+    SubtitlePreview(local.appearance, true)
+    SubtitleLookRows(local, true, Modifier, onLocal)
+}
+
+/** A page of settings over the one that opened it: a side panel on TV, a dialog over the player. */
 @Composable
 internal fun AdvancedPlaybackSettings(
     group: String,
     local: PlaybackPreferences,
     touch: Boolean,
     onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit,
-    onClose: () -> Unit,
-    supportedPassthrough: Set<PassthroughEncoding> = emptySet()
+    onClose: () -> Unit
 ) {
     val first = remember { FocusRequester() }
     val content: @Composable () -> Unit = {
-        PlaybackSettingRows(group, local, touch, first, supportedPassthrough, onLocal)
+        val firstRow = if (touch) Modifier else Modifier.focusRequester(first)
+        if (group == TROUBLESHOOTING) {
+            TroubleshootingRows(local, touch, firstRow, onLocal)
+        } else {
+            SubtitleLookRows(local, touch, firstRow, onLocal)
+        }
     }
     if (touch) {
         var picker by remember { mutableStateOf<TouchChoicePanel?>(null) }
@@ -113,7 +125,7 @@ internal fun AdvancedPlaybackSettings(
             // own allocation so a portrait window cannot retain the two-pane landscape layout.
             BoxWithConstraints {
                 val compact = maxHeight < 480.dp
-                val besidePreview = compact && maxWidth >= 600.dp && group == "Subtitle appearance" && picker == null
+                val besidePreview = compact && maxWidth >= 600.dp && group == SUBTITLE_APPEARANCE && picker == null
                 // Keep transparent window insets separate from the painted, width-capped dialog.
                 Box(Modifier.padding(horizontal = 24.dp, vertical = if (compact) 16.dp else 24.dp)) {
                     androidx.compose.material3.Surface(
@@ -157,7 +169,7 @@ internal fun AdvancedPlaybackSettings(
                         } else {
                             Column(panelModifier) {
                                 TouchSettingsHeading(group)
-                                if (group == "Subtitle appearance") SubtitlePreview(local.appearance, touch, compact)
+                                if (group == SUBTITLE_APPEARANCE) SubtitlePreview(local.appearance, touch, compact)
                                 TouchSettingsList(onClose, groupScroll, rows)
                             }
                         }
@@ -170,8 +182,8 @@ internal fun AdvancedPlaybackSettings(
             title = group,
             onClose = onClose,
             firstFocus = first,
-            preview = if (group == "Subtitle appearance") ({ SubtitlePreview(local.appearance, touch) }) else null
-        ) { content() }
+            preview = if (group == SUBTITLE_APPEARANCE) ({ SubtitlePreview(local.appearance, touch) }) else null
+        ) { CompositionLocalProvider(LocalTvChoiceStepping provides true) { content() } }
     }
 }
 
@@ -233,317 +245,110 @@ private fun ColumnScope.TouchSettingsList(onClose: () -> Unit, scroll: ScrollSta
 }
 
 @Composable
-private fun PlaybackSettingRows(
-    group: String,
+private fun SubtitleLookRows(
     local: PlaybackPreferences,
     touch: Boolean,
-    first: FocusRequester,
-    supportedPassthrough: Set<PassthroughEncoding>,
+    modifier: Modifier,
     onLocal: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit
 ) {
-    val tuning = local.tuning
     val style = local.subtitleStyle
-    val firstRow = if (touch) Modifier else Modifier.focusRequester(first)
-    when (group) {
-        "Network quality" -> {
-            ChoiceRow(
-                "Home limit",
-                local.bitrateMbps,
-                PlaybackPreferences.BITRATES,
-                touch,
-                ::bitrateLabel,
-                firstRow,
-                "On the same network as your server. A lower limit may convert the video.",
-                optionSupporting = ::bitrateOptionSupporting
-            ) { value ->
-                onLocal { it.copy(bitrateMbps = value) }
-            }
-            ChoiceRow(
-                "Remote limit",
-                tuning.remoteBitrateMbps,
-                PlaybackPreferences.BITRATES,
-                touch,
-                ::bitrateLabel,
-                supporting = "Away from home. A lower limit may convert the video.",
-                optionSupporting = ::bitrateOptionSupporting
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(remoteBitrateMbps = value)) }
-            }
-            ChoiceRow(
-                "Metered limit",
-                tuning.meteredBitrateMbps,
-                PlaybackPreferences.BITRATES,
-                touch,
-                ::bitrateLabel,
-                supporting = "Mobile data or a metered hotspot. This takes priority over Home and Remote.",
-                optionSupporting = ::bitrateOptionSupporting
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(meteredBitrateMbps = value)) }
-            }
-            ToggleRow(
-                "Auto-adjust quality",
-                tuning.autoAdjustQuality,
-                touch,
-                supporting = "Reduces quality to avoid buffering when your connection slows. The player Quality button " +
-                    "overrides it for this viewing."
-            ) {
-                onLocal { it.copy(tuning = it.tuning.copy(autoAdjustQuality = !it.tuning.autoAdjustQuality)) }
-            }
-        }
-        "Subtitle appearance" -> {
-            ChoiceRow("Font size", local.subtitleSize, SubtitleSize.entries, touch, { subtitleSizeLabel(it) }, firstRow) { value ->
-                onLocal { it.copy(subtitleSize = value) }
-            }
-            ChoiceRow("Text color", style.foreground, SubtitleStyle.COLORS, touch, ::subtitleValueLabel) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(foreground = value)) }
-            }
-            ChoiceRow("Text opacity", style.textOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(textOpacity = value)) }
-            }
-            ChoiceRow("Edge", style.edge, SubtitleStyle.EDGES, touch, ::subtitleValueLabel) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edge = value)) }
-            }
-            ChoiceRow("Edge color", style.edgeColor, SubtitleStyle.COLORS.drop(1), touch, ::subtitleValueLabel) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edgeColor = value)) }
-            }
-            ChoiceRow("Background", local.subtitleBackground, SubtitleBackground.entries, touch, { subtitleBackgroundLabel(it) }) { value ->
-                onLocal { it.copy(subtitleBackground = value) }
-            }
-            ChoiceRow("Background color", style.backgroundColor, SubtitleStyle.COLORS.drop(1), touch, ::subtitleValueLabel) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundColor = value)) }
-            }
-            ChoiceRow("Background opacity", style.backgroundOpacity, listOf(80, 100, 60, 40, 20, 0), touch, { "$it%" }) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundOpacity = value)) }
-            }
-            ChoiceRow(
-                "Position",
-                style.position,
-                SubtitleStyle.POSITIONS,
-                touch,
-                ::subtitleValueLabel,
-                supporting = "Image subtitles keep their position from the file."
-            ) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(position = value)) }
-            }
-            ToggleRow("Bold", style.bold, touch) {
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(bold = !it.subtitleStyle.bold)) }
-            }
-            ToggleRow("Italic", style.italic, touch) {
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(italic = !it.subtitleStyle.italic)) }
-            }
-            ChoiceRow("Image subtitle opacity", style.imageOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }) { value ->
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(imageOpacity = value)) }
-            }
-            ToggleRow(
-                "Use my style for styled subtitles",
-                style.overrideEmbedded,
-                touch,
-                supporting = "Replaces fonts and colors in styled (ASS/SSA) subtitles. Subtitles burned into the video " +
-                    "cannot use these changes."
-            ) {
-                onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(overrideEmbedded = !it.subtitleStyle.overrideEmbedded)) }
-            }
-        }
-        "Subtitle conversion" -> {
-            ChoiceRow(
-                "Burn in subtitles",
-                tuning.subtitleBurnIn,
-                SubtitleBurnIn.entries,
-                touch,
-                ::burnLabel,
-                firstRow,
-                burnConsequence(tuning.subtitleBurnIn)
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(subtitleBurnIn = value)) }
-            }
-        }
-        "Playback" -> {
-            ChoiceRow(
-                "After credits",
-                tuning.postCredits,
-                PostCredits.entries,
-                touch,
-                ::postCreditsLabel,
-                firstRow,
-                if (tuning.postCredits == PostCredits.KeepScenes) {
-                    "Plays any scenes after the credits before the next episode starts."
-                } else {
-                    "Starts the next episode during the credits. You can cancel the countdown to keep watching."
-                }
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(postCredits = value)) }
-            }
-            ChoiceRow(
-                "Next episode countdown",
-                tuning.nextEpisodeCountdownSeconds,
-                app.pictureshow.core.playback.PlaybackTuning.NEXT_EPISODE_COUNTDOWNS,
-                touch,
-                { if (it == 0) "Off" else "$it seconds" },
-                supporting = if (tuning.nextEpisodeCountdownSeconds == 0) {
-                    "The next episode waits for you to choose Play next."
-                } else {
-                    "How long the next episode card counts down before it plays."
-                }
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(nextEpisodeCountdownSeconds = value)) }
-            }
-            ChoiceRow(
-                "Ask if I'm still watching",
-                tuning.stillWatching,
-                app.pictureshow.core.playback.StillWatching.entries,
-                touch,
-                ::stillWatchingLabel,
-                supporting = stillWatchingSupporting(tuning.stillWatching)
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(stillWatching = value)) }
-            }
-            ChoiceRow(
-                "Rewind on resume",
-                tuning.rewindSeconds,
-                listOf(0, 5, 10, 15, 30),
-                touch,
-                { if (it == 0) "Off" else "$it seconds" },
-                supporting = "Replays a few seconds when you return to a saved position."
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(rewindSeconds = value)) }
-            }
-        }
-        "Audio output" -> {
-            ChoiceRow(
-                "Audio channel limit",
-                tuning.maxAudioChannels,
-                listOf(null, 2, 6, 8),
-                touch,
-                ::audioChannelLabel,
-                firstRow,
-                "Uses the channels your audio system supports. A lower limit may convert the audio."
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(maxAudioChannels = value)) }
-            }
-            ToggleRow(
-                "Downmix to stereo",
-                tuning.downmix,
-                touch,
-                supporting = "Plays all sound through two channels and turns off passthrough. May convert the audio."
-            ) {
-                onLocal { it.copy(tuning = it.tuning.copy(downmix = !it.tuning.downmix)) }
-            }
-            if (touch) {
-                androidx.compose.material3.Text(
-                    "Receiver passthrough",
-                    modifier = Modifier.padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
-                    style = androidx.compose.material3.MaterialTheme.typography.titleSmall,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.primary
-                )
-            } else {
-                TvSettingsSectionHeader("Receiver passthrough")
-            }
-            if (supportedPassthrough.isEmpty()) {
-                SettingSupportingText("Format choices appear when a receiver is connected.", touch)
-            }
-            val passthroughStatus = PlaybackSettingsPresentation.passthroughSummary(
-                local.passthrough,
-                supportedPassthrough,
-                downmix = tuning.downmix
-            )
-            ToggleRow(
-                "Audio passthrough",
-                local.passthrough,
-                touch,
-                supporting = passthroughStatus + if (supportedPassthrough.isEmpty()) "" else " Turning a format off may convert the audio.",
-                tvStatus = passthroughStatus.takeIf { tuning.downmix }
-            ) { onLocal { it.copy(passthrough = !it.passthrough) } }
-            PassthroughEncoding.entries.filter { it in supportedPassthrough }.forEach { format ->
-                ToggleRow(
-                    passthroughLabel(format),
-                    format !in tuning.disabledPassthrough,
-                    touch,
-                    enabled = PlaybackSettingsPresentation.canConfigurePassthrough(
-                        local.passthrough,
-                        tuning.downmix,
-                        format in supportedPassthrough
-                    )
-                ) {
-                    onLocal {
-                        val disabled = it.tuning.disabledPassthrough
-                        it.copy(
-                            tuning = it.tuning.copy(
-                                disabledPassthrough =
-                                if (format in disabled) disabled - format else disabled + format
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        "Video output" -> {
-            ToggleRow(
-                "Match frame rate",
-                tuning.matchFrameRate,
-                touch,
-                firstRow,
-                "Matches the video when your display allows it. The screen may briefly go black while switching."
-            ) {
-                onLocal { it.copy(tuning = it.tuning.copy(matchFrameRate = !it.tuning.matchFrameRate)) }
-            }
-            ChoiceRow(
-                "HDR",
-                tuning.hdr,
-                CapabilityOverride.entries,
-                touch,
-                ::capabilityLabel,
-                supporting = capabilityConsequence(tuning.hdr, hdr = true),
-                optionSupporting = { capabilityConsequence(it, hdr = true) }
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(hdr = value)) }
-            }
-            ChoiceRow(
-                "Dolby Vision",
-                tuning.dolbyVision,
-                CapabilityOverride.entries,
-                touch,
-                ::capabilityLabel,
-                supporting = capabilityConsequence(tuning.dolbyVision, hdr = false),
-                optionSupporting = { capabilityConsequence(it, hdr = false) }
-            ) { value ->
-                onLocal { it.copy(tuning = it.tuning.copy(dolbyVision = value)) }
-            }
-            ToggleRow(
-                "Prefer Dolby Vision",
-                tuning.preferDolbyVision,
-                touch,
-                supporting = "Tries Dolby Vision when a video also has HDR10+. Your device must support it."
-            ) {
-                onLocal { it.copy(tuning = it.tuning.copy(preferDolbyVision = !it.tuning.preferDolbyVision)) }
-            }
-            EngineRow(tuning.engine, touch) { value -> onLocal { it.copy(tuning = it.tuning.copy(engine = value)) } }
-        }
-    }
-}
-
-/** PLAY-60: the player engine. Where mpv didn't load, only Automatic is offered and the row says why. */
-@Composable
-private fun EngineRow(value: PlaybackEngineChoice, touch: Boolean, change: (PlaybackEngineChoice) -> Unit) {
-    val available = MpvAvailability.available
-    val automatic = androidx.compose.ui.res.stringResource(R.string.engine_automatic)
-    val mpv = androidx.compose.ui.res.stringResource(R.string.engine_mpv)
-    val automaticHelp = androidx.compose.ui.res.stringResource(R.string.engine_automatic_supporting)
-    val mpvHelp = androidx.compose.ui.res.stringResource(R.string.engine_mpv_supporting)
-    val unavailable = androidx.compose.ui.res.stringResource(R.string.engine_unavailable)
-    ChoiceRow(
-        androidx.compose.ui.res.stringResource(R.string.engine_title),
-        if (available) value else PlaybackEngineChoice.Automatic,
-        if (available) PlaybackEngineChoice.entries else listOf(PlaybackEngineChoice.Automatic),
+    SettingsChoice(
+        "Font size",
+        local.subtitleSize,
+        SubtitleSize.entries,
         touch,
-        { if (it == PlaybackEngineChoice.Mpv) mpv else automatic },
-        supporting = when {
-            !available -> unavailable
-            value == PlaybackEngineChoice.Mpv -> mpvHelp
-            else -> automaticHelp
-        },
-        optionSupporting = { if (it == PlaybackEngineChoice.Mpv) mpvHelp else automaticHelp },
-        change = change
-    )
+        { subtitleSizeLabel(it) },
+        "settings:Font size",
+        modifier = modifier
+    ) { value ->
+        onLocal { it.copy(subtitleSize = value) }
+    }
+    SettingsChoice("Text color", style.foreground, SubtitleStyle.COLORS, touch, ::subtitleValueLabel, "settings:Text color") { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(foreground = value)) }
+    }
+    SettingsChoice("Text opacity", style.textOpacity, listOf(100, 80, 60, 40, 20, 0), touch, { "$it%" }, "settings:Text opacity") { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(textOpacity = value)) }
+    }
+    SettingsChoice("Edge", style.edge, SubtitleStyle.EDGES, touch, ::subtitleValueLabel, "settings:Edge") { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edge = value)) }
+    }
+    SettingsChoice(
+        "Edge color",
+        style.edgeColor,
+        SubtitleStyle.COLORS.drop(1),
+        touch,
+        ::subtitleValueLabel,
+        "settings:Edge color"
+    ) { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(edgeColor = value)) }
+    }
+    SettingsChoice(
+        "Background",
+        local.subtitleBackground,
+        SubtitleBackground.entries,
+        touch,
+        { subtitleBackgroundLabel(it) },
+        "settings:Background"
+    ) { value ->
+        onLocal { it.copy(subtitleBackground = value) }
+    }
+    SettingsChoice(
+        "Background color",
+        style.backgroundColor,
+        SubtitleStyle.COLORS.drop(1),
+        touch,
+        ::subtitleValueLabel,
+        "settings:Background color"
+    ) { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundColor = value)) }
+    }
+    SettingsChoice(
+        "Background opacity",
+        style.backgroundOpacity,
+        listOf(80, 100, 60, 40, 20, 0),
+        touch,
+        { "$it%" },
+        "settings:Background opacity"
+    ) { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(backgroundOpacity = value)) }
+    }
+    SettingsChoice(
+        "Position",
+        style.position,
+        SubtitleStyle.POSITIONS,
+        touch,
+        ::subtitleValueLabel,
+        "settings:Position",
+        supporting = "Image subtitles keep their position from the file."
+    ) { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(position = value)) }
+    }
+    SettingsToggle("Bold", style.bold, touch, "settings:Bold") {
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(bold = !it.subtitleStyle.bold)) }
+    }
+    SettingsToggle("Italic", style.italic, touch, "settings:Italic") {
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(italic = !it.subtitleStyle.italic)) }
+    }
+    SettingsChoice(
+        "Image subtitle opacity",
+        style.imageOpacity,
+        listOf(100, 80, 60, 40, 20, 0),
+        touch,
+        { "$it%" },
+        "settings:Image subtitle opacity"
+    ) { value ->
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(imageOpacity = value)) }
+    }
+    SettingsToggle(
+        "Use my style for styled subtitles",
+        style.overrideEmbedded,
+        touch,
+        "settings:Use my style for styled subtitles",
+        supporting = "Replaces fonts and colors in styled (ASS/SSA) subtitles. Subtitles burned into the video " +
+            "cannot use these changes."
+    ) {
+        onLocal { it.copy(subtitleStyle = it.subtitleStyle.copy(overrideEmbedded = !it.subtitleStyle.overrideEmbedded)) }
+    }
 }
 
 internal fun bitrateLabel(value: Int?) = value?.let { "$it Mbps" } ?: "Auto"
@@ -568,73 +373,6 @@ internal fun burnLabel(value: SubtitleBurnIn) = when (value) {
     else -> "Automatic"
 }
 internal fun burnConsequence(value: SubtitleBurnIn) = PlaybackSettingsPresentation.burnConsequence(value)
-
-@Composable
-private fun <T> ChoiceRow(
-    title: String,
-    value: T,
-    values: List<T>,
-    touch: Boolean,
-    label: (T) -> String,
-    modifier: Modifier = Modifier,
-    supporting: String? = null,
-    optionSupporting: ((T) -> String?)? = null,
-    change: (T) -> Unit
-) {
-    if (touch) {
-        TouchChoice(title, value, values, label, supporting = supporting, optionSupporting = optionSupporting, onSelect = change)
-    } else {
-        // TV follows the operator's no-captions rule (view 24): value only, uniform row heights.
-        TvSettingsChoiceRow(
-            title,
-            value,
-            values,
-            label,
-            modifier,
-            supportingText = null,
-            optionSupportingText = null,
-            onSelect = change
-        )
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    title: String,
-    value: Boolean,
-    touch: Boolean,
-    modifier: Modifier = Modifier,
-    supporting: String? = null,
-    tvStatus: String? = null,
-    enabled: Boolean = true,
-    change: () -> Unit
-) {
-    if (touch) {
-        TouchSwitchRow(title, supporting, value, "settings:$title", enabled = enabled) { change() }
-    } else {
-        TvSettingsToggleRow(title, value, modifier.testTag("settings:$title"), supportingText = tvStatus, enabled = enabled, onToggle = {
-            change()
-        })
-    }
-}
-
-@Composable
-private fun SettingSupportingText(text: String, touch: Boolean) {
-    if (touch) {
-        androidx.compose.material3.Text(
-            text,
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    } else {
-        androidx.tv.material3.Text(
-            text,
-            modifier = Modifier.padding(horizontal = 16.dp),
-            style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
-            color = androidx.tv.material3.MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
 
 @Composable
 internal fun SubtitlePreview(appearance: SubtitleAppearance, touch: Boolean = false, compact: Boolean = touch && isShortTouchWindow()) {

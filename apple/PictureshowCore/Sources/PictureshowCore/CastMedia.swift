@@ -3,11 +3,19 @@ import Foundation
 
 /// Receiver format table is deliberately independent of the sender's Apple decoders.
 public enum CastMedia {
-    public static func deviceProfile() -> [String:Any] {
+    public static func deviceProfile(music: Bool = false) -> [String:Any] {
         func condition(_ property:String,_ value:String,_ comparison:String = "LessThanEqual") -> [String:Any] { ["Condition":comparison,"Property":property,"Value":value,"IsRequired":true] }
+        var direct = [["Container":"mp4,m4v","AudioCodec":"aac,mp3","VideoCodec":"h264","Type":"Video"]]
+        var transcode: [[String: Any]] = [["Container":"ts","Type":"Video","VideoCodec":"h264","AudioCodec":"aac","Protocol":"hls","Context":"Streaming","MaxAudioChannels":"2","MinSegments":1,"BreakOnNonKeyFrames":true,"EstimateContentLength":false,"EnableMpegtsM2TsMode":false,"TranscodeSeekInfo":"Auto","CopyTimestamps":false,"EnableSubtitlesInManifest":false,"SegmentLength":0,"Conditions":[Any](),"EnableAudioVbrEncoding":true]]
+        if music {
+            direct.append(["Container":"mp3,m4a,aac,mp4","AudioCodec":"aac,mp3","Type":"Audio"])
+            var audio = transcode[0]
+            audio["Type"] = "Audio"
+            audio["VideoCodec"] = ""
+            transcode.append(audio)
+        }
         return ["Name":"Pictureshow Cast receiver","MaxStreamingBitrate":20_000_000,"MaxStaticBitrate":20_000_000,
-                "DirectPlayProfiles":[["Container":"mp4,m4v","AudioCodec":"aac,mp3","VideoCodec":"h264","Type":"Video"]],
-                "TranscodingProfiles":[["Container":"ts","Type":"Video","VideoCodec":"h264","AudioCodec":"aac","Protocol":"hls","Context":"Streaming","MaxAudioChannels":"2","MinSegments":1,"BreakOnNonKeyFrames":true,"EstimateContentLength":false,"EnableMpegtsM2TsMode":false,"TranscodeSeekInfo":"Auto","CopyTimestamps":false,"EnableSubtitlesInManifest":false,"SegmentLength":0,"Conditions":[Any](),"EnableAudioVbrEncoding":true]],
+                "DirectPlayProfiles":direct,"TranscodingProfiles":transcode,
                 "ContainerProfiles":[Any](),
                 "CodecProfiles":[["Type":"Video","Codec":"h264","Conditions":[condition("Width","1920"),condition("Height","1080"),condition("VideoLevel","41"),condition("VideoBitDepth","8"),condition("VideoRangeType","SDR","Equals")],"ApplyConditions":[Any]()], ["Type":"VideoAudio","Conditions":[condition("AudioChannels","2")],"ApplyConditions":[Any]()]],
                 "SubtitleProfiles":[["Format":"vtt","Method":"External"]]]

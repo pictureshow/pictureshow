@@ -113,7 +113,7 @@ class PersistentIdentityServiceTest {
             )
         )
         try {
-            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), "Test TV")
+            val service = PersistentIdentityService(http, DeviceIdentityStore(preferences), { "Test TV" })
             val account = Account(
                 Server("s", "Test", "https://media.example.test", "12"),
                 User("u", "Viewer"),

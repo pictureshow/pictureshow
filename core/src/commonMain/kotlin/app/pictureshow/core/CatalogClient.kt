@@ -13,6 +13,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
@@ -28,6 +29,7 @@ interface CatalogService {
 
     suspend fun facets(account: Account, parentId: String): ClientResult<LibraryFacets> = ClientResult.Success(LibraryFacets())
 
+    /** The audio and subtitle languages [library] holds. Servers before 12 don't say. */
     suspend fun languages(account: Account, library: MediaItem): ClientResult<LibraryLanguages> = ClientResult.Success(LibraryLanguages())
 
     suspend fun namedItems(
@@ -49,6 +51,13 @@ interface CatalogService {
 
     /** Next up episodes scoped to one TV library (TV Shows Recommended tab). */
     suspend fun libraryNextUp(account: Account, parentId: String): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
+
+    /** SET-29: Next up by the viewer's own rule, everywhere or in one TV library. */
+    suspend fun nextUpRow(account: Account, rule: NextUpRule, parentId: String = ""): ClientResult<ItemPage> =
+        if (parentId.isBlank()) nextUp(account) else libraryNextUp(account, parentId)
+
+    /** SET-28: a film's or show's own theme songs; a season's are its show's. */
+    suspend fun themeSongs(account: Account, itemId: String): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
 
     /** Favorite people for the Favorites destination (View 26). */
     suspend fun favoritePeople(account: Account, limit: Int = 60): ClientResult<ItemPage> = ClientResult.Success(ItemPage())
@@ -228,6 +237,19 @@ internal class CatalogClient(private val client: HttpClient, private val identit
         mapOf("parentId" to parentId, "limit" to "20", "fields" to CARD_FIELDS)
     )
 
+    override suspend fun nextUpRow(account: Account, rule: NextUpRule, parentId: String): ClientResult<ItemPage> = request(
+        account,
+        "Shows/NextUp",
+        if (parentId.isBlank()) {
+            mapOf("limit" to "24", "fields" to RESUME_CARD_FIELDS)
+        } else {
+            mapOf("parentId" to parentId, "limit" to "20", "fields" to CARD_FIELDS)
+        } + rule.parameters(Clock.System.now())
+    )
+
+    override suspend fun themeSongs(account: Account, itemId: String): ClientResult<ItemPage> =
+        request(account, "Items/${itemId.encodeURLPathPart()}/ThemeSongs", mapOf("inheritFromParent" to "true"))
+
     override suspend fun favoritePeople(account: Account, limit: Int): ClientResult<ItemPage> = request(
         account,
         "Persons",
@@ -283,7 +305,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
                 "enableUserData" to "true".takeIf { query.fields != null },
                 "fields" to (query.fields ?: if (includesBoxSet(query.includeItemTypes)) "$CARD_FIELDS,Settings" else CARD_FIELDS),
                 "enableImages" to "false".takeIf { query.fields != null }
-            ) + query.filters.parameters(shows = query.seriesPictureFilter)
+            ) + query.filters.parameters(shows = query.includeItemTypes == "Series")
         }
     )
 
@@ -300,7 +322,7 @@ internal class CatalogClient(private val client: HttpClient, private val identit
             "enableImages" to "false",
             "enableUserData" to "false",
             "limit" to SORT_NAME_LIMIT.toString()
-        ) + query.filters.parameters(shows = query.seriesPictureFilter)
+        ) + query.filters.parameters(shows = query.includeItemTypes == "Series")
     )
 
     override suspend fun item(account: Account, id: String): ClientResult<MediaItem> {

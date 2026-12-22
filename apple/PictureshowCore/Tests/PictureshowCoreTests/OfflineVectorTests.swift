@@ -29,16 +29,16 @@ extension OfflineVectorRunner {
 }
 
 final class OfflineVectorTests: XCTestCase {
-    static let counts = ["offline-budget": 40, "offline-detail-source": 20, "offline-fmp4": 43, "offline-job": 283,
-                         "offline-manifest": 98, "offline-next": 14, "offline-outbox": 83, "offline-plan": 58,
+    static let counts = ["offline-budget": 40, "offline-detail-source": 20, "offline-fmp4": 58, "offline-job": 283,
+                         "offline-manifest": 98, "offline-next": 14, "offline-outbox": 94, "offline-plan": 58,
                          "offline-reconnect": 16, "offline-resume": 78]
     func testBudget40Cases() throws { try run("offline-budget") }
     func testDetailSource20Cases() throws { try run("offline-detail-source") }
-    func testFmp443Cases() throws { try run("offline-fmp4") }
+    func testFmp458Cases() throws { try run("offline-fmp4") }
     func testJob283Cases() throws { try run("offline-job") }
     func testManifest98Cases() throws { try run("offline-manifest") }
     func testNext14Cases() throws { try run("offline-next") }
-    func testOutbox83Cases() throws { try run("offline-outbox") }
+    func testOutbox94Cases() throws { try run("offline-outbox") }
     func testPlan58Cases() throws { try run("offline-plan") }
     func testReconnect16Cases() throws { try run("offline-reconnect") }
     func testResume78Cases() throws { try run("offline-resume") }
@@ -49,10 +49,7 @@ final class OfflineVectorTests: XCTestCase {
         let doc = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("vectors/\(suite).json"))) as? [String: Any])
         XCTAssertEqual(doc["schemaVersion"] as? Int, 1)
         XCTAssertEqual(doc["suite"] as? String, suite)
-        // Cases not yet in SpecCaseManifest are Apple's porting debt: PendingSpecVectorTests reports them as skips
-        // (leg 172 added offline-fmp4 shift-offsets and explicit-data-starts), so only ported cases run and count here.
-        let ported = Set(SpecCaseManifest.contracts.filter { $0.value.hasPrefix(suite + "/") }.keys)
-        let cases = try XCTUnwrap(doc["cases"] as? [[String: Any]]).filter { ($0["id"] as? String).map(ported.contains) ?? true }
+        let cases = try XCTUnwrap(doc["cases"] as? [[String: Any]])
         XCTAssertEqual(cases.count, Self.counts[suite], "Fixture inventory changed; review the adapter deliberately")
         var ids = Set<String>(), steps = 0
         for c in cases {

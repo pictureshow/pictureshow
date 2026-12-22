@@ -95,7 +95,13 @@ internal data class MpvSource(
     val externalSubtitles: List<Pair<MediaStream, String>>,
     val transcoding: Boolean,
     val spdif: List<String>,
-    val subtitles: SubtitleAppearance = SubtitleAppearance()
+    val subtitles: SubtitleAppearance = SubtitleAppearance(),
+    /** SET-34. */
+    val softwareVideo: Boolean = false,
+    val longerBuffer: Boolean = false,
+    /** SET-25: how far a media controller's skip commands go. */
+    val skipBackMs: Long = 10_000L,
+    val skipForwardMs: Long = 10_000L
 )
 
 /**
@@ -292,12 +298,13 @@ internal class MpvPlayer(
             "vo" to VIDEO_OUTPUT,
             "gpu-context" to "android",
             "opengl-es" to "yes",
-            "hwdec" to if (isEmulator()) "no" else "mediacodec,mediacodec-copy",
+            "hwdec" to if (source.softwareVideo || isEmulator()) "no" else "mediacodec,mediacodec-copy",
             "hwdec-codecs" to "all",
             "ao" to "audiotrack",
             "audio-spdif" to source.spdif.joinToString(","),
             "cache" to "yes",
-            "demuxer-max-bytes" to "64MiB",
+            "demuxer-max-bytes" to if (source.longerBuffer) "128MiB" else "64MiB",
+            "cache-pause-wait" to if (source.longerBuffer) "15" else "1",
             "demuxer-max-back-bytes" to "32MiB",
             "network-timeout" to "30",
             "embeddedfonts" to "yes",
@@ -576,8 +583,8 @@ internal class MpvPlayer(
      * PLAY-35: dialogue boost as mpv's own lavfi chain. mpv bypasses filters for spdif passthrough, so like Media3 this
      * only shapes decoded audio. Off clears the chain.
      */
-    fun dialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
-        if (!released) onMpv { api.setPropertyString(handle, "af", mpvDialogueBoostFilter(mode)) }
+    fun dialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode, gainDb: Int = 0) {
+        if (!released) onMpv { api.setPropertyString(handle, "af", mpvSoundFilter(mode, gainDb)) }
     }
 
     /**
@@ -633,8 +640,8 @@ internal class MpvPlayer(
             .setContentBufferedPositionMs(PositionSupplier.getConstant(positionMs + cacheMs))
             .setTotalBufferedDurationMs(PositionSupplier.getConstant(cacheMs))
             .setPlaybackParameters(PlaybackParameters(speed))
-            .setSeekBackIncrementMs(SEEK_STEP_MS)
-            .setSeekForwardIncrementMs(SEEK_STEP_MS)
+            .setSeekBackIncrementMs(source.skipBackMs)
+            .setSeekForwardIncrementMs(source.skipForwardMs)
             .setVideoSize(if (width > 0 && height > 0) VideoSize(width, height) else VideoSize.UNKNOWN)
         if (firstFramePending) {
             firstFramePending = false
@@ -817,7 +824,6 @@ internal class MpvPlayer(
 
     companion object {
         private const val TAG = "PictureshowMpv"
-        private const val SEEK_STEP_MS = 10_000L
         const val DETACH_WAIT_MS = 1_000L
         const val WATCHDOG_TICK_MS = 500L
         private const val MPV_ERROR_LOADING_FAILED = -13
@@ -857,6 +863,12 @@ internal class MpvPlayer(
         ).build()
     }
 }
+
+internal fun mpvSoundFilter(mode: app.pictureshow.core.playback.DialogueBoostMode, gainDb: Int): String = listOf(
+    mpvDialogueBoostFilter(mode),
+    // SET-33: the gain, then a limiter, so louder never clips.
+    if (gainDb > 0) "lavfi=[volume=${gainDb}dB,alimiter=limit=0.95:level=disabled]" else ""
+).filter(String::isNotEmpty).joinToString(",")
 
 /**
  * PLAY-35 for mpv: the same shaping as the Media3 processor, from the filters this build's libavfilter carries

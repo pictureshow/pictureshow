@@ -147,16 +147,13 @@ class AccessibilitySemanticsTest {
         val state = mutableStateOf(PlaybackSettingsState(local = PlaybackPreferences(passthrough = false), loading = false))
         compose.setContent {
             PictureshowTheme {
-                PlaybackSettingsScreen(state.value, "Stereo", { change ->
-                    state.value = state.value.copy(local = change(state.value.local))
-                }, { _, _ -> }, {}, onBack = {})
+                TvSettings(
+                    SettingsEnv(state.value, onLocal = { change -> state.value = state.value.copy(local = change(state.value.local)) }),
+                    app.pictureshow.core.SettingsGroup.Sound
+                ) {}
             }
         }
-        // The switch lives in Audio output, the one place it appears on TV (T-9).
-        compose.onNodeWithTag("settings:advanced:Audio output")
-            .performSemanticsAction(SemanticsActions.OnClick) { kotlin.test.assertTrue(it()) }
-        compose.waitForIdle()
-        val toggle = compose.onNodeWithTag("settings:Audio passthrough")
+        val toggle = compose.onNodeWithTag("settings:passthrough")
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
         toggle.performSemanticsAction(SemanticsActions.OnClick) { kotlin.test.assertTrue(it()) }
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))

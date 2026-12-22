@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { Icon } from "./icons";
 import React, { useEffect, useRef, useState } from "react";
 import { type Jellyfin, type Row } from "@pictureshow/core";
 import { Cards, type CatalogItem, type CatalogDestination } from "./catalog";
+import { HomeHero } from "./home";
+import { personalRows, type PersonalRow } from "./personal-rows";
+import { useHomePreferences } from "./home-store";
 import { voiceQuery } from "../core/src/catalog-search";
 import { catalogFields, missing } from "../core/src/discovery";
 type Props = {
@@ -164,6 +168,8 @@ export function SearchMicrophone({
         <>
             <button
                 type="button"
+                aria-label={active ? "Stop listening" : "Voice search"}
+                title={active ? "Stop listening" : "Voice search"}
                 aria-pressed={active}
                 onClick={() => {
                     if (ref.current) {
@@ -204,7 +210,7 @@ export function SearchMicrophone({
                     }
                 }}
             >
-                {active ? "Stop listening" : "Voice search"}
+                <Icon name="mic" />
             </button>
             {message && <span role="status">{message}</span>}
         </>
@@ -220,10 +226,12 @@ export function LibrarySections({
     parent: CatalogItem;
     renderGrid: (genre?: string) => React.ReactNode;
 }) {
+    const { prefs, ready } = useHomePreferences(client, onError);
     const key = scope(client, parent.Id),
         enabled =
             ["CollectionFolder", "UserView"].includes(parent.Type) &&
             ["movies", "tvshows"].includes(parent.CollectionType ?? "");
+    const [featured, feature] = useState<CatalogItem>();
     const [tab, setTab] = useState(memo.get(key)?.tab ?? "Library"),
         [genre, setGenre] = useState(memo.get(key)?.genre),
         [collections, setCollections] = useState<CatalogItem[]>([]),
@@ -269,6 +277,7 @@ export function LibrarySections({
         setBusy(true);
         setError(false);
         setRows([]);
+        feature(undefined);
         const row = async (title: string, params: Record<string, string>) => ({
             title,
             key: "lib:" + parent.Id + ":" + title,
@@ -280,14 +289,45 @@ export function LibrarySections({
                             recursive: "true",
                             includeItemTypes: type,
                             limit: "16",
+                            fields: catalogFields,
                             ...params,
                         }),
                     )
                 ).Items ?? [],
         });
+        const progress = async (path: string, title: string) => {
+            const data = await client.catalog<Page>(
+                scoped(path, {
+                    parentId: parent.Id,
+                    limit: "16",
+                    fields: catalogFields,
+                    ...(path === "UserItems/Resume"
+                        ? { mediaTypes: "Video" }
+                        : {}),
+                }),
+            );
+            return [
+                {
+                    title,
+                    key: "lib:" + parent.Id + ":" + title,
+                    items: (data.Items ?? []).filter(
+                        (i) =>
+                            i.Type ===
+                                (type === "Movie" ? "Movie" : "Episode") &&
+                            !missing(i),
+                    ),
+                },
+            ];
+        };
         const reads: Promise<Row[]>[] = [
+            progress("UserItems/Resume", "Continue watching"),
+            ...(type === "Series" ? [progress("Shows/NextUp", "Next up")] : []),
             row("Recently added", {
                 sortBy: "DateCreated",
+                sortOrder: "Descending",
+            }).then((r) => [r]),
+            row("Recently released", {
+                sortBy: "PremiereDate",
                 sortOrder: "Descending",
             }).then((r) => [r]),
             row("Top rated unwatched", {
@@ -299,36 +339,8 @@ export function LibrarySections({
                 (r) => [r],
             ),
         ];
-        if (type === "Movie")
-            reads.push(
-                client
-                    .catalog<
-                        {
-                            Items: CatalogItem[];
-                            BaselineItemName?: string;
-                            RecommendationType: string;
-                        }[]
-                    >(
-                        scoped("Movies/Recommendations", {
-                            parentId: parent.Id,
-                            categoryLimit: "2",
-                            itemLimit: "12",
-                            fields: catalogFields,
-                        }),
-                    )
-                    .then((categories) =>
-                        categories.map((c, index) => ({
-                            key: "movies:rec:" + index,
-                            title: c.BaselineItemName
-                                ? (c.RecommendationType === "SimilarToLikedItem"
-                                      ? "Because you liked "
-                                      : "Because you watched ") +
-                                  c.BaselineItemName
-                                : "Recommended for you",
-                            items: c.Items ?? [],
-                        })),
-                    ),
-            );
+        for (const source of personalRows(client, prefs, parent))
+            reads.push(source.load());
         const grouped: Row[][] = [];
         let remaining = reads.length;
         reads.forEach((promise, index) =>
@@ -349,7 +361,12 @@ export function LibrarySections({
         return () => {
             live = false;
         };
-    }, [key, enabled, type, tab, attempt, client]);
+    }, [key, enabled, type, tab, attempt, client, prefs]);
+    // Genres opens on one, not on an empty page.
+    useEffect(() => {
+        if (tab === "Genres" && !genre && genres.length)
+            choose("Genres", genres[0].Name);
+    }, [tab, genre, genres]);
     if (!enabled) return <>{renderGrid()}</>;
     function choose(next: string, g?: string) {
         memo.set(key, { tab: next, genre: g });
@@ -371,11 +388,13 @@ export function LibrarySections({
                         aria-pressed={tab === t}
                         onClick={() => choose(t)}
                     >
-                        {t}
+                        {t === "Library" ? "All" : t}
                     </button>
                 ))}
             </div>
-            {tab === "Library" ? (
+            {!ready ? (
+                <p role="status">Loading library…</p>
+            ) : tab === "Library" ? (
                 renderGrid()
             ) : tab === "Collections" ? (
                 <Cards
@@ -411,10 +430,27 @@ export function LibrarySections({
                 </>
             ) : (
                 <>
+                    {rows.length > 0 && (
+                        <div className="library-feature">
+                            <HomeHero
+                                client={client}
+                                item={featured ?? rows[0].items[0]}
+                                showLogo
+                                showClock={false}
+                            />
+                        </div>
+                    )}
                     {rows.map((r) => (
                         <Cards
                             key={r.key}
+                            onCardFocus={(item) =>
+                                feature(
+                                    (r as PersonalRow).heroTitles?.[item.Id] ??
+                                        item,
+                                )
+                            }
                             row={r}
+                            captions={(r as PersonalRow).captions}
                             client={client}
                             navigate={navigate}
                             onError={onError}

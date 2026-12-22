@@ -56,7 +56,7 @@ internal fun TouchPlayChoiceLine(choice: PlayChoiceState, modifier: Modifier = M
         )
         Icon(touchActionIcon("chevron-down"), contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
-    if (open) TouchPlayChoiceSheet(choice) { open = false }
+    if (open) rememberReadyChoice(choice)?.let { ready -> TouchPlayChoiceSheet(ready) { open = false } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

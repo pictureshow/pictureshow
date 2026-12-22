@@ -10,7 +10,7 @@ Snapshot 2026-11-13 after merging main `81f73948`: all 45 shared JSON contracts 
 | --- | ---: | --- |
 | `application.json` | 436 | `ApplicationParityVectorsTest` |
 | `cast-capability.json` | 41 | `ControlVectorsTest` |
-| `cast-handoff.json` | 95 | `ControlVectorsTest` |
+| `cast-handoff.json` | 101 | `ControlVectorsTest` |
 | `cast-session.json` | 53 | `ControlVectorsTest` |
 | `catalog.json` | 28 | `ReferenceParityVectorsTest` |
 | `compatibility.json` | 53 | `ReferenceParityVectorsTest` |
@@ -53,11 +53,11 @@ Snapshot 2026-11-13 after merging main `81f73948`: all 45 shared JSON contracts 
 | `playback-engine.json` | 29 | `PlaybackEngineVectorsTest` |
 | `playback-settings-layout.json` | 7 | `ReferenceParityVectorsTest` |
 | `playback-settings.json` | 68 | `PlaybackSettingsVectorsTest` |
-| `playback-start.json` | 14 | `FrameRateMatchVectorsTest` |
+| `playback-start.json` | 23 | `FrameRateMatchVectorsTest` |
 | `player-quality.json` | 14 | `PlaybackQualityPresentationVectorsTest` |
 | `settings-presentation.json` | 65 | `SettingsPresentationVectorsTest` |
-| `play-choice.json` | 19 | `PlayChoiceVectorsTest` |
-| `viewer-settings.json` | 12 | `ViewerSettingsVectorsTest` |
+| `play-choice.json` | 32 | `PlayChoiceVectorsTest` |
+| `viewer-settings.json` | 55 | `ViewerSettingsVectorsTest` |
 | `seerr.json` | 95 | `SeerrVectorsTest` |
 | `subtitle-download.json` | 18 | `SubtitleDownloadVectorsTest` |
 | `subtitle-timing.json` | 20 | `SubtitleTimingVectorsTest` |

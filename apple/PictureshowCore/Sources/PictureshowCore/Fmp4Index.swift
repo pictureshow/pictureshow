@@ -150,3 +150,62 @@ public func fmp4IndexBoxes(track: Fmp4Track, fragments: [Fmp4Fragment], maxBytes
     }
     return out
 }
+
+private extension Fmp4Reader {
+    /// File positions move with the inserted index. Relative runs have no base to patch.
+    func explicitBases(_ start: Int, visit: (Int, [Child]) throws -> Void) throws {
+        for traf in try children(start, bytes.count) where traf.type == "traf" {
+            let boxes = try children(traf.start, traf.end)
+            guard let tfhd = boxes.first(where: { $0.type == "tfhd" }), try u32(tfhd.start) & 1 != 0 else { continue }
+            guard tfhd.start + 16 <= tfhd.end else { throw OfflineError.invalidArgument("Missing fragment base") }
+            try visit(tfhd.start + 8, boxes)
+        }
+    }
+}
+
+public func fmp4ShiftOffsets(box: [UInt8], shift: Int64) -> [UInt8]? {
+    let reader = Fmp4Reader(bytes: box)
+    var out = box
+    func move(_ at: Int, _ width: Int) throws {
+        let value = try (width == 8 ? reader.u64(at) : reader.u32(at)) &+ shift
+        if width == 4 && UInt32(exactly: value) == nil { throw OfflineError.invalidArgument("Index offset out of range") }
+        for i in 0..<width { out[at + i] = UInt8(truncatingIfNeeded: value >> (8 * (width - 1 - i))) }
+    }
+    do {
+        guard let header = try reader.header(0, box.count) else { return nil }
+        switch header.type {
+        case "moof":
+            try reader.explicitBases(header.headerBytes) { offset, _ in try move(offset, 8) }
+        case "mfra":
+            for tfra in try reader.children(header.headerBytes, box.count) where tfra.type == "tfra" {
+                guard tfra.start + 16 <= tfra.end else { return nil }
+                let field = box[tfra.start] == 1 ? 8 : 4
+                let lengths = Int(try reader.u32(tfra.start + 8))
+                let tail = ((lengths >> 4) & 3) + ((lengths >> 2) & 3) + (lengths & 3) + 3
+                let count = Int(try reader.u32(tfra.start + 12)), size = 2 * field + tail
+                guard count <= (tfra.end - tfra.start - 16) / size else { return nil }
+                for i in 0..<count { try move(tfra.start + 16 + i * size + field, field) }
+            }
+        default: break
+        }
+        return out
+    } catch { return nil }
+}
+
+public func fmp4ExplicitDataStarts(moof: [UInt8]) -> [Int64]? {
+    let reader = Fmp4Reader(bytes: moof)
+    var result = [Int64]()
+    do {
+        guard let header = try reader.header(0, moof.count), header.type == "moof" else { return nil }
+        try reader.explicitBases(header.headerBytes) { at, boxes in
+            let base = try reader.u64(at)
+            for trun in boxes where trun.type == "trun" {
+                guard try reader.u32(trun.start) & 1 != 0 else { continue }
+                guard trun.start + 12 <= trun.end else { throw OfflineError.invalidArgument("Missing run offset") }
+                let offset = Int32(truncatingIfNeeded: try reader.u32(trun.start + 8))
+                result.append(base &+ Int64(offset))
+            }
+        }
+        return result
+    } catch { return nil }
+}

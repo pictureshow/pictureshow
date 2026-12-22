@@ -51,40 +51,63 @@ class PlayChoiceStore(private val preferences: DataStore<Preferences>) {
     }
 }
 
-/** What a saved choice opens: the file and tracks, and that version's own place where the server keeps one. */
-internal class ChosenOpening(val tracks: PlaybackStartTracks, val positionTicks: Long?)
+/** What a viewing opens with when its file is settled before it starts. */
+internal class ChosenOpening(
+    /** Null leaves the file to the server. */
+    val tracks: PlaybackStartTracks?,
+    /** Where a resume starts; null is the title's own place, read at the press (PLAY-62). */
+    val startMs: Long?,
+    /** The viewer's own choice, null when only the version was worked out. */
+    val saved: PlayChoice?
+)
 
 /**
- * The viewer's choice for this title, checked against the files it has now. Null plays as usual: nothing was picked, or the
- * picked version is gone from the server. When the check itself can't be made the choice stands as it was saved, and a
- * version the server no longer has then says so instead of another file starting in its place.
+ * What this title opens with, checked against the files it has now: the viewer's choice, or for a resume with several
+ * versions the one the server will pick, because each may have a place of its own. Null plays as usual. When the check
+ * itself can't be made a choice stands as it was saved, and a version the server no longer has then says so instead of
+ * another file starting in its place.
  */
 internal suspend fun chosenOpening(
     account: Account,
     catalog: CatalogSession,
     item: MediaItem,
     store: PlayChoiceStore,
-    timeoutMs: Long = FRESH_START_TIMEOUT_MS
+    /** The place the page showed. It is that of the version it named, so it stands when that version's can't be read. */
+    pageStartMs: Long,
+    resumes: Boolean,
+    timeoutMs: Long = FRESH_START_TIMEOUT_MS,
+    /** The version the server picks for this device, by ID, as the page asked. */
+    opens: suspend (MediaItem) -> String?
 ): ChosenOpening? {
-    val saved = store.read(account, item.id) ?: return null
-    suspend fun read(id: String): MediaItem? = try {
-        val answer = withTimeoutOrNull(timeoutMs) { catalog.call(account) { this.item(account, id) } }
-        (answer as? ClientResult.Success)?.value
+    val saved = store.read(account, item.id)
+    if (saved == null && (!resumes || item.mediaSources.size == 1)) return null
+    suspend fun <T> soon(read: suspend () -> T?): T? = try {
+        withTimeoutOrNull(timeoutMs) { read() }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
         null
     }
+    suspend fun read(id: String): MediaItem? = soon { (catalog.call(account) { this.item(account, id) } as? ClientResult.Success)?.value }
     val now = read(item.id)
-    val choice = if (now == null || now.mediaSources.isEmpty()) saved else PlayChoices.resolve(saved, now.mediaSources)
-    if (choice == null) {
-        PlaybackDiagnostics.write("play-choice item=${item.id} version-gone")
-        return null
+    suspend fun startMs(version: String): Long? {
+        if (version == item.id) return null
+        val own = if (now == null) null else read(version)
+        return PlayChoices.start(pageStartMs * 10_000, now?.userData, own?.userData) / 10_000
     }
-    val version = if (now != null && choice.sourceId != item.id) read(choice.sourceId) else null
-    PlaybackDiagnostics.write("play-choice item=${item.id} audio=${choice.audioIndex} subtitle=${choice.subtitleIndex}")
-    return ChosenOpening(
-        PlaybackStartTracks(choice.sourceId, choice.audioIndex, choice.subtitleIndex),
-        if (now != null && version != null) PlayChoices.position(now.userData, version.userData) else null
-    )
+    val choice = saved?.let { if (now == null || now.mediaSources.isEmpty()) it else PlayChoices.resolve(it, now.mediaSources) }
+    if (choice != null) {
+        PlaybackDiagnostics.write("play-choice item=${item.id} audio=${choice.audioIndex} subtitle=${choice.subtitleIndex}")
+        return ChosenOpening(
+            PlaybackStartTracks(choice.sourceId, choice.audioIndex, choice.subtitleIndex, choice.audioPicked, choice.subtitlePicked),
+            if (resumes) startMs(choice.sourceId) else null,
+            choice
+        )
+    }
+    if (saved != null) PlaybackDiagnostics.write("play-choice item=${item.id} version-gone")
+    val versions = PlayChoices.choosable(now?.mediaSources.orEmpty())
+    if (!resumes || now == null || versions.size < 2) return null
+    val version = soon { opens(now.copy(mediaSources = versions)) } ?: return ChosenOpening(null, pageStartMs, null)
+    PlaybackDiagnostics.write("play-choice item=${item.id} version=automatic")
+    return ChosenOpening(PlaybackStartTracks(version, null, null), startMs(version), null)
 }

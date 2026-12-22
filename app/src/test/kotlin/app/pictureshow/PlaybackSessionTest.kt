@@ -11,6 +11,7 @@ import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayChoice
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
@@ -654,7 +655,7 @@ class PlaybackSessionTest {
         runCurrent()
         assertEquals(0, output.opens)
         assertEquals(listOf("session-one"), gateway.encodes)
-        assertEquals(1, gateway.stops.size)
+        assertTrue(gateway.stops.isEmpty(), "Nothing played, so there is no place to tell the server")
     }
 
     @Test
@@ -775,5 +776,102 @@ class PlaybackSessionTest {
         runCurrent()
         assertEquals(1, pending)
         assertEquals(1, finished)
+    }
+
+    /** The other rows of What to play stay on what the app worked out, and that is nobody's preference. */
+    @Test
+    fun onlyTheRowTheViewerChangedIsReportedAsTheirs() = runTest {
+        val gateway = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision())) }
+        val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
+        session.start(0, PlaybackStartTracks("source-one", 1, -1, audioChosen = true, subtitleChosen = false))
+        runCurrent()
+        assertEquals(-1, gateway.requests.single().subtitleStreamIndex, "It still plays as the page said")
+        session.ready()
+        runCurrent()
+        assertEquals(1, gateway.starts.single().audioStreamIndex)
+        assertEquals(null, gateway.starts.single().subtitleStreamIndex)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aPickIsToldOnceItHasPlayedAndNeverWhenItFails() = runTest {
+        val picked = mutableListOf<PlayChoice>()
+        val gateway = Gateway().apply { repeat(3) { outcomes += ClientResult.Success(PlayOutcome.Play(decision())) } }
+        val output = Output().apply { locallySwitchable = false }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en", onPicked = { picked += it })
+        session.start(0, PlaybackStartTracks("source-one", 2, -1, audioChosen = false, subtitleChosen = false))
+        runCurrent()
+        session.ready()
+        runCurrent()
+
+        session.select(MediaStreamType.Audio, 1)
+        runCurrent()
+        session.ready()
+        session.progress()
+        runCurrent()
+        assertTrue(picked.isEmpty(), "Opened, but nothing of it has played")
+        output.snapshot = PlaybackPosition(5_000, false)
+        session.progress()
+        runCurrent()
+        assertEquals(1, picked.single().audioIndex)
+        assertTrue(picked.single().audioPicked)
+        assertFalse(picked.single().subtitlePicked, "Only audio was picked")
+
+        // The next pick can't be opened, not even by the server.
+        gateway.outcomes += ClientResult.Success(PlayOutcome.Play(decision(PlayMethod.Transcode)))
+        session.select(MediaStreamType.Subtitle, 3)
+        runCurrent()
+        repeat(3) {
+            session.failed(true)
+            runCurrent()
+        }
+        assertNotNull(session.state.value.error)
+        session.close()
+        runCurrent()
+        assertEquals(1, picked.size, "A pick that never played would fail again next time")
+    }
+
+    @Test
+    fun leavingRightAfterAPickKeepsIt() = runTest {
+        val picked = mutableListOf<PlayChoice>()
+        val gateway = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision())) }
+        val session = PlaybackSession(gateway, Output(), backgroundScope, "en", onPicked = { picked += it })
+        session.start(0)
+        runCurrent()
+        session.ready()
+        // The row that is already playing counts too: it becomes the viewer's own.
+        session.select(MediaStreamType.Subtitle, -1)
+        session.select(MediaStreamType.Audio, 1)
+        runCurrent()
+        session.close()
+        runCurrent()
+        assertEquals(1, picked.single().audioIndex)
+        assertEquals(-1, picked.single().subtitleIndex)
+        assertTrue(picked.single().audioPicked && picked.single().subtitlePicked)
+    }
+
+    @Test
+    fun aDownloadedSubtitleReplacesTheChoiceMadeBeforeIt() = runTest {
+        val picked = mutableListOf<PlayChoice>()
+        val gateway = Gateway().apply { repeat(2) { outcomes += ClientResult.Success(PlayOutcome.Play(decision())) } }
+        val output = Output()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en", onPicked = { picked += it })
+        session.start(0, PlaybackStartTracks("source-one", 2, -1))
+        runCurrent()
+        session.ready()
+        runCurrent()
+        session.adoptDownloadedSubtitle(2, 3)
+        runCurrent()
+        session.ready()
+        runCurrent()
+        assertTrue(picked.isEmpty())
+        output.snapshot = PlaybackPosition(5_000, false)
+        session.progress()
+        runCurrent()
+        assertEquals(3, picked.single().subtitleIndex)
+        assertTrue(picked.single().subtitlePicked)
+        session.close()
+        runCurrent()
     }
 }

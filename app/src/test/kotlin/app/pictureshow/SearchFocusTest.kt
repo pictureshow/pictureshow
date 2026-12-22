@@ -134,6 +134,8 @@ class SearchFocusTest {
         key(Key.DirectionCenter)
         compose.onNodeWithTag("search:field").assertIsFocused()
         key(Key.DirectionDown)
+        compose.onNodeWithTag("search:type:All").assertIsFocused()
+        key(Key.DirectionDown)
         compose.onNodeWithTag("search:MOVIES:movie-0").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("search:field").assertIsFocused()
@@ -159,7 +161,7 @@ class SearchFocusTest {
     @Test
     fun resultDetailBackRestoresSameScrolledCardWithQueryAndRowsIntact() {
         compose.setContent { Harness(start = "search") }
-        key(Key.DirectionDown)
+        repeat(2) { key(Key.DirectionDown) }
         repeat(6) { key(Key.DirectionRight) }
         compose.onNodeWithTag("search:MOVIES:movie-6").assertIsFocused().assertIsDisplayed()
         key(Key.DirectionCenter)
@@ -174,8 +176,7 @@ class SearchFocusTest {
     @Test
     fun personOpensFilmographyAndBackRestoresThePersonCard() {
         compose.setContent { Harness(start = "search") }
-        key(Key.DirectionDown)
-        key(Key.DirectionDown)
+        repeat(3) { key(Key.DirectionDown) }
         compose.onNodeWithTag("search:PEOPLE:person").assertIsFocused()
         key(Key.DirectionCenter)
         compose.onNodeWithTag("person:name").assertIsDisplayed()
@@ -360,15 +361,15 @@ class SearchFocusTest {
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithTag("search:field").assertIsFocused()
         compose.onRoot().performKeyInput { keyUp(Key.DirectionDown) }
-        compose.onNodeWithTag("search:MOVIES:movie-0").assertIsFocused()
+        compose.onNodeWithTag("search:type:All").assertIsFocused()
         compose.mainClock.advanceTimeBy(800)
-        compose.onNodeWithTag("search:MOVIES:movie-0").assertIsFocused()
-        // The result moves focus on Down of Up; the field must ignore the incoming release.
+        compose.onNodeWithTag("search:type:All").assertIsFocused()
+        // The types move focus on Down of Up; the field must ignore the incoming release.
         key(Key.DirectionUp)
         compose.onNodeWithTag("search:field").assertIsFocused()
         compose.mainClock.advanceTimeBy(800)
         compose.onNodeWithTag("search:field").assertIsFocused()
         key(Key.DirectionDown)
-        compose.onNodeWithTag("search:MOVIES:movie-0").assertIsFocused()
+        compose.onNodeWithTag("search:type:All").assertIsFocused()
     }
 }

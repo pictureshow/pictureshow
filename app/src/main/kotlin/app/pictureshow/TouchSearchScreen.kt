@@ -13,11 +13,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -39,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
+import app.pictureshow.core.SearchType
+import app.pictureshow.core.narrowedSearch
 import app.pictureshow.core.normalizeSearch
+import app.pictureshow.core.searchTypes
 
 @Composable
 internal fun TouchSearchScreen(
@@ -62,6 +71,11 @@ internal fun TouchSearchScreen(
         keyboard?.hide()
         focus.clearFocus()
     }
+    var type by rememberSaveable { mutableStateOf(SearchType.All) }
+    val types = remember(state.rows) { searchTypes(state.rows) }
+    val narrowed = type.takeIf { it in types } ?: SearchType.All
+    val voice = rememberVoiceSearchController("Search movies, shows, episodes and people")
+    var voiceNotice by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().imePadding().testTag("touch:search")) {
         Column(
             Modifier.padding(horizontal = 20.dp, vertical = if (shortInput) 8.dp else 16.dp),
@@ -93,10 +107,45 @@ internal fun TouchSearchScreen(
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
                         TextButton(onClick = { onQuery("") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+                    } else if (voice.available) {
+                        IconButton(
+                            onClick = {
+                                voiceNotice = null
+                                voice.start(
+                                    onResult = { spoken ->
+                                        // As if picked from the recent ones: searched at once, with the keyboard away.
+                                        onRecent(spoken)
+                                        finishInput()
+                                    },
+                                    onUnavailable = { voiceNotice = "Voice search isn't available on this device." }
+                                )
+                            },
+                            modifier = Modifier.testTag("touch:search:voice")
+                        ) { Icon(tvIcon("mic"), "Search by voice", Modifier.size(24.dp)) }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("touch:search:query")
             )
+            voiceNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        if (types.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = if (shortInput) 4.dp else 12.dp).testTag("touch:search:types")
+            ) {
+                items(types, key = SearchType::name) { entry ->
+                    FilterChip(
+                        selected = entry == narrowed,
+                        onClick = {
+                            type = entry
+                            finishInput()
+                        },
+                        label = { Text(entry.label) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("touch:search:type:${entry.name}")
+                    )
+                }
+            }
         }
         LazyColumn(
             state = rememberLazyListState(),
@@ -150,7 +199,7 @@ internal fun TouchSearchScreen(
                     }
                 }
             }
-            items(state.rows, key = HomeRow::key) { row ->
+            items(narrowedSearch(state.rows, narrowed), key = HomeRow::key) { row ->
                 // CAT-14a (phone review P-9): results that would show identical cards name their library, spoken too.
                 TouchCatalogShelf(
                     row.title,
@@ -164,7 +213,7 @@ internal fun TouchSearchScreen(
                     onOpen(it)
                 }
             }
-            items(extraRows, key = HomeRow::key) { row ->
+            items(extraRows.takeIf { narrowed == SearchType.All }.orEmpty(), key = HomeRow::key) { row ->
                 SeerrTouchShelf(row.title, row.items, account, artwork, { row.captions[it.id] }) {
                     finishInput()
                     onOpen(it)

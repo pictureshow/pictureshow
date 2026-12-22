@@ -9,6 +9,8 @@ import app.pictureshow.core.playback.AudioOnlyRecovery
 import app.pictureshow.core.playback.DeviceCapabilities
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayChoice
+import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
@@ -23,8 +25,10 @@ import app.pictureshow.core.playback.PlaybackReportFailure
 import app.pictureshow.core.playback.PlaybackReports
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PlaybackStopInfo
+import app.pictureshow.core.playback.PlaybackStops
 import app.pictureshow.core.playback.SeekSteps
 import app.pictureshow.core.playback.TranscodeSeek
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -53,6 +57,9 @@ internal interface PlaybackGateway {
     suspend fun closeLiveStream(liveStreamId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun stopEncoding(sessionId: String): ClientResult<Unit>
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
+
+    /** The viewing is over and never played, so there is no stop to report. */
+    suspend fun leftUnstarted() = Unit
 
     /** PLAY-10: the system-caption track that fills a missing subtitle selection in [source]; null when captions are off or none match. */
     fun captionFill(source: MediaSourceInfo): Int? = null
@@ -199,6 +206,9 @@ private const val BUFFER_STEP_MS = 1_000L
 private const val SLOW_BUFFER_MS = 10_000L
 private const val SILENT_SERVER_MS = 45_000L
 
+/** How far playback moves on before a picked track counts as playing. */
+private const val PICK_PLAYED_MS = 1_000L
+
 /** What a slow wait says; a server that hasn't sent anything yet is a different wait from a stalled one. */
 internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serverSilent) {
     "Waiting for the server to send this title. You can go back and try again."
@@ -206,8 +216,17 @@ internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serve
     "Still waiting for playback. You can go back and try again."
 }
 
-/** Tracks a viewer already chose before this session opened; a null index leaves that choice to the server. */
-internal data class PlaybackStartTracks(val mediaSourceId: String?, val audioIndex: Int?, val subtitleIndex: Int?)
+/**
+ * The tracks a session opens with; a null index leaves that one to the server. Only one the viewer chose is reported as
+ * theirs (PLAY-20): the others play the same and stay out of the server's memory.
+ */
+internal data class PlaybackStartTracks(
+    val mediaSourceId: String?,
+    val audioIndex: Int?,
+    val subtitleIndex: Int?,
+    val audioChosen: Boolean = audioIndex != null,
+    val subtitleChosen: Boolean = subtitleIndex != null
+)
 
 /** Used on the player thread: network transitions are serialized; buffering feedback has its own deadline. */
 internal class PlaybackSession(
@@ -230,8 +249,8 @@ internal class PlaybackSession(
      * Asked once, at the first preparation of a viewing that had no handoff tracks; null carries nothing.
      */
     private val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> app.pictureshow.core.playback.TrackCarry.Choice?)? = null,
-    /** The viewer picked a track in the player; the audio and subtitle this viewing now plays, from this file. */
-    private val onPicked: (MediaSourceInfo, Int, Int) -> Unit = { _, _, _ -> }
+    /** The viewer picked a track in the player and it has played: the file and tracks of this viewing now. */
+    private val onPicked: (PlayChoice) -> Unit = {}
 ) {
     private val mutable = MutableStateFlow(PlaybackState())
     val state = mutable.asStateFlow()
@@ -240,6 +259,9 @@ internal class PlaybackSession(
     private var requested = PlaybackRequest()
     private var ready = false
     private var started = false
+
+    /** The stream that got as far as playing, known before its queued report runs. */
+    private var opened: PlayDecision? = null
     private var reportSequence = 0L
 
     // These belong to the viewing, not a prepared stream. An index carried through a seek,
@@ -247,6 +269,9 @@ internal class PlaybackSession(
     private var audioChosenByViewer = false
     private var subtitleChosenByViewer = false
     private var carryPending = false
+
+    /** Where the viewer picked a track that hasn't proved to play yet; a pick that never does is not told to [onPicked]. */
+    private var pickedAtMs: Long? = null
 
     // Retain the viewing even if replacement negotiation fails after retiring its old stream.
     private var reportingDecision: PlayDecision? = null
@@ -279,8 +304,8 @@ internal class PlaybackSession(
 
     fun start(positionMs: Long, tracks: PlaybackStartTracks? = null) = enqueue {
         if (decision == null && mutable.value.error == null) {
-            if (tracks?.audioIndex != null) audioChosenByViewer = true
-            if (tracks?.subtitleIndex != null) subtitleChosenByViewer = true
+            if (tracks?.audioChosen == true) audioChosenByViewer = true
+            if (tracks?.subtitleChosen == true) subtitleChosenByViewer = true
             carryPending = trackCarry != null && tracks?.audioIndex == null && tracks?.subtitleIndex == null
             negotiate(
                 PlaybackRequest(
@@ -299,8 +324,13 @@ internal class PlaybackSession(
         source: PlayDecision? = decision,
         position: PlaybackPosition = output.position(),
         targetMs: Long = requested.startPosition.inWholeMilliseconds
-    ) = enqueue {
-        if (source !== decision || ready || decision == null || mutable.value.error != null) return@enqueue
+    ) {
+        if (source === decision && startPositionApplied(targetMs, position.milliseconds)) opened = source
+        enqueue { opened(source, position, targetMs) }
+    }
+
+    private suspend fun opened(source: PlayDecision?, position: PlaybackPosition, targetMs: Long) {
+        if (source !== decision || ready || decision == null || mutable.value.error != null) return
         val target = targetMs
         val applied = position.milliseconds
         // An extractor can accept seekTo and then reset an unseekable source to zero. Do not
@@ -308,7 +338,7 @@ internal class PlaybackSession(
         if (!startPositionApplied(target, applied)) {
             trace("start-rejected", "requestedMs=$target appliedMs=$applied reason=start-position-mismatch")
             recoverStart(requireNotNull(source), "start-position-mismatch")
-            return@enqueue
+            return
         }
         ready = true
         mutable.value = mutable.value.copy(
@@ -340,22 +370,21 @@ internal class PlaybackSession(
             val generation = ++bufferingGeneration
             bufferingTimer = owner.launch {
                 // A server whose disks were asleep sends nothing for a while. That says nothing about the file, so the
-                // ten seconds a start gets begin with its first byte; silence itself ends at the terminal deadline.
+                // ten seconds a start gets begin with its first byte, however late it is; only silence ends at the deadline.
                 val silent = { !ready && source?.method != PlayMethod.Transcode && output.received() == 0L }
                 var waited = 0L
                 var arriving = 0L
-                while (arriving < SLOW_BUFFER_MS && waited < SILENT_SERVER_MS) {
-                    val nothing = silent()
+                var answered = !silent()
+                while (if (answered) arriving < SLOW_BUFFER_MS else waited < SILENT_SERVER_MS) {
                     delay(BUFFER_STEP_MS)
                     if (source !== decision || generation != bufferingGeneration || closing) return@launch
                     waited += BUFFER_STEP_MS
-                    if (!nothing) arriving += BUFFER_STEP_MS
+                    if (answered) arriving += BUFFER_STEP_MS else answered = !silent()
                     if (waited >= SLOW_BUFFER_MS) mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent())
                 }
-                val unanswered = arriving < SLOW_BUFFER_MS
                 // A sparse sync-sample index can require decoding from the beginning. Let the
                 // server perform this initial seek once instead of waiting for the terminal timer.
-                if (!unanswered &&
+                if (answered &&
                     !ready &&
                     requested.startPosition.inWholeMilliseconds > 0 &&
                     source?.method != PlayMethod.Transcode &&
@@ -365,20 +394,20 @@ internal class PlaybackSession(
                         if (source === decision && !ready) recoverStart(requireNotNull(source), "initial-seek-timeout")
                     }
                 }
-                if (!unanswered) delay(35_000)
+                if (answered) delay(35_000)
                 if (source !== decision || generation != bufferingGeneration || closing) return@launch
                 capture()
-                val reason = if (unanswered) "server-silent" else "buffering-timeout"
+                val reason = if (answered) "buffering-timeout" else "server-silent"
                 trace("failure", "reason=$reason positionMs=${lastPosition.milliseconds}")
                 // Detach immediately, even while the command consumer awaits a slow report.
                 mutable.value = mutable.value.copy(
                     preparing = false,
                     bufferingSlow = false,
                     serverSilent = false,
-                    error = if (unanswered) {
-                        "The server hasn't sent any of this title. Return to details and try again."
-                    } else {
+                    error = if (answered) {
                         "Playback is taking too long to resume. Return to details and try again."
+                    } else {
+                        "The server hasn't sent any of this title. Return to details and try again."
                     }
                 )
                 output.release()
@@ -396,8 +425,24 @@ internal class PlaybackSession(
 
     fun progress(source: PlayDecision? = decision) = enqueue {
         if (source === decision && ready && pendingSeek == null && !seeking && mutable.value.error == null) {
+            if (pickedAtMs?.let { abs(output.position().milliseconds - it) >= PICK_PLAYED_MS } == true) pickPlayed()
             reportProgress()
         }
+    }
+
+    private fun pickPlayed() {
+        val current = decision ?: return
+        if (pickedAtMs == null) return
+        pickedAtMs = null
+        onPicked(
+            PlayChoices.of(
+                current.mediaSource,
+                mutable.value.audioIndex,
+                mutable.value.subtitleIndex,
+                audioPicked = audioChosenByViewer,
+                subtitlePicked = subtitleChosenByViewer
+            )
+        )
     }
 
     /** Relative remote input belongs to the viewing, even while Compose still holds a retiring player. */
@@ -489,6 +534,7 @@ internal class PlaybackSession(
         if (type == MediaStreamType.Audio && index < 0) return@enqueue
         if (type == MediaStreamType.Audio) audioChosenByViewer = true else subtitleChosenByViewer = true
         capture()
+        pickedAtMs = lastPosition.milliseconds
         val activeIndex = if (type == MediaStreamType.Audio) mutable.value.audioIndex else mutable.value.subtitleIndex
         // Compare inside the command queue, after any preceding preparation/selection completed.
         // Keep audio recovery policy and optional subtitle retry state intact for this same track.
@@ -504,7 +550,6 @@ internal class PlaybackSession(
         }
         val nextAudio = if (type == MediaStreamType.Audio) index else mutable.value.audioIndex
         val nextSubtitle = if (type == MediaStreamType.Subtitle) index else mutable.value.subtitleIndex
-        onPicked(current.mediaSource, nextAudio, nextSubtitle)
         val leavingAudioRecovery = type == MediaStreamType.Audio && index != mutable.value.audioIndex && audioRecoveryRequest != null
         val baseline = audioRecoveryRequest
         if (leavingAudioRecovery) {
@@ -565,6 +610,7 @@ internal class PlaybackSession(
         val current = decision ?: return@enqueue
         subtitleChosenByViewer = true
         capture()
+        pickedAtMs = lastPosition.milliseconds
         audioRecoveryRequest = audioRecoveryRequest?.copy(audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex)
         trace("subtitle-download", "stream=$subtitleIndex audio=$audioIndex positionMs=${lastPosition.milliseconds}")
         retireStream(releaseOutput = false)
@@ -735,6 +781,15 @@ internal class PlaybackSession(
             enqueue { if (source === decision) finishDecision(failed = true) }
             return false
         }
+        if (PlaybackStops.endedEarly(
+                opened === source,
+                requested.startPosition.inWholeMilliseconds * 10_000,
+                source.mediaSource.runTimeTicks
+            )
+        ) {
+            enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
+            return false
+        }
         ending = true
         onCompletionPending(output.position().milliseconds, true)
         capture()
@@ -788,6 +843,8 @@ internal class PlaybackSession(
                 when {
                     finalSeekTarget != null -> it.copy(milliseconds = finalSeekTarget)
                     ready -> it
+                    // Asking for a stream again: the old one's clock is no longer where the viewer is.
+                    decision == null -> it.copy(milliseconds = lastPosition.milliseconds)
                     else -> it.copy(milliseconds = maxOf(it.milliseconds, lastPosition.milliseconds))
                 }
             }
@@ -1051,8 +1108,17 @@ internal class PlaybackSession(
         ticker?.cancel()
         val current = decision ?: reportingDecision ?: return false
         if (releaseOutput) output.release()
+        // Leaving soon after a pick keeps it, as long as it was ready to play.
+        if (ready && !failed) pickPlayed()
+        pickedAtMs = null
         if (ready) reportProgress()
-        val stopped = reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
+        val stopped = if (PlaybackStops.reports(started, failed, current.isLive)) {
+            reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
+        } else {
+            trace("stop-unstarted", "positionMs=${lastPosition.milliseconds}")
+            gateway.leftUnstarted()
+            true
+        }
         // Retired encodes already have their two scoped DELETEs scheduled.
         if (decision?.method == PlayMethod.Transcode) current.playSessionId?.let { stopEncoding(it) }
         closeLive(current)

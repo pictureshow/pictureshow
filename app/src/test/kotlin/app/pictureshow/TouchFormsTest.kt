@@ -34,6 +34,7 @@ import androidx.navigation.compose.rememberNavController
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.Server
+import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.User
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -217,24 +218,31 @@ class TouchFormsTest {
         compose.setContent {
             MaterialTheme {
                 TouchSettings(
-                    state, "PCM", { change -> chosen = change(state.local).bitrateMbps }, { _, _ -> }, { retries++ }, {}, {}, {}, {}
+                    SettingsEnv(
+                        state,
+                        onLocal = { change -> chosen = change(state.local).bitrateMbps },
+                        onRetry = { retries++ }
+                    ),
+                    SettingsGroup.Playback
                 )
             }
         }
-        compose.onNodeWithText("Home quality limit").assertTextContains("Auto").performScrollTo().performClick()
+        compose.onNodeWithTag("touch:settings:quality-home").performScrollTo().performClick()
         compose.onNodeWithTag("touch:choice-option:0").assertIsSelected()
             .assertTextContains("Up to 200 Mbps")
         compose.onNodeWithText("10 Mbps").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(10, chosen) }
-        compose.onNodeWithText("Loading server preferences…").performScrollTo().assertIsDisplayed()
-        compose.onAllNodesWithText("No preference").onFirst().assertIsNotEnabled()
+        // Back is the group list, and the languages wait for the server.
+        compose.onNodeWithTag("touch:back").performScrollTo().performClick()
+        compose.onNodeWithTag("touch:settings:group:Subtitles").performScrollTo().performClick()
+        compose.onAllNodesWithText("Loading…").onFirst().assertIsNotEnabled()
         compose.runOnIdle { state = state.copy(loading = false, error = "Could not read preferences.") }
-        compose.onNodeWithText("Retry").performScrollTo().performClick()
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(1, retries)
             state = state.copy(saving = true)
         }
-        compose.onNodeWithText("Saving server preferences…").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Saving…").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun aboutLicensesAndLicenseTextAreAccessibleWithoutRemoteInstructions() {

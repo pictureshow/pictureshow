@@ -305,8 +305,8 @@ class CatalogGridLargeFontTest {
     }
 
     @Test fun inPlaceFontChangeRevealsSettingsLastControl() {
-        showLarge(1f) { PlaybackSettingsScreen(PlaybackSettingsState(loading = false), "PCM", {}, { _, _ -> }, {}, onBack = {}) }
-        growWithFocusOn("settings:back")
+        showLarge(1f) { TvSettings(SettingsEnv(), app.pictureshow.core.SettingsGroup.Playback) {} }
+        growWithFocusOn("settings:segment:Outro")
     }
 
     @Test fun inPlaceFontChangeRevealsATallGridCard() {

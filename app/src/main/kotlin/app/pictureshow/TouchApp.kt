@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +40,6 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.serverLabel
-import app.pictureshow.core.withoutConstraint
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import org.koin.androidx.compose.koinViewModel
@@ -254,8 +254,12 @@ internal fun TouchPictureshow(
     val seerrTabs = rememberSeerrConnection(state.snapshot.currentKey) != null
     val requestsLabel = androidx.compose.ui.res.stringResource(R.string.seerr_nav)
     val covered by remember { derivedStateOf { player.open >= 1f } }
-    TouchShell(showNavigation, rememberTouchLitTab(backStackEntry), {
+    val litTab = rememberTouchLitTab(backStackEntry)
+    // Tapping Settings while in it goes back to the groups, as it leaves any page opened from there.
+    var settingsTaps by remember { mutableIntStateOf(0) }
+    TouchShell(showNavigation, litTab, {
         if (it == "home") landingApplied = true
+        if (it == "settings" && litTab == "settings") settingsTaps++
         selectTouchTab(nav, it)
     }, fullscreen = inPlayer, above = {
         if (!inPlayer) TouchMusicBar(music, player) { player.open() }
@@ -572,6 +576,8 @@ internal fun TouchPictureshow(
                                 }
                             },
                             onWatchDownloads = watchDownloads,
+                            downloads = if (destination == "libraries") rememberDownloadsCard(account) else null,
+                            onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } },
                             serverLabel = state.snapshot.serverLabel(account.server),
                             onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
                             onSignOut = profile::signOut
@@ -642,17 +648,19 @@ internal fun TouchPictureshow(
                             LocalSyncOpen provides entry.savedStateHandle.syncOpen(),
                             LocalPlaybackStartOrigin provides playbackStartOrigin(entry.arguments?.getBoolean("savedResume") == true)
                         ) {
-                            TouchPlayerScreen(
-                                account,
-                                item,
-                                entry.arguments?.getLong("start") ?: 0,
-                                catalog,
-                                {
-                                    playing = it
-                                    onCurrentItem(it)
-                                },
-                                onExit = { exitPlayback(playing) }
-                            )
+                            AlwaysDark {
+                                TouchPlayerScreen(
+                                    account,
+                                    item,
+                                    entry.arguments?.getLong("start") ?: 0,
+                                    catalog,
+                                    {
+                                        playing = it
+                                        onCurrentItem(it)
+                                    },
+                                    onExit = { exitPlayback(playing) }
+                                )
+                            }
                         }
                     }
                 }
@@ -712,10 +720,21 @@ internal fun TouchPictureshow(
                     val sort = entry.arguments?.getString("sort") ?: "SortName"
                     val descending = entry.arguments?.getBoolean("desc") == true
                     val vm: PhotoViewerViewModel = koinViewModel(parameters = { parametersOf(account, item, sort, descending, catalog) })
-                    PhotoViewer(account, vm, tv = false) { nav.popBackStack() }
+                    AlwaysDark { PhotoViewer(account, vm, tv = false) { nav.popBackStack() } }
                 }
             }
-            composable("item?item={item}", arguments = listOf(navArgument("item") { type = NavType.StringType })) { entry ->
+            composable(
+                "item?item={item}&genre={genre}",
+                arguments = listOf(
+                    navArgument("item") { type = NavType.StringType },
+                    // BROWSE-08: a genre card's page, the library narrowed to that genre.
+                    navArgument("genre") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { entry ->
                 state.snapshot.currentAccount?.let { account ->
                     val item = remember(entry) { Json.decodeFromString<MediaItem>(requireNotNull(entry.arguments?.getString("item"))) }
                     if (item.type == "Person") {
@@ -728,33 +747,20 @@ internal fun TouchPictureshow(
                             ) ||
                         item.type in listOf("CollectionFolder", "BoxSet", "Folder")
                     ) {
-                        val vm: CatalogGridViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
-                        val screen by vm.state.collectAsStateWithLifecycle()
-                        var filtering by remember { mutableStateOf(false) }
-                        val shuffleContext = LocalContext.current
-                        if (filtering) LibraryFilterEditor(screen, catalogService, vm::filter) { filtering = false }
-                        TouchCatalogGrid(
-                            screen,
-                            { nav.navigate(if (it.type == "Photo") photoRoute(it, screen.sortBy, screen.descending) else itemRoute(it)) },
-                            vm::nearEnd,
-                            vm::sort,
-                            vm::retry,
-                            onFilters = { filtering = true },
-                            onDisplayList = vm::displayList,
-                            onClearFilters = { vm.filter(app.pictureshow.core.LibraryFilters()) },
-                            onRemoveFilter = { vm.filter(screen.filters.withoutConstraint(it)) },
-                            onJump = vm::jump,
-                            onJumpDone = vm::jumpDone,
-                            onShuffle = if (app.pictureshow.core.collectionPlayScope(item.type, item.collectionType) != null) {
-                                {
-                                    vm.shufflePlay({ nav.navigate(playerRoute(it, false)) }) {
-                                        Toast.makeText(shuffleContext, "Couldn't find anything here to play.", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            } else {
-                                null
-                            }
-                        ) { nav.popBackStack() }
+                        TouchLibraryPage(
+                            account,
+                            item,
+                            entry.arguments?.getString("genre"),
+                            catalog,
+                            catalogService,
+                            onOpen = { opened, grid ->
+                                val photo = opened.type == "Photo"
+                                nav.navigate(if (photo) photoRoute(opened, grid.sortBy, grid.descending) else itemRoute(opened))
+                            },
+                            onOpenGenre = { nav.navigate(genreRoute(item, it)) },
+                            onShufflePlay = { nav.navigate(playerRoute(it, false)) },
+                            onBack = { nav.popBackStack() }
+                        )
                     } else {
                         val vm: CatalogDetailViewModel = koinViewModel(parameters = { parametersOf(account, item, catalog) })
                         val screen by vm.state.collectAsStateWithLifecycle()
@@ -803,6 +809,7 @@ internal fun TouchPictureshow(
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
                             onChanged = vm::reload
                         )
+                        ThemeMusic(account, screen.item ?: item, catalog)
                         TouchCatalogDetail(
                             opened,
                             { nav.navigate(itemRoute(it)) },
@@ -816,12 +823,10 @@ internal fun TouchPictureshow(
                                 fun ask(fromStart: Boolean) {
                                     val position = playable.userData.playbackPositionTicks.coerceAtLeast(0)
                                     chooseRemote(
-                                        CastPlayRequest(
-                                            listOf(castPlayItem(account.server, playable)),
+                                        castTitleRequest(
+                                            castPlayItem(account.server, playable),
                                             startMs = if (fromStart) 0 else position / 10_000,
-                                            mediaSourceId = choice?.current?.sourceId,
-                                            audioStreamIndex = choice?.current?.audioIndex,
-                                            subtitleStreamIndex = choice?.current?.subtitleIndex,
+                                            choice = choice?.current,
                                             // On this phone a ready download is what plays, as the page's own Play does.
                                             onThisDevice = {
                                                 download?.local?.play?.invoke(fromStart) ?: nav.navigate(playerRoute(playable, !fromStart))
@@ -898,31 +903,46 @@ internal fun TouchPictureshow(
                     }
                     val castStored by cast.castEnabled.collectAsStateWithLifecycle()
                     val settingsContext = LocalContext.current
-                    val separateNextUp = rememberSeparateNextUp(catalog, state.snapshot.currentAccount)
+                    val home = rememberHomeLayout(catalog, state.snapshot.currentAccount)
+                    val profile: HomeViewModel = koinViewModel(key = "settings:${account.key}", parameters = { parametersOf(account) })
+                    val profileState by profile.state.collectAsStateWithLifecycle()
                     TouchSettings(
-                        screen,
-                        accepted,
-                        vm::local,
-                        vm::server,
-                        vm::reload,
-                        { nav.navigate("accounts") },
-                        { nav.navigate("about") },
-                        { nav.navigate("supporter") },
-                        onRemote = { nav.navigate("remote") },
-                        onSyncPlay = sync::show,
-                        onThisDevice = { nav.navigate("this-device") },
-                        onDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) },
-                        onApproveSignIn = { nav.navigate("approve-sign-in") }.takeIf { account.signedIn },
-                        supportedPassthrough = supportedPassthrough,
-                        castEnabled = castSwitchState(castState.capability, castStored),
-                        onCastEnabled = cast::setEnabled,
-                        onUpdateServices = settingsContext::openPlayServicesListing.takeIf {
-                            castState.capability.state == "services-update-required"
-                        },
-                        separateNextUp = separateNextUp.first,
-                        onSeparateNextUp = separateNextUp.second,
-                        seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
-                        onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) }
+                        SettingsEnv(
+                            state = screen,
+                            onLocal = vm::local,
+                            onServer = { name, value -> vm.server(name, value) },
+                            onSwitch = { name, value -> vm.server(name, value) },
+                            onRetry = vm::reload,
+                            supportedPassthrough = supportedPassthrough,
+                            checkingAudio = accepted == "Checking…",
+                            account = SettingsAccount(
+                                account.user.name,
+                                state.snapshot.serverDisplayName(account.server),
+                                account.server.url,
+                                account.server.version
+                            ),
+                            signingOut = profileState.busy,
+                            onSwitchUser = { nav.navigate("accounts") },
+                            onSwitchServer = { nav.navigate("servers") { launchSingleTop = true } },
+                            onSignOut = profile::signOut,
+                            onApproveSignIn = { nav.navigate("approve-sign-in") }.takeIf { account.signedIn },
+                            home = home.first,
+                            onHome = home.second,
+                            onEditHome = rememberHomeEditor(nav, account, catalog, catalogService),
+                            downloads = account.takeIf { offlineEngine != null },
+                            onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
+                            castEnabled = castSwitchState(castState.capability, castStored),
+                            onCastEnabled = cast::setEnabled,
+                            onUpdateServices = settingsContext::openPlayServicesListing.takeIf {
+                                castState.capability.state == "services-update-required"
+                            },
+                            seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
+                            onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) },
+                            onThisDevice = { nav.navigate("this-device") },
+                            onSupport = { nav.navigate("supporter") },
+                            onAbout = { nav.navigate("about") }
+                        ),
+                        taps = settingsTaps
                     )
                 }
             }

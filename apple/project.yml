@@ -70,18 +70,40 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     sources:
       - App
+      - TopShelf/ShelfCache.swift
       - path: Config/Supporter.storekit
         buildPhase: resources
       - path: Config/tvOS-Assets.xcassets
     dependencies:
+      - target: Pictureshow-TopShelf
+        embed: true
       - package: PictureshowCore
       - package: PictureshowTransport
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: Config/Shelf.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
         # Empty unless tools/testflight.sh names the App Store profile (packages refuse a CLI-wide profile).
         PROVISIONING_PROFILE_SPECIFIER: $(PICTURESHOW_PROFILE)
         TARGETED_DEVICE_FAMILY: '3'
+  Pictureshow-TopShelf:
+    type: app-extension
+    platform: tvOS
+    sources: [TopShelf]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.pictureshow.topshelf
+        CODE_SIGN_ENTITLEMENTS: Config/Shelf.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/Shelf-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.tv-top-shelf
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
   Pictureshow-iOS-UnitTests:
     type: bundle.unit-test
     platform: iOS

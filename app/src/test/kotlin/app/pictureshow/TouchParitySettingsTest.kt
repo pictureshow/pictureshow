@@ -16,7 +16,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextRange
 import app.pictureshow.core.Account
 import app.pictureshow.core.Server
+import app.pictureshow.core.SettingsGroup
 import app.pictureshow.core.User
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,6 +47,7 @@ class TouchParitySettingsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun settings(
+        group: SettingsGroup = SettingsGroup.Devices,
         onThisDevice: () -> Unit = {},
         castEnabled: Boolean? = null,
         onCastEnabled: (Boolean) -> Unit = {},
@@ -56,18 +57,15 @@ class TouchParitySettingsTest {
         compose.setContent {
             MaterialTheme {
                 TouchSettings(
-                    state,
-                    "PCM",
-                    { change -> state = state.copy(local = change(state.local)) },
-                    { _, _ -> },
-                    {},
-                    {},
-                    {},
-                    {},
-                    onThisDevice = onThisDevice,
-                    castEnabled = castEnabled,
-                    onCastEnabled = onCastEnabled,
-                    onUpdateServices = onUpdateServices
+                    SettingsEnv(
+                        state,
+                        onLocal = { change -> state = state.copy(local = change(state.local)) },
+                        onThisDevice = onThisDevice,
+                        castEnabled = castEnabled,
+                        onCastEnabled = onCastEnabled,
+                        onUpdateServices = onUpdateServices
+                    ),
+                    group
                 )
             }
         }
@@ -113,9 +111,8 @@ class TouchParitySettingsTest {
     }
 
     @Test fun conversionNoticeDefaultsOnAndTogglesTheStoredPreference() {
-        val state = settings()
+        val state = settings(SettingsGroup.Help)
         val toggle = compose.onNodeWithTag("touch:settings:conversion-notice").performScrollTo().assertIsOn()
-        compose.onNodeWithText("Shows a short note when the server has to convert a video or a song for this phone.").assertExists()
         toggle.performClick()
         compose.waitForIdle()
         toggle.assertIsOff().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Off"))
@@ -124,22 +121,13 @@ class TouchParitySettingsTest {
 
     // Catalog T10: the whole row toggles, and it is one named switch.
     @Test fun aSettingsSwitchTogglesFromItsWholeRow() {
-        settings()
+        settings(SettingsGroup.Sound)
         val row = compose.onNodeWithTag("touch:settings:passthrough")
         val before = row.performScrollTo().fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
-        compose.onNodeWithText("Audio passthrough").performClick()
+        compose.onNodeWithText("Let a receiver decode the sound").performClick()
         compose.waitForIdle()
         row.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
         assertTrue(before != row.fetchSemanticsNode().config[SemanticsProperties.ToggleableState], "the label's tap toggled the value")
-    }
-
-    @Test fun conversionNoticeSitsDirectlyAfterAudioPassthrough() {
-        settings()
-        val toggle = compose.onNodeWithTag("touch:settings:conversion-notice").performScrollTo().getBoundsInRoot()
-        val passthrough = compose.onNodeWithTag("touch:settings:passthrough").getBoundsInRoot()
-        val next = compose.onNodeWithText("Subtitle size").getBoundsInRoot()
-        assertTrue(passthrough.bottom <= toggle.top, "the notice follows passthrough")
-        assertTrue(toggle.bottom <= next.top, "no other setting comes between them")
     }
 
     @Test fun thisDeviceIsNamedForTheFormFactorAtTheTabletBreakpoint() {
@@ -149,17 +137,16 @@ class TouchParitySettingsTest {
 
     @Test fun settingsOpenThisDevice() {
         var opened = 0
-        settings(onThisDevice = { opened++ })
-        compose.onNodeWithText("This phone").performScrollTo().performClick()
+        settings(SettingsGroup.Help, onThisDevice = { opened++ })
+        compose.onNodeWithText("What this phone can play").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 
     @Config(qualifiers = "sw720dp-w1000dp-h700dp-land-xhdpi")
     @Test
     fun aTabletSaysTablet() {
-        settings()
-        compose.onNodeWithText("This tablet").performScrollTo()
-        compose.onNodeWithText("Shows a short note when the server has to convert a video or a song for this tablet.").assertExists()
+        settings(SettingsGroup.Help)
+        compose.onNodeWithText("What this tablet can play").performScrollTo()
     }
 
     @Test fun thisDeviceShowsTheCapturedReportWithoutSayingTv() {

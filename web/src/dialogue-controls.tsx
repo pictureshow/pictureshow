@@ -153,7 +153,8 @@ export function useDialogue(
             if (live.current && operation.current === ticket) setBusy(false);
         }
     }
-    return (
+    const label = mode === "Night" ? "Night mode" : mode;
+    const view = (
         <section>
             <div aria-label="Audio output">
                 <h3>Audio output</h3>
@@ -201,4 +202,5 @@ export function useDialogue(
             )}
         </section>
     );
+    return { view, label };
 }

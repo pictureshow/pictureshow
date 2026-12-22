@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { type Jellyfin } from "@pictureshow/core";
+import { remoteSocketUrl } from "../core/src/remote-targets";
+import { parseRemoteMessage } from "../core/src/remote-wire";
+import { SyncSocketReadiness } from "../core/src/sync-host";
+type Listener = {
+    receive: (text: string) => void;
+    connection: (ready: boolean) => void;
+};
+const sockets = new WeakMap<Jellyfin, ReturnType<typeof start>>();
+function start(client: Jellyfin) {
+    const listeners = new Set<Listener>(),
+        ready = new SyncSocketReadiness();
+    let socket: WebSocket | undefined,
+        retry = 0,
+        ping = 0,
+        delay = 1000;
+    ready.onConnectionChange = (v) => listeners.forEach((l) => l.connection(v));
+    function connect() {
+        const address = remoteSocketUrl(client.server.url),
+            a = client.account;
+        if (!address || !a || a.server.url !== client.server.url) return;
+        const url = new URL(address);
+        url.searchParams.set("api_key", a.accessToken);
+        url.searchParams.set("deviceId", a.deviceId);
+        try {
+            const ws = (socket = new WebSocket(url)),
+                handle = ready.open();
+            ws.onmessage = (e) => {
+                if (socket !== ws || typeof e.data !== "string") return;
+                ready.message(handle, e.data);
+                const seconds = parseRemoteMessage(e.data).keepAliveSeconds;
+                if (seconds) {
+                    delay = 1000;
+                    clearInterval(ping);
+                    ping = window.setInterval(
+                        () => {
+                            if (ws.readyState === 1)
+                                ws.send(
+                                    JSON.stringify({
+                                        MessageType: "KeepAlive",
+                                    }),
+                                );
+                        },
+                        Math.max(1000, seconds * 500),
+                    );
+                }
+                for (const listener of listeners) listener.receive(e.data);
+            };
+            ws.onclose = () => {
+                if (socket !== ws) return;
+                clearInterval(ping);
+                ready.close(handle);
+                retry = window.setTimeout(connect, delay);
+                delay = Math.min(delay * 2, 30000);
+            };
+        } catch {
+            ready.onConnectionChange(false);
+        }
+    }
+    connect();
+    return {
+        listeners,
+        ready,
+        stop: () => {
+            clearTimeout(retry);
+            clearInterval(ping);
+            const ws = socket;
+            socket = undefined;
+            ws?.close();
+        },
+    };
+}
+export function subscribeSocket(
+    client: Jellyfin,
+    receive: Listener["receive"],
+    connection: Listener["connection"],
+) {
+    let service = sockets.get(client);
+    if (!service) {
+        service = start(client);
+        sockets.set(client, service);
+    }
+    const l = { receive, connection };
+    service.listeners.add(l);
+    connection(service.ready.ready);
+    return () => {
+        service.listeners.delete(l);
+        if (!service.listeners.size) {
+            service.stop();
+            sockets.delete(client);
+        }
+    };
+}

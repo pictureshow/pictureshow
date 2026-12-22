@@ -12,8 +12,10 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 import kotlinx.serialization.Serializable
 
 /** PLAY-35: what the viewer picked. Off leaves decoded audio sample-for-sample unchanged. */
@@ -62,6 +64,21 @@ data class DialogueBoostTuning(
         const val CEILING_DBTP = -1.5
     }
 }
+
+/**
+ * SET-33: a sample made [gainDb] louder. Up to three quarters of full scale it is the plain gain; above that the curve
+ * bends, so a loud moment gets fuller instead of clipping.
+ */
+fun raisedSample(sample: Float, gainDb: Int): Float {
+    if (gainDb <= 0) return sample
+    val raised = sample * 10.0.pow(gainDb / 20.0)
+    val size = abs(raised)
+    if (size <= RAISED_KNEE) return raised.toFloat()
+    val room = 1 - RAISED_KNEE
+    return ((RAISED_KNEE + room * tanh((size - RAISED_KNEE) / room)) * sign(raised)).toFloat()
+}
+
+private const val RAISED_KNEE = 0.75
 
 /**
  * PLAY-35: where the boost can run. It shapes decoded PCM only: encoded passthrough (the receiver decodes) and any

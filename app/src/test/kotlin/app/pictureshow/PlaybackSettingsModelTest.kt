@@ -61,13 +61,15 @@ class PlaybackSettingsModelTest {
                     ).jsonObject
                 )
             val writes = mutableListOf<UserConfiguration>()
-            val gate = CompletableDeferred<Unit>()
+            var gate = CompletableDeferred<Unit>()
+            var saved = 0
             var reject = false
             val service = object : UserConfigurationService {
                 override suspend fun configuration(account: Account) = ClientResult.Success(initial)
                 override suspend fun saveConfiguration(account: Account, configuration: UserConfiguration): ClientResult<Unit> {
                     writes += configuration
                     gate.await()
+                    saved++
                     return if (reject) ClientResult.Failure(ClientError(ErrorKind.SERVER, "Try again")) else ClientResult.Success(Unit)
                 }
             }
@@ -97,6 +99,15 @@ class PlaybackSettingsModelTest {
             advanceUntilIdle()
             assertEquals(40_000_000, vm.state.value.local.deviceSettings().maxStreamingBitrate)
             assertFalse(vm.state.value.local.deviceSettings().passthroughEnabled)
+            // Picked, and the page left while the server is still answering: it's saved all the same.
+            gate = CompletableDeferred()
+            val before = saved
+            vm.server("AudioLanguagePreference", "deu")
+            runCurrent()
+            owner.clear()
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(before + 1, saved)
         } finally {
             owner.clear()
             diskScope.cancel()
