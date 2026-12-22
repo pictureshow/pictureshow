@@ -93,6 +93,7 @@ struct WatchBadge: View {
 
 /// A poster card: 2:3 artwork with title and year beneath.
 struct PosterCard: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     var width: CGFloat = Theme.posterWidth
@@ -107,7 +108,7 @@ struct PosterCard: View {
             artwork
             if showsText {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                     if let subtitle = isHome ? (homeSubtitle ?? item.cardCaption) : item.cardSubtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
                 }
                 .frame(width: width, alignment: .leading)
@@ -139,6 +140,7 @@ struct PosterCard: View {
 
 /// A 16:9 card for Continue watching, Next up and episodes.
 struct WideCard: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var app: AppModel
     let item: MediaItem
     var width: CGFloat = Theme.wideWidth
@@ -151,7 +153,7 @@ struct WideCard: View {
         VStack(alignment: .leading, spacing: 8) {
             artwork
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
             }
             .frame(width: width, alignment: .leading)
@@ -357,6 +359,7 @@ struct ItemActions: View {
 
 /// A titled horizontal row of cards.
 struct Shelf: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let title: String
     let items: [MediaItem]
     var wide = false
@@ -369,6 +372,13 @@ struct Shelf: View {
     var headingRoute: Route?
     var initialFocus = false
     var onFocusItem: ((MediaItem) -> Void)?
+    private var cardWidth: CGFloat? {
+        #if os(iOS)
+        if textSize.isAccessibilitySize { return wide ? 290 : 195 }
+        #endif
+        return isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil
+    }
+
     var onBrowse: ((Bool) -> Void)?
     @Environment(\.layoutDirection) private var direction
     #if os(tvOS)
@@ -386,7 +396,7 @@ struct Shelf: View {
                 // realised any card, so on Apple TV whole rows (Next up, Libraries) never appeared.
                 HStack(alignment: .top, spacing: Theme.cardSpacing) {
                     ForEach(items) { item in
-                        ItemCard(item: item, wide: wide, width: isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil, compactTitle: compactTitle,
+                        ItemCard(item: item, wide: wide, width: cardWidth, compactTitle: compactTitle,
                                  homeSubtitle: Catalog.homeCardSubtitle(item: item, caption: captions[item.id], library: libraryNames[item.id]),
                                  isHome: isHome, square: square)
                             #if os(tvOS)

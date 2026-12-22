@@ -117,6 +117,27 @@ struct RootView: View {
 
 enum MainTab: Hashable { case home, libraries, requests, search, downloads, settings, accounts, customize, live, library(String) }
 
+private struct MainTabStyle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        // At accessibility sizes the iPad sidebar can break each label across individual
+        // letters. Keep the standard tab bar and give the page its full reading width.
+        if width == .regular && textSize.isAccessibilitySize {
+            content.tabViewStyle(.tabBarOnly)
+        } else {
+            content.tabViewStyle(.sidebarAdaptable)
+        }
+        #else
+        content.tabViewStyle(.sidebarAdaptable)
+        #endif
+    }
+}
+
 /// Tab bar on iPhone and Apple TV; on iPad the same tabs adapt into a sidebar.
 struct MainShell: View {
     @EnvironmentObject private var app: AppModel
@@ -185,7 +206,7 @@ struct MainShell: View {
                 RoutedStack { SettingsView() }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .modifier(MainTabStyle())
         #if os(iOS)
         .modifier(RemoteSheets(remote: app.remote))
         // With no network at all, a cold start goes straight to what still plays (OFF-04).
