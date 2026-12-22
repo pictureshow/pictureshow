@@ -597,6 +597,22 @@ class CastSenderHostTest {
         assertTrue(host.state.value.controls!!.tracks.first { it.id == 4 }.selected)
     }
 
+    @Test fun stoppingWhileTheReceiverStillLoadsKeepsThePlace() = runTest {
+        for (state in listOf("loading", "buffering")) {
+            val host = host()
+            casting(host)
+            link.sink!!.onProgress(30_000)
+            gateway.reports.clear()
+            link.sink!!.onStatus(status(state, positionMs = 0, generation = host.generation()))
+            runCurrent()
+            host.stop()
+            link.sink!!.onStatus(status("idle", positionMs = 0, generation = host.generation(), reason = "cancelled"))
+            runCurrent()
+            assertTrue("stopped:300000000" in gateway.reports, "$state: ${gateway.reports}")
+            assertTrue(gateway.reports.none { it.endsWith(":0") || ":0:" in it }, "$state: ${gateway.reports}")
+        }
+    }
+
     @Test fun disconnectWhileSavingAudioReloadDoesNotIssueALoadOrLeaveControlsLocked() = runTest {
         val original = decision(ITEM)
         fun source(index: Int, method: PlayMethod) = PlayDecision(
