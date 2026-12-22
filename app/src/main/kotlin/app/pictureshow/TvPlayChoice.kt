@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -102,4 +103,14 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
             }
         }
     }
+}
+
+/**
+ * Sets the line's words on the page's left edge, its focus shape reaching past them, and lifts it into the room the
+ * icons keep for a caption's second line.
+ */
+internal fun Modifier.underDetailActions() = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val lift = 14.dp.roundToPx()
+    layout(placeable.width, (placeable.height - lift).coerceAtLeast(0)) { placeable.placeRelative(-12.dp.roundToPx(), -lift) }
 }

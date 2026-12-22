@@ -3354,8 +3354,9 @@ internal fun CatalogDetail(
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
                                     val logo = app.pictureshow.core.heroLogo(headerItem)
                                     Column(
-                                        Modifier.fillMaxWidth().height(
-                                            when {
+                                        // At least this tall: an episode's own name under the logo is never cut to fit.
+                                        Modifier.fillMaxWidth().heightIn(
+                                            min = when {
                                                 actionsWrapped -> 84.dp
                                                 childOfSeries -> 112.dp
                                                 else -> 88.dp
@@ -3375,7 +3376,13 @@ internal fun CatalogDetail(
                                                     onSuccess = { logoShown = true },
                                                     onError = { logoShown = false },
                                                     modifier = Modifier.fillMaxWidth(.5f)
-                                                        .height(if (childOfSeries || actionsWrapped) 56.dp else 84.dp)
+                                                        .height(
+                                                            when {
+                                                                childOfSeries && actionsWrapped -> 40.dp
+                                                                childOfSeries || actionsWrapped -> 56.dp
+                                                                else -> 84.dp
+                                                            }
+                                                        )
                                                         .clearAndSetSemantics {}
                                                 )
                                             }
@@ -4797,7 +4804,7 @@ private fun DetailActions(
             }
             choice?.let {
                 // Its own line under the buttons, however few of them there are.
-                Box(Modifier.fillMaxWidth()) { TvPlayChoiceLine(it, enabled = !blocked) }
+                Box(Modifier.fillMaxWidth().underDetailActions()) { TvPlayChoiceLine(it, enabled = !blocked) }
             }
         }
     }

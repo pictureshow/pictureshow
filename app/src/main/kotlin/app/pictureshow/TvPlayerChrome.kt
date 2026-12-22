@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -247,20 +248,20 @@ internal fun TvSheetLinkRow(
         shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
         colors = tvSheetRowColors(),
         contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT)
+        modifier = modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT)
     ) {
         Row(
-            Modifier.fillMaxWidth().fillMaxHeight().padding(start = if (indent) 34.dp else 0.dp),
+            Modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT).padding(start = if (indent) 34.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(vertical = if (detail != null) 6.dp else 0.dp)) {
                 Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 detail?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalContentColor.current.copy(alpha = 0.7f),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
