@@ -682,13 +682,15 @@ class DesktopPlayerExtrasControllerTest {
         val account = Account(Server("s", "Demo", "http://127.0.0.1:1", "12.4.0"), User("u", "Viewer"), "token")
         val saved = CopyOnWriteArrayList<UserConfiguration>()
         var fail = false
+        var server = UserConfiguration(buildJsonObject {
+            put("AudioLanguagePreference", "eng"); put("SubtitleMode", "Default"); put("HidePlayedInLatest", true)
+        })
         val service = object : UserConfigurationService {
-            override suspend fun configuration(account: Account) = ClientResult.Success(UserConfiguration(buildJsonObject {
-                put("AudioLanguagePreference", "eng"); put("SubtitleMode", "Default"); put("HidePlayedInLatest", true)
-            }))
+            override suspend fun configuration(account: Account) = ClientResult.Success(server)
             override suspend fun saveConfiguration(account: Account, configuration: UserConfiguration): ClientResult<Unit> {
                 saved += configuration
-                return if (fail) ClientResult.Failure(ClientError(ErrorKind.SERVER, "Server error.")) else ClientResult.Success(Unit)
+                delay(50)
+                return if (fail) ClientResult.Failure(ClientError(ErrorKind.SERVER, "Server error.")) else ClientResult.Success(Unit).also { server = configuration }
             }
         }
         val scope = CoroutineScope(Dispatchers.Default)
@@ -702,6 +704,13 @@ class DesktopPlayerExtrasControllerTest {
             assertEquals(JsonPrimitive(false), saved.last().fields["RememberAudioSelections"])
             assertEquals("Always", saved.last().subtitleMode)
             assertTrue(saved.last().rememberSubtitleSelections)
+            // Two at once here, and one made on another device since the page opened: all three stay.
+            server = server.withPreference("DisplayMissingEpisodes", true)
+            prefs.save("SubtitleMode", "Smart"); prefs.save("SubtitleLanguagePreference", "deu"); poll { !prefs.state.value.saving }
+            assertEquals("Smart", server.subtitleMode)
+            assertEquals(JsonPrimitive("deu"), server.fields["SubtitleLanguagePreference"])
+            assertEquals(JsonPrimitive(true), server.fields["DisplayMissingEpisodes"])
+            assertEquals(server.fields, prefs.state.value.configuration!!.fields)
             fail = true
             prefs.save("RememberSubtitleSelections", false); poll { !prefs.state.value.saving }
             assertTrue(prefs.state.value.configuration!!.rememberSubtitleSelections)
