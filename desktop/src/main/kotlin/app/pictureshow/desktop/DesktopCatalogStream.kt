@@ -93,7 +93,8 @@ private val QUEUE_PLAYABLE = setOf("Movie", "Episode", "Video")
 internal fun libraryQuery(library: MediaItem, sortBy: String, descending: Boolean, filters: LibraryFilters, startIndex: Int = 0, limit: Int = 60): BrowseQuery {
     val scope = if (library.type in setOf("CollectionFolder", "UserView")) libraryBrowseScope(library.collectionType) else LibraryBrowseScope(false)
     return BrowseQuery(library.id, includeItemTypes = scope.includeItemTypes, recursive = scope.recursive, sortBy = sortBy,
-        descending = descending, startIndex = startIndex, limit = limit, filters = filters)
+        descending = descending, startIndex = startIndex, limit = limit, filters = filters,
+        seriesPictureFilter = scope.includeItemTypes == "Series")
 }
 
 /**
@@ -451,19 +452,6 @@ fun DesktopController.loadFacets() {
             is ClientResult.Success -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facets = r.value, facetsError = null)) else it }
             is ClientResult.Failure -> updateState { if (it.library?.id == library.id) it.copy(catalog = it.catalog.copy(facetsError = "Filter choices could not load. ${r.error.message}")) else it }
         }
-    }
-}
-
-/** BROWSE-01 person choices: viewer-scoped people under this library. */
-fun DesktopController.searchPeople(term: String) {
-    val s = mutable.value; val a = s.account ?: return; val library = s.library ?: return
-    catalogSession.pickerJob?.cancel()
-    catalogSession.pickerJob = scope.launch {
-        if (term.isNotBlank()) delay(300)
-        val r = client.namedItems(a, "Persons", library.id, term.trim())
-        ensureActive()
-        updateState { it.copy(catalog = it.catalog.copy(people = (r as? ClientResult.Success)?.value?.items.orEmpty(),
-            peopleError = (r as? ClientResult.Failure)?.error?.message)) }
     }
 }
 

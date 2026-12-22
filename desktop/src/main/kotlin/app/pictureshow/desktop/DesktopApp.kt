@@ -156,7 +156,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
     val musicUi by controller.music.state.collectAsState()
     val pageKey = state.route.name + when(state.route) {
         DesktopRoute.Home -> ":${state.account?.key.orEmpty()}"
-        DesktopRoute.Library -> ":${state.library?.id}:${state.sortBy}:${state.descending}"
+        DesktopRoute.Library -> ":${state.account?.key}:${state.library?.id}"
         DesktopRoute.Detail -> ":${state.detail?.id}"
         DesktopRoute.Person -> ":${state.person?.id}"
         DesktopRoute.MusicLibrary -> ":${state.library?.id}"

@@ -339,7 +339,7 @@ internal fun Modifier.catalogLaneItem(key: String): Modifier {
 }
 
 @Composable
-internal fun LibraryPage(state: DesktopState, c: DesktopController) {
+internal fun ColumnScope.AllTitles(state: DesktopState, c: DesktopController) {
     val account = state.account ?: return
     val grid = rememberLazyGridState()
     val rows = rememberLazyListState()
@@ -347,32 +347,24 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
     LaunchedEffect(grid, state.items.size) { snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if(it >= state.items.size-12 && !state.busy && state.items.size < state.total) c.loadMore() } }
     LaunchedEffect(rows, state.items.size) { snapshotFlow { rows.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if(state.catalog.listView && it >= state.items.size-12 && !state.busy && state.items.size < state.total) c.loadMore() } }
     LibraryJumpEffect(state, c) { index -> if (state.catalog.listView) rows.scrollToItem(index) else grid.scrollToItem(index) }
-    if (state.library?.let(c::isLiveTvView) == true) { DesktopLiveTvPage(c); return }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            CatalogHeading(state.library?.name ?: "Library", Modifier.weight(1f))
-        }
-        LibraryToolbar(state, c)
-        LibraryFilterBar(state, c)
-        state.catalog.queueMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("queue-message")) }
-        Text(titleCountLabel(state.total), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.items.isEmpty() && !state.busy) Text(libraryEmptyLine(state), Modifier.probe("library-empty"))
-        Row(Modifier.weight(1f)) {
+    LibraryToolbar(state, c)
+    state.catalog.queueMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("queue-message")) }
+    if (state.items.isEmpty() && !state.busy) Text(libraryEmptyLine(state), Modifier.probe("library-empty"))
+    Row(Modifier.weight(1f)) {
         Box(Modifier.weight(1f)) {
-        if (state.catalog.listView) {
-            LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp), state = rows, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.items, key = { it.id }) { item -> LibraryListRow(item, account, c) }
+            if (state.catalog.listView) {
+                LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp), state = rows, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.items, key = { it.id }) { item -> LibraryListRow(item, account, c) }
+                }
+                VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            } else {
+                LazyVerticalGrid(GridCells.FixedSize(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(state.items, key = { it.id }) { item -> CatalogCard(item,account,false,{c.open(item)},Modifier.focusOutline().probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, false, c)) }
+                }
+                VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
-            VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-        } else {
-        LazyVerticalGrid(GridCells.FixedSize(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(state.items, key = { it.id }) { item -> CatalogCard(item,account,false,{c.open(item)},Modifier.focusOutline().probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, false, c)) }
-        }
-        VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-        }
         }
         LetterRail(state, c)
-        }
     }
 }
 

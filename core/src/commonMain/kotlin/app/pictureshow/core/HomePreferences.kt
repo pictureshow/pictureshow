@@ -377,27 +377,92 @@ data class LibraryFilters(
     val resolution: VideoResolution = VideoResolution.ANY,
     val personId: String? = null,
     val studio: String? = null,
-    val personName: String? = null
+    val personName: String? = null,
+    val inProgress: Boolean = false,
+    val watched: Boolean = false,
+    val tag: String? = null,
+    val audio: FilterLanguage? = null,
+    val subtitles: FilterLanguage? = null,
+    val hasSubtitles: Boolean = false,
+    val hasTrailer: Boolean = false,
+    val hasExtras: Boolean = false,
+    val status: SeriesStatus? = null,
+    val videoType: String? = null
 ) {
     val active: Boolean get() = constraintKeys().isNotEmpty()
-    fun parameters(): Map<String, String?> = mapOf(
+
+    /**
+     * BROWSE-06: the query for these choices. A [shows] library asks about picture quality differently: a show has no
+     * width of its own, so the server is asked whether it holds HD or 4K episodes.
+     */
+    fun parameters(shows: Boolean = false): Map<String, String?> = widthParameters(shows) + mapOf(
         "genres" to genre?.takeIf { it.isNotBlank() },
         "years" to year?.toString(),
         "officialRatings" to officialRating?.takeIf { it.isNotBlank() },
-        "isPlayed" to "false".takeIf { unwatched },
+        "isPlayed" to if (watched) "true" else "false".takeIf { unwatched },
+        "filters" to "IsResumable".takeIf { inProgress },
         "isFavorite" to "true".takeIf { favorite },
-        "minWidth" to resolution.minWidth?.toString(),
-        "maxWidth" to resolution.maxWidth?.toString(),
+        "tags" to tag?.takeIf { it.isNotBlank() },
+        "audioLanguages" to audio?.codes?.joinToString(","),
+        "subtitleLanguages" to subtitles?.codes?.joinToString(","),
+        "hasSubtitles" to "true".takeIf { hasSubtitles },
+        "hasTrailer" to "true".takeIf { hasTrailer },
+        "hasSpecialFeature" to "true".takeIf { hasExtras },
+        "seriesStatus" to status?.name,
+        "videoTypes" to videoType,
         "personIds" to personId?.takeIf { it.isNotBlank() },
         "studios" to studio?.takeIf { it.isNotBlank() }
     )
+
+    private fun widthParameters(shows: Boolean): Map<String, String?> = when {
+        !shows -> mapOf("minWidth" to resolution.minWidth?.toString(), "maxWidth" to resolution.maxWidth?.toString())
+        resolution == VideoResolution.ANY -> emptyMap()
+        resolution == VideoResolution.UHD -> mapOf("is4K" to "true")
+        else -> mapOf("isHd" to (resolution != VideoResolution.SD).toString())
+    }
 }
+
+/** A title is one of these at a time, so choosing one lets go of the others. */
+fun LibraryFilters.withWatchState(key: String, on: Boolean): LibraryFilters = copy(
+    unwatched = on && key == "unwatched",
+    inProgress = on && key == "in-progress",
+    watched = on && key == "watched"
+)
+
+/** Whether a show is still being made, by the server's own names. */
+@Serializable
+enum class SeriesStatus { Continuing, Ended }
+
+/** One language as a viewer knows it, with every code this library's files spell it by ("en" and "eng"). */
+@Serializable
+data class FilterLanguage(val name: String, val codes: List<String>)
+
+@Serializable
+data class LanguageFacet(
+    @kotlinx.serialization.SerialName("Name") val name: String = "",
+    @kotlinx.serialization.SerialName("Value") val value: String = ""
+)
+
+/** One choice per language, by name; [label] names a code, else the server's own words without the code after them. */
+fun filterLanguages(facets: List<LanguageFacet>, label: (String) -> String?): List<FilterLanguage> = facets
+    .filter { it.value.isNotBlank() }
+    .groupBy { label(it.value)?.takeIf(String::isNotBlank) ?: it.name.substringBeforeLast(" (").ifBlank { it.value } }
+    .map { (name, spelled) -> FilterLanguage(name, spelled.map(LanguageFacet::value).distinct()) }
+    .sortedBy { it.name.lowercase() }
+
+/** The languages of a library's sound and subtitles; a server that can't say sends none and the choices stay away. */
+@Serializable
+data class LibraryLanguages(
+    @kotlinx.serialization.SerialName("AudioLanguages") val audio: List<LanguageFacet> = emptyList(),
+    @kotlinx.serialization.SerialName("SubtitleLanguages") val subtitles: List<LanguageFacet> = emptyList()
+)
 
 @Serializable
 data class LibraryFacets(
     @kotlinx.serialization.SerialName("Genres") val genres: List<String> = emptyList(),
     @kotlinx.serialization.SerialName("Years") val years: List<Int> = emptyList(),
-    @kotlinx.serialization.SerialName("OfficialRatings") val ratings: List<String> = emptyList()
+    @kotlinx.serialization.SerialName("OfficialRatings") val ratings: List<String> = emptyList(),
+    @kotlinx.serialization.SerialName("Tags") val tags: List<String> = emptyList()
 )
 
 /** User configuration exclusions affect only their respective rows, never the separate library route. */
