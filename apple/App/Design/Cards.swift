@@ -178,7 +178,7 @@ struct WideCard: View {
             let detail = compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.name]
             return detail.compactMap { $0 }.joined(separator: " · ").nilIfBlank
         }
-        return Format.remaining(item) ?? item.productionYear.map(String.init)
+        return homeSubtitle ?? Format.remaining(item) ?? item.productionYear.map(String.init)
     }
 
     @ViewBuilder private var artwork: some View {
@@ -313,7 +313,7 @@ struct CardCaption: View {
             let label = Format.episode(item)
             return (compactTitle ? [label.nilIfBlank, Format.runtime(item.runTimeTicks)] : [label.nilIfBlank, item.name]).compactMap { $0 }.joined(separator: " · ").nilIfBlank
         }
-        return wide ? (Format.remaining(item) ?? item.cardSubtitle) : item.cardSubtitle
+        return wide ? (homeSubtitle ?? Format.remaining(item) ?? item.cardSubtitle) : item.cardSubtitle
     }
 }
 

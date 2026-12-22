@@ -129,7 +129,7 @@ struct DetailPage: View {
                     SeasonBrowser(series: item, seasons: content.seasons, initialSeasonID: item.type == "Season" ? item.id : (content.nextUp?.seasonId))
                 }
                 if item.type == "Episode", let show = content.children.first {
-                    Shelf(title: seasonHeading, items: content.children, wide: true, captions: [show.id: "All episodes"])
+                    Shelf(title: seasonHeading, items: Array(content.children.dropFirst()) + [show], wide: true, compactTitle: true, captions: [show.id: "All episodes"])
                 } else if !content.children.isEmpty {
                     if item.type == "BoxSet" {
                         HStack(spacing: 14) {
@@ -220,9 +220,12 @@ struct DetailPage: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
                 if let show = content.children.first, item.type == "Episode" {
-                    NavigationLink(value: show.route) { Label(show.name, systemImage: "tv") }
+                    NavigationLink(value: show.route) { TitleLogo(item: item, fallback: show.name) }.buttonStyle(.plain)
+                        .accessibilityLabel(show.name).accessibilityHint("Opens the show")
+                    Text(item.displayEpisodeTitle).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                } else {
+                    TitleLogo(item: item, fallback: item.displayEpisodeTitle)
                 }
-                TitleLogo(item: item.type == "Episode" ? nil : item, fallback: item.displayEpisodeTitle)
                 metadataLine
                 if choice.line == nil { mediaFacts }
                 if let missing = CatalogPresentation.missingLabel(item) { Text(missing).foregroundStyle(Theme.muted) }
@@ -230,6 +233,7 @@ struct DetailPage: View {
                 finishedText
                 if let tagline = CatalogRules.detailTagline(item.taglines) { Text(tagline).font(.headline) }
                 if let overview = item.overview?.nilIfBlank { Text(overview).font(.body) }
+                if let genres { Text(genres).font(.subheadline).foregroundStyle(Theme.muted) }
                 if let credits = CatalogRules.detailCreditsChoices(item.people).first {
                     Text(credits).font(.subheadline).foregroundStyle(Theme.muted)
                 }
@@ -265,10 +269,11 @@ struct DetailPage: View {
                 .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
                 #endif
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 12)) {
-                if item.type == "Episode", let series = item.seriesName {
-                    Text(series).font(.headline).foregroundStyle(Theme.accent)
+                TitleLogo(item: item, fallback: item.type == "Episode" ? (item.seriesName ?? item.displayEpisodeTitle) : item.name,
+                          televisionHeight: item.type == "Episode" ? 150 : 200)
+                if item.type == "Episode", item.seriesName != nil {
+                    Text(item.displayEpisodeTitle).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 }
-                TitleLogo(item: item.type == "Episode" ? nil : item, fallback: item.name)
                 metadataLine
                 if choice.line == nil { mediaFacts }
                 if let credits = CatalogRules.detailCreditsChoices(item.people).last { Text(credits).font(.caption) }
@@ -315,19 +320,27 @@ struct DetailPage: View {
             ?? client.artworkURL(account: account, item: item, kind: .wide, width: 1280)
     }
 
+    private var genres: String? { item.genres.prefix(3).joined(separator: " · ").nilIfBlank }
+
+    /// The same facts in the same order as Home's hero and Android's page (HOME-21), ending with when it would finish.
     private var metadataLine: some View {
-        let parts: [String] = [
-            item.type == "Episode" ? Format.episode(item).nilIfBlank : nil,
-            item.type == "Series" ? item.seriesYears : item.productionYear.map(String.init),
-            item.type == "Series" ? item.seriesNetwork : item.airDateLabel,
-            item.officialRating,
-            Format.runtime(item.runTimeTicks),
-            item.communityRating.map { String(format: "★ %.1f", $0) },
-            item.genres.prefix(3).joined(separator: ", ").nilIfBlank,
-        ].compactMap { $0 }
-        return HStack(spacing: 10) {
-            Text(parts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Theme.muted)
-            if item.isWatched { Label("Watched", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.accent) }
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let facts = item.heroFacts(nowMillis: Int64(context.date.timeIntervalSince1970 * 1000))
+            let end = facts.endsAtEpochMillis.map {
+                "Ends at " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .omitted, time: .shortened)
+            }
+            let parts: [String] = [
+                facts.episodeCode,
+                item.type == "Series" ? item.seriesYears : item.isMissing ? item.airDateLabel : facts.year.map(String.init),
+                item.type == "Series" ? item.seriesNetwork : nil,
+                facts.runtime, facts.officialRating,
+                facts.communityRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) },
+                end, platformValue(tv: genres, touch: nil),
+            ].compactMap { $0 }
+            HStack(spacing: 10) {
+                if !parts.isEmpty { Text(parts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Theme.muted) }
+                if item.isWatched { Label("Watched", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.accent) }
+            }
         }
     }
 
