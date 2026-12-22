@@ -464,12 +464,12 @@ class PlayerBackFeedbackTest {
         compose.onNodeWithTag("player:conversion-notice").performSemanticsAction(SemanticsActions.OnClick) { check(it()) }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            compose.onAllNodesWithText("Server-reported media").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText(PLAYBACK_INFORMATION_FILE).fetchSemanticsNodes().isNotEmpty()
         }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(10_000) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            compose.onAllNodesWithText("Server-reported media").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithText(PLAYBACK_INFORMATION_FILE).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithTag("player:more").assertIsFocused()
         compose.runOnIdle { assertEquals(0, exits) }

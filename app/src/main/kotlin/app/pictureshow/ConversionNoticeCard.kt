@@ -139,21 +139,28 @@ internal fun ConversionNoticeCard(
     }
 }
 
-/**
- * One line saying why the server is converting this, for Options: the format's own reason, else the first thing Playback
- * info lists, with a quality limit ahead of the rest since that one is the viewer's to change.
- */
+/** One line saying why the server is converting this, for Options and the head of Playback info; null when it isn't. */
 internal fun conversionReason(host: PlaybackHostState, device: String): String? {
     val decision = host.state.decision?.takeIf { it.method == app.pictureshow.core.playback.PlayMethod.Transcode } ?: return null
-    val tuning = host.localPreferences.tuning
-    ConversionNotice.of(decision, host.state.subtitleIndex, device, tuning)?.let { return it.reason }
-    val reasons = app.pictureshow.core.playback.PlaybackInformation.reasons(
-        decision,
-        host.qualityOverrideMbps ?: host.localPreferences.bitrateMbps,
-        tuning,
-        host.effectiveSettings.maxStreamingBitrate,
-        host.state.audioIndex
-    )
-    val line = reasons.firstOrNull { it.startsWith("Quality is capped") } ?: reasons.firstOrNull() ?: return null
-    return line.substringBefore(". ").removeSuffix(".") + "."
+    return conversionReason(decision, host.state, device, host.localPreferences.tuning, host.effectiveSettings.maxStreamingBitrate)
+}
+
+/** What this app saw itself comes first: after a failed start the server's reasons are about the second request, not the file. */
+internal fun conversionReason(
+    decision: PlayDecision,
+    state: PlaybackState,
+    device: String,
+    tuning: app.pictureshow.core.playback.PlaybackTuning,
+    maxBitrate: Int
+): String = when (state.converted) {
+    ConvertedAfter.SlowStart -> "The original didn't start in time, so the server is converting it this time."
+    ConvertedAfter.Failure -> "The original wouldn't play on $device, so the server is converting it."
+    ConvertedAfter.SoundFailure -> "The original sound wouldn't play on $device, so the server is converting it."
+    null -> ConversionNotice.of(decision, state.subtitleIndex, device, tuning)?.reason
+        ?: app.pictureshow.core.playback.PlaybackInformation.explanation(
+            decision,
+            state.subtitleIndex,
+            device,
+            (maxBitrate / 1_000_000).takeIf { it > 0 }
+        ).summary
 }

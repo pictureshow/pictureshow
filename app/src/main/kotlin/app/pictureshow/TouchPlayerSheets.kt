@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,7 +75,6 @@ import app.pictureshow.core.playback.DialogueBoostMode
 import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlaybackEngineChoice
-import app.pictureshow.core.playback.PlaybackInformation
 import app.pictureshow.core.playback.PlaybackQualityPresentation
 import app.pictureshow.core.playback.PlaybackSpeeds
 import app.pictureshow.core.playback.SleepTimerChoice
@@ -474,10 +474,27 @@ private fun rememberShowsSelected(menu: PlayerTrackMenu, selectedIndex: Int): La
 
 /** A delay on one line: earlier, what it is now, later. Holding either keeps going; Reset shows only when there's one to undo. */
 @Composable
-private fun TouchDelayRow(name: String, tag: String, value: Int, enabled: Boolean, current: () -> Int, adjust: (Int, Boolean) -> Unit) {
+private fun TouchDelayRow(name: String, tag: String, value: Int, enabled: Boolean, current: () -> Int, adjust: (Int, Boolean) -> Unit) =
+    BoxWithConstraints {
+        // In a narrow column, under its own list, "Delay" says enough and stays on one line once Reset is beside it.
+        TouchDelayLine(name, if (maxWidth < TOUCH_DELAY_NAMED) "Delay" else name, tag, value, enabled, current, adjust)
+    }
+
+private val TOUCH_DELAY_NAMED = 326.dp
+
+@Composable
+private fun TouchDelayLine(
+    name: String,
+    shown: String,
+    tag: String,
+    value: Int,
+    enabled: Boolean,
+    current: () -> Int,
+    adjust: (Int, Boolean) -> Unit
+) = Column {
     // Two lines at large type, where the name and the buttons can't share one.
     val stacked = LocalDensity.current.fontScale > 1.3f
-    val label: @Composable (Modifier) -> Unit = { modifier -> Text(name, modifier, style = MaterialTheme.typography.bodyLarge) }
+    val label: @Composable (Modifier) -> Unit = { modifier -> Text(shown, modifier, style = MaterialTheme.typography.bodyLarge) }
     if (stacked) label(Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         if (stacked) Spacer(Modifier.weight(1f)) else label(Modifier.weight(1f))
@@ -652,7 +669,16 @@ private fun TouchPlaybackInformation(host: PlaybackHostState, onDismiss: () -> U
     val tracks = rememberReceivedTracks(host.player)
     val speed by host.output.speed.collectAsState()
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("touch:info"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(PlaybackInformation.method(decision), style = MaterialTheme.typography.titleMedium)
+        val device = touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
+        val lead = playbackInformationLead(
+            decision,
+            host.state,
+            device,
+            host.localPreferences.tuning,
+            host.effectiveSettings.maxStreamingBitrate
+        )
+        Text(lead.title, style = MaterialTheme.typography.titleMedium)
+        lead.lines.forEach { Text(it) }
         playbackInformationSections(
             decision,
             host.state.audioIndex,
@@ -662,7 +688,8 @@ private fun TouchPlaybackInformation(host: PlaybackHostState, onDismiss: () -> U
             host.localPreferences.tuning,
             host.effectiveSettings.maxStreamingBitrate,
             host.adaptiveQualityNotice,
-            speed.encodedAudio
+            speed.encodedAudio,
+            device
         ).forEach { section ->
             Text(
                 section.title,

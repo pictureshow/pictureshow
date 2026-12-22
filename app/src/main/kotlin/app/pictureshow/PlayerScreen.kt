@@ -1952,6 +1952,7 @@ internal fun PlayerItemScreen(
                             host.effectiveSettings.maxStreamingBitrate,
                             host.adaptiveQualityNotice,
                             speedState.encodedAudio,
+                            state,
                             host.shownEngineChoice.takeIf { host.engineSwitchable },
                             { choice -> select({ host.chooseEngine(choice) }, dismiss) }
                         ) {

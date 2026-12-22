@@ -592,7 +592,7 @@ class TouchPlayerControlsTest {
         decided(PlayMethod.Transcode)
         openSheet(TouchPlayerSheet.Info)
         compose.onNodeWithTag("touch:info").assertIsDisplayed()
-        listOf("Why the server converts this stream", "Server-reported media", "Stream received by this device").forEach {
+        listOf("The server is converting this", PLAYBACK_INFORMATION_FILE, "What this phone plays", "The server's reasons").forEach {
             compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText(PLAYBACK_INFORMATION_NOTE).performScrollTo().assertIsDisplayed()
@@ -602,9 +602,9 @@ class TouchPlayerControlsTest {
         val sections = { method: PlayMethod ->
             playbackInformationSections(decision(method), 1, -1, null, androidx.media3.common.Tracks.EMPTY).map { it.title }
         }
-        assertEquals("Why the server converts this stream", sections(PlayMethod.Transcode).first())
+        assertEquals("The server's reasons", sections(PlayMethod.Transcode).last())
         assertEquals(
-            listOf("Playback on this device", "Server-reported media", "Stream received by this device"),
+            listOf(PLAYBACK_INFORMATION_FILE, "What this device plays"),
             sections(PlayMethod.DirectPlay)
         )
     }

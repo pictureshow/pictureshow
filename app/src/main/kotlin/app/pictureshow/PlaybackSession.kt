@@ -182,8 +182,13 @@ internal data class PlaybackState(
     val bufferingSlow: Boolean = false,
     val audioIndex: Int = -1,
     val subtitleIndex: Int = -1,
-    val seekTargetMs: Long? = null
+    val seekTargetMs: Long? = null,
+    /** Set while a viewing plays a conversion this app asked for because the original didn't play. */
+    val converted: ConvertedAfter? = null
 )
+
+/** What sent a viewing from the original file to a conversion: no reason of the server's says it. */
+internal enum class ConvertedAfter { SlowStart, Failure, SoundFailure }
 
 /** Used on the player thread: network transitions are serialized; buffering feedback has its own deadline. */
 
@@ -583,6 +588,7 @@ internal class PlaybackSession(
             fallbackUsed = true
             trace("fallback", "reason=$reason targetMs=$target")
             retireStream(releaseOutput = false)
+            converted(ConvertedAfter.SlowStart.takeIf { reason == "initial-seek-timeout" } ?: ConvertedAfter.Failure)
             negotiate(
                 requested.copy(
                     mediaSourceId = source.mediaSourceId,
@@ -603,6 +609,10 @@ internal class PlaybackSession(
             )
             finishDecision(failed = true)
         }
+    }
+
+    private fun converted(after: ConvertedAfter) {
+        mutable.value = mutable.value.copy(converted = after)
     }
 
     private enum class AudioRecovery { Decode, Server }
@@ -632,6 +642,7 @@ internal class PlaybackSession(
                     audioRecoveryStage = if (local) 1 else 2
                     trace("fallback", "reason=$reason audioOnly=true local=$local targetMs=${lastPosition.milliseconds}")
                     retireStream(releaseOutput = false)
+                    if (!local) converted(ConvertedAfter.SoundFailure)
                     negotiate(
                         baseline.copy(
                             startPosition = lastPosition.milliseconds.milliseconds,
@@ -659,6 +670,7 @@ internal class PlaybackSession(
             if (retry) retireStream(releaseOutput = false) else finishDecision(failed = true)
             if (retry) {
                 fallbackUsed = true
+                converted(ConvertedAfter.Failure)
                 negotiate(
                     requested.copy(
                         startPosition = lastPosition.milliseconds.milliseconds,
@@ -842,7 +854,13 @@ internal class PlaybackSession(
         decision = next
         reportingDecision = next
         val (audio, subtitle) = openingTracks(next, request)
-        mutable.value = mutable.value.copy(decision = next, audioIndex = audio, subtitleIndex = subtitle)
+        mutable.value = mutable.value.copy(
+            decision = next,
+            audioIndex = audio,
+            subtitleIndex = subtitle,
+            // Another request may be answered with the original again.
+            converted = mutable.value.converted.takeIf { next.method == PlayMethod.Transcode }
+        )
         if (closing) {
             // PlaybackInfo may already have created an encode even though the screen is gone.
             finishDecision()

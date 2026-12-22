@@ -73,6 +73,7 @@ internal fun TouchTitleMenu(menu: TitleMenuState) {
                 Text(
                     it,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
@@ -104,7 +105,9 @@ internal fun TouchTitleMenu(menu: TitleMenuState) {
 private fun TouchTitleMenuRow(row: TitleMenuRow) {
     val tag = Modifier.testTag("touch:title-menu:${row.key}")
     if (row.selected != null) {
-        TouchRadioRow(row.selected, tag, onClick = row.onClick) { Text(row.label, Modifier.weight(1f)) }
+        TouchRadioRow(row.selected, tag, onClick = row.onClick) {
+            Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        }
         return
     }
     Row(
@@ -113,7 +116,7 @@ private fun TouchTitleMenuRow(row: TitleMenuRow) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        row.value?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        row.value?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge) }
         if (row.opens) {
             Icon(touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

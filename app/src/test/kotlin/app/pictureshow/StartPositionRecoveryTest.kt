@@ -66,6 +66,7 @@ class StartPositionRecoveryTest {
         assertEquals(2, gateway.requests.size, "A file with only an initial sync sample must not spend 45 seconds decoding locally")
         assertEquals(160_000L, gateway.requests.last().startPosition.inWholeMilliseconds)
         val replacement = assertNotNull(session.state.value.decision)
+        assertEquals(ConvertedAfter.SlowStart, session.state.value.converted, "The server's reasons don't say this")
         session.buffering(true, old)
         advanceTimeBy(45_000)
         runCurrent()

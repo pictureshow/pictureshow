@@ -6,6 +6,9 @@ package app.pictureshow.core
 import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLPathPart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -21,13 +24,23 @@ internal data class ViewerPolicy(
     @SerialName("EnableCollectionManagement") val collections: Boolean = false
 )
 
+@Serializable
+internal data class PlaylistRight(@SerialName("CanEdit") val canEdit: Boolean = false)
+
+private const val PLAYLISTS_ASKED = 8
+
+/** How the server says a playlist isn't this viewer's to change. */
+private val REFUSED = setOf(403, 404)
+
 /** What a title's More menu asks of the server: the lists it can join, and this viewer's rating of it. */
 class TitleClient(http: HttpClient, identity: ClientIdentity) {
     private val catalog = CatalogClient(http, identity)
 
     /** Whether the server lets this viewer change its collections. False when it won't say. */
-    suspend fun managesCollections(account: Account): Boolean =
-        (catalog.request<Viewer>(account, "Users/Me") as? ClientResult.Success)?.value?.policy?.let { it.administrator || it.collections } == true
+    suspend fun managesCollections(account: Account): Boolean {
+        val policy = (catalog.request<Viewer>(account, "Users/Me") as? ClientResult.Success)?.value?.policy ?: return false
+        return policy.administrator || policy.collections
+    }
 
     /** The viewer's playlists for video, or the server's collections, by name. */
     suspend fun lists(account: Account, collections: Boolean): ClientResult<List<MediaItem>> {
@@ -46,8 +59,26 @@ class TitleClient(http: HttpClient, identity: ClientIdentity) {
         return when (answer) {
             is ClientResult.Failure -> answer
             is ClientResult.Success -> ClientResult.Success(
-                answer.value.items.filter { collections || !it.mediaType.equals("Audio", ignoreCase = true) }
+                if (collections) {
+                    answer.value.items
+                } else {
+                    editable(account, answer.value.items.filterNot { it.mediaType.equals("Audio", ignoreCase = true) })
+                }
             )
+        }
+    }
+
+    /** Without the playlists someone else made and only shows this viewer; one the server gives no answer for stays. */
+    private suspend fun editable(account: Account, playlists: List<MediaItem>): List<MediaItem> =
+        playlists.chunked(PLAYLISTS_ASKED).flatMap { some ->
+            coroutineScope { some.map { async { it.takeIf { list -> mayEdit(account, list.id) } } }.awaitAll() }.filterNotNull()
+        }
+
+    private suspend fun mayEdit(account: Account, playlist: String): Boolean {
+        val path = "Playlists/${playlist.encodeURLPathPart()}/Users/${account.user.id.encodeURLPathPart()}"
+        return when (val answer = catalog.request<PlaylistRight>(account, path)) {
+            is ClientResult.Success -> answer.value.canEdit
+            is ClientResult.Failure -> answer.error.status !in REFUSED
         }
     }
 
