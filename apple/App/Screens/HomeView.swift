@@ -281,16 +281,18 @@ struct HomeHero: View {
 
     var body: some View {
         let shown = full?.id == item.id ? (full ?? item) : item
-        ZStack(alignment: .bottomLeading) {
+        ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 426, touch: 370))
+                .frame(height: platformValue(tv: 426, touch: 320))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
+                #if os(tvOS)
                 .overlay(
                     LinearGradient(colors: [Theme.background.opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
                 )
+                #endif
                 .accessibilityHidden(true)
                 #if os(tvOS)
                 .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
@@ -333,6 +335,7 @@ struct HomeHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             .heroScrim()
+            .padding(.top, 146)
             #endif
         }
         .task(id: item.id) {
