@@ -10,7 +10,7 @@ Snapshot 2026-11-13 after merging main `81f73948`: all 45 shared JSON contracts 
 | --- | ---: | --- |
 | `application.json` | 436 | `ApplicationParityVectorsTest` |
 | `cast-capability.json` | 41 | `ControlVectorsTest` |
-| `cast-handoff.json` | 101 | `ControlVectorsTest` |
+| `cast-handoff.json` | 105 | `ControlVectorsTest` |
 | `cast-session.json` | 53 | `ControlVectorsTest` |
 | `catalog.json` | 28 | `ReferenceParityVectorsTest` |
 | `compatibility.json` | 53 | `ReferenceParityVectorsTest` |

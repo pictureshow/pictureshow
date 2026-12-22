@@ -11238,6 +11238,329 @@
         }
       ],
       "note": "Back on the link while the receiver still loads."
+    },
+    {
+      "id": "cast-handoff.start-moved-the-receivers-version-starts-at-its-own-place",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "candidate": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "phase": "awaiting-ready",
+          "generation": "2",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "33000000000",
+            "paused": false
+          }
+        },
+        "link": "connected"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "start-moved",
+            "ticks": "7200000000"
+          },
+          "expected": {
+            "effect": "none",
+            "startTicks": "7200000000",
+            "owner": {
+              "phase": "awaiting-ready",
+              "intent": {
+                "ticks": "33000000000"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "7",
+              "generation": "2",
+              "playerState": "buffering",
+              "ticks": "0",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "observed": {
+              "ticks": "7200000000"
+            },
+            "owner": {
+              "phase": "awaiting-ready"
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "7",
+              "generation": "2",
+              "playerState": "playing",
+              "ticks": "33000000000",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "reason": "position-outside-tolerance",
+            "owner": {
+              "phase": "awaiting-ready"
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "7",
+              "generation": "2",
+              "playerState": "playing",
+              "ticks": "7210000000",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "effect": "release-local",
+            "startTicks": null,
+            "owner": {
+              "phase": "active",
+              "owner": {
+                "server": "s",
+                "viewer": "v",
+                "device": "rcv",
+                "session": "c",
+                "generation": "2",
+                "kind": "cast"
+              },
+              "intent": {
+                "ticks": "7200000000"
+              }
+            }
+          }
+        }
+      ],
+      "note": "55 minutes into the phone's version, 12 into the one the receiver plays."
+    },
+    {
+      "id": "cast-handoff.start-moved-to-zero-still-counts",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "candidate": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "phase": "awaiting-ready",
+          "generation": "2",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "33000000000",
+            "paused": false
+          }
+        },
+        "link": "connected"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "start-moved",
+            "ticks": "0"
+          },
+          "expected": {
+            "startTicks": "0"
+          }
+        },
+        {
+          "event": {
+            "op": "observe",
+            "observation": {
+              "mediaSession": "7",
+              "generation": "2",
+              "playerState": "playing",
+              "ticks": "0",
+              "entry": "0:i"
+            }
+          },
+          "expected": {
+            "effect": "release-local",
+            "owner": {
+              "phase": "active",
+              "intent": {
+                "ticks": "0"
+              }
+            }
+          }
+        }
+      ],
+      "note": "The receiver's version was never watched."
+    },
+    {
+      "id": "cast-handoff.start-moved-a-failed-handoff-goes-back-to-the-place-asked-for",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "candidate": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "phase": "awaiting-ready",
+          "generation": "2",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "33000000000",
+            "paused": false
+          }
+        },
+        "link": "connected"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "start-moved",
+            "ticks": "7200000000"
+          },
+          "expected": {
+            "effect": "none",
+            "startTicks": "7200000000",
+            "owner": {
+              "phase": "awaiting-ready",
+              "intent": {
+                "ticks": "33000000000"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "op": "load-failed"
+          },
+          "expected": {
+            "recovery": "receiver-load-failed",
+            "owner": {
+              "phase": "failed",
+              "intent": {
+                "ticks": "33000000000"
+              }
+            }
+          }
+        }
+      ],
+      "note": "The phone's own version is what resumes here."
+    },
+    {
+      "id": "cast-handoff.start-moved-without-a-load-under-way-changes-nothing",
+      "operation": "cast",
+      "state": {
+        "owner": {
+          "owner": {
+            "server": "s",
+            "viewer": "v",
+            "device": "rcv",
+            "session": "c",
+            "generation": "2",
+            "kind": "cast"
+          },
+          "local": {
+            "server": "s",
+            "viewer": "v",
+            "device": "phone",
+            "session": "p",
+            "generation": "1",
+            "kind": "local"
+          },
+          "phase": "active",
+          "generation": "2",
+          "intent": {
+            "entry": "0:i",
+            "ticks": "33000000000",
+            "paused": false
+          }
+        },
+        "link": "connected"
+      },
+      "steps": [
+        {
+          "event": {
+            "op": "start-moved",
+            "ticks": "7200000000"
+          },
+          "expected": {
+            "reason": "stale-start",
+            "startTicks": null,
+            "owner": {
+              "intent": {
+                "ticks": "33000000000"
+              }
+            }
+          }
+        }
+      ],
+      "note": "Late, after the viewing began."
     }
   ]
 }

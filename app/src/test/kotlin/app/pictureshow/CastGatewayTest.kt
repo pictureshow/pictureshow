@@ -267,6 +267,26 @@ class CastGatewayTest {
     }
 
     /** A film nobody changed anything on: the receiver may play the file itself, with its own pick of the audio. */
+    @Test fun aVersionsPlaceIsItsOwnOnceItHasOneAndTheTitlesUntilThen() = runBlocking {
+        fun item(id: String, ticks: Long, date: String) =
+            """{"Id":"$id","Name":"Film","Type":"Movie","UserData":{"PlaybackPositionTicks":$ticks,"LastPlayedDate":"$date"}}"""
+        var hd = 7_200_000_000 to "2026-12-01T00:00:00Z"
+        val gateway = gateway { request ->
+            when (request.url.encodedPath.substringAfterLast('/')) {
+                "film" -> HttpStatusCode.OK to item("film", 33_000_000_000, "2026-12-02T00:00:00Z")
+                "hd" -> HttpStatusCode.OK to item("hd", hd.first, hd.second)
+                else -> HttpStatusCode.NotFound to ""
+            }
+        }
+        assertEquals(720_000, gateway.placeOf(account, "film", "hd", 3_300_000))
+        assertEquals(3_300_000, gateway.placeOf(account, "film", "film", 60_000), "The title's own file")
+        hd = 0L to "2026-12-03T00:00:00Z"
+        assertEquals(0, gateway.placeOf(account, "film", "hd", 3_300_000), "Watched to its end after the other")
+        hd = 0L to "2026-12-01T00:00:00Z"
+        assertEquals(3_300_000, gateway.placeOf(account, "film", "hd", 3_300_000), "Not watched since: the film carries on")
+        assertEquals(null, gateway.placeOf(account, "film", "gone", 3_300_000))
+    }
+
     @Test fun aTitleWithNothingPickedIsLeftToTheReceiver() = runBlocking {
         val source = MediaSourceInfo(
             id = "uhd",
