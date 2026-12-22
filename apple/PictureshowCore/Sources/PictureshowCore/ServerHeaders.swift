@@ -93,8 +93,8 @@ public enum ServerHeaders {
             guard !name.isEmpty, !name.contains(where: { $0.isWhitespace || "%[]\\".contains($0) }),
                   let ascii = URL(string: "https://" + name)?.host?.lowercased(), !ascii.isEmpty,
                   ascii.utf8.allSatisfy({ (33...126).contains($0) && !"#%/:?@[\\]".utf8.contains($0) }),
-                  ascii.split(separator: ".", omittingEmptySubsequences: false).dropLast().allSatisfy({ (1...63).contains($0.count) }),
-                  (ascii.split(separator: ".").last?.count ?? 0) <= 63 else { return nil }
+                  ascii.components(separatedBy: ".").dropLast().allSatisfy({ (1...63).contains($0.count) }),
+                  (ascii.components(separatedBy: ".").last?.count ?? 0) <= 63 else { return nil }
             host = ascii
             tail = raw.dropFirst(name.count)
         }
