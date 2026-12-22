@@ -1,3 +1,4 @@
+import { Requests } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useEffect, useRef, useState } from "react";
 import { Jellyfin, encode } from "@pictureshow/core";
@@ -558,6 +559,7 @@ export function Settings({
                 {busy && <p role="status">Saving…</p>}
             </div>
             <Heading id="account">Account and help</Heading>
+            <Requests client={client} settings />
             <div className="settings-links">
                 <button
                     data-focus="settings:accounts"

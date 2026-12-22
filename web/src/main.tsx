@@ -1,3 +1,5 @@
+import { Requests } from "./requests";
+import { forgetRequests } from "./seerr-client";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { TogetherHost } from "./together";
 import { MusicHost } from "./music";
@@ -583,6 +585,7 @@ function App() {
             });
             forgetHomePreferences(account!);
             forgetMusic(account!);
+            void forgetRequests(account!).catch(()=>setError("Could not clear saved request settings."));
             setAccount(undefined);
             setVerified(false);
             setUsername("");
@@ -676,6 +679,7 @@ function App() {
             for (const a of doomed) {
                 forgetHomePreferences(a);
                 forgetMusic(a);
+                void forgetRequests(a).catch(()=>setError("Could not clear saved request settings."));
                 try {
                     sessionStorage.removeItem(
                         "pictureshow.routes." + accountKey(a),
@@ -1166,6 +1170,9 @@ function App() {
                     </button>
                     {rootKinds.map((kind) => (
                         <React.Fragment key={kind}>
+                            {kind === "settings" && verified && (
+                                <Requests client={client} />
+                            )}
                             {kind === "settings" && verified && (
                                 <RailLibraries
                                     onLiveTv={() =>

@@ -105,3 +105,33 @@ dialog.ps-sheet {
         border-radius: 0;
     }
 }
+.request-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr));
+    gap: 0.8rem;
+}
+.request-grid button {
+    display: flex;
+    flex-direction: column;
+    text-align: start;
+    gap: 0.4rem;
+    overflow-wrap: anywhere;
+    padding: 0.35rem;
+    background: transparent;
+    border: 0;
+    border-radius: 0.6rem;
+}
+.request-grid img,
+.request-placeholder {
+    width: 100%;
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    border-radius: 0.6rem;
+    background: var(--surface);
+    display: grid;
+    place-items: center;
+}
+.ps-sheet .ps-options [aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--color-app-window);
+}

@@ -1,3 +1,4 @@
+import { MissingTitles } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { Together } from "./together";
 import { MusicPage } from "./music";
@@ -3785,6 +3786,13 @@ export function Search({ client, navigate, onError }: Props) {
                                 }
                             />
                         ))}
+                    {!busy && data?.query === queryText && (
+                        <MissingTitles
+                            client={client}
+                            query={queryText}
+                            library={data.rows.flatMap((r) => r.items)}
+                        />
+                    )}{" "}
                     {!busy &&
                         data?.query === queryText &&
                         !data.rows.length &&
