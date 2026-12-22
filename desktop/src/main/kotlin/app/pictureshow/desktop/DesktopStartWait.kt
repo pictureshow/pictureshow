@@ -14,9 +14,11 @@ internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime(
     private var silentSince: Long? = null
     private var openingSince: Long? = null
 
-    fun poll(ready: Boolean, heard: Boolean, played: Boolean): Step {
+    /** [gaveUp]: the player itself has already said that it can't open the title, so there is nothing left to wait for. */
+    fun poll(ready: Boolean, heard: Boolean, played: Boolean, gaveUp: Boolean = false): Step {
         val at = now()
         if (ready) { silentSince = null; openingSince = null; return Step() }
+        if (gaveUp) return Step(stop = notOpened(played))
         if (!heard) {
             val waited = at - (silentSince ?: at.also { silentSince = it })
             return when {
@@ -27,9 +29,11 @@ internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime(
         }
         val waited = at - (openingSince ?: at.also { openingSince = it })
         if (waited < OPEN_LIMIT_MS) return Step()
-        // After it has played, thirty seconds without a picture is a stall, not a start that failed.
-        return Step(stop = if (played) "The video stopped loading. Try again, or go back." else "The video did not start. Try again, or go back.")
+        return Step(stop = notOpened(played))
     }
+
+    // After it has played, no picture is a stall, not a start that failed.
+    private fun notOpened(played: Boolean) = if (played) "The video stopped loading. Try again, or go back." else "The video did not start. Try again, or go back."
 
     companion object {
         const val SAY_AFTER_MS = 10_000L

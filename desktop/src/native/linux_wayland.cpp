@@ -262,13 +262,16 @@ static void*create_surface(mpv_handle*mpv,const char*receipt,int hdr,bool fullsc
  s->renderThread=std::thread([s,fullscreenProbe]{
   eglMakeCurrent(s->ed,s->es,s->es,s->ec);int lastw=s->width*s->eglScale,lasth=s->height*s->eglScale;auto next=std::chrono::steady_clock::now();
   bool probeFrameSubmitted=false;int shownw=s->width,shownh=s->height;
+  // A window without a picture doesn't exist to the compositor, and a slow or failed film has none: the viewer's one starts black.
+  bool opened=!s->desktop;
   while(s->running){
    if(s->legacy||s->update.exchange(false)){
     auto flags=mpv_render_context_update(s->render);int scale=s->desktop?s->scale.load():1;
     Surface::Asked asked;{std::lock_guard<std::mutex>hold(s->askedLock);asked=s->asked;s->asked.open=false;}
     if(asked.open){shownw=asked.w;shownh=asked.h;}else if(!s->desktop){shownw=s->width;shownh=s->height;}
     int w=shownw*scale,h=shownh*scale;
-    if((flags&MPV_RENDER_UPDATE_FRAME)||s->legacy||asked.open||w!=lastw||h!=lasth){
+    if(!opened||(flags&MPV_RENDER_UPDATE_FRAME)||s->legacy||asked.open||w!=lastw||h!=lasth){
+     opened=true;
      if(scale!=s->eglScale){wl_surface_set_buffer_scale(s->video,scale);s->eglScale=scale;}
      if(w!=lastw||h!=lasth){wl_egl_window_resize(s->ew,w,h,0,0);lastw=w;lasth=h;}
      mpv_render_frame_info frame{};

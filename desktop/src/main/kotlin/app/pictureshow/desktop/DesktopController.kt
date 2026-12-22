@@ -1052,7 +1052,7 @@ class DesktopController(
                     updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = snap.place(s.playback.positionSeconds), durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
                         paused = snap.paused, ready = snap.ready, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
-                    val wait = start.poll(snap.ready, snap.heard != false, v.startAttempted)
+                    val wait = start.poll(snap.ready, snap.heard != false, v.startAttempted, snap.gaveUp)
                     if (wait.stop != null) { updateState { it.copy(error = wait.stop) }; break }
                     if (viewing === v && mutable.value.playback?.waiting != wait.say) updateState { s -> s.copy(playback = s.playback?.copy(waiting = wait.say)) }
                     if (snap.ready && v.clock.played && !v.startAttempted) v.reports.withLock {

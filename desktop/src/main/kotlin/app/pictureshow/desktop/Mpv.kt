@@ -109,6 +109,8 @@ class Mpv(val out: File, val probe: Boolean = true) : AutoCloseable {
         out.mkdirs()
         option("config", "no")
         option("terminal", "yes")
+        // A libmpv with scripts would hand a title it can't open to a download tool, private address and all.
+        runCatching { option("ytdl", "no") }
         option("msg-level", "all=warn,vd=info,vo=info")
         // One mpv.log per viewing; keep the previous four so an autoplayed episode does not erase the one before it.
         rotateDesktopLog(File(out, "mpv.log"), keep = 4)

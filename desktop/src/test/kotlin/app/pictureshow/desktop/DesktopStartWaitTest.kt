@@ -31,6 +31,11 @@ class DesktopStartWaitTest {
         at = 70_000; assertTrue(requireNotNull(wait.poll(false, true, false).stop).startsWith("The video did not start"))
     }
 
+    @Test fun aTitleThePlayerCannotOpenIsSaidAtOnce() {
+        wait.poll(false, true, false)
+        at = 1_000; assertTrue(requireNotNull(wait.poll(false, true, false, gaveUp = true).stop).startsWith("The video did not start"))
+    }
+
     @Test fun aPictureEndsTheWaitAndALaterStallCountsFromItsOwnStart() {
         wait.poll(false, true, false)
         at = 29_000; assertEquals(DesktopStartWait.Step(), wait.poll(true, true, true))

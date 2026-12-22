@@ -95,13 +95,16 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
     /** Whether the server has sent any of the title yet; null when this engine can't tell. */
     val heard: Boolean? = null,
     /** False while the file of the chosen subtitle hasn't arrived. The title plays on without it. */
-    val subtitleArrived: Boolean = true) {
+    val subtitleArrived: Boolean = true,
+    /** The player let go of the title without ever opening it. */
+    val gaveUp: Boolean = false) {
     /** Until a picture shows, and once the player has failed, it counts from zero. That is never where the viewer is. */
     fun place(known: Double): Double = if (ready) positionSeconds else known
 }
 
 /** Longer than [DesktopStartWait]'s patience, so the wait ends in words and not in a dropped request. */
 private const val SERVER_ANSWER_SECONDS = 60L
+private const val GAVE_UP_AFTER_NANOS = 1_000_000_000L
 
 /** A per-viewing loopback capability. Every redirect and HLS reference is checked before credentials leave the process. */
 internal class DesktopMediaProxy(private val account: Account, private val decision: PlayDecision) : AutoCloseable {
@@ -219,6 +222,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             audioIndex = selectedAudioIndex, subtitleIndex = selectedSubtitleIndex, received = received), informationQualityMbps)
     @Volatile private var pendingExternalSubtitle: String? = null
     @Volatile private var subtitleArrived = true
+    private var idleSince: Long? = null
     override fun profile(settings: DesktopSettings): DeviceProfile {
         // decoder-list is a documented read-only native property; query the loaded bytes,
         // with no media, audio or video surface, before advertising a server profile.
@@ -352,6 +356,12 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             pendingExternalSubtitle = proxy!!.url(url)
         }
     }
+    /** mpv is idle for a moment before it takes a title, and for good after one it couldn't open. */
+    private fun idleFor(p: Mpv, ready: Boolean): Long {
+        if (ready || p.get("idle-active") != "yes") { idleSince = null; return 0 }
+        val now = System.nanoTime()
+        return now - (idleSince ?: now.also { idleSince = it })
+    }
     @Synchronized override fun snapshot(): EngineSnapshot {
         val p = mpv ?: return EngineSnapshot(error = failure.get() ?: linux?.error(), exitRequested = linux?.exitRequested == true)
         val position = p.get("time-pos")?.toDoubleOrNull()
@@ -373,7 +383,8 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             liveWindow = if (sourceDecision?.isLive == true) desktopLiveWindow(p.get("demuxer-cache-state"), p.get("seekable") == "yes") else null,
             received = if (ready) receivedFormats(p::get, currentHdrOutput()) else DesktopReceivedFormats(),
             heard = proxy?.heard ?: true,
-            subtitleArrived = subtitleArrived && pendingExternalSubtitle == null
+            subtitleArrived = subtitleArrived && pendingExternalSubtitle == null,
+            gaveUp = idleFor(p, ready) >= GAVE_UP_AFTER_NANOS
         )
         if (ready && !stopped.get()) audioSwitch.poll(System.nanoTime(), p::get) { frozen, options ->
             // A seek queues behind a blocked demux read. Replace the input on the
