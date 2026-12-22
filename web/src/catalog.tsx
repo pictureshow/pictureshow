@@ -2172,7 +2172,6 @@ export function Detail({
                                                   )}
                                         </button>
                                     )}
-                                {target && <Devices id={target.Id} />}
                                 <button
                                     ref={favoriteRef}
                                     data-focus="favorite"
@@ -2283,6 +2282,7 @@ export function Detail({
                                               : "Mark watched"
                                           : actionLabel("watched", "Watched")}
                                 </button>
+                                {target && <Devices id={target.Id} />}
                             </div>
                         )}
                         {empty && (
