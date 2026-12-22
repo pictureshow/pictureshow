@@ -2,7 +2,11 @@
 // What a title page is drawn from: the picture behind, the title's logo, its actions, its story.
 import React, { useEffect, useRef, useState } from "react";
 import { encode, type Jellyfin } from "@pictureshow/core";
-import { heroArt, type ArtRef } from "../core/src/catalog-presentation";
+import {
+    heroArt,
+    spokenLength,
+    type ArtRef,
+} from "../core/src/catalog-presentation";
 import { PrivateImage, type CatalogItem } from "./catalog";
 import { HeroBackdrop } from "./home-art";
 import { Icon, type IconName } from "./icons";
@@ -10,6 +14,31 @@ import { Icon, type IconName } from "./icons";
 const imageOf = (art: ArtRef, width: number) =>
     `Items/${encode(art.itemId)}/Images/${art.type}?tag=${encode(art.tag)}&maxWidth=${width}&quality=85`;
 export const titleArt = (item: CatalogItem) => heroArt(item);
+
+export const clockTime = (at: number) =>
+    new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+export const endsAtLabel = (at: number) => "Ends at " + clockTime(at);
+/** The time now, for lines that move on while a page stays open. */
+export function useClock() {
+    const [clock, setClock] = useState(Date.now);
+    useEffect(() => {
+        const timer = setInterval(() => setClock(Date.now()), 30000);
+        return () => clearInterval(timer);
+    }, []);
+    return clock;
+}
+
+/** Words with a length in them: written "2h 8m", read out as "2 hours 8 minutes". */
+export function Lengths({ children }: { children: string }) {
+    const spoken = spokenLength(children);
+    if (spoken === children) return <>{children}</>;
+    return (
+        <>
+            <span aria-hidden="true">{children}</span>
+            <span className="sr-only">{spoken}</span>
+        </>
+    );
+}
 
 /** The title's picture, across the top of the page and behind its words. */
 export function TitleBackdrop({

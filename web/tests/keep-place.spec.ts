@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { episode, fixture, signIn } from "./fixtures";
+import { episode, fixture, movie, signIn } from "./fixtures";
 
 // The server keeps the place a viewer had, whichever way a player that shows no picture is left.
 const PLACE = 10e7; // the fixture's titles were left at 0:10
@@ -19,13 +19,21 @@ async function openMovie(page: Page) {
     await page.getByRole("button", { name: "Resume from 0:10" }).click();
     await expect(page.locator("video")).toBeVisible();
 }
-async function pickSpanish(page: Page) {
+async function pickTrack(page: Page, name: RegExp) {
     await page.mouse.move(300, 300);
     await page.mouse.move(320, 320);
     await page
         .getByRole("button", { name: "Audio & subtitles", exact: true })
         .click();
-    await page.getByRole("radio", { name: /^Spanish/ }).click();
+    await page.getByRole("radio", { name }).click();
+}
+const pickSpanish = (page: Page) => pickTrack(page, /^Spanish/);
+async function pickQuality(page: Page) {
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
+    await page.getByRole("button", { name: "Quality", exact: true }).click();
+    await page.getByRole("radio", { name: /^4 Mbps/ }).click();
 }
 /** The stream is asked for and never comes, until it is let go. */
 async function holdStream(page: Page, address: RegExp) {
@@ -50,6 +58,12 @@ const unseen: Record<string, (page: Page, f: Fixture) => Promise<void>> = {
         await openMovie(page);
         await asked;
         await pickSpanish(page);
+    },
+    "a title whose subtitles were changed while it opened": async (page) => {
+        const asked = holdStream(page, ORIGINAL);
+        await openMovie(page);
+        await asked;
+        await pickTrack(page, /^English captions/);
     },
     "a track still opening": async (page, f) => {
         const asked = holdStream(page, CONVERTED);
@@ -106,6 +120,103 @@ for (const [player, open] of Object.entries(unseen))
             else await page.waitForTimeout(400);
             kept(f);
         });
+
+const changes: Record<string, (page: Page) => Promise<void>> = {
+    audio: pickSpanish,
+    subtitles: (page) => pickTrack(page, /^English captions/),
+    quality: pickQuality,
+};
+for (const [what, change] of Object.entries(changes))
+    test(`${what} changed while a title opens, then opened from the same place`, async ({
+        page,
+    }) => {
+        const f = await fixture(page);
+        let release!: () => void, entered!: () => void;
+        const gate = new Promise<void>((done) => (release = done)),
+            asked = new Promise<void>((done) => (entered = done));
+        await page.route(ORIGINAL, async (route) => {
+            entered();
+            await gate;
+            await route.fallback().catch(() => {});
+        });
+        await openMovie(page);
+        await asked;
+        await change(page);
+        release();
+        await expect.poll(() => reports(f, "/Sessions/Playing").length).toBe(1);
+        // Text subtitles are laid over the stream that was already asked for.
+        expect(f.negotiations).toHaveLength(what === "subtitles" ? 1 : 2);
+        for (const asked of f.negotiations)
+            expect(asked.StartTimeTicks).toBe(PLACE);
+        await page.waitForTimeout(1200);
+        kept(f);
+    });
+
+test("another version picked before the first one's picture came opens at its own place", async ({
+    page,
+}) => {
+    const f = await fixture(page),
+        larger = { ...movie.MediaSources[0], Id: "larger", Name: "Larger" },
+        places: Record<string, number> = { movie: PLACE, larger: 12e7 },
+        asked: any[] = [];
+    for (const id of ["movie", "larger"])
+        await page.route(`https://jellyfin.example/Items/${id}?**`, (route) =>
+            route.fulfill({
+                headers,
+                json: {
+                    ...movie,
+                    Id: id,
+                    MediaSources: [
+                        {
+                            ...movie.MediaSources[0],
+                            Id: "movie",
+                            Name: "Small",
+                        },
+                        larger,
+                    ],
+                    UserData: { PlaybackPositionTicks: places[id] },
+                },
+            }),
+        );
+    await page.route(
+        "https://jellyfin.example/Items/movie/PlaybackInfo",
+        async (route) => {
+            if (route.request().method() !== "POST") return route.fallback();
+            asked.push(route.request().postDataJSON());
+            await route.fulfill({
+                headers,
+                json: {
+                    PlaySessionId: "version",
+                    MediaSources: [
+                        {
+                            ...larger,
+                            Id: asked.at(-1).MediaSourceId,
+                            SupportsDirectPlay: true,
+                        },
+                    ],
+                },
+            });
+        },
+    );
+    const stream = holdStream(page, ORIGINAL);
+    await openMovie(page);
+    await stream;
+    await until(page, () => page.keyboard.press("Escape"));
+    await page.locator(".play-choice").click();
+    await page
+        .getByRole("dialog", { name: "What to play" })
+        .getByRole("radio", { name: /Larger/ })
+        .click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Resume from 0:12" }).click();
+    await expect.poll(() => asked.length).toBe(2);
+    expect(asked.map((a) => [a.MediaSourceId, a.StartTimeTicks])).toEqual([
+        ["movie", PLACE],
+        ["larger", 12e7],
+    ]);
+    await until(page, () => page.keyboard.press("Escape"));
+    expect(f.reports).toEqual([]);
+});
 
 for (const failure of [
     "the server refuses it",

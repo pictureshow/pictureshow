@@ -47,7 +47,7 @@ import { musicCardKey, useMusicEngine, type MusicEngine } from "./music-engine";
 import { PrivateImage, type CatalogDestination } from "./catalog";
 import { Sheet } from "./sheet";
 import { Icon } from "./icons";
-import { ActionFace } from "./title-parts";
+import { ActionFace, Lengths } from "./title-parts";
 import { spatialKey } from "./navigation";
 import { useLastInput } from "./last-input";
 import "./music.css";
@@ -61,8 +61,8 @@ const playTime = (songs: Song[]) => {
         songs.reduce((sum, s) => sum + (s.RunTimeTicks ?? 0), 0) / 6e8,
     );
     return minutes < 60
-        ? `${Math.max(1, minutes)} min`
-        : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
+        ? `${Math.max(1, minutes)}m`
+        : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 type Music = {
     client: Jellyfin;
@@ -1335,22 +1335,24 @@ export function MusicPage({
                         <h1>{name}</h1>
                         <span className="music-artist">{artist(item)}</span>
                         <small>
-                            {[
-                                item.ProductionYear,
-                                tracks?.length &&
-                                    tracks.length +
-                                        (tracks.length === 1
-                                            ? " song"
-                                            : " songs"),
-                                tracks?.length && playTime(tracks),
-                                albums.length > 0 &&
-                                    albums.length +
-                                        (albums.length === 1
-                                            ? " album"
-                                            : " albums"),
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <Lengths>
+                                {[
+                                    item.ProductionYear,
+                                    tracks?.length &&
+                                        tracks.length +
+                                            (tracks.length === 1
+                                                ? " song"
+                                                : " songs"),
+                                    tracks?.length && playTime(tracks),
+                                    albums.length > 0 &&
+                                        albums.length +
+                                            (albums.length === 1
+                                                ? " album"
+                                                : " albums"),
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </Lengths>
                         </small>
                     </div>
                 </div>

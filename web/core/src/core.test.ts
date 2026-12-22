@@ -1,6 +1,7 @@
 /* Ports of AddressCandidatesTest, AuthorizationHeaderTest, RuntimeDisplayTest,
  * CatalogClientTest, DetailResumeHttpTest, PlayDecisionTest, PlaybackClientTest.
  * SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { spokenLength } from "./catalog-presentation";
 import { conversionChoices } from "./viewer-settings";
 import { describe, it, expect } from "vitest";
 import {
@@ -20,7 +21,6 @@ import {
     resolve,
     redactUrl,
     resumeLabel,
-    runtimeLabel,
     progress,
     assembleHome,
     episodeLabel,
@@ -164,14 +164,25 @@ it("resolve retains configured server base path", () => {
         "https://evil.example/a",
     );
 });
-it("runtime, resume and progress match catalog formatting boundaries", () => {
+it("a written length is spoken in words, and only a length is", () => {
+    for (const [written, spoken] of [
+        ["2h 8m", "2 hours 8 minutes"],
+        ["1h 0m", "1 hour"],
+        ["1h 41m left", "1 hour 41 minutes left"],
+        ["1h left", "1 hour left"],
+        ["S1 E3 · 9m 30s", "S1 E3 · 9 minutes 30 seconds"],
+        ["Clip · 40 s", "Clip · 40 seconds"],
+        [
+            "2004 · R · 45m · Ends at 10:49 PM",
+            "2004 · R · 45 minutes · Ends at 10:49 PM",
+        ],
+        ["The 24h Race 90m dash", "The 24h Race 90m dash"],
+    ])
+        expect(spokenLength(written)).toBe(spoken);
+});
+it("resume and progress match catalog formatting boundaries", () => {
     expect(resumeLabel(0)).toBe("Resume from 0:00");
     expect(resumeLabel(3661e7)).toBe("Resume from 1:01:01");
-    expect(runtimeLabel(864e9 + 1)).toBe("");
-    expect(runtimeLabel(1)).toBe("1 min");
-    expect(runtimeLabel(9 * 6e8)).toBe("9 min");
-    expect(runtimeLabel(90 * 6e8)).toBe("1 hr 30 min");
-    expect(runtimeLabel(120 * 6e8)).toBe("2 hr");
     expect(progress(movie)).toBe(0.5);
     expect(progress({ ...movie, UserData: { PlayedPercentage: 200 } })).toBe(1);
     expect(

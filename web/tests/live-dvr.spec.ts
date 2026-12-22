@@ -159,22 +159,39 @@ test("DVR reviews provider options, edits a refreshed rule, confirms cancellatio
         page.getByText("Schedule cancelled.", { exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Recordings", exact: true }).click();
-    // A half-watched recording goes on where it was left, not at its end.
-    const opening = page.waitForRequest(
-        (r) =>
-            r.url().endsWith("/Items/recorded/PlaybackInfo") &&
-            r.method() === "POST",
-    );
-    await page.getByRole("button", { name: /^Last week's matinée/ }).click();
-    expect((await opening).postDataJSON().StartTimeTicks).toBe(10e7);
     const deletes = page.getByRole("button", {
         name: "Delete recorded file",
         exact: true,
     });
-    await page.mouse.move(300, 300);
-    await page.mouse.move(320, 320);
-    await page.getByRole("button", { name: "Stop and go back" }).click();
-    await page.getByRole("button", { name: "Recordings", exact: true }).click();
+    // A half-watched recording goes on where it was left, not at its end: from the library, then from the menu's Live TV.
+    for (const entrance of ["library", "menu"]) {
+        if (entrance === "menu") {
+            await page
+                .getByRole("navigation", { name: "Main navigation" })
+                .getByRole("button", { name: "Live TV", exact: true })
+                .click();
+            await page
+                .getByRole("button", { name: "Recordings", exact: true })
+                .click();
+        }
+        const opening = page.waitForRequest(
+            (r) =>
+                r.url().endsWith("/Items/recorded/PlaybackInfo") &&
+                r.method() === "POST",
+        );
+        await page
+            .getByRole("button", { name: /^Last week's matinée/ })
+            .click();
+        expect((await opening).postDataJSON().StartTimeTicks, entrance).toBe(
+            10e7,
+        );
+        await page.mouse.move(300, 300);
+        await page.mouse.move(320, 320);
+        await page.getByRole("button", { name: "Stop and go back" }).click();
+        await page
+            .getByRole("button", { name: "Recordings", exact: true })
+            .click();
+    }
     await deletes.click();
     await expect(
         page

@@ -360,15 +360,6 @@ export function resumeLabel(t: number) {
         String(s % 60).padStart(2, "0")
     );
 }
-export function runtimeLabel(t?: number) {
-    if (!t || t < 1 || t > 864e9) return "";
-    const m = Math.max(1, Math.floor(t / 6e8));
-    // Written out ("9 min", "1 hr 30 min"): "9m" read as a code to keyboard and reader users.
-    if (m < 60) return `${m} min`;
-    return m % 60
-        ? `${Math.floor(m / 60)} hr ${m % 60} min`
-        : `${Math.floor(m / 60)} hr`;
-}
 export function episodeCode(item: Item) {
     const s = item.ParentIndexNumber,
         e = item.IndexNumber;

@@ -346,7 +346,9 @@ test("desired-state favorite retry never inverts intent and authoritative metada
     ).toHaveAttribute("aria-pressed", "true");
     expect(writes).toEqual(["POST", "POST"]);
     await expect(
-        page.getByText("2026 · PG · ★ 8.1 · 2 hr 30 min", { exact: true }),
+        page.getByText("2026 · PG · ★ 8.1 · 2h 30m · Ends at", {
+            exact: false,
+        }),
     ).toBeVisible();
     await expect(page.getByText("Drama", { exact: true })).toBeVisible();
     await scan(page);

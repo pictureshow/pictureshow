@@ -21,7 +21,6 @@ import {
     encode,
     fetchMedia,
     progress,
-    runtimeLabel,
     resumeLabel,
     resumeStartMs,
     episodeLabel,
@@ -76,10 +75,13 @@ import {
 import { mediaFacts, creditsChoices, tagline } from "./detail-facts";
 import {
     ActionFace,
+    Lengths,
     Overview,
     TitleBackdrop,
     TitleLogo,
+    endsAtLabel,
     titleArt,
+    useClock,
 } from "./title-parts";
 import { Icon } from "./icons";
 import { readPreferences } from "./settings";
@@ -96,6 +98,9 @@ import {
     cardBadge,
     cardProgress,
     cardCaption,
+    heroFacts,
+    runtimeLabel,
+    spokenLength,
     emptyContainer,
 } from "../core/src/catalog-presentation";
 import { homeSubtitle } from "../core/src/home";
@@ -584,7 +589,10 @@ export function Cards({
                                     })
                                 }
                                 aria-label={[
-                                    [episodeTitle(item), subtitle]
+                                    [
+                                        episodeTitle(item),
+                                        subtitle && spokenLength(subtitle),
+                                    ]
                                         .filter(Boolean)
                                         .join(" "),
                                     ...state,
@@ -1002,6 +1010,11 @@ function sameAction(a: PendingAction, b: PendingAction) {
         (!("desired" in a) || ("desired" in b && a.desired === b.desired))
     );
 }
+/** The page already names the show: "S1 E3 · 11m". */
+const episodeCaptions = (episodes: CatalogItem[]) =>
+    Object.fromEntries(
+        episodes.map((episode) => [episode.Id, cardCaption(episode) ?? ""]),
+    );
 export function Detail({
     client,
     id,
@@ -1023,6 +1036,7 @@ export function Detail({
     finished?: string;
 }) {
     useCompletionPresentation(client);
+    const clock = useClock();
     const cacheKey = `${accountKey(client)}:${id}`,
         initial = detailCache.get(cacheKey);
     const [data, setData] = useState<DetailData | undefined>(initial),
@@ -2005,6 +2019,15 @@ export function Detail({
         remainingTime =
             known && target && !isContainer ? timeLeft(target) : undefined,
         headerItem = shown.Type === "Season" && target ? target : shown,
+        // From the freshest place in the title, as the Home hero counts it.
+        endsAt = heroFacts(
+            {
+                ...headerItem,
+                UserData: (target?.Id === headerItem.Id ? target : headerItem)
+                    .UserData,
+            },
+            clock,
+        ).endsAtEpochMillis,
         facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
         credits = creditsChoices(shown.People ?? [])[0],
         slots = actionSlots({
@@ -2125,24 +2148,27 @@ export function Detail({
                             </h2>
                         )}
                         <p className="catalog-metadata">
-                            {[
-                                shown.Type === "Episode"
-                                    ? episodeMarker(shown)
-                                    : undefined,
-                                shown.Type === "Person"
-                                    ? personFacts(shown)
-                                    : seriesYears(headerItem),
-                                shown.Type === "Series"
-                                    ? seriesNetwork(shown)
-                                    : undefined,
-                                shown.OfficialRating,
-                                typeof shown.CommunityRating === "number"
-                                    ? `★ ${shown.CommunityRating.toFixed(1)}`
-                                    : undefined,
-                                runtimeLabel(headerItem.RunTimeTicks),
-                            ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <Lengths>
+                                {[
+                                    shown.Type === "Episode"
+                                        ? episodeMarker(shown)
+                                        : undefined,
+                                    shown.Type === "Person"
+                                        ? personFacts(shown)
+                                        : seriesYears(headerItem),
+                                    shown.Type === "Series"
+                                        ? seriesNetwork(shown)
+                                        : undefined,
+                                    shown.OfficialRating,
+                                    typeof shown.CommunityRating === "number"
+                                        ? `★ ${shown.CommunityRating.toFixed(1)}`
+                                        : undefined,
+                                    runtimeLabel(headerItem.RunTimeTicks),
+                                    endsAt && endsAtLabel(endsAt),
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </Lengths>
                         </p>
                         {missing(shown) && <p>{missingLabel(shown)}</p>}
                         {finished && (
@@ -2194,7 +2220,9 @@ export function Detail({
                                                 <span>{primary}</span>
                                                 {remainingTime && (
                                                     <small id="detail-primary-time-left">
-                                                        {remainingTime}
+                                                        <Lengths>
+                                                            {remainingTime}
+                                                        </Lengths>
                                                     </small>
                                                 )}
                                                 {target &&
@@ -2665,6 +2693,7 @@ export function Detail({
                             })(),
                             items: episodes,
                         }}
+                        captions={episodeCaptions(episodes)}
                         onCardFocus={
                             shown.Type === "Season"
                                 ? (ep) => {
@@ -2715,6 +2744,7 @@ export function Detail({
                             title: "Next up",
                             items: [view.next],
                         }}
+                        captions={episodeCaptions([view.next])}
                         client={client}
                         navigate={navigate}
                         onError={onError}

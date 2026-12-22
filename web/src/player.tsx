@@ -54,6 +54,8 @@ import {
 } from "../core/src/parity";
 import { episodeMarker, episodeTitle } from "../core/src/detail-family";
 import { Icon } from "./icons";
+import { Lengths, clockTime, endsAtLabel } from "./title-parts";
+import { runtimeLabel } from "../core/src/catalog-presentation";
 import {
     frameDisplayAspect,
     pictureOrientation,
@@ -4494,11 +4496,6 @@ export function Player({
             setNotice("Rotate your device to change orientation.");
         }
     };
-    const clockTime = (at: number) =>
-        new Date(at).toLocaleTimeString([], {
-            hour: "numeric",
-            minute: "2-digit",
-        });
     const endsAt = plausibleDuration(duration)
         ? `Ends at ${clockTime(
               Date.now() +
@@ -4759,6 +4756,13 @@ export function Player({
                             />
                         )}
                         <p>{next?.Name}</p>
+                        {!!runtimeLabel(next?.RunTimeTicks) && (
+                            <p className="next-facts">
+                                <Lengths>
+                                    {`${runtimeLabel(next!.RunTimeTicks)} · ${endsAtLabel(Date.now() + next!.RunTimeTicks! / 1e4 / speed)}`}
+                                </Lengths>
+                            </p>
+                        )}
                         {nextCardOverview(next?.Overview) && (
                             <p className="next-overview">
                                 {nextCardOverview(next?.Overview)}

@@ -22,6 +22,7 @@ import {
 } from "./catalog";
 import { cachedHome, streamHome, rowDestination } from "./home-data";
 import { HeroBackdrop } from "./home-art";
+import { Lengths, clockTime, endsAtLabel, useClock } from "./title-parts";
 import { EditHome } from "./edit-home";
 import { useHomePreferences } from "./home-store";
 import { useReach } from "./reach";
@@ -34,11 +35,6 @@ const landed = new WeakSet<Jellyfin>();
 // The wide layout, whose hero stays on screen; the same query as in home.css.
 const walks = () =>
     matchMedia("(min-width: 1000px) and (min-height: 481px)").matches;
-const time = (ms: number) =>
-    new Date(ms).toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-    });
 const artPath = (a: ArtRef, width: number) =>
     "Items/" +
     encode(a.itemId) +
@@ -60,11 +56,7 @@ export function HomeHero({
     client: Jellyfin;
     item?: HomeItem;
 }) {
-    const [clock, setClock] = useState(Date.now);
-    useEffect(() => {
-        const timer = setInterval(() => setClock(Date.now()), 30000);
-        return () => clearInterval(timer);
-    }, []);
+    const clock = useClock();
     const art = item && heroArt(item),
         facts = item && heroFacts(item, clock),
         summary = item && homeSummary(item);
@@ -114,20 +106,22 @@ export function HomeHero({
                 )}
                 {item && facts && showHeroFacts(item, clock) && (
                     <p className="home-facts">
-                        {[
-                            facts.episodeCode,
-                            facts.year,
-                            facts.runtime,
-                            facts.officialRating,
-                            facts.communityRating
-                                ? "★ " + facts.communityRating.toFixed(1)
-                                : null,
-                            facts.endsAtEpochMillis
-                                ? "Ends at " + time(facts.endsAtEpochMillis)
-                                : null,
-                        ]
-                            .filter(Boolean)
-                            .join(" · ")}
+                        <Lengths>
+                            {[
+                                facts.episodeCode,
+                                facts.year,
+                                facts.runtime,
+                                facts.officialRating,
+                                facts.communityRating
+                                    ? "★ " + facts.communityRating.toFixed(1)
+                                    : null,
+                                facts.endsAtEpochMillis
+                                    ? endsAtLabel(facts.endsAtEpochMillis)
+                                    : null,
+                            ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                        </Lengths>
                     </p>
                 )}
                 {summary && <p className="home-summary">{summary}</p>}
@@ -137,7 +131,7 @@ export function HomeHero({
                     className="home-clock"
                     dateTime={new Date(clock).toISOString()}
                 >
-                    {time(clock)}
+                    {clockTime(clock)}
                 </time>
             )}
         </div>

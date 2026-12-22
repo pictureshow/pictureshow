@@ -562,10 +562,13 @@ html:not([data-input="keyboard"])
     font-weight: 500;
     line-height: 1.35;
 }
+.player-overlay .next-episode .next-facts,
 .player-overlay .next-episode .next-overview {
     color: var(--quiet);
     font-size: 0.875rem;
     font-weight: 400;
+}
+.player-overlay .next-episode .next-overview {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -1407,6 +1410,7 @@ html[data-input="keyboard"]
         border-radius: 28px;
     }
     .player-overlay .next-episode h2,
+    .player-overlay .next-episode .next-facts,
     .player-overlay .next-episode .next-overview {
         font-size: 28px;
     }
