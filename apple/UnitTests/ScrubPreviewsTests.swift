@@ -68,6 +68,10 @@ final class ScrubPreviewsTests: XCTestCase {
         // Forwards, back again, and into the second sheet, as a thumb moves.
         for index in [2, 0, 1, 4] {
             let frame = try await data(frames.appendingPathComponent("\(index).m4s"))
+            // The time box: its name, a version and flags, then eight bytes of milliseconds. A lone frame far from the start
+            // reads as 0 through AVAssetReader, so the time is read here.
+            let clock = try XCTUnwrap(frame.range(of: Data("tfdt".utf8))).upperBound + 4
+            XCTAssertEqual(frame[clock..<clock + 8].reduce(0) { $0 << 8 | Int($1) }, index * 10_000)
             try await check(header + frame, at: Double(index) * 10, shows: Self.colours[index])
         }
         let (_, stranger) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(address.port ?? 0)/guess/master.m3u8")!)
@@ -102,7 +106,7 @@ final class ScrubPreviewsTests: XCTestCase {
     }
     private func text(_ url: URL) async throws -> String { String(decoding: try await data(url), as: UTF8.self) }
 
-    /// The file holds one picture of that colour, at that second of the film.
+    /// The file holds one picture of that colour.
     private func check(_ film: Data, at seconds: Double, shows colour: UIColor) async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("scrub-\(Int(seconds)).mp4")
         try film.write(to: file)
@@ -117,7 +121,6 @@ final class ScrubPreviewsTests: XCTestCase {
         reader.add(output)
         XCTAssertTrue(reader.startReading(), reader.error?.localizedDescription ?? "")
         let sample = try XCTUnwrap(output.copyNextSampleBuffer(), reader.error?.localizedDescription ?? "no picture")
-        XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(sample).seconds, seconds, accuracy: 0.01)
         let picture = try XCTUnwrap(CMSampleBufferGetImageBuffer(sample))
         CVPixelBufferLockBaseAddress(picture, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
