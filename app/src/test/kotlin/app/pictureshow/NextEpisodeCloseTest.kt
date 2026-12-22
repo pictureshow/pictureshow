@@ -138,7 +138,7 @@ class NextEpisodeCloseTest {
         )
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(45_000, true)
         session.closeForNext({ true }) { gateway.events += "next" }
@@ -165,7 +165,7 @@ class NextEpisodeCloseTest {
             val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             session.closeForNext({ true }) { gateway.events += "next" }
             runCurrent()
@@ -184,7 +184,7 @@ class NextEpisodeCloseTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.closeForNext({ true }) { gateway.events += "next" }
         runCurrent()
@@ -200,7 +200,7 @@ class NextEpisodeCloseTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.closeForNext({ advance }) { if (advance) gateway.events += "next" }
         runCurrent()
@@ -221,7 +221,7 @@ class NextEpisodeCloseTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en", onCleanupDone = { cleaned = true })
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.closeForNext({ advance }) { if (advance) gateway.events += "next" }
         runCurrent()
@@ -240,7 +240,7 @@ class NextEpisodeCloseTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.ended()
         session.closeForNext({ true }) { gateway.events += "next" }
@@ -258,7 +258,7 @@ class NextEpisodeCloseTest {
             session.start(0)
             runCurrent()
             if (reason != "unstarted") {
-                session.ready()
+                session.plays()
                 runCurrent()
             }
             if (reason == "error") {

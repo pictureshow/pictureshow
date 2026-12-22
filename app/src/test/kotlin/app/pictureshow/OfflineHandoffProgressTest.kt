@@ -104,7 +104,7 @@ class OfflineHandoffProgressTest {
     @Test
     fun `a download left or failing before it played keeps its place`() = runTest {
         store.remember("i", OfflineUserData(positionTicks = 1_600_000_000))
-        for (way in listOf("back", "error")) {
+        for (way in listOf("back", "error", "ready")) {
             val file = PlayDecision("i", MediaSourceInfo(id = "i"), PlayMethod.DirectPlay, "file:///media", emptyMap(), null)
             val session = PlaybackSession(
                 object : PlaybackGateway by gateway {
@@ -125,6 +125,8 @@ class OfflineHandoffProgressTest {
             session.start(150_000)
             runCurrent()
             if (way == "error") session.failed(false)
+            // Home while it loaded: ready, and still nothing of it has played.
+            if (way == "ready") session.ready(session.state.value.decision, PlaybackPosition(150_000, true))
             runCurrent()
             session.close()
             runCurrent()
@@ -134,9 +136,19 @@ class OfflineHandoffProgressTest {
     }
 
     @Test
+    fun `a download that never played has no place to hand over`() = runBlocking<Unit> {
+        store.remember("i", OfflineUserData(positionTicks = 1_600_000_000))
+        val remote = Remote(OfflineUserData(positionTicks = 1_600_000_000))
+        assertEquals(OfflineSettleResult.Settled, handoff(remote).settle(1_500_000_000))
+        assertTrue(remote.writes.isEmpty())
+        assertEquals(1_600_000_000, store.resumeTicks("i"))
+    }
+
+    @Test
     fun `progress someone else made wins the local record and leaves no untrue note`() = runBlocking<Unit> {
         store.remember("i", OfflineUserData(positionTicks = 100))
         val remote = Remote(OfflineUserData(positionTicks = 777))
+        gateway.start(tick(400))
         assertEquals(OfflineSettleResult.Conflict, handoff(remote).settle(500))
         assertTrue(remote.writes.isEmpty())
         assertTrue(store.conflicts.value.isEmpty())
@@ -197,6 +209,7 @@ class OfflineHandoffProgressTest {
         )
         breakIt.forEachIndexed { index, make ->
             make()
+            gateway.start(tick(400))
             val position = 500L + index
             assertEquals(OfflineSettleResult.Failed, handoff(remote).settle(position), "case $index")
             assertTrue(remote.writes.isEmpty())
@@ -215,6 +228,7 @@ class OfflineHandoffProgressTest {
         store.remember("i", OfflineUserData(positionTicks = 100))
         val remote = Remote(OfflineUserData(positionTicks = 100))
         remote.reachable = false
+        gateway.start(tick(400))
         handoff(remote).settle(500)
         gateway.played()
         assertEquals(500L, store.resumeTicks("i"), "played didn't reach the record")
@@ -252,6 +266,7 @@ class OfflineHandoffProgressTest {
     fun `after the online session ends the device knows its progress, so a later download viewing is honest`() = runBlocking<Unit> {
         store.remember("i", OfflineUserData(positionTicks = 100))
         val remote = Remote(OfflineUserData(positionTicks = 100))
+        gateway.start(tick(400))
         handoff(remote).settle(500)
         val server = OnlineServer()
         val online = OfflineOnlineViewingGateway(server) { store.remember("i", remote.read(account, "i")) }

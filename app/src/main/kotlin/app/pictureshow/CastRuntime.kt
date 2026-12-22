@@ -24,6 +24,7 @@ import app.pictureshow.core.control.CastStoredSessions
 import app.pictureshow.core.control.CastViewedItem
 import app.pictureshow.core.control.CastViewingRecord
 import app.pictureshow.core.control.castDeviceProfile
+import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackClient
@@ -278,6 +279,17 @@ internal class ClientCastGateway(private val http: HttpClient, private val ident
             if (decision?.isLive == true) liveSources.getOrPut(account) { mutableListOf() } += CastLiveSource(decision)
             result
         }
+
+    override suspend fun placeOf(account: Account, itemId: String, versionId: String, shownMs: Long): Long? {
+        val extras = app.pictureshow.core.PlaybackExtrasClient(http, clientIdentity())
+        val title = (extras.item(account, itemId) as? ClientResult.Success)?.value?.userData ?: return null
+        val version = if (versionId == itemId) {
+            title
+        } else {
+            (extras.item(account, versionId) as? ClientResult.Success)?.value?.userData ?: return null
+        }
+        return PlayChoices.start(shownMs * MS_TO_TICKS, title, version) / MS_TO_TICKS
+    }
 
     private fun CastReport.withLiveSource(account: Account): CastReport {
         val source = liveSources[account]?.lastOrNull {

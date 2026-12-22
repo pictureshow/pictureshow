@@ -35,7 +35,7 @@ class StartPositionRecoveryTest {
         runCurrent()
         val direct = session.state.value.decision
         output.snapshot = PlaybackPosition(0, false)
-        session.ready(direct)
+        session.plays(direct)
         runCurrent()
         assertEquals(listOf(160_000L, 160_000L), gateway.requests.map { it.startPosition.inWholeMilliseconds })
         assertFalse(gateway.requests.last().enableDirectPlay)
@@ -43,8 +43,8 @@ class StartPositionRecoveryTest {
         assertFalse(gateway.requests.last().allowVideoStreamCopy)
         assertTrue(gateway.starts.isEmpty(), "Never tell the server that playback began at zero")
         assertTrue(gateway.stops.isEmpty(), "A replacement stays one viewing")
-        session.ready(direct) // The old callback cannot start or replace the new viewing.
-        session.ready()
+        session.plays(direct) // The old callback cannot start or replace the new viewing.
+        session.plays()
         runCurrent()
         assertEquals(1, gateway.starts.size)
         assertEquals(1_600_000_000, gateway.starts.single().positionTicks)
@@ -72,7 +72,7 @@ class StartPositionRecoveryTest {
         advanceTimeBy(45_000)
         runCurrent()
         assertNull(session.state.value.error, "Retired-source deadlines must not fail the replacement")
-        session.ready(replacement)
+        session.plays(replacement)
         runCurrent()
         session.buffering(true, replacement)
         advanceTimeBy(45_000)
@@ -91,10 +91,10 @@ class StartPositionRecoveryTest {
         session.start(160_000)
         runCurrent()
         output.snapshot = PlaybackPosition(0, false)
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(0, false)
-        session.ready()
+        session.plays()
         runCurrent()
         assertNotNull(session.state.value.error)
         assertEquals(1, output.appPauses, "The error's pause is the app's, not the viewer's")
@@ -140,6 +140,95 @@ class StartPositionRecoveryTest {
         }
     }
 
+    /** Home while it loads, or a group that opens it paused: ready, and not a moment of it has played. */
+    @Test
+    fun aTitleThatWasReadyButNeverPlayedKeepsItsPlace() = runTest {
+        for (exit in listOf("back", "next", "audio-then-back", "seek-then-back")) {
+            val gateway = Gateway()
+            val output = Output()
+            val session = PlaybackSession(gateway, output, backgroundScope, "en")
+            session.start(150_000)
+            runCurrent()
+            output.snapshot = PlaybackPosition(150_000, true)
+            session.ready()
+            runCurrent()
+            if (exit == "audio-then-back") session.select(MediaStreamType.Audio, 2)
+            if (exit == "seek-then-back") session.seek(5_000)
+            advanceTimeBy(25_000)
+            runCurrent()
+            if (exit == "next") session.closeForNext({ true }) {} else session.close()
+            runCurrent()
+            assertTrue(gateway.starts.isEmpty(), exit)
+            assertTrue(gateway.stops.isEmpty(), "$exit: ${gateway.stops}")
+            assertEquals(0, gateway.progress, exit)
+            assertEquals(0, gateway.played, exit)
+        }
+    }
+
+    @Test
+    fun aTitleOpenedPausedIsReportedFromTheMomentItPlays() = runTest {
+        val gateway = Gateway()
+        val output = Output()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(150_000)
+        runCurrent()
+        output.snapshot = PlaybackPosition(150_000, true)
+        session.ready()
+        advanceTimeBy(25_000)
+        runCurrent()
+        assertTrue(gateway.starts.isEmpty())
+        output.snapshot = PlaybackPosition(150_250, false)
+        session.moved()
+        runCurrent()
+        assertEquals(1_502_500_000, gateway.starts.single().positionTicks)
+        output.snapshot = PlaybackPosition(170_000, false)
+        session.close()
+        runCurrent()
+        assertEquals(1_700_000_000, gateway.stops.single().positionTicks)
+    }
+
+    /** The server ends a conversion nobody speaks for after a minute, and nothing is reported while it hasn't played. */
+    @Test
+    fun aPausedConversionIsKeptAliveUntilItPlaysAndStillEndedOnLeaving() = runTest {
+        val gateway = Gateway()
+        val output = Output()
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(150_000)
+        runCurrent()
+        session.routeChanged() // Now the server converts it.
+        runCurrent()
+        val converted = assertNotNull(session.state.value.decision)
+        assertEquals(PlayMethod.Transcode, converted.method)
+        output.snapshot = PlaybackPosition(150_000, true)
+        session.ready()
+        advanceTimeBy(55_000)
+        runCurrent()
+        assertTrue(gateway.kept.size >= 5 && gateway.kept.all { it == converted.playSessionId }, gateway.kept.toString())
+        session.moved()
+        runCurrent()
+        val spoken = gateway.kept.size
+        advanceTimeBy(25_000)
+        runCurrent()
+        assertEquals(spoken, gateway.kept.size, "Progress says it from then on")
+        session.close()
+        runCurrent()
+        assertTrue(converted.playSessionId in gateway.ended)
+    }
+
+    @Test
+    fun aClipShorterThanALookAtItsClockStillPlayed() = runTest {
+        val gateway = Gateway()
+        val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
+        session.start(0)
+        runCurrent()
+        session.ready()
+        assertTrue(session.ended())
+        runCurrent()
+        assertEquals(1, gateway.starts.size)
+        assertEquals(1, gateway.stops.size)
+        assertEquals(1, gateway.played)
+    }
+
     @Test
     fun aStartThatFailsOnlyEverReportsAFailure() = runTest {
         for (way in listOf("error", "silent")) {
@@ -166,7 +255,7 @@ class StartPositionRecoveryTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(160_000)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(170_000, false)
         gateway.answer = CompletableDeferred()
@@ -207,7 +296,7 @@ class StartPositionRecoveryTest {
             session.start(start)
             runCurrent()
             output.snapshot = PlaybackPosition(start + 20, false)
-            session.ready()
+            session.plays()
             runCurrent()
             assertEquals(1, gateway.requests.size)
             assertEquals((start + 20) * 10_000, gateway.starts.single().positionTicks)
@@ -225,7 +314,7 @@ class StartPositionRecoveryTest {
         runCurrent()
         output.snapshot = PlaybackPosition(80_000, true)
         assertFalse(session.seek(80_000), "The decoder still handles native seeks locally")
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(1, gateway.requests.size)
         assertEquals(800_000_000, gateway.starts.single().positionTicks)
@@ -250,7 +339,7 @@ class StartPositionRecoveryTest {
         advanceTimeBy(2_000)
         output.snapshot = PlaybackPosition(160_000, false)
         session.buffering(false)
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(1, gateway.requests.size)
         assertEquals(1_600_000_000, gateway.starts.single().positionTicks)
@@ -321,7 +410,7 @@ class StartPositionRecoveryTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
         session.start(160_000)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.buffering(true)
         advanceTimeBy(10_000)
@@ -343,7 +432,7 @@ class StartPositionRecoveryTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(160_000)
         runCurrent()
-        session.ready() // READY at the correct target, before the command consumer runs.
+        session.plays() // READY at the correct target, before the command consumer runs.
         output.snapshot = PlaybackPosition(164_000, false)
         runCurrent()
         assertEquals(1, gateway.requests.size, "Queue latency is not an incorrect start")
@@ -360,13 +449,13 @@ class StartPositionRecoveryTest {
         session.start(160_000)
         runCurrent()
         output.snapshot = PlaybackPosition(0, false)
-        session.ready() // The output has stopped this zero-reset source.
+        session.plays() // The output has stopped this zero-reset source.
         output.snapshot = PlaybackPosition(80_000, true)
         assertFalse(session.seek(80_000)) // A seek mask can move position without restarting a stopped loader.
         runCurrent()
         assertEquals(listOf(160_000L, 80_000L), gateway.requests.map { it.startPosition.inWholeMilliseconds })
         assertTrue(gateway.starts.isEmpty(), "A masked seek cannot make a stopped source ready")
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(800_000_000, gateway.starts.single().positionTicks)
         assertTrue(gateway.starts.single().isPaused)
@@ -396,6 +485,9 @@ class StartPositionRecoveryTest {
         val starts = mutableListOf<PlaybackProgressInfo>()
         val stops = mutableListOf<PlaybackStopInfo>()
         var played = 0
+        var progress = 0
+        val kept = mutableListOf<String>()
+        val ended = mutableListOf<String>()
         var answer: CompletableDeferred<Unit>? = null
         override suspend fun prepare(request: PlaybackRequest): ClientResult<PlayOutcome> {
             requests += request
@@ -417,12 +509,22 @@ class StartPositionRecoveryTest {
             starts += info
             return ClientResult.Success(Unit)
         }
-        override suspend fun progress(info: PlaybackProgressInfo) = ClientResult.Success(Unit)
+        override suspend fun progress(info: PlaybackProgressInfo): ClientResult<Unit> {
+            progress++
+            return ClientResult.Success(Unit)
+        }
+        override suspend fun keepEncoding(sessionId: String): ClientResult<Unit> {
+            kept += sessionId
+            return ClientResult.Success(Unit)
+        }
         override suspend fun stopped(info: PlaybackStopInfo): ClientResult<Unit> {
             stops += info
             return ClientResult.Success(Unit)
         }
-        override suspend fun stopEncoding(sessionId: String) = ClientResult.Success(Unit)
+        override suspend fun stopEncoding(sessionId: String): ClientResult<Unit> {
+            ended += sessionId
+            return ClientResult.Success(Unit)
+        }
         override suspend fun played(): ClientResult<Unit> {
             played++
             return ClientResult.Success(Unit)

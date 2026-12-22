@@ -194,7 +194,7 @@ class PlaybackExitHttpTest {
             session.start(0)
             runCurrent()
             assertNotNull(session.state.value.decision)
-            session.ready()
+            session.plays()
             runCurrent()
             if (natural) session.ended()
             if (closingForNext) session.close { if (!exitRequested) nextEpisodes++ }
