@@ -233,7 +233,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                     ShellAction.Back -> controller.back()
                     ShellAction.Fullscreen -> onFullscreen()
                     ShellAction.TogglePlay -> controller.playerToggle()
-                    ShellAction.ToggleMusic -> controller.music.toggle()
+                    ShellAction.ToggleMusic -> if (e.key != Key.MediaPlayPause || !controller.musicPanel.registered) controller.music.toggle()
                     ShellAction.SeekBack -> controller.seek((state.playback?.positionSeconds ?: 0.0) - 10)
                     ShellAction.SeekForward -> controller.seek((state.playback?.positionSeconds ?: 0.0) + 10)
                     ShellAction.Help -> { modalReturnFocus = DesktopUiProbe.focus.entries.firstOrNull { it.value }?.key; help = true }
@@ -265,7 +265,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                 val pinGate by controller.pins.state.collectAsState()
                 if (pinGate.gate != null && pinGate.gate?.key == state.account?.key) DesktopPinGate(controller, Modifier.weight(1f)) else
                 Row(Modifier.weight(1f).directionalFence()) {
-                    if (sidebarAccount != null && state.route !in listOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers)) {
+                    if (sidebarAccount != null && state.route !in listOf(DesktopRoute.Photo, DesktopRoute.Player, DesktopRoute.MusicNow, DesktopRoute.MusicItem, DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Accounts, DesktopRoute.Servers)) {
                         DesktopSidebar(
                             account = sidebarAccount,
                             compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 980.dp },

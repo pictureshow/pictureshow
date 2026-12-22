@@ -140,6 +140,29 @@ class DesktopMusicTest {
     }
 
     @Test
+    fun `media commands follow the active entry and a stale command cannot skip another song`() = runBlocking {
+        Host(dir()).use { h ->
+            h.signIn()
+            h.music.request(albumPlay())
+            h.until("the window") { h.outputs.isNotEmpty() && h.output.held.isNotEmpty() }
+            h.playing(at = 42.0)
+            val first = h.music.state.value
+            assertEquals("Track a", first.panelInfo("")?.title)
+            assertTrue(h.music.acceptKey("press"))
+            assertFalse(h.music.acceptKey("press"))
+            h.music.dispatchPanelEvent(MusicPanelEvent(8, -10.0), first)
+            h.until("relative media seek") { h.output.position == 32.0 }
+            h.music.dispatchPanelEvent(MusicPanelEvent(5), first)
+            h.until("next track") { h.music.state.value.current?.track?.id == "b" }
+            h.music.dispatchPanelEvent(MusicPanelEvent(5), first)
+            h.music.idle()
+            assertEquals("b", h.music.state.value.current?.track?.id)
+            h.music.stop()
+            h.until("panel withdrawn") { h.music.state.value.panelInfo("") == null }
+        }
+    }
+
+    @Test
     fun `a video start stops the music and leaves the queue paused where it was`() = runBlocking {
         Host(dir()).use { h ->
             h.signIn()

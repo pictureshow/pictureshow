@@ -65,6 +65,7 @@ internal fun shellFallbackAction(
         }
         return null
     }
+    if (route == DesktopRoute.MusicNow && press.key == Key.F) return ShellAction.Fullscreen
     if (music && !typing && (press.key == Key.K || (press.key == Key.Spacebar && !controlFocused))) return ShellAction.ToggleMusic
     if (music && press.key == Key.MediaPlayPause) return ShellAction.ToggleMusic
     if (route in ARROW_ROUTES) return when (press.key) {

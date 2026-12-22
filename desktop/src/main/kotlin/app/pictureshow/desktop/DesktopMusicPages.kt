@@ -1,7 +1,23 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (c) Legitimate LLC.
  */
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package app.pictureshow.desktop
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.pictureshow.core.*
+import app.pictureshow.core.music.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -90,6 +106,28 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
     val model = remember(account.key, libraryItem.id) { c.musicBrowse.library(account, libraryItem) }
     val s by model.state.collectAsState()
     val section = s.current
+    val order = musicSorts(s.section)
+    var showFilters by remember(s.section) { mutableStateOf(false) }
+    val opener = remember { FocusRequester() }
+    val keys = DesktopMenuRegistration(showFilters, opener) { showFilters = false }
+    if (showFilters) {
+        var draft by remember { mutableStateOf(section.filter) }
+        val genres by produceState<List<MediaItem>>(emptyList(), model) { value = model.genres() }
+        AlertDialog(onDismissRequest = { showFilters = false }, modifier = Modifier.onPreviewKeyEvent(keys),
+            title = { Text("Filter") }, text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(draft.favorites, { draft = draft.copy(favorites = !draft.favorites) }, { Text("Favorites") }, Modifier.controlFocus())
+                    Choice("Genre", listOf(null to "Any") + genres.map { it.id to it.name }, draft.genreId, "music:genre") { id ->
+                        draft = draft.copy(genreId = id, genre = genres.firstOrNull { it.id == id }?.name)
+                    }
+                    if (s.section == MusicSection.ALBUMS || s.section == MusicSection.SONGS) {
+                        val decades = (java.time.Year.now().value / 10 * 10 downTo 1900 step 10)
+                        Choice("Decade", listOf(null to "Any") + decades.map { it to "${it}s" }, draft.decade, "music:decade") { draft = draft.copy(decade = it) }
+                    }
+                }
+            }, confirmButton = { Button({ model.browse(section.sort, draft); showFilters = false }) { Text("Apply") } },
+            dismissButton = { TextButton({ draft = MusicFilter() }) { Text("Clear") } })
+    }
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             CatalogHeading(libraryItem.name, Modifier.weight(1f))
@@ -102,6 +140,18 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
                     modifier = Modifier.controlFocus(RoundedCornerShape(6.dp), insetRing = true).probe("music:tab:${tab.name}"))
             }
         }
+        DesktopToolRow {
+            Text("${section.page.total.coerceAtLeast(section.items.size)} ${s.section.title.lowercase()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (order.size > 1) Choice("Sort", order.map { it to it.title }, section.sort, "music:sort") { model.browse(it, section.filter) }
+            if (s.section !in listOf(MusicSection.FAVORITES, MusicSection.GENRES, MusicSection.PLAYLISTS)) {
+                OutlinedButton({ showFilters = true }, Modifier.focusRequester(opener).controlFocus().probe("music:filter")) {
+                    Text(if (section.filter.count == 0) "Filter" else "Filter (${section.filter.count})")
+                }
+            }
+            if (section.first > 0) TextButton({ model.browse(section.sort, section.filter, (section.first - MUSIC_PAGE).coerceAtLeast(0)) },
+                Modifier.controlFocus().probe("music:earlier")) { Text("Previous page") }
+            TextButton({ c.search() }, Modifier.controlFocus().probe("music:search")) { Text("Search") }
+        }
         MusicMessage(s.message, "music:library-message", model::dismissMessage)
         val listState = musicListState(section.loading, section.items.size, section.error)
         MusicListNotice(listState, "Nothing here yet.", model::retry)
@@ -110,6 +160,8 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
             val role = if (s.section == MusicSection.ARTISTS) ArtistRole.ARTIST else null
             c.musicItem(item, role, libraryItem.id)
         }
+        key(s.section, section.sort, section.filter) {
+        Row(Modifier.weight(1f)) {
         Box(Modifier.weight(1f)) {
             if (s.section == MusicSection.SONGS) {
                 val list = rememberLazyListState()
@@ -123,6 +175,7 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
                 VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             } else {
                 val grid = rememberLazyGridState()
+                LaunchedEffect(section.first) { if (section.first > 0) grid.scrollToItem(0) }
                 LaunchedEffect(grid, s.section) { snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect(model::nearEnd) }
                 LazyVerticalGrid(GridCells.Adaptive(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -130,14 +183,39 @@ internal fun DesktopMusicLibraryPage(state: DesktopState, c: DesktopController) 
                         if (item.type == "Audio") {
                             MusicTrackRow(c, account, item, "", null, onPlay = { account.desktopMusicPlay(listOf(item), item, "Audio:${item.id}", item.name)?.let(c.music::request) })
                         } else {
-                            CatalogCard(item, account, false, { open(item) }, Modifier.focusOutline().probe("music:card:${item.id}"),
-                                announcement = catalogAnnouncement(item), tag = "music:card:${item.id}",
-                                subtitle = musicCardLine(item))
+                            Surface({ open(item) }, shape = RoundedCornerShape(10.dp), color = Color.Transparent,
+                                modifier = Modifier.fillMaxWidth().controlFocus(RoundedCornerShape(10.dp)).probe("music:card:${item.id}")) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CatalogArtwork(item, account, false, Modifier.fillMaxWidth().aspectRatio(1f)
+                                        .clip(RoundedCornerShape(if (item.type == "MusicArtist") 50 else 5)))
+                                    Text(item.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(musicCardLine(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }
                 VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
+        }
+        if (musicHasLetters(s.section, section.sort) && section.page.total > 0) {
+            val starts by produceState<Map<String, Int>>(emptyMap(), model, s.section, section.filter, section.page.total) {
+                value = model.letters(s.section, section.filter, section.page.total)
+            }
+            val scroll = rememberScrollState()
+            Box {
+                Column(Modifier.verticalScroll(scroll).padding(end = 10.dp)) {
+                    starts.forEach { (letter, index) ->
+                        TextButton({ model.browse(section.sort, section.filter, index) },
+                            modifier = Modifier.controlFocus().probe("music:letter:$letter").width(40.dp).heightIn(min = 24.dp),
+                            contentPadding = PaddingValues(0.dp)) { Text(letter) }
+                    }
+                }
+                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd))
+            }
+        }
+        }
         }
     }
 }
@@ -172,9 +250,9 @@ private fun MusicTrackRow(
     val opener = remember { FocusRequester() }
     val first = remember { FocusRequester() }
     val tag = "music:track:${track.playlistItemId ?: track.id}"
-    Row(Modifier.fillMaxWidth().height(52.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { 44.sp.toDp().coerceAtLeast(52.dp) }).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(onClick = onPlay, enabled = available, shape = RoundedCornerShape(8.dp),
-            color = if (playing) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+            color = if (playing) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
             modifier = Modifier.weight(1f).fillMaxHeight().controlFocus(RoundedCornerShape(8.dp), insetRing = true).probe(tag)
                 .semantics { contentDescription = listOfNotNull(track.name, trackArtistLine(track, albumArtist), if (!available) "unavailable" else null, if (playing) "playing" else null).joinToString(", ") }) {
             Row(Modifier.padding(horizontal = 12.dp).alpha(if (available) 1f else 0.5f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -233,12 +311,18 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
     }
     fun withAll(action: (List<MediaItem>) -> Unit) = model.allTracks(action)
     val list = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp).probe("music:item"), state = list, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item {
-                FlowRow(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CatalogArtwork(head, account, false, Modifier.size(200.dp).clip(RoundedCornerShape(8.dp)))
-                    Column(Modifier.widthIn(min = 280.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val music by c.music.state.collectAsState()
+    val current = music.outputActive && music.context == s.context
+    var more by remember(head.id) { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 1050.dp && LocalDensity.current.fontScale < 1.5f
+        val rise = maxHeight * .49f
+        ArtistBackground(c, account, head.id, musicPhotoArtists(head), imageUrl(account.server, head, 256))
+        val header: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    CatalogArtwork(head, account, false, Modifier.size(if (wide) 142.dp else 112.dp).clip(RoundedCornerShape(8.dp)))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(when (head.type) { "MusicAlbum" -> "Album"; "MusicArtist" -> "Artist"; "MusicGenre" -> "Genre"; "Playlist" -> "Playlist"; else -> "Song" },
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(head.name, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
@@ -251,29 +335,42 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
                             head.genres.takeIf { it.isNotEmpty() && s.isAlbum }?.take(3)?.joinToString(", ")
                         )
                         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val playable = s.tracks.any(::trackIsAvailable) || !s.tracksComplete
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({ withAll { play(it) } }, enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:play")) {
-                                Icon(DesktopGlyph.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Play")
-                            }
-                            FilledTonalButton({ withAll { play(it, shuffle = true) } }, enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:shuffle")) { Text("Shuffle") }
-                            OutlinedButton({ withAll { tracks -> c.music.playNext(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } },
-                                enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:play-next")) { Text("Play next") }
-                            OutlinedButton({ withAll { tracks -> c.music.append(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } },
-                                enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:append")) { Text("Add to queue") }
-                            if (!s.isPlaylist) OutlinedButton({ picker = true }, enabled = !s.busy, modifier = Modifier.focusRequester(pickerOpener).controlFocus().probe("music:add-playlist")) { Text("Add to playlist…") }
-                            if (s.isAlbum || s.isArtist || s.isGenre || s.isTrack) OutlinedButton({ model.instantMix(head.id) { play(it) } }, enabled = !s.busy,
-                                modifier = Modifier.controlFocus().probe("music:mix")) { Text("Instant mix") }
-                            if (s.isPlaylist && s.canEdit) OutlinedButton({ rename = true }, enabled = !s.busy, modifier = Modifier.focusRequester(renameOpener).controlFocus().probe("music:rename")) { Text("Rename…") }
-                            if (!s.isGenre) MusicIcon(if (head.userData.isFavorite) DesktopGlyph.Favorite else DesktopGlyph.FavoriteOutline,
-                                if (head.userData.isFavorite) "Remove from favorites" else "Add to favorites", "music:favorite", selected = head.userData.isFavorite) { model.favorite() }
-                        }
-                        DesktopMusicDownload(c, account, s)
-                        if (s.isPlaylist && !s.loading && !s.canEdit) Text("You can play this playlist, but only its owner can change it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        head.overview?.takeIf { it.isNotBlank() && s.isArtist }?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
                     }
                 }
+                val playable = s.tracks.any(::trackIsAvailable) || !s.tracksComplete
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ if (current) c.nowPlaying() else withAll { play(it) } }, enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:play")) {
+                        Icon(DesktopGlyph.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (current) "Now playing" else "Play")
+                    }
+                    FilledTonalButton({ withAll { play(it, shuffle = true) } }, enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:shuffle")) { Text("Shuffle") }
+                    if (!s.isGenre) MusicIcon(if (head.userData.isFavorite) DesktopGlyph.Favorite else DesktopGlyph.FavoriteOutline,
+                        if (head.userData.isFavorite) "Remove from favorites" else "Add to favorites", "music:favorite", selected = head.userData.isFavorite) { model.favorite() }
+                    DesktopMusicDownload(c, account, s)
+                    TextButton({ more = !more }, Modifier.controlFocus().probe("music:more")) { Text(if (more) "Less" else "More…") }
+                }
+                if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton({ withAll { tracks -> c.music.playNext(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } },
+                        enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:play-next")) { Text("Play next") }
+                    OutlinedButton({ withAll { tracks -> c.music.append(account, tracks.filter(::trackIsAvailable).map(account::desktopMusicTrack)) } },
+                        enabled = playable && !s.busy, modifier = Modifier.controlFocus().probe("music:append")) { Text("Add to queue") }
+                    if (!s.isPlaylist) OutlinedButton({ picker = true }, enabled = !s.busy, modifier = Modifier.focusRequester(pickerOpener).controlFocus().probe("music:add-playlist")) { Text("Add to playlist…") }
+                    if (s.isAlbum || s.isArtist || s.isGenre || s.isTrack) OutlinedButton({ model.instantMix(head.id) { play(it) } }, enabled = !s.busy,
+                        modifier = Modifier.controlFocus().probe("music:mix")) { Text("Instant mix") }
+                    if (s.isPlaylist && s.canEdit) OutlinedButton({ rename = true }, enabled = !s.busy, modifier = Modifier.focusRequester(renameOpener).controlFocus().probe("music:rename")) { Text("Rename…") }
+                }
+                if (s.isPlaylist && !s.loading && !s.canEdit) Text("You can play this playlist, but only its owner can change it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                head.overview?.takeIf { it.isNotBlank() && s.isArtist }?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
             }
+        }
+        if (wide) Column(Modifier.fillMaxHeight().fillMaxWidth(.53f).verticalScroll(rememberScrollState()).padding(32.dp),
+            verticalArrangement = Arrangement.Bottom) {
+            Spacer(Modifier.height(rise))
+            header()
+        }
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (wide) .47f else 1f)
+            .background(Color.Black.copy(alpha = if (wide) .59f else .30f))) {
+        LazyColumn(Modifier.fillMaxSize().padding(end = 14.dp).probe("music:item"), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!wide) item { Spacer(Modifier.height(104.dp)); header() }
             item { MusicMessage(s.message, "music:item-message", model::dismissMessage) }
             if (s.albums.isNotEmpty()) {
                 item { CatalogHeading("Albums", Modifier.padding(top = 8.dp), section = true) }
@@ -311,6 +408,7 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
     }
     if (picker) DesktopMusicPickerDialog(c, account, if (s.isTrack) listOf(head.id) else emptyList(), pickerOpener, fromItem = model.takeIf { !s.isTrack }) { picker = false }
     if (rename) DesktopMusicNameDialog("Rename playlist", head.name, "Rename", "music:rename", renameOpener, onConfirm = { model.rename(it); rename = false }) { rename = false }
@@ -383,7 +481,7 @@ internal fun DesktopMusicMiniBar(c: DesktopController) {
         Column {
             val duration = ui.durationMs ?: 0
             LinearProgressIndicator({ if (duration > 0) (ui.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f }, Modifier.fillMaxWidth().height(3.dp))
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { 50.sp.toDp().coerceAtLeast(64.dp) }).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(onClick = c::nowPlaying, shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.weight(1f).controlFocus(RoundedCornerShape(8.dp), insetRing = true).probe("music:mini:open")
                         .semantics { contentDescription = musicMiniDescription(row.track.title, row.track.artist, ui.message) }) {
@@ -401,7 +499,7 @@ internal fun DesktopMusicMiniBar(c: DesktopController) {
                         }
                     }
                 }
-                Text("${formatDesktopMusicTime(ui.positionMs)} / ${formatDesktopMusicTime(duration)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (LocalDensity.current.fontScale < 1.5f) Text("${formatDesktopMusicTime(ui.positionMs)} / ${formatDesktopMusicTime(duration)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 MusicIcon(DesktopGlyph.TransportBack, "Previous", "music:mini:previous", onClick = c.music::previous)
                 val playing = ui.outputActive && ui.queue?.paused == false
                 MusicIcon(if (playing) DesktopGlyph.Pause else DesktopGlyph.Play, if (playing) "Pause" else "Play", "music:mini:toggle", onClick = c.music::toggle)
@@ -448,70 +546,140 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
         }
         return
     }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp), state = list, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item {
-                FlowRow(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    MusicArt(row.track.artUrl, Modifier.size(240.dp))
-                    Column(Modifier.widthIn(min = 300.dp, max = 640.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Now playing", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(row.track.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-                        Text(listOfNotNull(row.track.artist, row.track.album).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ui.output?.let { Text(it.label + (it.reason?.let { r -> " ($r)" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("music:now:output")) }
-                        val duration = (ui.durationMs ?: 0).coerceAtLeast(0)
-                        var dragging by remember { mutableStateOf<Float?>(null) }
-                        Slider(value = dragging ?: ui.positionMs.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(1f)),
-                            onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { c.music.seekTo(it.toLong()) }; dragging = null },
-                            valueRange = 0f..duration.toFloat().coerceAtLeast(1f), enabled = duration > 0,
-                            modifier = Modifier.fillMaxWidth().controlFocus(RoundedCornerShape(8.dp)).probe("music:now:seek").semantics { contentDescription = "Position" })
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(formatDesktopMusicTime(dragging?.toLong() ?: ui.positionMs), style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.weight(1f))
-                            Text(formatDesktopMusicTime(duration), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MusicIcon(DesktopGlyph.Shuffle, if (ui.shuffled) "Shuffle: on" else "Shuffle: off", "music:now:shuffle", selected = ui.shuffled, onClick = c.music::toggleShuffle)
-                            MusicIcon(DesktopGlyph.TransportBack, "Previous", "music:now:previous", onClick = c.music::previous)
-                            val playing = ui.outputActive && ui.queue?.paused == false
-                            FilledIconButton(c.music::toggle, Modifier.size(56.dp).controlFocus().probe("music:now:toggle").semantics { contentDescription = if (playing) "Pause" else "Play" }) {
-                                Icon(if (playing) DesktopGlyph.Pause else DesktopGlyph.Play, contentDescription = null, modifier = Modifier.size(28.dp))
-                            }
-                            MusicIcon(DesktopGlyph.TransportForward, "Next", "music:now:next", onClick = c.music::next)
-                            MusicIcon(DesktopGlyph.Repeat, desktopMusicRepeatLabel(ui.repeat), "music:now:repeat", selected = ui.repeat != "off", onClick = c.music::cycleRepeat)
-                            MusicIcon(DesktopGlyph.Stop, "Stop", "music:now:stop", enabled = ui.outputActive, onClick = c.music::stop)
-                        }
-                        if (ui.repeat == "one") Text("Repeating this track", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(DesktopGlyph.Audio, contentDescription = null, modifier = Modifier.size(20.dp))
-                            var volume by remember(ui.volume) { mutableStateOf(ui.volume.toFloat()) }
-                            Slider(volume, { volume = it }, onValueChangeFinished = { c.music.setVolume(volume.toInt()) }, valueRange = 0f..100f,
-                                modifier = Modifier.width(220.dp).controlFocus(RoundedCornerShape(8.dp)).probe("music:now:volume").semantics { contentDescription = "Music volume" })
-                            Text("${volume.toInt()}%", style = MaterialTheme.typography.bodySmall)
-                        }
+    val account = ui.account ?: return
+    var panel by rememberSaveable { mutableStateOf("") }
+    val track = row.track
+    var sound by remember { mutableIntStateOf(80) }
+    var activity by remember { mutableLongStateOf(0) }
+    var asleep by remember { mutableStateOf(false) }
+    fun wake() { activity = System.nanoTime(); asleep = false }
+    LaunchedEffect(activity, ui.isPlaying, panel) {
+        asleep = false
+        if (ui.isPlaying && panel != "Queue") { delay(10_000); asleep = true }
+    }
+    val opacity by androidx.compose.animation.core.animateFloatAsState(if (asleep) 0f else 1f, tween(260))
+    BoxWithConstraints(Modifier.fillMaxSize()
+        .onPointerEvent(PointerEventType.Move) { wake() }
+        .onPointerEvent(PointerEventType.Press) { wake() }
+        .onPreviewKeyEvent { key ->
+        val hidden = asleep
+        if (key.type == KeyEventType.KeyDown) wake()
+        if (hidden && key.type == KeyEventType.KeyDown && key.key != Key.MediaPlayPause) return@onPreviewKeyEvent true
+        if (key.type != KeyEventType.KeyDown || key.isCtrlPressed || key.isMetaPressed || key.isAltPressed) false
+        else when (key.key) {
+            Key.M -> { if (ui.volume > 0) { sound = ui.volume; c.music.setVolume(0) } else c.music.setVolume(sound); true }
+            Key.J, Key.L -> {
+                val next = ui.positionMs + if (key.key == Key.J) -10_000L else 10_000L
+                c.music.seekTo(next.coerceIn(0, ui.durationMs ?: Long.MAX_VALUE))
+                true
+            }
+            Key.Spacebar -> { c.music.toggle(); true }
+            else -> false
+        }
+    }) {
+        ArtistBackground(c, account, track.id, musicPhotoArtists(track.albumArtistId, track.artistId), track.artUrl)
+        val compact = maxWidth < 960.dp || LocalDensity.current.fontScale >= 1.5f
+        val side = panel.isNotEmpty() && !compact
+        val panelHeight = maxHeight
+        LaunchedEffect(panel) {
+            if (panel.isNotEmpty() && compact) {
+                withFrameNanos { }
+                DesktopUiProbe.requestFocus["music:close"]?.requestFocus()
+            }
+        }
+        val mainWidth = if (side) .58f else 1f
+        Column(Modifier.fillMaxWidth(mainWidth).align(Alignment.BottomStart).verticalScroll(rememberScrollState())
+            .padding(horizontal = if (compact) 22.dp else 46.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MusicMessage(ui.message, "music:now:message", c.music::dismissMessage)
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                MusicArt(track.artUrl, Modifier.size(if (compact) 96.dp else 156.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(track.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    track.artist?.let { Text(it, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    track.album?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    ui.output?.let { Text(it.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.probe("music:now:output")) }
+                }
+                if (!compact && !side) ui.upNext.firstOrNull()?.let { next ->
+                    Column(Modifier.widthIn(max = 270.dp), horizontalAlignment = Alignment.End) {
+                        Text("Next", style = MaterialTheme.typography.labelMedium)
+                        Text(next.track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            item { MusicMessage(ui.message, "music:now:message", c.music::dismissMessage) }
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CatalogHeading("Up next", Modifier.weight(1f), section = true)
-                    OutlinedButton(c.music::clearUpcoming, enabled = ui.upNext.isNotEmpty(), modifier = Modifier.controlFocus().probe("music:now:clear-upcoming")) { Text("Clear up next") }
-                    OutlinedButton(c.music::clear, modifier = Modifier.controlFocus().probe("music:now:clear")) { Text("Clear queue") }
+            Column(Modifier.fillMaxWidth().alpha(opacity), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val duration = (ui.durationMs ?: 0).coerceAtLeast(0)
+                var dragging by remember(track.id) { mutableStateOf<Float?>(null) }
+                Slider(value = dragging ?: ui.positionMs.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(1f)),
+                    onValueChange = { dragging = it }, onValueChangeFinished = { dragging?.let { c.music.seekTo(it.toLong()) }; dragging = null },
+                    valueRange = 0f..duration.toFloat().coerceAtLeast(1f), enabled = duration > 0,
+                    modifier = Modifier.fillMaxWidth().controlFocus(RoundedCornerShape(8.dp)).probe("music:now:seek").semantics { contentDescription = "Position" })
+                Row(Modifier.fillMaxWidth()) {
+                    Text(formatDesktopMusicTime(dragging?.toLong() ?: ui.positionMs), style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.weight(1f))
+                    Text(formatDesktopMusicTime(duration), style = MaterialTheme.typography.bodySmall)
+                }
+
+                Box(Modifier.fillMaxWidth()) {
+                    Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MusicIcon(DesktopGlyph.Shuffle, if (ui.shuffled) "Shuffle: on" else "Shuffle: off", "music:now:shuffle", selected = ui.shuffled, onClick = c.music::toggleShuffle)
+                        MusicIcon(DesktopGlyph.TransportBack, "Previous", "music:now:previous", onClick = c.music::previous)
+                        val playing = ui.outputActive && ui.queue?.paused == false
+                        FilledIconButton(c.music::toggle, Modifier.size(56.dp).controlFocus().probe("music:now:toggle").semantics { contentDescription = if (playing) "Pause" else "Play" }) {
+                            Icon(if (playing) DesktopGlyph.Pause else DesktopGlyph.Play, contentDescription = null, modifier = Modifier.size(28.dp))
+                        }
+                        MusicIcon(DesktopGlyph.TransportForward, "Next", "music:now:next", onClick = c.music::next)
+                        MusicIcon(DesktopGlyph.Repeat, desktopMusicRepeatLabel(ui.repeat), "music:now:repeat", selected = ui.repeat != "off", onClick = c.music::cycleRepeat)
+                        MusicIcon(DesktopGlyph.Stop, "Stop", "music:now:stop", enabled = ui.outputActive, onClick = c.music::stop)
+                    }
+
+                }
+                DesktopToolRow {
+                    val opener = remember { FocusRequester() }
+                    DesktopMenuRegistration(panel.isNotEmpty(), opener) { panel = "" }
+                    FilterChip(panel == "Lyrics", { panel = if (panel == "Lyrics") "" else "Lyrics" }, { Text("Lyrics") },
+                        Modifier.focusRequester(opener).controlFocus().probe("music:lyrics"))
+                    FilterChip(panel == "Queue", { panel = if (panel == "Queue") "" else "Queue" }, { Text("Queue") },
+                        Modifier.controlFocus().probe("music:queue"))
+                    Icon(DesktopGlyph.Audio, "Volume", Modifier.size(20.dp))
+                    var volume by remember(ui.volume) { mutableStateOf(ui.volume.toFloat()) }
+                    Slider(volume, { volume = it }, onValueChangeFinished = { c.music.setVolume(volume.toInt()) }, valueRange = 0f..100f,
+                        modifier = Modifier.width(148.dp).controlFocus(RoundedCornerShape(8.dp)).probe("music:now:volume").semantics { contentDescription = "Music volume" })
+                    Text("${volume.toInt()}%")
                 }
             }
-            val upNext = ui.upNext
-            if (upNext.isEmpty()) item { Text(if (ui.repeat == "all") "The queue starts over after this track." else "Nothing after this track.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            val order = ui.queue?.order.orEmpty()
-            itemsIndexed(upNext, key = { _, it -> it.entry }) { _, queued ->
-                QueueRow(c, queued, order.indexOf(queued.entry), order.size, faded = false)
+        }
+        if (panel.isNotEmpty()) Column(Modifier.align(Alignment.CenterEnd).fillMaxWidth(if (compact) 1f else .42f)
+            .height(panelHeight).background(Color.Black.copy(alpha = if (compact) .95f else .64f)).padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CatalogHeading(panel, Modifier.weight(1f), section = true)
+                TextButton({ panel = "" }, Modifier.controlFocus().probe("music:close")) { Text("Close") }
             }
-            val played = ui.played
-            if (played.isNotEmpty()) {
-                item { CatalogHeading("Played", Modifier.padding(top = 16.dp), section = true) }
-                items(played, key = { it.entry }) { queued -> QueueRow(c, queued, order.indexOf(queued.entry), order.size, faded = true) }
+            if (panel == "Lyrics") SongLyrics(c, account, track.id, ui.positionMs)
+            else Box(Modifier.weight(1f)) {
+                    LazyColumn(Modifier.fillMaxSize().padding(end = 18.dp), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                    item {
+                        DesktopToolRow {
+                            Text("Up next")
+                            OutlinedButton(c.music::clearUpcoming, enabled = ui.upNext.isNotEmpty(), modifier = Modifier.controlFocus().probe("music:now:clear-upcoming")) { Text("Clear up next") }
+                            OutlinedButton(c.music::clear, modifier = Modifier.controlFocus().probe("music:now:clear")) { Text("Clear queue") }
+                        }
+                    }
+                    val upNext = ui.upNext
+                    if (upNext.isEmpty()) item { Text(if (ui.repeat == "all") "The queue starts over after this track." else "Nothing after this track.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val order = ui.queue?.order.orEmpty()
+                    itemsIndexed(upNext, key = { _, it -> it.entry }) { _, queued ->
+                        QueueRow(c, queued, order.indexOf(queued.entry), order.size, faded = false)
+                    }
+                    val played = ui.played
+                    if (played.isNotEmpty()) {
+                        item { CatalogHeading("Played", Modifier.padding(top = 16.dp), section = true) }
+                        items(played, key = { it.entry }) { queued -> QueueRow(c, queued, order.indexOf(queued.entry), order.size, faded = true) }
+                    }
+                }
+                VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
         }
-        VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 
@@ -519,7 +687,7 @@ internal fun DesktopMusicNowPage(c: DesktopController) {
 @Composable
 private fun QueueRow(c: DesktopController, row: DesktopMusicRow, index: Int, count: Int, faded: Boolean) {
     val tag = "music:queue:${row.entry}"
-    Row(Modifier.fillMaxWidth().height(56.dp).alpha(if (faded) 0.6f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { 48.sp.toDp().coerceAtLeast(56.dp) }).alpha(if (faded) 0.6f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(onClick = { c.music.jump(row.entry) }, shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.weight(1f).fillMaxHeight().controlFocus(RoundedCornerShape(8.dp), insetRing = true).probe(tag)
                 .semantics { contentDescription = "Play ${row.track.title}" + (row.track.artist?.let { ", $it" } ?: "") }) {
@@ -543,3 +711,67 @@ private fun QueueRow(c: DesktopController, row: DesktopMusicRow, index: Int, cou
 /** The mini bar's spoken name: the track, then any message, so a reader hears a failure without opening Now playing. */
 internal fun musicMiniDescription(title: String, artist: String?, message: String?): String =
     "Now playing: $title" + (artist?.let { ", $it" } ?: "") + (message?.let { ". $it" } ?: "")
+
+@Composable
+private fun ArtistBackground(c: DesktopController, account: Account, id: String, artists: List<String>, cover: String?) {
+    key(account.key) {
+        var art by remember { mutableStateOf<Pair<String?, Boolean>>(null to false) }
+        LaunchedEffect(id, artists, cover) {
+            val credits = artists.ifEmpty {
+                (c.client.item(account, id) as? ClientResult.Success)?.value?.let(::musicPhotoArtists).orEmpty()
+            }
+            val photo = credits.firstNotNullOfOrNull { artist ->
+                (c.client.item(account, artist) as? ClientResult.Success)?.value?.let(::artistPhoto)
+            }
+            art = if (photo != null) imageRefUrl(account.server, photo, 1920) to true else cover to false
+        }
+        Crossfade(art, animationSpec = tween(500)) { (image, photo) ->
+            AsyncImage(image, null, Modifier.fillMaxSize().then(if (photo) Modifier else Modifier.blur(52.dp)),
+                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .10f),
+            Color.Black.copy(alpha = .20f), Color(0xEE080A13), Color(0xFF080A13)))))
+    }
+}
+
+@Composable
+private fun SongLyrics(c: DesktopController, account: Account, id: String, position: Long) {
+    var retry by remember(id) { mutableIntStateOf(0) }
+    val result by produceState<ClientResult<Lyrics?>?>(null, account, id, retry) {
+        value = null
+        value = c.client.lyrics(account, id)
+    }
+    if (result == null) { CircularProgressIndicator(); return }
+    if (result is ClientResult.Failure) {
+        TextButton({ retry++ }) { Text("Couldn’t load lyrics · Retry") }
+        return
+    }
+    val lyrics = (result as? ClientResult.Success)?.value
+    if (lyrics == null) { Text("No lyrics for this song"); return }
+    val starts = remember(lyrics) { lyrics.lines.map { it.startMs } }
+    val now = lyricLineAt(starts, position)
+    val list = rememberLazyListState()
+    var scrolled by remember(id) { mutableLongStateOf(0L) }
+    LaunchedEffect(scrolled) {
+        if (scrolled > 0) { delay(4000); scrolled = 0L }
+    }
+    LaunchedEffect(id, now, scrolled) {
+        if (now >= 0 && scrolled == 0L) list.animateScrollToItem(now, -list.layoutInfo.viewportSize.height / 3)
+    }
+    Box {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 16.dp)
+            .onPointerEvent(PointerEventType.Scroll) { scrolled = System.currentTimeMillis() }
+            .onPreviewKeyEvent { if (it.key == Key.DirectionDown || it.key == Key.DirectionUp) scrolled = System.currentTimeMillis(); false }) {
+            itemsIndexed(lyrics.lines) { index, line ->
+                val start = line.startMs
+                Text(if (lyrics.synced && line.text.isBlank()) "♪" else line.text, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = if (index == now) FontWeight.Bold else FontWeight.Normal,
+                    color = Color.White.copy(alpha = if (!lyrics.synced || index == now) 1f else .56f),
+                    modifier = Modifier.fillMaxWidth().then(if (start == null) Modifier else Modifier
+                        .focusOutline().probe("lyric:$index").clickable { c.music.seekTo(start); scrolled = 0 })
+                        .padding(12.dp))
+            }
+        }
+        VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd))
+    }
+}

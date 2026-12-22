@@ -85,6 +85,7 @@ class DesktopController(
     /** Music (leg 172 stream B): its own audio-only engine and queue, apart from the video player. */
     val music = DesktopMusic(scope, store, DesktopMusicStore(File(directory, "music")), ClientDesktopMusicGateway(playbackClient, client),
         { volume -> MpvMusicOutput(File(directory, "music-output"), volume) }, { mutable.value.settings.musicQuality }, events::log)
+    internal val musicPanel = DesktopMusicPanel(music, File(directory, "music"))
     val musicBrowse = DesktopMusicBrowse(client, store, scope)
     init {
         // MUS-10: downloaded tracks play from their files and their listening goes to the offline outbox; Downloads' Play on music opens the queue.
@@ -702,6 +703,7 @@ class DesktopController(
 
     fun attachWindow(window: Window) {
         this.window = window
+        musicPanel.attach(window, scope)
         attachPinWindow(window, pins)
         if (!inputAttached) {
             java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(inputListener,
@@ -1624,7 +1626,7 @@ class DesktopController(
             page(DesktopRoute.Player, remember = mutable.value.route != DesktopRoute.Player) { g -> finishViewing(); prepareViewing(g, a, playable, start) }
         }
     }
-    suspend fun shutdown() { together?.close(); music.closeNow(); detachWindow(); inputDiagnostics.heartbeat(); closing = true; generation.incrementAndGet(); pageJob?.cancelAndJoin(); withContext(NonCancellable) { finishViewing() }; scope.cancel(); http.close() }
+    suspend fun shutdown() { together?.close(); musicPanel.shutdown(); music.closeNow(); detachWindow(); inputDiagnostics.heartbeat(); closing = true; generation.incrementAndGet(); pageJob?.cancelAndJoin(); withContext(NonCancellable) { finishViewing() }; scope.cancel(); http.close() }
     override fun close() { runBlocking { shutdown() } }
 }
 
