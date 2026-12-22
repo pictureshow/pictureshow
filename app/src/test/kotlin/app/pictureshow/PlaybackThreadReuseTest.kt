@@ -167,7 +167,8 @@ class PlaybackThreadReuseTest {
 
     private fun releaseLogs() = ShadowLog.getLogsForTag("PictureshowPlayback").map { it.msg }
 
-    private fun pumpUntil(timeoutMs: Long = 3_000, condition: () -> Boolean) {
+    // A limit, not a wait: a player's release took over three seconds on a machine at fifty times its load.
+    private fun pumpUntil(timeoutMs: Long = 20_000, condition: () -> Boolean) {
         val until = System.nanoTime() + timeoutMs * 1_000_000
         while (!condition() && System.nanoTime() < until) {
             ShadowLooper.shadowMainLooper().idle()

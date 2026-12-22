@@ -294,6 +294,8 @@ class TouchPlaybackHostTest {
         launch(failAlways = true)
         reopenAndEnd()
         waitUntil { exits > 0 }
+        // The player leaves before its last report has reached the server.
+        waitUntil { "/Sessions/Playing/Stopped" in reports }
         compose.runOnIdle {
             assertEquals(lookupsAtEnd + 1, lookups.get(), "End retries once after the initial failure")
             assertEquals(1, exits)

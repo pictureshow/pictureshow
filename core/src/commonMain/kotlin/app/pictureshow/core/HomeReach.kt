@@ -49,6 +49,14 @@ fun homeNotice(unreachable: Boolean, error: String?, hasContent: Boolean, hasDow
 }
 
 /**
+ * HOME-09: how long Home waits before it asks an unreachable server again, by how many times it has asked. Quick at
+ * first, for a television whose network comes up a moment after its screen, then easy on a server that is really off.
+ */
+fun homeReachRetryMillis(attempt: Int): Long = HOME_REACH_RETRY_SECONDS[attempt.coerceIn(HOME_REACH_RETRY_SECONDS.indices)] * 1_000L
+
+private val HOME_REACH_RETRY_SECONDS = listOf(3, 5, 10, 20, 30)
+
+/**
  * HOME-10: a Home row whose heading leads somewhere. The Libraries row opens the Libraries root and a library's Latest
  * row opens that library; every other row's heading is a plain heading, so nothing looks tappable that isn't.
  * Returns `libraries`, `library:<id>` or null.

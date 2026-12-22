@@ -582,7 +582,14 @@ class AccountsViewModel(private val accounts: AccountStore, private val service:
     }
 }
 
-data class HomeState(val account: Account, val busy: Boolean = false, val finished: Boolean = false, val error: String? = null)
+data class HomeState(
+    val account: Account,
+    val busy: Boolean = false,
+    val finished: Boolean = false,
+    val error: String? = null,
+    /** The last check of this sign-in got no answer from the server, which is what [error] then says. */
+    val unverified: Boolean = false
+)
 
 class HomeViewModel(account: Account, private val service: JellyfinService, private val accounts: AccountStore) : ViewModel() {
     private val mutableState = MutableStateFlow(HomeState(account))
@@ -599,7 +606,7 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
         verifyJob?.cancel()
         val account = state.value.account
         verifyJob = viewModelScope.launch {
-            mutableState.update { it.copy(error = null) }
+            mutableState.update { it.copy(error = null, unverified = false) }
             when (val result = service.me(account)) {
                 is ClientResult.Success -> {
                     val updated = account.copy(user = result.value)
@@ -613,13 +620,17 @@ class HomeViewModel(account: Account, private val service: JellyfinService, priv
                                 "This saved sign-in has expired. Sign in again."
                             } else {
                                 "Could not verify the server connection. Your saved sign-in is still available."
-                            }
+                            },
+                            unverified = result.error.kind == ErrorKind.NETWORK
                         )
                     }
                 }
             }
         }
     }
+
+    /** HOME-09: whether the server answers at all; a refusal is an answer. Nothing on the page changes. */
+    suspend fun serverAnswers(): Boolean = (service.me(state.value.account) as? ClientResult.Failure)?.error?.kind != ErrorKind.NETWORK
 
     fun signOut() {
         if (state.value.busy) return

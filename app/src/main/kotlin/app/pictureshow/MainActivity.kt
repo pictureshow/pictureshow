@@ -1159,6 +1159,10 @@ internal fun Pictureshow(
                         profile.verify()
                         vm.reload()
                     }
+                    HomeReachRetry(screen.unreachable || profileState.unverified, profile::serverAnswers) {
+                        profile.verify()
+                        vm.reload()
+                    }
                     var editing by remember { mutableStateOf(false) }
                     LaunchedEffect(screen.preferencesReady) {
                         val landing = app.pictureshow.core.homeLanding(
