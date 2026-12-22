@@ -1023,7 +1023,7 @@ internal fun PlayerItemScreen(
             if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))
             if (state.bufferingSlow && error == null && !switching) {
                 Text(
-                    "Still waiting for playback. You can go back and try again.",
+                    slowPlaybackMessage(state),
                     modifier = Modifier.align(Alignment.Center).background(Color(0xEE10131C)).padding(24.dp)
                 )
             }

@@ -145,6 +145,62 @@ class StartPositionRecoveryTest {
     }
 
     @Test
+    fun aServerThatStaysSilentForFifteenSecondsStillPlaysTheOriginal() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply { arrived = 0 }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertEquals(1, gateway.requests.size, "Sleeping disks are no reason to convert the picture")
+        assertTrue(session.state.value.serverSilent)
+        output.arrived = 500_000
+        advanceTimeBy(2_000)
+        output.snapshot = PlaybackPosition(160_000, false)
+        session.buffering(false)
+        session.ready()
+        runCurrent()
+        assertEquals(1, gateway.requests.size)
+        assertEquals(1_600_000_000, gateway.starts.single().positionTicks)
+        assertFalse(session.state.value.serverSilent)
+        assertNull(session.state.value.converted)
+        session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun aStartThatStallsWhileDataArrivesStillConvertsAndSilenceStillEnds() = runTest {
+        val gateway = Gateway()
+        val output = Output().apply { arrived = 0 }
+        val session = PlaybackSession(gateway, output, backgroundScope, "en")
+        session.start(160_000)
+        runCurrent()
+        session.buffering(true)
+        advanceTimeBy(15_000)
+        output.arrived = 500_000 // A sparse index: the film arrives and has to be decoded from its beginning.
+        advanceTimeBy(12_000)
+        runCurrent()
+        assertEquals(2, gateway.requests.size)
+        assertFalse(gateway.requests.last().allowVideoStreamCopy)
+        session.close()
+        runCurrent()
+
+        val silent = Gateway()
+        val waiting = PlaybackSession(silent, Output().apply { arrived = 0 }, backgroundScope, "en")
+        waiting.start(160_000)
+        runCurrent()
+        waiting.buffering(true)
+        advanceTimeBy(46_000)
+        runCurrent()
+        assertNotNull(waiting.state.value.error, "A server that never answers must not leave an endless spinner")
+        assertEquals(1, silent.requests.size)
+        waiting.close()
+        runCurrent()
+    }
+
+    @Test
     fun directPlaybackThatWasAlreadyReadyKeepsItsRouteDuringAnOrdinaryStall() = runTest {
         val gateway = Gateway()
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
@@ -206,6 +262,8 @@ class StartPositionRecoveryTest {
     private class Output : PlaybackOutput {
         var snapshot = PlaybackPosition(0, false)
         override fun position() = snapshot
+        var arrived: Long? = null
+        override fun received() = arrived
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
             snapshot = PlaybackPosition(positionMs, paused)
         }

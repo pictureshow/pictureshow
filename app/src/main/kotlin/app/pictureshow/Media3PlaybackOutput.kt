@@ -276,6 +276,8 @@ internal class Media3PlaybackOutput(
         return if (mutablePauseIntent.value || !mutableForeground.value) snapshot.copy(paused = true) else snapshot
     }
 
+    override fun received(): Long? = mpvProxy?.received ?: loadDiagnostics?.received
+
     override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
         releasePlayer(closeSession = false)
         nativeGeneration = syncNativeVideoGenerations.incrementAndGet()
