@@ -232,6 +232,9 @@ struct LibraryView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
+    /// Room for the tabs and the controls on one line: iPad, and a phone held sideways.
+    private var oneLine: Bool { !textSize.isAccessibilitySize && (width == .regular || height == .compact) }
     #endif
     let library: MediaItem
     /// Set when this page is one genre of the library: its own page, with no tabs.
@@ -316,7 +319,8 @@ struct LibraryView: View {
                     .frame(minHeight: 66)
                     .padding(.leading, Theme.gutter).padding(.trailing, railShown ? 20 : Theme.gutter)
                     .focusSection()
-                    content
+                    // The full width, so Down from the controls on the right finds a short row on the left.
+                    content.frame(maxWidth: .infinity, alignment: .leading).focusSection()
                 }
             }
             .scrollClipDisabled()
@@ -356,13 +360,7 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder private var tabRow: some View {
-        ForEach(tabs, id: \.self) { value in
-            Button(value == .library ? "All" : value.rawValue) { choose(value) }
-                .buttonStyle(TVChipStyle(selected: value == tab, outlined: false))
-                .accessibilityAddTraits(value == tab ? .isSelected : [])
-        }
-    }
+    private var tabRow: some View { TVTabs(tabs: tabs.map { ($0, $0 == .library ? "All" : $0.rawValue) }, open: tab, choose: choose) }
 
     @ViewBuilder private var controls: some View {
         if let count { Text(count).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.trailing, 10) }
@@ -386,17 +384,17 @@ struct LibraryView: View {
     #if os(iOS)
     private var page: some View {
         ScrollView {
-            if tab == .library, width != .regular { controls.padding(.horizontal, Theme.gutter).padding(.top, 4) }
+            if tab == .library, !oneLine { controls.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter).padding(.top, 4) }
             content
         }
         .overlay(alignment: .trailing) {
-            if railShown, !textSize.isAccessibilitySize { LetterRail(letters: model.letters, jump: jump) }
+            if railShown, !lettersInALine { LetterRail(letters: model.letters, jump: jump) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !tabs.isEmpty || width == .regular {
+            if !tabs.isEmpty || oneLine {
                 HStack(spacing: 16) {
                     if !tabs.isEmpty { tabRow }
-                    if width == .regular {
+                    if oneLine {
                         Spacer(minLength: 0)
                         if tab == .library { controls }
                     }
@@ -509,7 +507,7 @@ struct LibraryView: View {
 
     @ViewBuilder private var titles: some View {
         if model.filterCount > 0 { activeFilters }
-        if railShown, textSize.isAccessibilitySize { LetterStrip(letters: model.letters, jump: jump) }
+        if railShown, lettersInALine { LetterStrip(letters: model.letters, jump: jump) }
         if model.offset > 0 {
             Button { Task { await model.reset(app: app, at: max(0, model.offset - 100)) } } label: { Label("Earlier titles", systemImage: "chevron.up") }
                 #if os(tvOS)
@@ -540,9 +538,18 @@ struct LibraryView: View {
         }
     }
 
+    /// The alphabet down the side needs height: the largest text and a phone held sideways get it as a line instead.
+    private var lettersInALine: Bool {
+        #if os(iOS)
+        textSize.isAccessibilitySize || height == .compact
+        #else
+        textSize.isAccessibilitySize
+        #endif
+    }
+
     private var rowSpacing: CGFloat { platformValue(tv: 48, touch: 20) }
     private var gridInsets: EdgeInsets {
-        let rail = railShown && !textSize.isAccessibilitySize
+        let rail = railShown && !lettersInALine
         return EdgeInsets(top: platformValue(tv: 34, touch: 14), leading: Theme.gutter,
                           bottom: platformValue(tv: 60, touch: 24), trailing: rail ? platformValue(tv: 30, touch: 32) : Theme.gutter)
     }

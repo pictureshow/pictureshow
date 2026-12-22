@@ -355,7 +355,7 @@ struct HomeHero: View {
         ZStack(alignment: platformValue(tv: .bottomLeading, touch: .topLeading)) {
             ArtworkImage(url: backdropURL(shown), blurHash: shown.heroBackdrop.flatMap { shown.imageBlurHashes?[$0.type]?[$0.tag] }, placeholderSymbol: shown.symbol)
                 .frame(maxWidth: .infinity)
-                .frame(height: platformValue(tv: 426, touch: 320))
+                .frame(height: platformValue(tv: 450, touch: 320))
                 .overlay(
                     LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: Theme.background.opacity(0.7), location: 0.65), .init(color: Theme.background, location: 1)], startPoint: .top, endPoint: .bottom)
                 )
@@ -369,12 +369,11 @@ struct HomeHero: View {
                 .ignoresSafeArea(edges: .horizontal) // full-bleed art past the TV safe area
                 #endif
             VStack(alignment: .leading, spacing: platformValue(tv: 18, touch: 10)) {
+                #if os(iOS)
+                // On a TV the row's own heading is right below and says it.
                 Text(eyebrow(shown)).font(.caption.weight(.bold)).textCase(.uppercase).foregroundStyle(Theme.accent).tracking(1.2)
-                    #if os(tvOS)
-                    // The native collapsed sidebar shows its Home button in the top leading corner.
-                    .padding(.leading, 92)
-                    #endif
-                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 126)
+                #endif
+                TitleLogo(item: shown, fallback: shown.type == "Episode" ? (shown.seriesName ?? shown.name) : shown.name, televisionHeight: 112)
                 if shown.type == "Episode" {
                     Text([Format.episode(shown).nilIfBlank, shown.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 }
@@ -417,11 +416,13 @@ struct HomeHero: View {
         }
     }
 
+    #if os(iOS)
     private func eyebrow(_ item: MediaItem) -> String {
         if item.userData.playbackPositionTicks > 0 { return Format.remaining(item).map { "Continue watching · \($0)" } ?? "Continue watching" }
         if item.type == "Episode" { return "Up next" }
         return "New"
     }
+    #endif
 
     private func backdropURL(_ item: MediaItem) -> URL? {
         guard let account = app.account, let client = app.client else { return nil }

@@ -135,10 +135,7 @@ struct SettingsToggle: View {
             .buttonStyle(TVRowStyle())
             .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
         #else
-        Toggle(isOn: $isOn) {
-            Text(title)
-            if let note { Text(note) }
-        }
+        Toggle(isOn: $isOn) { SettingsRowText(title: title, note: note) }
         #endif
     }
 }
@@ -173,15 +170,17 @@ struct SettingsButton: View {
     var value: String?
     var note: String?
     var role: ButtonRole?
+    /// Apple TV: the row leads to more in the same panel.
+    var opens = false
     let action: () -> Void
-    init(_ title: String, value: String? = nil, note: String? = nil, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.title = title; self.value = value; self.note = note; self.role = role; self.action = action
+    init(_ title: String, value: String? = nil, note: String? = nil, role: ButtonRole? = nil, opens: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.value = value; self.note = note; self.role = role; self.opens = opens; self.action = action
     }
 
     var body: some View {
         #if os(tvOS)
         Button(role: role, action: action) {
-            TVRowLabel(title: title, note: note, trailing: value.map { .plain($0) } ?? .none, destructive: role == .destructive)
+            TVRowLabel(title: title, note: note, trailing: opens ? .value(value ?? "") : (value.map { .plain($0) } ?? .none), destructive: role == .destructive)
         }
         .buttonStyle(TVRowStyle())
         #else
@@ -496,7 +495,8 @@ struct TVOptionList<Value: Hashable>: View {
 #endif
 
 #if os(tvOS)
-/// A small choice in a row over a page: a library's tabs and its sort, filter and view.
+/// A small choice in a row over a page: a library's sort, filter and view, and its tabs (not outlined). A tab's filled
+/// shape only ever says where the remote is; the open one has a bar under its word, so the two can't be mixed up.
 struct TVChipStyle: ButtonStyle {
     var selected = false
     var outlined = true
@@ -514,11 +514,36 @@ private struct TVChipBody: View {
         configuration.label
             .font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
             .padding(.horizontal, 24).frame(minWidth: 66, minHeight: 58)
-            .foregroundStyle(focused ? Theme.onFocused : (selected ? Theme.onSelected : (outlined ? Color.white : Theme.muted)))
-            .background(Capsule().fill(focused ? Theme.focused : (selected ? Theme.selected : .clear)))
+            .foregroundStyle(focused ? Theme.onFocused : (selected && outlined ? Theme.onSelected : (selected || outlined ? Color.white : Theme.muted)))
+            .background(Capsule().fill(focused ? Theme.focused : (selected && outlined ? Theme.selected : .clear)))
+            .overlay(alignment: .bottom) { if selected, !outlined { Capsule().fill(focused ? Theme.onFocused : Theme.accent).frame(width: 34, height: 5).padding(.bottom, 6) } }
             .overlay { if outlined, !focused, !selected { Capsule().strokeBorder(Theme.outline.opacity(0.7), lineWidth: 2) } }
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
             .animation(.easeOut(duration: 0.12), value: focused)
+    }
+}
+
+/// A page's tabs. A filled pill is where the remote is; the open tab has a bar under its word.
+struct TVTabs<Value: Hashable>: View {
+    let tabs: [(Value, String)]
+    let open: Value
+    let choose: (Value) -> Void
+    @FocusState private var focused: Value?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(tabs.indices, id: \.self) { index in
+                let (value, name) = tabs[index]
+                Button(name) { choose(value) }
+                    .buttonStyle(TVChipStyle(selected: value == open, outlined: false))
+                    .focused($focused, equals: value)
+                    .accessibilityAddTraits(value == open ? .isSelected : [])
+            }
+        }
+        .focusSection()
+        .defaultFocus($focused, open, priority: .userInitiated)
+        // Up from the page lands on the nearest tab; the one that is open is where the viewer was.
+        .onChange(of: focused) { before, now in if before == nil, let now, now != open { focused = open } }
     }
 }
 
