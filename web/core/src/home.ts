@@ -170,16 +170,22 @@ export function rowVisible(key: string, prefs: HomePrefs) {
         (!optional || !!prefs.optionalRows?.includes(key))
     );
 }
-function rowSlot(key: string, order: string[]) {
+export function homeRowSlot(key: string, order: string[]) {
+    const saved = [...new Set(order)];
     const pos = (s: string) => {
-        const index = order.indexOf(s);
+        const index = saved.indexOf(s);
         return index < 0 ? Infinity : index * 2;
     };
-    if (order.includes(key)) return pos(key);
+    if (saved.includes(key)) return pos(key);
     if (key === "watching") return Math.min(pos("resume"), pos("nextup"));
     if (key === "resume" || key === "nextup")
         return pos("watching") + Number(key === "nextup");
     return Infinity;
+}
+export function nextCaption(item: HomeItem): string {
+    return ["Next", item.Type === "Episode" ? episodeMarker(item) : null]
+        .filter(Boolean)
+        .join(" · ");
 }
 export function homeRows(
     rows: HomeRow[],
@@ -198,7 +204,7 @@ export function homeRows(
         ]),
     ];
     const compare = (a: string, b: string) =>
-        rowSlot(a, order) - rowSlot(b, order) ||
+        homeRowSlot(a, order) - homeRowSlot(b, order) ||
         sourceOrder.indexOf(a) - sourceOrder.indexOf(b);
     const waiting = pending
         .map(displayedKey)

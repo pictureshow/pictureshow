@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { episodeLabel, resumeLabel, progress, type Item } from "./index";
+import { emptyContainer, type PresentationItem } from "./catalog-presentation";
 import { missing, type DiscoveryItem } from "./discovery";
 export type Chapter = {
     Name?: string;
@@ -414,4 +415,111 @@ export function actionSlots(o: ActionOptions) {
             presentation: "icon",
         })),
     );
+}
+
+export function catalogAnnouncement(item: FamilyItem & PresentationItem): string {
+    const parts: string[] = [];
+    const episode = item.Type === "Episode";
+    const dated = episode && episodeCode(item) == null;
+    parts.push(episode ? episodeTitle(item) : item.Name);
+    const aired = airDate(item);
+    if (episode) {
+        if (item.SeriesName?.trim()) parts.push(item.SeriesName);
+        if (dated) {
+            if (aired) parts.push(aired);
+        } else {
+            if (item.ParentIndexNumber != null)
+                parts.push(`Season ${item.ParentIndexNumber}`);
+            if (item.IndexNumber != null) parts.push(`Episode ${item.IndexNumber}`);
+        }
+    }
+    if (!(dated && aired != null) && item.ProductionYear != null) {
+        parts.push(String(item.ProductionYear));
+    }
+    const empty = emptyContainer(item);
+    const watched = Boolean(item.UserData?.Played) && !empty;
+    if (watched) {
+        parts.push("Watched");
+    } else if (!empty && (item.UserData?.PlaybackPositionTicks ?? 0) > 0) {
+        parts.push(resumeLabel(item.UserData!.PlaybackPositionTicks!));
+    }
+    if (!empty && item.UserData?.UnplayedItemCount != null) {
+        parts.push(`${item.UserData.UnplayedItemCount} unplayed`);
+    }
+    if (item.UserData?.IsFavorite) parts.push("Favorite");
+    return parts.join(", ");
+}
+
+export function playbackFinishedLine(title?: string | null): string {
+    const name = title?.trim();
+    return `Finished. You watched ${name ? name : "this"} to the end.`;
+}
+
+export type BadgeMediaStream = {
+    Type?: string;
+    Index?: number;
+    IsExternal?: boolean;
+    Width?: number | null;
+    Height?: number | null;
+    VideoRangeType?: string | null;
+    Channels?: number | null;
+    ChannelLayout?: string | null;
+    AudioSpatialFormat?: string | null;
+    Profile?: string | null;
+};
+
+export type BadgeMediaSource = {
+    DefaultAudioStreamIndex?: number | null;
+    MediaStreams?: BadgeMediaStream[];
+};
+
+const DOVI_RANGES = new Set([
+    "DOVI",
+    "DOVIWithHDR10",
+    "DOVIWithHLG",
+    "DOVIWithSDR",
+    "DOVIWithEL",
+    "DOVIWithHDR10Plus",
+    "DOVIWithELHDR10Plus",
+]);
+
+export function mediaBadges(source?: BadgeMediaSource | null): string[] {
+    if (!source) return [];
+    const streams = source.MediaStreams ?? [];
+    const video = streams.find((s) => s.Type === "Video" && !s.IsExternal);
+    const audio =
+        streams.find(
+            (s) =>
+                s.Type === "Audio" &&
+                source.DefaultAudioStreamIndex != null &&
+                s.Index === source.DefaultAudioStreamIndex,
+        ) ?? streams.find((s) => s.Type === "Audio");
+    const badges: string[] = [];
+    if (video) {
+        if ((video.Width ?? 0) >= 3200 || (video.Height ?? 0) >= 2000) {
+            badges.push("4K");
+        }
+        const range = video.VideoRangeType;
+        if (range && DOVI_RANGES.has(range)) badges.push("Dolby Vision");
+        else if (range === "HDR10Plus") badges.push("HDR10+");
+        else if (range === "HDR10") badges.push("HDR10");
+        else if (range === "HLG") badges.push("HLG");
+    }
+    if (audio) {
+        const layout = (audio.ChannelLayout ?? "").toLowerCase();
+        if (layout.startsWith("7.1") || audio.Channels === 8) badges.push("7.1");
+        else if (layout.startsWith("5.1") || audio.Channels === 6)
+            badges.push("5.1");
+        const format = audio.AudioSpatialFormat;
+        const profile = audio.Profile ?? "";
+        if (format != null) {
+            if (format.toLowerCase() === "dolbyatmos") badges.push("Atmos");
+            else if (format.toLowerCase() === "dtsx") badges.push("DTS:X");
+        } else if (profile.toLowerCase().includes("dolby atmos")) {
+            badges.push("Atmos");
+        } else if (profile.toLowerCase().includes("dts:x")) {
+            badges.push("DTS:X");
+        }
+    }
+    return badges;
 }

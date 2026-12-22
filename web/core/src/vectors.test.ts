@@ -82,8 +82,11 @@ import { controlProjection, controlSuites, runControlCase } from "./control";
 import { playerSuites, playerOperations, tuningOperations, playerVector } from "./player-vector-adapter";
 import { playerTrackLabels } from "../../src/player-track-labels";
 import { browseSliceVectors } from "./browse-slice-vectors.test-support";
-import {discoveryRequest,photoRequest} from "./discovery";
+import * as cardPresentation from "./catalog-presentation";
+import { discoveryRequest, photoRequest } from "./discovery";
 import * as family from "./detail-family";
+import { HeroSwitch } from "./hero-switch";
+import { normalizeHomePreferences } from "./home-editor";
 import * as browse from "../../src/library-browse";
 import { runSyncStayVector } from "./sync-stay";
 import { lyricLineAt, parseLyrics } from "./music-lyrics";
@@ -115,24 +118,6 @@ const spec =
     fileURLToPath(new URL("../../../spec", import.meta.url));
 // Frozen by the Android reference and owed by this runner: visible as todos, never as passes.
 const pendingPortSuites = new Set([
-    // SHELL-01 server display names on profile screens (Android leg 199 Part N): web port owed.
-    "shell",
-    // HOME-20..23 TV hero art, facts and BlurHash (Android leg 188): web port owed.
-    "home-hero",
-    // HOME-29 a TV hero that changes as one unit (Android leg 206 Part B): web port owed.
-    "hero-switch",
-    // CAT-02a card badge, progress and caption; BROWSE-08 library tabs (Android leg 196 Part J): web port owed.
-    "browse-cards",
-    // CAT-05/06 TV detail action order and presentation (Android leg 191 Part D): web port owed.
-    "detail-actions",
-    // SET-24 seek previews for server admins (Android leg 196 Part K): web port owed.
-    "seek-previews",
-    // CAT-05a/05b TV Detail file facts, credits, tagline and Resume progress (Android leg 196 Part G): web port owed.
-    "detail-facts",
-    // CAT-06a/06b, CAT-30a, CAT-33, CAT-17a and dated Play labels on the Detail family (Android leg 199 Part L): web port owed.
-    "detail-family",
-    // HOME-15 personal discovery rows, empty search suggestions and music recommended rows (Android leg 203 Part Q): web port owed.
-    "personal-discovery",
     // AUTH-21 per-server custom HTTP headers (Android leg 203 Part S): web/Apple/desktop port owed.
     "server-headers",
     "cast-queue",
@@ -142,10 +127,6 @@ const pendingPortSuites = new Set([
     "account-sign-out",
     // SEERR: Seerr requests are on Android first; web port owed.
     "seerr",
-    // Search presentation (CAT-14..16 desktop contract); web search runs its own CAT-14a cases.
-    "search-presentation",
-    // CAT-30..32, PHOTO-01/02, PLAY-30, SAVER-01 detail discovery (Android leg 160): web port owed.
-    "discovery",
     "frame-rate-match",
     // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
     "playback-engine",
@@ -183,7 +164,6 @@ const pendingPortSuites = new Set([
     "cast-handoff",
     "cast-capability",
     "cast-session",
-    "grid-navigation",
     "sync-clock",
     "sync-presentation",
     "sync-application",
@@ -218,7 +198,6 @@ const pendingPortSuites = new Set([
     "sync-tv-structure-discovery",
     "sync-group-social-summary-and-picker-role",
 
-    "live-dvr",
     "live-presentation",
     "player-overlay-layout",
     // Native player paint/geometry and clearance adapter remain owed.
@@ -226,42 +205,20 @@ const pendingPortSuites = new Set([
     // Native seek/orientation ink and TV overflow paint remain owed UI adapters.
     "player-control-affordances",
 ]);
-// Desktop slice 1 added these shared application policies. Their web adapters/UI
-// are still owed; list exact case IDs rather than accepting unknown operations.
-// These remain visible todos, never execution passes.
-// Android leg 160 catalog reads (CAT-30..32, PHOTO-01, SAVER-01): web client port owed.
-// Exact case ID -> HTTP action, so a changed vector cannot hide behind a todo.
-const pendingReferenceHttpCases = new Map([
-    ["catalog-screensaver-items", "catalog.screensaverItems"],
-    ["catalog-parental-ratings", "catalog.parentalRatings"],
-    // BROWSE-05 letter rail sort-name read (desktop leg 172): web client port owed.
-    // MUS-01 music search groups (Android and Apple): web search port owed.
+const catalogSuites = new Set([
+    "shell",
+    "home-hero",
+    "browse-cards",
+    "detail-actions",
+    "seek-previews",
+    "detail-facts",
+    "detail-family",
+    "personal-discovery",
+    "search-presentation",
+    "discovery",
+    "grid-navigation",
 ]);
 const pendingApplicationCases = new Map([
-    // PLAY-17 finished line wording (Android leg android-live-rules): web shows the line; its core rule is owed.
-    ["detail-finished-line-title", "detail-finished-line"],
-    ["detail-finished-line-trimmed", "detail-finished-line"],
-    ["detail-finished-line-blank", "detail-finished-line"],
-    ["detail-finished-line-missing", "detail-finished-line"],
-    ["catalog-announcement-episode", "catalog-announcement"],
-    ["catalog-announcement-season-count", "catalog-announcement"],
-    ["catalog-announcement-empty", "catalog-announcement"],
-    ["catalog-announcement-resume", "catalog-announcement"],
-    // Desktop real-user round (D-15, P-7): sub-minute runtimes and library placeholder kinds.
-    ["runtime-label-under-minute", "runtime-label"],
-    ["runtime-label-tiny", "runtime-label"],
-    ["runtime-label-just-under-minute", "runtime-label"],
-    ["runtime-label-one-minute", "runtime-label"],
-    ["runtime-label-short-clip-keeps-seconds", "runtime-label"],
-    ["runtime-label-hours", "runtime-label"],
-    ["runtime-label-implausible", "runtime-label"],
-    ["placeholder-kind-movies", "catalog-placeholder-kind"],
-    ["placeholder-kind-shows", "catalog-placeholder-kind"],
-    ["placeholder-kind-livetv", "catalog-placeholder-kind"],
-    ["placeholder-kind-unknown-library", "catalog-placeholder-kind"],
-    ["placeholder-kind-boxset", "catalog-placeholder-kind"],
-    ["placeholder-kind-title", "catalog-placeholder-kind"],
-    // PLAY-03 last focused action on D-pad re-show (Android TV review T-3): web TV-mode port owed.
     // TOUCH-11 Back and TOUCH-15 picture-in-picture (Android phone leg 162): web touch port owed.
     ["touch-back-sheet-first", "touch-player-back"],
     ["touch-back-menu-next", "touch-player-back"],
@@ -285,37 +242,17 @@ const pendingApplicationCases = new Map([
     ["touch-pip-aspect-tall-clamped", "touch-pip-aspect"],
     ["touch-pip-aspect-anamorphic-dvd", "touch-pip-aspect"],
     ["touch-pip-aspect-4x3", "touch-pip-aspect"],
-  ["quick-connect-code-pasted-with-spaces", "quick-connect-code"],
-  ["quick-connect-code-too-short", "quick-connect-code"],
-  ["quick-connect-code-too-long", "quick-connect-code"],
-  ["quick-connect-code-punctuation-not-guessed", "quick-connect-code"],
-  ["quick-connect-code-non-ascii-letter", "quick-connect-code"],
-  ["quick-connect-approval-approved", "quick-connect-approval-result"],
-  ["quick-connect-approval-server-said-no", "quick-connect-approval-result"],
-  ["quick-connect-approval-unknown-code", "quick-connect-approval-result"],
-  ["quick-connect-approval-token-refused", "quick-connect-approval-result"],
-  ["quick-connect-approval-server-error", "quick-connect-approval-result"],
-  ["quick-connect-approval-unreadable-body", "quick-connect-approval-result"],
-    // Detail media badges and the series Play label (Android TV review T-11/T-13): web port owed.
-    ["media-badges-uhd-hdr10-51", "media-badges"],
-    ["media-badges-sdr-stereo-empty", "media-badges"],
-    ["media-badges-scope-4k-dolby-vision-atmos", "media-badges"],
-    ["media-badges-hdr10plus", "media-badges"],
-    ["media-badges-hlg", "media-badges"],
-    ["media-badges-invalid-dolby-vision-claims-nothing", "media-badges"],
-    ["media-badges-default-audio-track-wins", "media-badges"],
-    ["media-badges-older-server-profile-dtsx", "media-badges"],
-    ["media-badges-spatial-format-none-overrides-profile", "media-badges"],
-    ["media-badges-no-source", "media-badges"],
-    ["detail-play-label-series-next", "detail-play-label"],
-    ["detail-play-label-series-resume", "detail-play-label"],
-    ["detail-play-label-season-untitled", "detail-play-label"],
-    ["detail-play-label-movie", "detail-play-label"],
-    ["detail-play-label-movie-resume", "detail-play-label"],
-    ["detail-play-label-series-nothing-to-play", "detail-play-label"],
-    ["detail-play-label-movie-finished", "detail-play-label"],
-    ["detail-play-label-episode-finished", "detail-play-label"],
-    ["detail-play-label-series-finished-names-episode", "detail-play-label"],
+    ["quick-connect-code-pasted-with-spaces", "quick-connect-code"],
+    ["quick-connect-code-too-short", "quick-connect-code"],
+    ["quick-connect-code-too-long", "quick-connect-code"],
+    ["quick-connect-code-punctuation-not-guessed", "quick-connect-code"],
+    ["quick-connect-code-non-ascii-letter", "quick-connect-code"],
+    ["quick-connect-approval-approved", "quick-connect-approval-result"],
+    ["quick-connect-approval-server-said-no", "quick-connect-approval-result"],
+    ["quick-connect-approval-unknown-code", "quick-connect-approval-result"],
+    ["quick-connect-approval-token-refused", "quick-connect-approval-result"],
+    ["quick-connect-approval-server-error", "quick-connect-approval-result"],
+    ["quick-connect-approval-unreadable-body", "quick-connect-approval-result"],
     ["profile-pin-valid-four-digits", "profile-pin-valid"],
     ["profile-pin-valid-eight-digits", "profile-pin-valid"],
     ["profile-pin-valid-too-short", "profile-pin-valid"],
@@ -425,6 +362,9 @@ for (const file of files) {
             "catalog-return",
             "live-guide",
             "live-source",
+            "live-dvr",
+            "hero-switch",
+            ...catalogSuites,
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites, "playback-settings",
@@ -608,25 +548,78 @@ for (const file of files) {
         });
         continue;
     }
-    if (pendingPortSuites.has(suite.suite)) {
-        describe("owed " + file, () => {
+    if (suite.suite === "hero-switch") {
+        describe("shared " + file, () => {
+            const items = suite.items;
             for (const c of suite.cases) {
-                const homePort = ["home-hero","shell","browse-cards","personal-discovery"].includes(suite.suite) ? homeVectorOperations[c.operation] : undefined;
-                const execute = browseSliceVectors[suite.suite]?.[c.operation] ?? homePort;
-                if(execute) it(c.id,()=>expect(execute(c.input)).toEqual(c.expected));
-                else it.todo(c.id);
+                it(c.id, () => {
+                    expect(c.operation).toBe("hero-switch");
+                    let state = new HeroSwitch();
+                    const actualSteps = c.input.steps.map((step: any) => {
+                        const now = step.at;
+                        if ("focus" in step) {
+                            state = state.focus(items[step.focus], now);
+                        } else if ("art" in step) {
+                            state = state.artSettled(step.art, now);
+                        } else {
+                            state = state.tick(now);
+                        }
+                        return {
+                            shown: state.shown?.Id ?? null,
+                            pending: state.pending?.Id ?? null,
+                            wanted: state.wantedArt(now),
+                            wake: state.nextWakeMillis(now),
+                        };
+                    });
+                    expect({ steps: actualSteps }).toEqual(c.expected);
+                });
             }
         });
         continue;
     }
+    if (catalogSuites.has(suite.suite)) {
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                const execute =
+                    browseSliceVectors[suite.suite]?.[c.operation] ??
+                    homeVectorOperations[c.operation];
+                if (!execute) {
+                    throw new Error(
+                        `Missing web port for ${suite.suite}:${c.operation} (${c.id})`,
+                    );
+                }
+                it(c.id, async () =>
+                    expect(await execute(c.input)).toEqual(c.expected),
+                );
+            }
+        });
+        continue;
+    }
+    if (pendingPortSuites.has(suite.suite)) {
+        describe("owed " + file, () => {
+            for (const c of suite.cases) it.todo(c.id);
+        });
+        continue;
+    }
     if (suite.suite === "home-browse") {
-        // Web runs the library browse rules it implements (BROWSE-01 to 06);
-        // the home editor and pin rules stay visible todos until ported.
         describe("shared " + file, () => {
             for (const c of suite.cases) {
                 const run = homeBrowse[c.operation];
-                if (!run) it.todo(c.id + " (web home editor port owed)");
-                else it(c.id, async () => expect(await run(c.input)).toEqual(c.expected));
+                if (!run) {
+                    throw new Error(
+                        `Missing home-browse operation: ${c.operation} (${c.id})`,
+                    );
+                }
+                it(c.id, async () => {
+                    const actual = await run(c.input);
+                    if (c.operation === "reset-home-layout") {
+                        expect(actual).toEqual(
+                            normalizeHomePreferences(c.expected),
+                        );
+                    } else {
+                        expect(actual).toEqual(c.expected);
+                    }
+                });
             }
         });
         continue;
@@ -685,20 +678,6 @@ for (const file of files) {
                 it.todo(c.id + " (web application policy port owed)");
                 continue;
             }
-            // HOME-30 where Continue watching stands after a return (Android 12-19): web Home port owed.
-            if (suite.suite === "catalog-return" && c.operation === "watching-place") {
-                it.todo(c.id + " (web home port owed)");
-                continue;
-            }
-            if (
-                suite.suite === "reference" &&
-                pendingReferenceHttpCases.has(c.id)
-            ) {
-                if (pendingReferenceHttpCases.get(c.id) !== c.input?.action)
-                    throw new Error("Changed owed HTTP action: " + c.id);
-                it.todo(c.id + " (web catalog client port owed)");
-                continue;
-            }
             it(c.id, async () => {
                 const i = c.input,
                     ctx = suite.context;
@@ -747,6 +726,16 @@ for (const file of files) {
                 if (suite.suite === "catalog-return") {
                     if (c.operation === "refresh") expect(catalogReturn.catalogReturnRefresh(i.page)).toEqual(c.expected);
                     else if (c.operation === "progress") expect(catalogReturn.playbackReturnData(i.previous, i.positionTicks, i.ended)).toEqual(c.expected);
+                    else if (c.operation === "watching-place")
+                        expect(
+                            catalogReturn.watchingPlace(
+                                i.seenFirst,
+                                i.ids,
+                                i.savedId,
+                                i.savedIndex,
+                                i.along,
+                            ),
+                        ).toEqual(c.expected);
                     else throw new Error("Unknown catalog return operation");
                     return;
                 }
@@ -770,6 +759,28 @@ for (const file of files) {
                 }
                 switch (c.operation) {
                     case "detail-play-item":value=family.playItem(i.item,i.nextUp,i.episodes)?.Id ?? null;break;
+                    case "detail-play-label":
+                        value = family.playLabel(
+                            i.item,
+                            i.playItem,
+                            i.finished ?? false,
+                        );
+                        break;
+                    case "detail-finished-line":
+                        value = family.playbackFinishedLine(i.title);
+                        break;
+                    case "catalog-announcement":
+                        value = family.catalogAnnouncement(i.item);
+                        break;
+                    case "runtime-label":
+                        value = cardPresentation.runtimeLabel(i.ticks);
+                        break;
+                    case "catalog-placeholder-kind":
+                        value = cardPresentation.catalogPlaceholderKind(i.item);
+                        break;
+                    case "media-badges":
+                        value = family.mediaBadges(i.source);
+                        break;
                     case "audio-track-index":
                         value = audioTrackIndex(
                             i.streams,
@@ -1565,6 +1576,12 @@ for (const file of files) {
                                 case "catalog.photos": {
                                     const r=photoRequest(i.parentId,i.sortBy,i.descending);await client.request(r.path,r.query);break;
                                 }
+                                case "catalog.screensaverItems":
+                                    await client.screensaverItems();
+                                    break;
+                                case "catalog.parentalRatings":
+                                    await client.parentalRatings();
+                                    break;
                                 case "catalog.sortNames":
                                     await client.request("Items",browse.sortNamesParameters(i.parentId,i.includeItemTypes,i.recursive,i.sortBy,i.descending,i.filters));break;
                                 case "catalog.items":

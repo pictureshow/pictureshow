@@ -988,6 +988,60 @@ export class ParityCatalogClient {
     views() {
         return this.request("UserViews", { fields: CARD_FIELDS, includeHidden: "true" });
     }
+    displayPreferences() {
+        return this.request("DisplayPreferences/usersettings", {
+            client: "pictureshow",
+        });
+    }
+    saveDisplayPreferences(document: Record<string, unknown>) {
+        return this.request(
+            "DisplayPreferences/usersettings",
+            { client: "pictureshow" },
+            "POST",
+            document,
+        );
+    }
+    async facets(parentId: string) {
+        await this.request(`Items/${encode(parentId)}`);
+        return this.request("Items/Filters", { parentId });
+    }
+    async namedItems(
+        kind: string,
+        parentId = "",
+        term = "",
+        startIndex = 0,
+    ) {
+        if (parentId.trim()) {
+            await this.request(`Items/${encode(parentId)}`);
+        }
+        if (!["Genres", "Studios", "Persons", "BoxSet", "Playlist"].includes(kind)) {
+            throw new Error(`Unsupported namedItems kind: ${kind}`);
+        }
+        const path = kind === "BoxSet" || kind === "Playlist" ? "Items" : kind;
+        return this.request(path, {
+            ...(parentId.trim() ? { parentId } : {}),
+            ...(term.trim() ? { searchTerm: term } : {}),
+            startIndex: Math.max(0, startIndex),
+            limit: 60,
+            recursive: true,
+            ...(path === "Items" ? { includeItemTypes: kind } : {}),
+            ...(kind === "BoxSet" ? { fields: "Settings" } : {}),
+            sortBy: "SortName",
+        });
+    }
+    screensaverItems() {
+        return this.request("Items", {
+            includeItemTypes: "Movie,Series",
+            recursive: true,
+            imageTypes: "Backdrop",
+            sortBy: "Random",
+            limit: 40,
+            fields: "OfficialRating",
+        });
+    }
+    parentalRatings() {
+        return this.request("Localization/ParentalRatings");
+    }
     resume() {
         return this.request("UserItems/Resume", {
             mediaTypes: "Video",
