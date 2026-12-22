@@ -1,0 +1,1071 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+    authenticatedMediaRequest,
+    ClientError,
+    encode,
+    fetchMedia,
+    mediaUrl,
+    ticks,
+    type Account,
+    type Decision,
+    type Jellyfin,
+    type Source,
+} from "@pictureshow/core";
+import { reduceQueue } from "../core/src/control";
+import {
+    MUSIC_QUEUE_LIMIT,
+    musicIdBatches,
+    musicItemsByIdsRequest,
+    trackArtistLine,
+    trackIsAvailable,
+    type MusicItem,
+} from "../core/src/music-catalog";
+import {
+    musicEntries,
+    musicPermutation,
+    musicPlayDecision,
+    musicUpcoming,
+    musicWindow,
+    musicOutputRepeats,
+    type MusicQueueEntry,
+    type MusicQueueState,
+} from "../core/src/music-queue";
+import {
+    MUSIC_QUALITIES,
+    musicBitrateCeiling,
+    musicDeviceProfile,
+    musicOutputFacts,
+    type MusicAudioCodec,
+    type MusicOutput,
+} from "../core/src/music-quality";
+import {
+    defaultMusicReportState,
+    reduceMusicReport,
+} from "../core/src/music-reports";
+import {
+    defaultMusicSessionState,
+    reduceMusicSession,
+} from "../core/src/music-session";
+import { accountKey } from "./accounts";
+
+type Queue = MusicQueueState & {
+    server: string;
+    viewer: string;
+    entries: MusicQueueEntry[];
+    revision: string;
+    generation: string;
+    completion: string;
+    positionTicks: string;
+    paused: boolean;
+    shuffled: boolean;
+    visited: string[];
+};
+type State = {
+    track?: MusicItem;
+    items: MusicItem[];
+    index: number;
+    playing: boolean;
+    position: number;
+    duration: number;
+    error: string;
+    quality: string;
+    shuffle: boolean;
+    repeat: string;
+    output?: MusicOutput;
+    controls?: boolean;
+};
+
+const queueKey = (a: Account) => "pictureshow.music.queue:" + accountKey(a);
+const qualityKey = "pictureshow.music.quality";
+const validQuality = (s: string | null) =>
+    MUSIC_QUALITIES.find((v) => s === v) ?? "auto";
+export function forgetMusic(account: Account) {
+    localStorage.removeItem(queueKey(account));
+}
+
+const probes: [MusicAudioCodec, string][] = [
+    ["FLAC", "audio/flac"],
+    ["AAC", 'audio/mp4; codecs="mp4a.40.2"'],
+    ["MP3", "audio/mpeg"],
+    ["ALAC", 'audio/mp4; codecs="alac"'],
+    ["OPUS", 'audio/ogg; codecs="opus"'],
+    ["VORBIS", 'audio/ogg; codecs="vorbis"'],
+    ["PCM", 'audio/wav; codecs="1"'],
+];
+
+async function negotiate(
+    client: Jellyfin,
+    item: MusicItem,
+    audio: HTMLAudioElement,
+    quality: string,
+    convert = false,
+) {
+    const connection = (
+        navigator as Navigator & {
+            connection?: { saveData?: boolean; type?: string };
+        }
+    ).connection;
+    const ceiling = musicBitrateCeiling(
+        quality,
+        !!connection?.saveData || connection?.type === "cellular",
+    );
+    const profile = musicDeviceProfile(
+        probes
+            .filter(([, mime]) => audio.canPlayType(mime))
+            .map(([codec]) => codec),
+        ceiling,
+    );
+    if (convert) profile.DirectPlayProfiles = [];
+    const info = await client.request<{
+        MediaSources?: Source[];
+        PlaySessionId?: string;
+    }>("Items/" + encode(item.Id) + "/PlaybackInfo", {
+        UserId: client.account!.user.Id,
+        DeviceProfile: profile,
+        MaxStreamingBitrate: ceiling,
+        EnableDirectPlay: !convert,
+        EnableDirectStream: false,
+        EnableTranscoding: true,
+        MaxAudioChannels: 2,
+    });
+    const direct =
+        !convert &&
+        info.MediaSources?.find(
+            (s) => s.SupportsDirectPlay && (!s.Bitrate || s.Bitrate <= ceiling),
+        );
+    const source = direct || info.MediaSources?.find((s) => s.TranscodingUrl);
+    if (!source || Object.keys(source.RequiredHttpHeaders ?? {}).length)
+        throw new Error("No playable audio source.");
+    const path = direct
+        ? "Audio/" +
+          encode(item.Id) +
+          "/stream?" +
+          new URLSearchParams({
+              static: "true",
+              mediaSourceId: source.Id,
+              playSessionId: info.PlaySessionId ?? "",
+          })
+        : source.TranscodingUrl!;
+    const decision: Decision = {
+        itemId: item.Id,
+        source,
+        method: direct ? "DirectPlay" : "Transcode",
+        url: mediaUrl(client.account!, path),
+        playSessionId: info.PlaySessionId,
+    };
+    const reasons =
+        new URL(decision.url).searchParams
+            .get("TranscodeReasons")
+            ?.split(",") ?? [];
+    const output = musicOutputFacts(
+        source,
+        decision.method,
+        "local",
+        ceiling,
+        reasons,
+    );
+    return { decision, output, quality };
+}
+type Opened = Awaited<ReturnType<typeof negotiate>>;
+type Scheduled = Opened & {
+    entry: string;
+    node: AudioBufferSourceNode;
+    start: number;
+    end: number;
+};
+
+export function orderedSongs(
+    order: string[],
+    titles: ReadonlyMap<string, MusicItem>,
+) {
+    return order.map((id) => titles.get(id)!);
+}
+function createEngine(client: Jellyfin, expired: (e: unknown) => void) {
+    const account = client.account;
+    const identity = {
+        server: client.server.id,
+        viewer: account?.user.Id ?? "",
+    };
+    let q: Queue = reduceQueue(identity, { op: "pause" }).queue;
+    const titles = new Map<string, MusicItem>();
+    let sequence = 0,
+        active = false,
+        video = false;
+    let state: State = {
+        items: [],
+        index: -1,
+        playing: false,
+        position: 0,
+        duration: 0,
+        error: "",
+        quality: "auto",
+        shuffle: false,
+        repeat: "off",
+    };
+    const listeners = new Set<() => void>();
+    function update(changes: Partial<State>) {
+        state = { ...state, ...changes };
+        listeners.forEach((f) => f());
+    }
+    const audio = new Audio();
+    let context: AudioContext | undefined,
+        destination: MediaStreamAudioDestinationNode | undefined;
+    let current: Scheduled | undefined, next: Scheduled | undefined;
+    let preload: AbortController | undefined,
+        opening: AbortController | undefined;
+    let decision: Decision | undefined, disposeStream: (() => void) | undefined;
+    let session = defaultMusicSessionState(),
+        reports = defaultMusicReportState();
+    let reportChain = Promise.resolve();
+    let lastProgress = 0;
+    const enabled = () => active && !!account && !video;
+    function store(queue: Queue) {
+        if (!account) return false;
+        try {
+            // Only queue identities and reducer history persist, never stream URLs,
+            // cover art, playback decisions, or privileged item responses.
+            if (queue.order.length)
+                localStorage.setItem(
+                    queueKey(account),
+                    JSON.stringify({ ...queue, paused: true }),
+                );
+            else forgetMusic(account);
+            return true;
+        } catch {
+            update({
+                error: "Could not save this queue on this device. Try again.",
+            });
+            return false;
+        }
+    }
+    function edit(op: string, parameters: Record<string, unknown> = {}) {
+        return reduceQueue(q, {
+            op,
+            generation: q.generation,
+            revision: q.revision,
+            ...parameters,
+        }) as { queue: Queue; outcome: string };
+    }
+    function publish(queue: Queue, reset = false) {
+        q = queue;
+        const entries = new Map(q.entries.map((e) => [e.id, e.media]));
+        const items = orderedSongs(q.order, titles);
+        const index = q.current
+            ? q.order.indexOf(q.current)
+            : items.length
+              ? 0
+              : -1;
+        const track = items[index];
+        update({
+            items,
+            index,
+            track,
+            repeat: q.repeat,
+            shuffle: q.shuffled,
+            ...(reset || !q.current
+                ? {
+                      position: Number(q.positionTicks) / 1e7,
+                      duration: (track?.RunTimeTicks ?? 0) / 1e7,
+                      controls: !q.paused,
+                      playing: false,
+                      output: undefined,
+                  }
+                : {}),
+        });
+        for (const id of titles.keys()) if (!entries.has(id)) titles.delete(id);
+    }
+    function failure(err: unknown) {
+        if (err instanceof ClientError && err.kind === "EXPIRED" && active) {
+            stop();
+            expired(err);
+            return true;
+        }
+        return false;
+    }
+    function report(op: string, failed = false) {
+        const d = decision;
+        if (!d) return;
+        reports = reduceMusicReport(reports, {
+            op,
+            entry: q.current,
+            media: d.itemId,
+            ticks: ticks(state.position),
+            paused: q.paused,
+            natural: op === "ended",
+            durationTicks: ticks(state.duration),
+            failed,
+        });
+        for (const effect of reports.effects) {
+            const type =
+                effect.report === "start"
+                    ? "start"
+                    : effect.report === "stopped"
+                      ? "stop"
+                      : "progress";
+            reportChain = reportChain
+                .then(() =>
+                    client.report(
+                        d,
+                        type,
+                        Number(effect.ticks) / 1e7,
+                        effect.paused,
+                        undefined,
+                        undefined,
+                        effect.failed,
+                        type === "stop",
+                    ),
+                )
+                .catch((err) => {
+                    if (!failure(err) && active)
+                        update({
+                            error: "The server could not save your listening progress.",
+                        });
+                });
+        }
+        if (op === "playing" || op === "progress") lastProgress = Date.now();
+    }
+    function cancelNext() {
+        preload?.abort();
+        preload = undefined;
+        if (next) {
+            next.node.onended = null;
+            next.node.stop();
+            next = undefined;
+        }
+    }
+    function release(natural = false, failed = false) {
+        opening?.abort();
+        opening = undefined;
+        cancelNext();
+        if (current) {
+            current.node.onended = null;
+            current.node.stop();
+            current = undefined;
+        }
+        audio.onpause = null;
+        audio.onplaying = null;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onloadedmetadata = null;
+        audio.pause();
+        disposeStream?.();
+        disposeStream = undefined;
+        audio.srcObject = null;
+        audio.removeAttribute("src");
+        audio.load();
+        report(natural ? "ended" : "stop", failed);
+        if (decision?.method === "Transcode")
+            void client.stopEncoding(decision).catch(() => {});
+        decision = undefined;
+    }
+    function clock() {
+        if (!decision || q.paused || !state.playing) return;
+        const at = current
+            ? Math.min(context!.currentTime, current.end) - current.start
+            : audio.currentTime;
+        if (!Number.isFinite(at)) return;
+        const position = Math.max(0, at);
+        q.positionTicks = String(ticks(position));
+        update({ position });
+        if (Date.now() - lastProgress >= 10000) {
+            report("progress");
+            store(q);
+        }
+    }
+    function stop() {
+        clock();
+        release();
+        session = reduceMusicSession(session, {
+            op: video ? "video-start" : "stop",
+        });
+        q = edit("pause").queue;
+        if (q.order.length && active) store(q);
+        update({ playing: false, output: undefined, controls: false });
+    }
+    function pause() {
+        if (!enabled() || q.paused) return;
+        clock();
+        session = reduceMusicSession(session, { op: "viewer-pause" });
+        q = edit("pause").queue;
+        if (current) void context?.suspend();
+        audio.pause();
+        report("progress");
+        store(q);
+        update({ playing: false });
+    }
+    function gesture() {
+        if (!context && typeof AudioContext !== "undefined") {
+            try {
+                context = new AudioContext();
+                destination = context.createMediaStreamDestination();
+            } catch {
+                context = undefined;
+            }
+        }
+        if (context?.state === "suspended")
+            void context.resume().catch(() => {});
+    }
+    function run() {
+        if (!enabled() || q.paused) return;
+        const token = opening;
+        void audio.play().catch((err) => {
+            if (token !== opening || q.paused || err?.name === "AbortError")
+                return;
+            if (err?.name === "NotAllowedError") {
+                pause();
+                update({ error: "Tap Play to start the song." });
+            } else failed(err);
+        });
+    }
+    function resume() {
+        if (!enabled() || !state.track) return;
+        gesture();
+        update({ error: "", controls: true });
+        if (!q.current) return change("jump", { entry: q.order[0] });
+        if (!q.paused) return;
+        session = reduceMusicSession(session, { op: "viewer-play" });
+        q = edit("play").queue;
+        if (decision && (audio.srcObject || audio.src)) run();
+        else if (!opening) void open();
+    }
+    function failed(error: unknown) {
+        if (!enabled() || failure(error)) return;
+        if (error instanceof ClientError && error.kind === "NETWORK") {
+            stop();
+            update({
+                error: "Couldn’t reach the server. Press Play to retry.",
+            });
+            return;
+        }
+        if (decision?.method === "DirectPlay" && !state.playing) {
+            release(false, true);
+            void open(true);
+            return;
+        }
+        const name = state.track?.Name;
+        change("error", { music: true });
+        update({ error: "Couldn’t play " + (name || "this song") + "." });
+    }
+
+    // Two decoded buffers maximum. Both sources run on the same sample clock
+    // through a persistent media element, so a JS timer never sets the boundary.
+    function eligible(item: MusicItem) {
+        return (
+            context &&
+            destination &&
+            item.RunTimeTicks &&
+            item.RunTimeTicks <= 6 * 60 * 1e7
+        );
+    }
+    function schedule(
+        entry: string,
+        opened: Opened,
+        buffer: AudioBuffer,
+        when: number,
+        offset = 0,
+    ): Scheduled {
+        const node = context!.createBufferSource();
+        node.buffer = buffer;
+        node.connect(destination!);
+        const start = when - offset;
+        const slot = {
+            decision: opened.decision,
+            output: opened.output,
+            quality: opened.quality,
+            entry,
+            node,
+            start,
+            end: start + buffer.duration,
+        };
+        node.onended = () => {
+            if (current === slot) change("end");
+        };
+        node.start(when, offset);
+        return slot;
+    }
+    function following() {
+        return musicOutputRepeats(q)
+            ? q.current
+            : (musicWindow(q, 2)[1] ?? null);
+    }
+    async function prepareNext() {
+        cancelNext();
+        const previous = current,
+            entry = following();
+        if (!previous || !entry || !enabled()) return;
+        const item = state.items[q.order.indexOf(entry)];
+        if (!item || !eligible(item)) return;
+        if (
+            previous.entry === entry &&
+            previous.node.buffer &&
+            previous.quality === state.quality
+        ) {
+            next = schedule(
+                entry,
+                previous,
+                previous.node.buffer,
+                previous.end,
+            );
+            return;
+        }
+        const controller = (preload = new AbortController());
+        const { signal } = controller;
+        try {
+            const opened = await negotiate(client, item, audio, state.quality);
+            if (signal.aborted || opened.decision.method !== "DirectPlay")
+                return;
+            const response = await fetchMedia(account!, opened.decision.url, {
+                signal,
+            });
+            if (
+                signal.aborted ||
+                Number(response.headers.get("content-length")) >
+                    64 * 1024 * 1024
+            ) {
+                controller.abort();
+                return;
+            }
+            const buffer = await context!.decodeAudioData(
+                await response.arrayBuffer(),
+            );
+            if (
+                signal.aborted ||
+                previous.entry !== current?.entry ||
+                current.end <= context!.currentTime
+            )
+                return;
+            next = schedule(entry, opened, buffer, current.end);
+        } catch (err) {
+            // A failed lookahead can still use normal negotiation at the boundary.
+            if (!signal.aborted) failure(err);
+        }
+    }
+    async function open(convert = false) {
+        const item = state.track;
+        if (!item || !enabled() || q.paused || !q.current) return;
+        const { signal } = (opening = new AbortController());
+        session = reduceMusicSession(session, { op: "viewer-play" });
+        try {
+            const opened = await negotiate(
+                client,
+                item,
+                audio,
+                state.quality,
+                convert,
+            );
+            if (signal.aborted) return;
+            decision = opened.decision;
+            update({ output: opened.output });
+            report("load");
+            audio.onplaying = () => {
+                if (signal.aborted || q.paused) return;
+                update({ playing: true, error: "" });
+                report("playing");
+            };
+            audio.onpause = () => {
+                if (audio.paused && !audio.ended && state.playing) pause();
+            };
+            audio.onerror = () => {
+                if (!signal.aborted) failed(audio.error);
+            };
+            audio.onended = () => {
+                if (!signal.aborted && !current && audio.ended) change("end");
+            };
+            audio.onloadedmetadata = () => {
+                if (!current && Number.isFinite(audio.duration)) {
+                    update({ duration: audio.duration });
+                    if (state.position) audio.currentTime = state.position;
+                }
+            };
+            if (decision.method === "DirectPlay") {
+                const response = await fetchMedia(account!, decision.url, {
+                    signal,
+                });
+                const blob = await response.blob();
+                if (signal.aborted) return;
+                if (eligible(item) && blob.size <= 64 * 1024 * 1024) {
+                    const buffer = await context!
+                        .decodeAudioData(await blob.arrayBuffer())
+                        .catch(() => null);
+                    if (signal.aborted) return;
+                    if (buffer && !q.paused) {
+                        audio.srcObject = destination!.stream;
+                        update({ duration: buffer.duration });
+                        current = schedule(
+                            q.current,
+                            opened,
+                            buffer,
+                            context!.currentTime,
+                            state.position,
+                        );
+                        void prepareNext();
+                    }
+                }
+                if (!current) {
+                    const url = URL.createObjectURL(blob);
+                    disposeStream = () => URL.revokeObjectURL(url);
+                    audio.src = url;
+                }
+            } else {
+                const { default: Hls, FetchLoader } = await import("hls.js");
+                if (signal.aborted) return;
+                if (!Hls.isSupported())
+                    throw new Error("Audio conversion unavailable.");
+                const hls = new Hls({
+                    loader: FetchLoader,
+                    startPosition: state.position,
+                    fetchSetup: (request, init) =>
+                        authenticatedMediaRequest(account!, request.url, init),
+                });
+                disposeStream = () => hls.destroy();
+                hls.on(Hls.Events.ERROR, (_event, data) => {
+                    if (!signal.aborted && data.fatal)
+                        failed(
+                            data.response?.code === 401
+                                ? new ClientError("EXPIRED", "Sign in again.")
+                                : data.error,
+                        );
+                });
+                hls.loadSource(decision.url);
+                hls.attachMedia(audio);
+            }
+            run();
+        } catch (err) {
+            if (!signal.aborted) failed(err);
+        }
+    }
+    function change(
+        op: string,
+        parameters: Record<string, unknown> = {},
+        additions: MusicItem[] = [],
+    ) {
+        if (!enabled()) return;
+        clock();
+        const { queue, outcome } = edit(op, parameters);
+        if (outcome === "unchanged") return;
+        const transition = q.completion !== queue.completion;
+        if (outcome === "stopped" && op === "end") queue.positionTicks = "0";
+        if (!store(queue) && op !== "clear-all") {
+            if (transition) {
+                release(op === "end");
+                q.paused = true;
+                update({ playing: false });
+            }
+            return;
+        }
+        if (additions.length) {
+            const entries = parameters.entries as MusicQueueEntry[];
+            entries.forEach((entry, i) => titles.set(entry.id, additions[i]));
+        }
+        update({ error: "" });
+        if (
+            op === "end" &&
+            next &&
+            next.entry === queue.current &&
+            !queue.paused
+        ) {
+            report("ended");
+            current = next;
+            next = undefined;
+            decision = current.decision;
+            publish(queue, true);
+            update({
+                duration: current.end - current.start,
+                playing: true,
+                output: current.output,
+            });
+            report("load");
+            report("playing");
+            void prepareNext();
+            return;
+        }
+        if (transition) release(op === "end", op === "error");
+        publish(queue, transition);
+        if (transition && !queue.paused) {
+            gesture();
+            void open();
+        } else if (current && next?.entry !== following()) void prepareNext();
+    }
+    function add(items: MusicItem[], op: string, index = 0, shuffle = false) {
+        if (!enabled() || !items.length) return;
+        if (
+            op === "play-now" &&
+            (!items[index] || !trackIsAvailable(items[index]))
+        ) {
+            update({ error: "This song is unavailable." });
+            return;
+        }
+        const tracks = items.filter(trackIsAvailable);
+        if (!tracks.length) {
+            update({ error: "No playable songs." });
+            return;
+        }
+        const chosen = items.slice(0, index).filter(trackIsAvailable).length;
+        const ids = tracks.map((t) => t.Id);
+        if (op === "play-now") {
+            const action = musicPlayDecision({
+                context: JSON.stringify(ids),
+                queueEntries: q.entries.length,
+                queueContext: JSON.stringify(q.entries.map((e) => e.media)),
+            });
+            if (
+                action === "jump" &&
+                !shuffle &&
+                q.order.includes(q.entries[chosen]?.id)
+            )
+                return change("jump", { entry: q.entries[chosen].id });
+            if (
+                action === "confirm-replace" &&
+                !window.confirm("Replace the current queue?")
+            )
+                return;
+        }
+        if (
+            ids.length + (op === "play-now" ? 0 : q.entries.length) >
+            MUSIC_QUEUE_LIMIT
+        ) {
+            update({
+                error:
+                    "The queue can hold up to " + MUSIC_QUEUE_LIMIT + " songs.",
+            });
+            return;
+        }
+        const entries = musicEntries(ids, sequence);
+        sequence += entries.length;
+        change(
+            op,
+            {
+                entries,
+                ...(op === "play-now"
+                    ? shuffle
+                        ? {
+                              permutation: musicPermutation(
+                                  entries.map((e) => e.id),
+                                  Date.now(),
+                              ),
+                          }
+                        : { entry: entries[chosen].id }
+                    : {}),
+            },
+            tracks,
+        );
+    }
+    function seek(seconds: number) {
+        if (
+            !enabled() ||
+            !state.track ||
+            !state.duration ||
+            !Number.isFinite(seconds)
+        )
+            return;
+        const position = Math.min(state.duration, Math.max(0, seconds));
+        q.positionTicks = String(ticks(position));
+        update({ position });
+        if (current) {
+            current.node.onended = null;
+            current.node.stop();
+            const buffered = next;
+            current = schedule(
+                current.entry,
+                current,
+                current.node.buffer!,
+                context!.currentTime,
+                position,
+            );
+            if (buffered) {
+                cancelNext();
+                next = schedule(
+                    buffered.entry,
+                    buffered,
+                    buffered.node.buffer!,
+                    current.end,
+                );
+            }
+        } else if (audio.readyState) audio.currentTime = position;
+        report("progress");
+        store(q);
+    }
+    async function restore(signal: AbortSignal) {
+        if (!account) return;
+        try {
+            const raw = localStorage.getItem(queueKey(account));
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            const saved: Queue = reduceQueue(parsed, {
+                op: "pause",
+                generation: parsed.generation,
+                revision: parsed.revision,
+            }).queue;
+            if (
+                saved.server !== identity.server ||
+                saved.viewer !== identity.viewer ||
+                saved.entries.length > MUSIC_QUEUE_LIMIT ||
+                saved.entries.some(
+                    (entry) => !/^m[0-9]{1,14}$/.test(entry.id),
+                ) ||
+                (saved.current !== null && !saved.order.includes(saved.current))
+            )
+                throw new Error("Invalid queue.");
+            const initial = q;
+            const records = new Map<string, MusicItem>();
+            for (const batch of musicIdBatches([
+                ...new Set(saved.entries.map((e) => e.media)),
+            ])) {
+                const { path, parameters } = musicItemsByIdsRequest(batch);
+                const result = await client.catalog<{ Items: MusicItem[] }>(
+                    path + "?" + new URLSearchParams(parameters),
+                );
+                if (signal.aborted || initial !== q) return;
+                for (const item of result.Items)
+                    if (item.Type === "Audio" && trackIsAvailable(item))
+                        records.set(item.Id, item);
+            }
+            if (
+                saved.entries.some((e) => !records.has(e.media)) ||
+                saved.order.some(
+                    (id) => !saved.entries.some((e) => e.id === id),
+                )
+            ) {
+                update({
+                    error: "Some songs are unavailable. The saved queue could not be restored.",
+                });
+                return;
+            }
+            saved.entries.forEach((e) => {
+                titles.set(e.id, records.get(e.media)!);
+                sequence = Math.max(sequence, Number(e.id.slice(1)) + 1);
+            });
+            publish(saved, true);
+        } catch (err) {
+            if (!signal.aborted && !failure(err))
+                update({ error: "The saved queue could not be restored." });
+        }
+    }
+    const actions = {
+        play: (items: MusicItem[], index = 0, shuffle = false) =>
+            add(items, "play-now", index, shuffle),
+        enqueue: (items: MusicItem[], next = false) =>
+            add(items, next ? "play-next" : "append"),
+        toggle: () => (q.paused ? resume() : pause()),
+        step: (direction: number) =>
+            change(direction < 0 ? "previous" : "next"),
+        seek,
+        clear: () => change("clear-all"),
+        jump: (index: number) => {
+            if (q.order[index]) change("jump", { entry: q.order[index] });
+        },
+        move: (from: number, to: number) => {
+            if (q.shuffled) {
+                update({ error: "Turn off Shuffle to move songs." });
+                return;
+            }
+            if (q.order[from] && q.order[to])
+                change("move", { entry: q.order[from], index: to });
+        },
+        remove: (index: number) => {
+            if (q.order[index]) change("remove", { entry: q.order[index] });
+        },
+        toggleShuffle: () =>
+            q.shuffled
+                ? change("unshuffle")
+                : change("shuffle", {
+                      permutation: musicPermutation(
+                          musicUpcoming(q).filter(
+                              (id) => !q.visited.includes(id),
+                          ),
+                          Date.now(),
+                      ),
+                  }),
+        cycleRepeat: () => {
+            if (!enabled()) return;
+            const repeat =
+                q.repeat === "off" ? "all" : q.repeat === "all" ? "one" : "off";
+            const changed = { ...q, repeat };
+            if (store(changed)) {
+                q = changed;
+                update({ repeat });
+                void prepareNext();
+            }
+        },
+        setQuality: (value: string) => {
+            if (!active) return;
+            const quality = validQuality(value);
+            try {
+                localStorage.setItem(qualityKey, quality);
+            } catch {
+                update({
+                    error: "Could not save Music quality on this device.",
+                });
+                return;
+            }
+            update({ quality });
+            void prepareNext();
+        },
+    };
+    function mediaControls(track: MusicItem) {
+        const abort = new AbortController();
+        const media = navigator.mediaSession;
+        const handlers: Partial<
+            Record<MediaSessionAction, MediaSessionActionHandler>
+        > = {
+            play: resume,
+            pause,
+            stop,
+            nexttrack: () => actions.step(1),
+            previoustrack: () => actions.step(-1),
+            seekto: (e) => seek(e.seekTime ?? state.position),
+            seekforward: (e) => seek(state.position + (e.seekOffset ?? 10)),
+            seekbackward: (e) => seek(state.position - (e.seekOffset ?? 10)),
+        };
+        const keys: Record<string, () => void> = {
+            MediaPlayPause: actions.toggle,
+            MediaPlay: resume,
+            MediaPause: pause,
+            MediaStop: stop,
+            MediaTrackNext: () => actions.step(1),
+            MediaTrackPrevious: () => actions.step(-1),
+        };
+        function keyDown(e: KeyboardEvent) {
+            if (!Object.hasOwn(keys, e.key) || e.defaultPrevented || e.repeat)
+                return;
+            e.preventDefault();
+            session = reduceMusicSession(session, {
+                op: "key",
+                key: e.key + ":" + e.timeStamp,
+            });
+            if (session.effect === "accept") keys[e.key]();
+        }
+        window.addEventListener("keydown", keyDown);
+        let cover: string | undefined;
+        function metadata() {
+            if (media && typeof MediaMetadata !== "undefined")
+                media.metadata = new MediaMetadata({
+                    title: track.Name,
+                    artist: trackArtistLine(track) ?? "",
+                    album: track.Album ?? "",
+                    artwork: cover ? [{ src: cover }] : [],
+                });
+        }
+        if (media) {
+            metadata();
+            const id = track.AlbumId || track.Id;
+            void fetchMedia(
+                account!,
+                "Items/" + encode(id) + "/Images/Primary?maxWidth=512",
+                { signal: abort.signal },
+            )
+                .then((r) => r.blob())
+                .then((blob) => {
+                    if (abort.signal.aborted || !blob.type.startsWith("image/"))
+                        return;
+                    cover = URL.createObjectURL(blob);
+                    metadata();
+                })
+                .catch(() => {});
+            for (const action of Object.keys(
+                handlers,
+            ) as MediaSessionAction[]) {
+                try {
+                    media.setActionHandler(action, handlers[action]!);
+                } catch {
+                    /* Unsupported action. */
+                }
+            }
+        }
+        return () => {
+            abort.abort();
+            window.removeEventListener("keydown", keyDown);
+            if (media) {
+                for (const action of Object.keys(
+                    handlers,
+                ) as MediaSessionAction[]) {
+                    try {
+                        media.setActionHandler(action, null);
+                    } catch {
+                        /* Unsupported action. */
+                    }
+                }
+                media.metadata = null;
+                media.playbackState = "none";
+                media.setPositionState?.();
+            }
+            if (cover) URL.revokeObjectURL(cover);
+        };
+    }
+    return {
+        actions,
+        mediaControls,
+        snapshot: () => state,
+        subscribe: (f: () => void) => {
+            listeners.add(f);
+            return () => {
+                listeners.delete(f);
+            };
+        },
+        setVideo: (open: boolean) => {
+            video = open;
+            if (open && opening) stop();
+        },
+        connect: () => {
+            active = true;
+            const controller = new AbortController();
+            try {
+                update({
+                    quality: validQuality(localStorage.getItem(qualityKey)),
+                });
+            } catch {
+                /* Device default. */
+            }
+            void restore(controller.signal);
+            const timer = setInterval(clock, 250);
+            window.addEventListener("pagehide", stop);
+            return () => {
+                active = false;
+                controller.abort();
+                clearInterval(timer);
+                window.removeEventListener("pagehide", stop);
+                release();
+                void context?.close();
+            };
+        },
+    };
+}
+
+export function useMusicEngine(
+    client: Jellyfin,
+    videoOpen: boolean,
+    onError?: (error: unknown) => void,
+) {
+    const callback = useRef(onError);
+    callback.current = onError;
+    const engine = useMemo(
+        () => createEngine(client, (err) => callback.current?.(err)),
+        [client],
+    );
+    const state = useSyncExternalStore(engine.subscribe, engine.snapshot);
+    useLayoutEffect(engine.connect, [engine]);
+    useLayoutEffect(() => engine.setVideo(videoOpen), [engine, videoOpen]);
+    useLayoutEffect(() => {
+        if (!videoOpen && state.track && state.controls)
+            return engine.mediaControls(state.track);
+    }, [engine, videoOpen, state.track, state.controls]);
+    useLayoutEffect(() => {
+        const media = navigator.mediaSession;
+        if (videoOpen || !state.track || !media || !state.controls) return;
+        media.playbackState = state.playing ? "playing" : "paused";
+        if (state.duration > 0) {
+            try {
+                media.setPositionState?.({
+                    duration: state.duration,
+                    playbackRate: 1,
+                    position: Math.min(state.position, state.duration),
+                });
+            } catch {
+                /* No position support. */
+            }
+        }
+    }, [state, videoOpen]);
+    return useMemo(() => ({ ...state, ...engine.actions }), [state, engine]);
+}
+export type MusicEngine = ReturnType<typeof useMusicEngine>;

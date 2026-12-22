@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { MusicPage } from "./music";
 import { FindSubtitles } from "./find-subtitles";
 import { LiveTelevision } from "./live-tv";
 import React, {
@@ -1825,6 +1826,15 @@ export function Detail({
                 )}
             </div>
         );
+    if (
+        shown.CollectionType === "music" ||
+        ["MusicAlbum", "MusicArtist", "MusicGenre", "Audio"].includes(
+            shown.Type,
+        ) ||
+        (shown.Type === "Playlist" &&
+            (shown as { MediaType?: string }).MediaType === "Audio")
+    )
+        return <MusicPage item={shown} navigate={navigate} />;
     if (isLiveTvView(shown))
         return (
             <LiveTelevision

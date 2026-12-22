@@ -30,7 +30,10 @@ function homeStep(
 export function spatialKey(e: KeyboardEvent, back: () => void) {
     const active = document.activeElement as HTMLElement | null;
     const editing = active?.matches("input,textarea,select");
-    const scope = document.querySelector("dialog[open]") ?? document;
+    const scope =
+        active?.closest("dialog[open]") ??
+        document.querySelector("dialog[open]") ??
+        document;
     const rail = document.querySelector<HTMLElement>(".root-navigation");
     const sideRail =
         rail &&
