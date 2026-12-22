@@ -5505,6 +5505,7 @@ export function Player({
                             <section>
                                 <h3>Audio</h3>
                                 {trackList("Audio")}
+                                {audio.length > 0 && dialogue.delayView}
                             </section>
                             <section>
                                 <h3>Subtitles</h3>
