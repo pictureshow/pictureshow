@@ -314,7 +314,8 @@ internal class Media3PlaybackOutput(
         saved = PlaybackPosition(positionMs, paused || mutablePauseIntent.value || !mutableForeground.value)
         completedPosition = null
         playedWatch = PlayedWatch(loadHandler) { onMoved(decision) }
-        val arrived = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        // Android 6 has no ConcurrentHashMap.newKeySet.
+        val arrived: MutableSet<Int> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
         subtitlesLoaded = arrived
         val subtitleArrived = { stream: Int, attempts: Int ->
             arrived += stream
