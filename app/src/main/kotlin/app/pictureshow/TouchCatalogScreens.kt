@@ -41,6 +41,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pictureshow.core.Account
@@ -147,6 +150,9 @@ internal fun TouchCatalogHome(
     onSwitchUser: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onHeaderSettings: (() -> Unit)? = null,
+    /** The one device button: other places to play on and control, and watching together. */
+    onDevices: (() -> Unit)? = null,
+    devicesActive: Boolean = false,
     /** HOME-24: false when the server has nothing to tune, or this viewer has no Live TV access. */
     liveTv: Boolean = true
 ) {
@@ -185,7 +191,23 @@ internal fun TouchCatalogHome(
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     var homeMenu by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TouchCatalogHeading("Pictureshow", Modifier.weight(1f))
+                        // One word: on a narrow phone it shrinks rather than breaking in two.
+                        BasicText(
+                            "Pictureshow",
+                            Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.headlineMedium.copy(color = LocalContentColor.current),
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(12.sp, MaterialTheme.typography.headlineMedium.fontSize)
+                        )
+                        if (onDevices != null) {
+                            IconButton(onClick = onDevices, modifier = Modifier.testTag("touch:devices")) {
+                                Icon(
+                                    touchActionIcon("cast"),
+                                    contentDescription = if (devicesActive) "Devices, connected" else "Devices",
+                                    tint = if (devicesActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                )
+                            }
+                        }
                         if (onSwitchUser != null && onSignOut != null) {
                             TouchAccountMenu(account.user.name, serverLabel, state.busy, onSwitchUser, onSignOut)
                         }
@@ -628,19 +650,22 @@ internal fun TouchCatalogDetail(
     onRetry: () -> Unit,
     onPlay: (MediaItem, Boolean) -> Unit,
     onBack: () -> Unit,
-    onPlayOnTv: (MediaItem, Boolean) -> Unit = { _, _ -> },
-    onPlayNext: (MediaItem) -> Unit = {},
-    onAddToQueue: (MediaItem) -> Unit = {},
+    onPlayOnTv: (MediaItem) -> Unit = {},
     origin: MediaItem? = null,
     onPlayedRequest: () -> Unit = {},
     onDownload: ((MediaItem, String?, String?) -> Unit)? = null,
-    offerTvQueue: Boolean = true,
     download: TouchDetailDownload? = null,
     /** Trailers, Extras and More like this (CAT-30..32): they arrive after the page and never hold it. */
     discovery: List<DiscoveryRow> = emptyList(),
     onDiscovery: (DiscoveryEntry) -> Unit = {},
     /** SUB-DL: open the subtitle download dialog; null hides Find subtitles. */
-    onSubtitleDownload: ((MediaItem) -> Unit)? = null
+    onSubtitleDownload: ((MediaItem) -> Unit)? = null,
+    /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
+    choice: PlayChoiceState? = null,
+    menu: TitleMenuState? = null,
+    /** CAT-33: play from a chapter's start; null shows no chapters. */
+    onPlayAt: ((MediaItem, Long) -> Unit)? = null,
+    chapterFrame: (suspend (MediaItem, Long) -> androidx.compose.ui.graphics.ImageBitmap?)? = null
 ) {
     val page = rememberTouchDetailPresentation(
         state,
@@ -650,10 +675,7 @@ internal fun TouchCatalogDetail(
         onRetry,
         onPlay,
         onPlayOnTv,
-        onPlayNext,
-        onAddToQueue,
         onPlayedRequest,
-        offerTvQueue,
         download?.local,
         download?.server ?: app.pictureshow.core.offline.OfflineServerReach.unknown
     )
@@ -711,7 +733,9 @@ internal fun TouchCatalogDetail(
                             startDownload.takeIf { downloadOffered },
                             !state.busy && !state.loading,
                             findSubtitles,
-                            !state.loading
+                            !state.loading,
+                            choice,
+                            menu
                         )
                     }
                     if (heroPage && item != null) {
@@ -882,6 +906,13 @@ internal fun TouchCatalogDetail(
                 )
             ) {
                 item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = 20.dp)) }
+            }
+            val chaptered = item?.takeIf { it.type in PLAY_CHOICE_TYPES && onPlayAt != null && !state.loading }
+            val chapters = app.pictureshow.core.chapterCards(chaptered?.chapters.orEmpty())
+            if (chaptered != null && chapters.isNotEmpty()) {
+                item(key = "chapters") {
+                    TouchChapterShelf(chaptered, chapters, state.account, chapterFrame) { onPlayAt?.invoke(chaptered, it) }
+                }
             }
             // Trailers and extras sit with the title they belong to; More like this leads away from it, so it comes last.
             val discoveryShown = if (state.loading || state.error != null) emptyList() else discovery
@@ -1056,6 +1087,15 @@ private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<Strin
 @Composable
 internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDetailAction?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // At large type half a phone holds one word a line, so the two sit under each other instead.
+        if (fromStart != null && maxWidth / LocalDensity.current.fontScale < TOUCH_PLAY_SIDE_BY_SIDE) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cell = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                TouchDetailActionButton(primary.copy(reserve = emptyList()), cell)
+                TouchDetailActionButton(fromStart.copy(reserve = emptyList(), requested = false), cell)
+            }
+            return@BoxWithConstraints
+        }
         val half = ((maxWidth - 8.dp) / 2).coerceAtLeast(0.dp)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val cell = Modifier.fillMaxHeight().heightIn(min = 52.dp)
@@ -1068,7 +1108,7 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
     }
 }
 
-internal val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
+private val TOUCH_PLAY_SIDE_BY_SIDE = 240.dp
 
 /** State on its own quiet line, so a whole grid of "when ready" matches. A reader gets the one wording, unchanged. */
 @Composable

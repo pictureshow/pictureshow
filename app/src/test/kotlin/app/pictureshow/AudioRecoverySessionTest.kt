@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.runCurrent
@@ -103,11 +104,13 @@ class AudioRecoverySessionTest {
             assertTrue(retry.allowVideoStreamCopy, "Audio failure must preserve the video")
             assertEquals(128_379.milliseconds, retry.startPosition)
             assertEquals(PlaybackPosition(128_379, paused), output.opened.last())
+            assertEquals(ConvertedAfter.SoundFailure, session.state.value.converted)
             session.ready()
             runCurrent()
             session.select(MediaStreamType.Audio, 2)
             runCurrent()
             assertTrue(gateway.requests.last().enableDirectPlay, "Working AC3 must escape audio recovery")
+            assertNull(session.state.value.converted, "Options must not blame a failure once the original plays")
             assertTrue(gateway.requests.last().allowVideoStreamCopy)
             assertEquals(1, gateway.starts.size, "Recovery is one viewing")
             assertTrue(gateway.stops.isEmpty())

@@ -37,9 +37,9 @@ internal const val CONVERSION_NOTICE_DEVICE = "this TV"
 
 /**
  * Down always opens the player controls (OK may skip an intro instead); since round 4 Playback info is a row in the
- * Playback settings sheet the gear opens. Seven words, so the longest reason and fix still fit the 30-word line.
+ * Options sheet the gear opens. Six words, so the longest reason and fix still fit the 30-word line.
  */
-internal const val CONVERSION_NOTICE_ACTION = "Press Down, then Playback settings, Playback info."
+internal const val CONVERSION_NOTICE_ACTION = "Press Down, then Options, Playback info."
 
 /** What the player composes: the viewer's switch (SET-11) decides whether a qualifying decision becomes a notice. */
 @Composable
@@ -137,4 +137,30 @@ internal fun ConversionNoticeCard(
         Text(notice.title, style = MaterialTheme.typography.titleMedium)
         Text("${notice.reason} ${notice.fix} $CONVERSION_NOTICE_ACTION", style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+/** One line saying why the server is converting this, for Options and the head of Playback info; null when it isn't. */
+internal fun conversionReason(host: PlaybackHostState, device: String): String? {
+    val decision = host.state.decision?.takeIf { it.method == app.pictureshow.core.playback.PlayMethod.Transcode } ?: return null
+    return conversionReason(decision, host.state, device, host.localPreferences.tuning, host.effectiveSettings.maxStreamingBitrate)
+}
+
+/** What this app saw itself comes first: after a failed start the server's reasons are about the second request, not the file. */
+internal fun conversionReason(
+    decision: PlayDecision,
+    state: PlaybackState,
+    device: String,
+    tuning: app.pictureshow.core.playback.PlaybackTuning,
+    maxBitrate: Int
+): String = when (state.converted) {
+    ConvertedAfter.SlowStart -> "The original didn't start in time, so the server is converting it this time."
+    ConvertedAfter.Failure -> "The original wouldn't play on $device, so the server is converting it."
+    ConvertedAfter.SoundFailure -> "The original sound wouldn't play on $device, so the server is converting it."
+    null -> ConversionNotice.of(decision, state.subtitleIndex, device, tuning)?.reason
+        ?: app.pictureshow.core.playback.PlaybackInformation.explanation(
+            decision,
+            state.subtitleIndex,
+            device,
+            (maxBitrate / 1_000_000).takeIf { it > 0 }
+        ).summary
 }

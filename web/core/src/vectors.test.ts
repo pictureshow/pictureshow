@@ -153,6 +153,10 @@ const pendingPortSuites = new Set([
     "playback-info-reasons",
     "settings-presentation",
     "playback-settings-layout",
+    // PLAY-65, the version and tracks picked before playing (Android round 26): web port owed.
+    "play-choice",
+    // SET-25 and after, the settings of the nine groups (Android round 26): web port owed.
+    "viewer-settings",
     "music-catalog",
     "music-queue",
     "music-session",

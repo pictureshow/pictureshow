@@ -172,6 +172,22 @@ internal fun playerActionIcon(action: String): ImageVector {
                     lineTo(6f, 18f)
                     close()
                 }
+                // Three sliders, for Options.
+                "options" -> listOf(6f to 15f, 12f to 8f, 18f to 13f).forEach { (y, knob) ->
+                    moveTo(3f, y - 1f)
+                    lineTo(knob - 1.5f, y - 1f)
+                    lineTo(knob - 1.5f, y - 2.5f)
+                    lineTo(knob + 1.5f, y - 2.5f)
+                    lineTo(knob + 1.5f, y - 1f)
+                    lineTo(21f, y - 1f)
+                    lineTo(21f, y + 1f)
+                    lineTo(knob + 1.5f, y + 1f)
+                    lineTo(knob + 1.5f, y + 2.5f)
+                    lineTo(knob - 1.5f, y + 2.5f)
+                    lineTo(knob - 1.5f, y + 1f)
+                    lineTo(3f, y + 1f)
+                    close()
+                }
                 "speed" -> {
                     moveTo(3f, 17f)
                     curveTo(0f, 5f, 12f, 0f, 20f, 7f)

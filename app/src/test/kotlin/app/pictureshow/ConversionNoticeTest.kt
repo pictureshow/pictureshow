@@ -130,7 +130,7 @@ class ConversionNoticeTest {
         compose.onNodeWithText("Converting this video for this TV").assertExists()
         compose.onNodeWithText(
             "Its video format won't play on this TV, so the server converts it. A 1080p H.264 copy would play as it is. " +
-                "Press Down, then Playback settings, Playback info."
+                "Press Down, then Options, Playback info."
         ).assertExists()
         // The remote still drives the focused control.
         compose.onNodeWithTag("play").assertIsFocused()

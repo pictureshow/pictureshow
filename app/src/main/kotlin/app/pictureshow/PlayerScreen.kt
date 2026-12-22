@@ -152,7 +152,6 @@ internal fun PlayerViewing(
     item: MediaItem,
     startMs: Long,
     onCurrentItem: (MediaItem) -> Unit,
-    sleepCarry: PlayerSleepCarry? = null,
     content: @Composable (MediaItem, Long, (MediaItem) -> Unit) -> Unit
 ) {
     val entryOrigin = LocalPlaybackStartOrigin.current
@@ -161,7 +160,7 @@ internal fun PlayerViewing(
     val offline = LocalOfflinePlayback.current
     LaunchedEffect(current) { onCurrentItem(current) }
     // PLAY-34: one sleep timer for the whole viewing, so a timed choice keeps counting into the next episode.
-    val sleep = remember(account.key, item.id) { PlayerSleepState(sleepCarry?.take(item.id) ?: SleepTimer()) }
+    val sleep = remember(account.key, item.id) { PlayerSleepState(playerSleepCarry.take(item.id) ?: SleepTimer()) }
     key(current.id) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPlaybackStartOrigin provides if (current.id == item.id) entryOrigin else PlaybackStartOrigin.SavedResume,
@@ -169,7 +168,7 @@ internal fun PlayerViewing(
         ) {
             content(current, start) { next ->
                 if (offline != null) {
-                    if (offline.next?.advance(next) == true) sleepCarry?.leave(next.id, sleep.timer)
+                    if (offline.next?.advance(next) == true) playerSleepCarry.leave(next.id, sleep.timer)
                 } else {
                     start = app.pictureshow.core.resumeStartPositionMs(next.userData.playbackPositionTicks)
                     current = next
@@ -224,6 +223,9 @@ internal fun PlayerItemScreen(
     var subtitleDownloadOpen by remember { mutableStateOf(false) }
     // PLAY-11: Subtitle delay, its own sheet opened from the Subtitles sheet.
     var subtitleDelayOpen by remember { mutableStateOf(false) }
+
+    // The same card times the sound (PLAY-64).
+    var delayingAudio by remember { mutableStateOf(false) }
     var subtitleAppearanceOpen by remember { mutableStateOf(false) }
     val foreground by output.foreground.collectAsState()
     val pauseIntent by output.pauseIntent.collectAsState()
@@ -331,10 +333,10 @@ internal fun PlayerItemScreen(
     val timelineFocus = remember { FocusRequester() }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
     fun dismissExtraPanel(title: String?, forceClose: Boolean = false) {
-        if (!forceClose && openedFromSettings && title != null && title != "Playback settings") {
+        if (!forceClose && openedFromSettings && title != null && title != TV_PLAYER_OPTIONS) {
             settingsReturnFrom = title
             openedFromSettings = false
-            extraPanel = "Playback settings"
+            extraPanel = TV_PLAYER_OPTIONS
         } else {
             settingsReturnFrom = null
             openedFromSettings = false
@@ -729,7 +731,8 @@ internal fun PlayerItemScreen(
     ControlsAutoHide(
         controls,
         accessibleControls || paused || actionsFocused || sheetOpen,
-        interaction
+        interaction,
+        localPreferences.tuning.controlsTimeoutMs(CONTROLS_TIMEOUT_MS)
     ) {
         controls = false
         lastAction.hidden(android.os.SystemClock.uptimeMillis())
@@ -768,6 +771,9 @@ internal fun PlayerItemScreen(
                     enabled = !sheetOpen && error == null && !switching,
                     rootFocused = rootFocused,
                     seek = ::keySeek,
+                    skipBackMs = host.skipBackMs,
+                    skipForwardMs = host.skipForwardMs,
+                    arrows = localPreferences.tuning.arrows,
                     showControls = { showRemoteControls() },
                     showPlayPause = { showRemoteControls(keepPlace = false) },
                     barFocused = barFocused,
@@ -909,15 +915,15 @@ internal fun PlayerItemScreen(
                             customActions = if (canSeekHere) {
                                 buildList {
                                     add(
-                                        CustomAccessibilityAction("Back 10 seconds") {
-                                            readerSeek(-10_000L)
+                                        CustomAccessibilityAction(skipLabel(forward = false, host.skipBackMs)) {
+                                            readerSeek(-host.skipBackMs)
                                             true
                                         }
                                     )
                                     if (forwardSeekAllowed()) {
                                         add(
-                                            CustomAccessibilityAction("Forward 10 seconds") {
-                                                readerSeek(10_000L)
+                                            CustomAccessibilityAction(skipLabel(forward = true, host.skipForwardMs)) {
+                                                readerSeek(host.skipForwardMs)
                                                 true
                                             }
                                         )
@@ -1017,7 +1023,7 @@ internal fun PlayerItemScreen(
             if (rebufferSpinner && !seekPaused) PlayerWaitIndicator(Modifier.align(Alignment.Center))
             if (state.bufferingSlow && error == null && !switching) {
                 Text(
-                    "Still waiting for playback. You can go back and try again.",
+                    slowPlaybackMessage(state),
                     modifier = Modifier.align(Alignment.Center).background(Color(0xEE10131C)).padding(24.dp)
                 )
             }
@@ -1393,18 +1399,18 @@ internal fun PlayerItemScreen(
                                 start = {
                                     TvChromeButton(
                                         tvIcon("settings"),
-                                        "Playback settings",
-                                        onClick = { openExtraPanel("Playback settings", moreFocus) },
+                                        TV_PLAYER_OPTIONS,
+                                        onClick = { openExtraPanel(TV_PLAYER_OPTIONS, moreFocus) },
                                         modifier = remembersAction(moreFocus).testTag("player:more").then(readerOpenerOnly("player:more"))
-                                            .playerTouchClick { openExtraPanel("Playback settings", moreFocus) }
+                                            .playerTouchClick { openExtraPanel(TV_PLAYER_OPTIONS, moreFocus) }
                                     )
                                 },
                                 center = {
                                     TvChromeButton(
                                         playerActionIcon("back10"),
-                                        "Back 10 seconds",
+                                        skipLabel(forward = false, host.skipBackMs),
                                         onClick = {
-                                            seek(-10_000)
+                                            seek(-host.skipBackMs)
                                             interaction++
                                         },
                                         modifier = remembersAction(rewindFocus).testTag("player:rewind")
@@ -1426,9 +1432,9 @@ internal fun PlayerItemScreen(
                                     }
                                     TvChromeButton(
                                         playerActionIcon("forward10"),
-                                        "Forward 10 seconds",
+                                        skipLabel(forward = true, host.skipForwardMs),
                                         onClick = {
-                                            seek(10_000)
+                                            seek(host.skipForwardMs)
                                             interaction++
                                         },
                                         modifier = remembersAction(forwardFocus).testTag("player:forward")
@@ -1621,7 +1627,10 @@ internal fun PlayerItemScreen(
                                 OutputReconnectPlayer(output, { state.audioIndex to state.subtitleIndex }) { next ->
                                     extraPanel = null
                                     chooserRequest = null
-                                    host.closeForStream(next)
+                                    host.closeForStream {
+                                        sleep?.let { playerSleepCarry.leave(item.id, it.timer) }
+                                        next()
+                                    }
                                 }
                             )
                         }, onClose = { close(closeChooser) })
@@ -1670,6 +1679,7 @@ internal fun PlayerItemScreen(
                         TvSubtitleDelayRow(subtitle, delivery, subtitleDelayValue(subtitleDelayMs)) {
                             close {
                                 closeChooser()
+                                delayingAudio = false
                                 subtitleDelayOpen = true
                             }
                         }
@@ -1711,7 +1721,15 @@ internal fun PlayerItemScreen(
                                         sheet = false,
                                         tracks = true,
                                         rowDescription = { _, label -> "Audio, $label" }
-                                    )
+                                    ) {
+                                        TvSheetLinkRow("Audio delay", {
+                                            close {
+                                                closeChooser()
+                                                delayingAudio = true
+                                                subtitleDelayOpen = true
+                                            }
+                                        }, Modifier.testTag("player:audio-delay"), value = subtitleDelayValue(host.audioDelayMs))
+                                    }
                                 }
                             },
                             subtitles = {
@@ -1765,19 +1783,20 @@ internal fun PlayerItemScreen(
                 // Where this viewing's subtitles aren't: at the top, unless they are placed up there.
                 val atBottom = remember { topCues || localPreferences.subtitleStyle.position == "Top" }
                 PlayerPanel(
-                    "Subtitle delay",
+                    if (delayingAudio) "Audio delay" else "Subtitle delay",
                     closeDelay,
                     scrollable = false,
                     alignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
                 ) {
                     SubtitleDelayBar(
-                        subtitleDelayMs,
+                        if (delayingAudio) host.audioDelayMs else subtitleDelayMs,
                         onChange = { value, held ->
-                            host.adjustSubtitleDelay(value, held)
+                            if (delayingAudio) host.adjustAudioDelay(value) else host.adjustSubtitleDelay(value, held)
                             interaction++
                         },
                         onDone = { close(closeDelay) },
-                        modifier = Modifier.padding(vertical = 28.dp)
+                        modifier = Modifier.padding(vertical = 28.dp),
+                        audio = delayingAudio
                     )
                 }
             }
@@ -1825,7 +1844,7 @@ internal fun PlayerItemScreen(
         extraPanel?.takeIf { error == null && !switching }?.let { title ->
             val dismiss: () -> Unit = { dismissExtraPanel(title) }
             val closeAll: () -> Unit = { dismissExtraPanel(title, forceClose = true) }
-            if (title == "Playback settings") {
+            if (title == TV_PLAYER_OPTIONS) {
                 PlayerPanel(title, closeAll, scrollable = false, inActivityWindow = true) {
                     TvPlaybackSettingsSheet(
                         speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speedState.speed),
@@ -1854,6 +1873,7 @@ internal fun PlayerItemScreen(
                         },
                         onStop = { finish(reason = "stop-button") },
                         returnFrom = settingsReturnFrom,
+                        converting = conversionReason(host, CONVERSION_NOTICE_DEVICE),
                         dialogueBoost = dialogueBoostValue(localPreferences.tuning.dialogueBoost, speedState.encodedAudio),
                         dialogueBoostEnabled = !speedState.encodedAudio,
                         onDialogueBoost = {
@@ -1932,6 +1952,7 @@ internal fun PlayerItemScreen(
                             host.effectiveSettings.maxStreamingBitrate,
                             host.adaptiveQualityNotice,
                             speedState.encodedAudio,
+                            state,
                             host.shownEngineChoice.takeIf { host.engineSwitchable },
                             { choice -> select({ host.chooseEngine(choice) }, dismiss) }
                         ) {
@@ -1947,7 +1968,14 @@ internal fun PlayerItemScreen(
                 restoringSeekFocus = true
                 returnFocus = timelineFocus
             }, onHandoff = { restoringSeekFocus = true }, inActivityWindow = true) {
-                SeekPanel(position, if (host.isLive) host.liveWindow?.durationMs ?: 0 else duration, ::seek, forwardSeekAllowed()) {
+                SeekPanel(
+                    position,
+                    if (host.isLive) host.liveWindow?.durationMs ?: 0 else duration,
+                    ::seek,
+                    forwardSeekAllowed(),
+                    host.skipBackMs,
+                    host.skipForwardMs
+                ) {
                     close {
                         seekOpen = false
                         restoringSeekFocus = true

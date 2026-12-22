@@ -62,6 +62,11 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
         }, "mpv-proxy-accept").apply { isDaemon = true }.start()
     }
 
+    private val arrived = java.util.concurrent.atomic.AtomicLong()
+
+    /** Bytes of picture and sound the server has sent for this title. */
+    val received: Long get() = arrived.get()
+
     /** The loopback URL for a server URL, or null when [url] isn't on the server's origin (never proxied). */
     fun local(url: String): String? {
         val clean = app.pictureshow.core.playback.Redaction.stripApiKey(url)
@@ -130,7 +135,17 @@ internal class MpvHttpProxy(private val server: Server, private val client: OkHt
                 for (name in FORWARDED) response.header(name)?.let { head.append("$name: $it\r\n") }
                 head.append("Connection: close\r\n\r\n")
                 output.write(head.toString().toByteArray(Charsets.ISO_8859_1))
-                if (method != "HEAD") response.body.byteStream().copyTo(output, BUFFER_BYTES)
+                if (method != "HEAD") {
+                    val subtitles = target.contains("/Subtitles/", ignoreCase = true)
+                    val body = response.body.byteStream()
+                    val buffer = ByteArray(BUFFER_BYTES)
+                    while (true) {
+                        val read = body.read(buffer)
+                        if (read < 0) break
+                        if (!subtitles) arrived.addAndGet(read.toLong())
+                        output.write(buffer, 0, read)
+                    }
+                }
                 output.flush()
             }
         } catch (_: IOException) {

@@ -32,6 +32,7 @@ open class PictureshowRenderersFactory internal constructor(
     private val disabledPassthrough: Set<app.pictureshow.core.playback.PassthroughEncoding> = emptySet(),
     /** PLAY-35: when set, decoded audio passes through the dialogue boost (passthrough never does). */
     private val dialogueBoost: DialogueBoostControl? = null,
+    private val audioDelay: AudioDelay = AudioDelay(),
     private val onEncodedAudio: (Boolean) -> Unit = {}
 ) : DefaultRenderersFactory(context) {
     init {
@@ -94,7 +95,7 @@ open class PictureshowRenderersFactory internal constructor(
         }
         val builder = DefaultAudioSink.Builder(context)
         dialogueBoost?.let { builder.setAudioProcessors(arrayOf(DialogueBoostAudioProcessor(it))) }
-        return builder
+        val sink = builder
             .setEnableFloatOutput(false)
             .setEnableAudioOutputPlaybackParameters(false)
             .setAudioOutputProvider(object : androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider(provider) {
@@ -105,6 +106,7 @@ open class PictureshowRenderersFactory internal constructor(
                 }
             })
             .build()
+        return DelayedAudioSink(sink, audioDelay)
     }
 
     override fun buildTextRenderers(

@@ -23,12 +23,17 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavBackStackEntry
@@ -132,23 +137,39 @@ private fun touchPageOwner(entry: NavBackStackEntry?): String? = entry?.let {
     touchTabFor(it.destination.route) ?: runCatching { it.savedStateHandle.get<String>(TOUCH_OWNER_KEY) }.getOrNull()
 }
 
+/** The one size a bar's or rail's labels share: the smallest any of them needed at this width and text size. */
+private class TouchNavLabelSize {
+    var size by mutableStateOf(TextUnit.Unspecified)
+}
+
+@Composable
+private fun rememberTouchNavLabelSize(labels: List<String>, width: Dp): TouchNavLabelSize {
+    val fontScale = LocalDensity.current.fontScale
+    return remember(labels, width, fontScale) { TouchNavLabelSize() }
+}
+
 /**
  * A bar or rail label never breaks inside a word. Material 3 keeps the whole label visible up to 2x text, so it stays
- * on one line at the viewer's size when that fits, and steps down only as far as the item's width needs, never below
- * its 1x size. Screen readers still hear the whole label from the text.
+ * on one line at the viewer's size when that fits, and steps down only as far as the longest label's width needs, never
+ * below its 1x size. Screen readers still hear the whole label from the text.
  */
 @Composable
-internal fun TouchNavLabel(label: String) {
+private fun TouchNavLabel(label: String, shared: TouchNavLabelSize) {
     val style = LocalTextStyle.current
     val floor = with(LocalDensity.current) { style.fontSize.value.dp.toSp() }
+    val most = if (shared.size.isSp) shared.size else style.fontSize
     BasicText(
         label,
         style = style.copy(color = LocalContentColor.current),
         maxLines = 1,
         softWrap = false,
+        onTextLayout = {
+            val drawn = it.layoutInput.style.fontSize
+            if (drawn.isSp && drawn.value < most.value) shared.size = drawn
+        },
         // At or below 1x text there is nothing to step down to.
         autoSize = if (floor.value < style.fontSize.value) {
-            TextAutoSize.StepBased(minFontSize = floor, maxFontSize = style.fontSize, stepSize = 0.5.sp)
+            TextAutoSize.StepBased(minFontSize = floor, maxFontSize = most, stepSize = 0.5.sp)
         } else {
             null
         }
@@ -178,13 +199,14 @@ internal fun TouchShell(
         val navigationVisible = showNavigation && WindowInsets.ime.getBottom(LocalDensity.current) == 0
         Row(Modifier.fillMaxSize()) {
             if (navigationVisible && rail) {
+                val labels = rememberTouchNavLabelSize(tabs.map { it.second }, 80.dp)
                 NavigationRail {
                     tabs.forEach { (route, label) ->
                         NavigationRailItem(
                             selected = selected == route,
                             onClick = { onTab(route) },
                             icon = { Icon(touchNavIcon(route), contentDescription = null) },
-                            label = { TouchNavLabel(label) }
+                            label = { TouchNavLabel(label, labels) }
                         )
                     }
                 }
@@ -199,13 +221,14 @@ internal fun TouchShell(
                 ) { content() }
                 above()
                 if (navigationVisible && !rail) {
+                    val labels = rememberTouchNavLabelSize(tabs.map { it.second }, this@BoxWithConstraints.maxWidth)
                     NavigationBar {
                         tabs.forEach { (route, label) ->
                             NavigationBarItem(
                                 selected = selected == route,
                                 onClick = { onTab(route) },
                                 icon = { Icon(touchNavIcon(route), contentDescription = null) },
-                                label = { TouchNavLabel(label) }
+                                label = { TouchNavLabel(label, labels) }
                             )
                         }
                     }

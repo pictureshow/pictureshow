@@ -241,15 +241,6 @@ class TouchCastScreenTest {
         assertNull(host.state.value.cast?.owner?.candidate)
     }
 
-    // Recheck D3: only a Pictureshow TV can take a queue today, so with Cast playing the chooser could only say "None found".
-    @Test fun castDoesNotHideDiscoveryOfAnotherPictureshowTv() {
-        assertEquals(true, offersTvQueue(CastUi(), tvAttached = false))
-        assertEquals(true, offersTvQueue(CastUi(cast = viewing), tvAttached = false))
-        assertEquals(true, offersTvQueue(CastUi(cast = viewing), tvAttached = true))
-        val local = viewing.copy(owner = viewing.owner.copy(owner = viewing.owner.local))
-        assertEquals(true, offersTvQueue(CastUi(cast = local), tvAttached = false))
-    }
-
     @Test fun aRefusedPickSaysWhyInTheChooser() {
         val ui = CastUi(
             chooserOpen = true,

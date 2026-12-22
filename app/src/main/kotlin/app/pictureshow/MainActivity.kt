@@ -1512,8 +1512,20 @@ internal fun Pictureshow(
                         }
                     }
                     CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                        val choice = rememberPlayChoice(account, screen, catalog, local = false)
+                        val opened = choice?.applied(screen) ?: screen
+                        val menu = rememberTitleMenu(
+                            account,
+                            opened,
+                            choice,
+                            touch = false,
+                            onFindSubtitles = { subtitleTarget = it },
+                            onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
+                            onChanged = vm::reload,
+                            onWatchTogether = sync::show
+                        )
                         CatalogDetail(
-                            screen,
+                            opened,
                             { nav.navigate(itemRoute(it)) },
                             vm::season,
                             vm::played,
@@ -1547,7 +1559,9 @@ internal fun Pictureshow(
                                     onNothing = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                                 )
                             },
-                            chapterFrame = chapterFrames::frame
+                            chapterFrame = chapterFrames::frame,
+                            choice = choice,
+                            menu = menu
                         )
                     }
                     subtitleTarget?.let { target ->

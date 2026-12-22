@@ -61,7 +61,13 @@ internal fun preparePlayerTrackMenus(
         val needed = missing.map { it.index }.toSet()
         // A caption whose file never finished is listed once, as what it is.
         val local = streams.filter { it.index !in needed }
-        val languages = if (type == MediaStreamType.Audio) audioLanguages else preferredLanguages
+        // The title's own language comes right after the viewer's. The server doesn't say which that is, so the file's
+        // default track stands in for it.
+        val languages = if (type == MediaStreamType.Audio) {
+            audioLanguages + listOfNotNull(streams.firstOrNull { it.isDefault }?.language)
+        } else {
+            preferredLanguages
+        }
         val ordered = app.pictureshow.core.playback.orderTrackStreams(type, local + missing, languages)
         val labels = trackLabels(ordered)
         val rows = ordered.mapIndexed { i, stream ->

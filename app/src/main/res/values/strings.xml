@@ -24,6 +24,7 @@
     <string name="supporter_back">Back</string>
 
     <string name="cast_play_on">Play on</string>
+    <string name="devices_title">Devices</string>
     <string name="remote_choose_tv">Choose a TV</string>
     <string name="remote_signed_in_as">Signed in as %1$s</string>
     <string name="remote_needs_attention">Needs attention</string>
@@ -166,8 +167,8 @@
     <string name="pip_title">Pictureshow</string>
     <string name="pip_play">Play</string>
     <string name="pip_pause">Pause</string>
-    <string name="pip_back10">Back 10 seconds</string>
-    <string name="pip_forward10">Forward 10 seconds</string>
+    <string name="pip_back10">Skip back</string>
+    <string name="pip_forward10">Skip forward</string>
     <string name="player_pip">Picture in picture</string>
     <string name="player_close">Close player</string>
     <string name="player_rotate_portrait">Rotate to portrait</string>
@@ -228,8 +229,8 @@
     <string name="engine_automatic_supporting">Uses the built-in player, and MPV when it would stop the server converting the video.</string>
     <string name="engine_mpv_supporting">Uses MPV for every video. Live TV, downloads, SyncPlay and music stay on the built-in player.</string>
     <string name="engine_unavailable">MPV isn\'t available on this device, so the built-in player plays everything.</string>
-    <string name="engine_switch_mpv">Play this title with MPV</string>
-    <string name="engine_switch_automatic">Play this title with the built-in player</string>
+    <string name="engine_switch_mpv">Having trouble? Try the other player</string>
+    <string name="engine_switch_automatic">Go back to the usual player</string>
     <string name="engine_info_mpv">MPV</string>
     <string name="engine_info_media3">Built-in (Media3)</string>
     <string name="engine_mpv_missing">Not with MPV: subtitle styles from your device\'s caption settings, image subtitle opacity, and lowering quality automatically when the network slows.</string>

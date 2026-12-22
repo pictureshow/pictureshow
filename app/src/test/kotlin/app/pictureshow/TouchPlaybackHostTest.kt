@@ -231,7 +231,7 @@ class TouchPlaybackHostTest {
     // PLAY-35: the choice is for this device, not this viewing.
     @Test fun dialogueBoostIsKeptForTheNextViewing() {
         launch()
-        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Options").performClick()
         compose.onNodeWithTag("touch:open:Boost").performClick()
         compose.onNodeWithTag("touch:boost:Night").performClick()
         waitUntil { kotlinx.coroutines.runBlocking { preferences.read() }.tuning.dialogueBoost == DialogueBoostMode.Night }

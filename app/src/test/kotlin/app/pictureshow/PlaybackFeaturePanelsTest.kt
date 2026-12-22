@@ -125,7 +125,7 @@ class PlaybackFeaturePanelsTest {
                 }
             }
         }
-        compose.onNodeWithText("Transcode").assertExists()
+        compose.onNodeWithText("The server is converting this").assertExists()
         compose.onNodeWithText("Subtitles: Burned in").assertExists()
         compose.onNodeWithText("Audio: AAC").assertExists()
         compose.onNodeWithText("Audio bitrate: 128 kbps").assertExists()
@@ -137,7 +137,7 @@ class PlaybackFeaturePanelsTest {
         repeat(16) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
         compose.onNodeWithTag("playback:metadata-note").assertIsDisplayed()
         repeat(16) { compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) } }
-        compose.onNodeWithText("Transcode").assertIsDisplayed()
+        compose.onNodeWithText("The server is converting this").assertIsDisplayed()
     }
 
     @Test fun infoSheetRendersEngineSwitchAsSheetRowAndTriggersCallback() {

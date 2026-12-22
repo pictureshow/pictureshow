@@ -2281,7 +2281,7 @@ internal fun sectionTitleScrollDistance(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun CatalogDetail(
+internal fun CatalogDetail(
     state: CatalogDetailState,
     onOpen: (MediaItem) -> Unit,
     onSeason: (MediaItem) -> Unit,
@@ -2314,7 +2314,11 @@ fun CatalogDetail(
      */
     chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null,
     /** CAT-05: Shuffle on a Series page plays a random episode; null hides it. */
-    onShuffle: (() -> Unit)? = null
+    onShuffle: (() -> Unit)? = null,
+    /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
+    choice: PlayChoiceState? = null,
+    /** Everything else this title offers; Find subtitles is in it. */
+    menu: TitleMenuState? = null
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     DisposableEffect(Unit) {
@@ -3350,8 +3354,9 @@ fun CatalogDetail(
                                     val childOfSeries = headerItem.type in setOf("Episode", "Season")
                                     val logo = app.pictureshow.core.heroLogo(headerItem)
                                     Column(
-                                        Modifier.fillMaxWidth().height(
-                                            when {
+                                        // At least this tall: an episode's own name under the logo is never cut to fit.
+                                        Modifier.fillMaxWidth().heightIn(
+                                            min = when {
                                                 actionsWrapped -> 84.dp
                                                 childOfSeries -> 112.dp
                                                 else -> 88.dp
@@ -3371,7 +3376,13 @@ fun CatalogDetail(
                                                     onSuccess = { logoShown = true },
                                                     onError = { logoShown = false },
                                                     modifier = Modifier.fillMaxWidth(.5f)
-                                                        .height(if (childOfSeries || actionsWrapped) 56.dp else 84.dp)
+                                                        .height(
+                                                            when {
+                                                                childOfSeries && actionsWrapped -> 40.dp
+                                                                childOfSeries || actionsWrapped -> 56.dp
+                                                                else -> 84.dp
+                                                            }
+                                                        )
                                                         .clearAndSetSemantics {}
                                                 )
                                             }
@@ -3496,7 +3507,11 @@ fun CatalogDetail(
                                     if (facts.isEmpty && shownEpisode != null && shownEpisode.id !in state.episodeDetails) {
                                         DetailFactsRowSpace()
                                     } else {
-                                        DetailFactsRow(facts, arrivalMetadataSemantics)
+                                        // The line under Play names the tracks when there is one; saying them twice is noise.
+                                        DetailFactsRow(
+                                            if (choice == null) facts else facts.copy(audio = null, subtitle = null),
+                                            arrivalMetadataSemantics
+                                        )
                                     }
                                     // Large type has no room for it above the actions; it is decoration, the overview is not.
                                     app.pictureshow.core.detailTagline(described)?.takeUnless { compactHeader }?.let { tagline ->
@@ -3601,9 +3616,11 @@ fun CatalogDetail(
                                         displayPlayItem = displayPlayItem,
                                         stopUnknown = playbackLayout && state.item == null,
                                         onSubtitles = onSubtitleDownload
-                                            ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
+                                            ?.takeIf { menu == null && subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
                                         onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
+                                        choice = choice,
+                                        menu = menu,
                                         onShuffle = onShuffle?.takeIf {
                                             // Not offered for a show with nothing to play (review-f1 #8).
                                             item.type == "Series" &&
@@ -4265,6 +4282,8 @@ private fun DetailActions(
     onTrailer: (() -> Unit)? = null,
     /** CAT-05: a random episode of this series. */
     onShuffle: (() -> Unit)? = null,
+    choice: PlayChoiceState? = null,
+    menu: TitleMenuState? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
     /**
@@ -4769,6 +4788,23 @@ private fun DetailActions(
                         }
                     }
                 }
+            }
+            menu?.let {
+                Box(Modifier.align(Alignment.Top)) {
+                    DetailIconActionButton(
+                        label = "More",
+                        icon = "more",
+                        enabled = !blocked,
+                        onClick = { if (!blocked) it.open() },
+                        modifier = Modifier.testTag("detail:more").detailFocusDiagnostic("more"),
+                        labelModifier = Modifier.testTag("detail:more-label")
+                    )
+                }
+                TvTitleMenu(it)
+            }
+            choice?.let {
+                // Its own line under the buttons, however few of them there are.
+                Box(Modifier.fillMaxWidth().underDetailActions()) { TvPlayChoiceLine(it, enabled = !blocked) }
             }
         }
     }

@@ -122,18 +122,18 @@ class SeekReturnFocusTest {
         if (!accessible) {
             compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Playback settings").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Options").fetchSemanticsNodes().isNotEmpty() }
         val labels = compose.runOnIdle { treeWalkLabels() }
         println("tree-walk accessible=$accessible: $labels")
         assertTrue(labels.any { it.startsWith("Play") || it.startsWith("Pause") }, "No playback toggle in the walk: $labels")
-        listOf("An episode", "Playback settings", "Playback position").forEach { label ->
+        listOf("An episode", "Options", "Playback position").forEach { label ->
             assertTrue(labels.any { it.startsWith(label) }, "$label missing from the walk: $labels")
         }
         assertTrue(labels.any { it.startsWith("Skip intro") }, "Skip intro missing from the walk: $labels")
         if (!accessible) {
             // Hidden controls leave the surface as the walk's one target, named.
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Playback settings").fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Options").fetchSemanticsNodes().isEmpty() }
             val hidden = compose.runOnIdle { treeWalkLabels() }
             assertTrue("Video player" in hidden, "The surface is missing from the walk: $hidden")
         }
@@ -223,7 +223,7 @@ class SeekReturnFocusTest {
         compose.runOnIdle { assertEquals(0, exits) }
     }
 
-    /** Round 4: Speed, Quality, Playback info, Watch together and Stop live in the Playback settings sheet the gear opens. */
+    /** Round 4: Speed, Quality, Playback info, Watch together and Stop live in the Options sheet the gear opens. */
     @Test fun settingsReturnOffersTheReaderOnlyItsOpenerUntilFocusIsAcknowledged() = openerReturn("player:more")
 
     /** rc29: after Back from these panels the reader landed on the title, sent there by the host view's empty focus event. */
@@ -536,9 +536,9 @@ class SeekReturnFocusTest {
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("player:more").fetchSemanticsNodes().isNotEmpty() }
             title
         }
-        assertEquals("Playback settings", titles[0])
+        assertEquals("Options", titles[0])
         assertTrue(titles[0] != titles[1] && titles[1] != titles[2], titles.toString())
-        assertEquals(setOf("Playback settings"), titles.map { it.replace("\u200B", "") }.toSet())
+        assertEquals(setOf("Options"), titles.map { it.replace("\u200B", "") }.toSet())
     }
 
     /** rc30: "Button. Skip credits" was spoken at +215 ms, ahead of the opener. It's offered once the opener has been reached. */
@@ -779,7 +779,7 @@ class SeekReturnFocusTest {
     private fun assertControlsOffered() {
         val ids = listOf(
             compose.onNodeWithText("An episode").fetchSemanticsNode().id,
-            compose.onNodeWithText("Playback settings").fetchSemanticsNode().id,
+            compose.onNodeWithText("Options").fetchSemanticsNode().id,
             compose.onNodeWithContentDescription("Playback position").fetchSemanticsNode().id
         )
         compose.runOnIdle {

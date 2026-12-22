@@ -15,7 +15,9 @@ data class ItemUserData(
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
     @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
     /** When this user last played the item; PLAY-31 reads it to find a series' latest choice. */
-    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null
+    @SerialName("LastPlayedDate") val lastPlayedDate: String? = null,
+    /** The server's own rating by this user: liked, disliked, or neither. */
+    @SerialName("Likes") val likes: Boolean? = null
 )
 
 /** A person's credit on an item; Type describes the credit, not the navigable item type. */
