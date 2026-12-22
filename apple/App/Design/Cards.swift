@@ -369,6 +369,8 @@ struct Shelf: View {
     var headingRoute: Route?
     var initialFocus = false
     var onFocusItem: ((MediaItem) -> Void)?
+    var onBrowse: ((Bool) -> Void)?
+    @Environment(\.layoutDirection) private var direction
     #if os(tvOS)
     @FocusState private var focusedID: String?
     #endif
@@ -403,6 +405,15 @@ struct Shelf: View {
             .task { if initialFocus { focusedID = items.first?.id } }
             .onChange(of: focusedID) { _, id in
                 if let item = items.first(where: { $0.id == id }) { onFocusItem?(item) }
+            }
+            #else
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                let left = geometry.contentOffset.x + geometry.contentInsets.leading
+                let right = geometry.contentSize.width + geometry.contentInsets.trailing - geometry.visibleRect.maxX
+                return (direction == .rightToLeft ? right : left) > Theme.gutter
+            } action: { _, along in onBrowse?(along) }
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if !visible { onBrowse?(false) }
             }
             #endif
         }

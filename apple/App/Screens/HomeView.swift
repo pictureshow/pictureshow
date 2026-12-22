@@ -41,6 +41,7 @@ struct HomeView: View {
     @State private var unreachable = false
     @State private var seenFirst: String?
     @State private var watchingReset = 0
+    @State private var browsedRow: HomeRow?
     @State private var returning = false
     @State private var focusedTitle: MediaItem?
     @State private var generation = UUID()
@@ -87,6 +88,12 @@ struct HomeView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
         #endif
         .task(id: app.catalogRevision) { await reload() }
+        .onChange(of: focusedShelf) { _, id in
+            if let browsedRow, browsedRow.id != id { leaveRow() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, firstLoadSettled, app.player == nil { Task { await reload(refresh: true) } }
+        }
         .onChange(of: app.player?.id) { _, id in
             if id != nil { returning = true }
             else { Task { await reload(refresh: true) } }
@@ -157,18 +164,10 @@ struct HomeView: View {
             #if os(tvOS)
             if app.player == nil { WatchingShelf.publish(watching?.items ?? [], account: account, app: app) }
             #endif
-            if let watching, app.player == nil {
-                let ids = watching.items.map(\.id)
-                let place = Catalog.watchingPlace(seenFirst: seenFirst, ids: ids, savedID: focusedTitle?.id,
-                                                  savedIndex: 0, along: !returning && focusedShelf == watching.id && focusedTitle?.id != seenFirst)
-                if place.fromStart {
-                    watchingReset += 1
-                    if focusedShelf == watching.id || focusedShelf == nil {
-                        focusedTitle = watching.items.first
-                        initialFocusSent = false
-                    }
-                }
-                if returning || focusedShelf != watching.id || place.index == 0 { seenFirst = ids.first }
+            if app.player == nil {
+                if returning || watching?.id != browsedRow?.id { browsedRow = nil }
+                if let watching { placeWatching(watching) }
+                else { seenFirst = nil }
                 returning = false
             }
             let suggestions = await client.recommendations(account: account, preferences: layout,
@@ -193,10 +192,36 @@ struct HomeView: View {
         }
     }
 
+    // Retain the visible cards while someone is moving along them. The server may
+    // have sent several updates by the time they move to the next row.
+    private func leaveRow() {
+        guard let previous = browsedRow, app.player == nil else { return }
+        browsedRow = nil
+        if let latest = home.value?.visibleRows(preferences: app.homeLayout).first(where: { $0.id == previous.id }) {
+            placeWatching(latest)
+        }
+    }
+
+    private func placeWatching(_ watching: HomeRow) {
+        let ids = watching.items.map(\.id)
+        let along = browsedRow?.id == watching.id
+        let place = Catalog.watchingPlace(seenFirst: seenFirst, ids: ids, savedID: focusedTitle?.id,
+                                          savedIndex: 0, along: along)
+        if place.fromStart {
+            watchingReset += 1
+            if focusedShelf == watching.id || focusedShelf == nil {
+                focusedTitle = watching.items.first
+                initialFocusSent = false
+            }
+        }
+        if !along { seenFirst = ids.first }
+    }
+
     private func rows(_ content: HomeContent) -> some View {
         let named = content.rows.reduce(into: [String: String]()) { $0.merge($1.libraryNames) { first, _ in first } }
         let rows = content.visibleRows(preferences: app.homeLayout).map { row in
-            HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
+            if let browsedRow, browsedRow.id == row.id { return browsedRow }
+            return HomeRow(id: row.id, title: row.title, items: row.items, library: row.library, wide: row.wide,
                     captions: row.captions, libraryNames: named)
         }
         let featured = focusedTitle.flatMap { title in rows.lazy.flatMap(\.items).first { $0.id == title.id } }
@@ -249,8 +274,17 @@ struct HomeView: View {
             Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames,
                   isHome: true, square: row.id.hasPrefix("music:"), headingRoute: library?.route,
                   initialFocus: (first || row.id == focusedShelf) && !initialFocusSent,
-                  onFocusItem: { item in focusedTitle = item; focusedShelf = row.id; initialFocusSent = true })
-                .id(["watching", "resume"].contains(row.id) ? watchingReset : 0)
+                  onFocusItem: { item in
+                      focusedTitle = item; focusedShelf = row.id; initialFocusSent = true
+                      if ["watching", "resume"].contains(row.id) {
+                          if item.id == row.items.first?.id { leaveRow() }
+                          else { browsedRow = row }
+                      }
+                  }, onBrowse: { along in
+                      guard ["watching", "resume"].contains(row.id) else { return }
+                      if along { browsedRow = row } else { leaveRow() }
+                  })
+                .id(["watching", "resume"].contains(row.id) ? row.id + String(watchingReset) : row.id)
         }
     }
 
