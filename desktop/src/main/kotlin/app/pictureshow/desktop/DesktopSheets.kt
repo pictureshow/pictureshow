@@ -44,14 +44,23 @@ import kotlinx.coroutines.launch
 
 internal val SheetColor = Color(0xFF1C1B22)
 
-/** A question or a short form in the middle of the window, in the sheets' colour and shape. */
+/** A question or a short form in the middle of the window, in the sheets' colour and shape. Escape is for it and not for the page behind it. */
 @Composable
 internal fun DesktopDialog(
     onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier, dismissButton: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null
-) = AlertDialog(
-    onDismissRequest, confirmButton, modifier, dismissButton, title = title, text = text, shape = RoundedCornerShape(24.dp), containerColor = SheetColor, tonalElevation = 0.dp
-)
+) {
+    val menus = LocalDesktopMenus.current
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    DisposableEffect(menus) {
+        val key = Any()
+        // One that is still busy stays, and so does its hold on Escape.
+        fun hold() { menus?.register(key) { hold(); dismiss() } }
+        hold()
+        onDispose { menus?.remove(key) }
+    }
+    AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, title = title, text = text, shape = RoundedCornerShape(24.dp), containerColor = SheetColor, tonalElevation = 0.dp)
+}
 
 /** The row a sheet opens on for people on the keyboard. */
 private val LocalSheetEntry = compositionLocalOf<FocusRequester?> { null }
