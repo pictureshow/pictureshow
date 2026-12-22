@@ -823,12 +823,10 @@ internal fun TouchPictureshow(
                                 fun ask(fromStart: Boolean) {
                                     val position = playable.userData.playbackPositionTicks.coerceAtLeast(0)
                                     chooseRemote(
-                                        CastPlayRequest(
-                                            listOf(castPlayItem(account.server, playable)),
+                                        castTitleRequest(
+                                            castPlayItem(account.server, playable),
                                             startMs = if (fromStart) 0 else position / 10_000,
-                                            mediaSourceId = choice?.current?.sourceId,
-                                            audioStreamIndex = choice?.current?.audioIndex,
-                                            subtitleStreamIndex = choice?.current?.subtitleIndex,
+                                            choice = choice?.current,
                                             // On this phone a ready download is what plays, as the page's own Play does.
                                             onThisDevice = {
                                                 download?.local?.play?.invoke(fromStart) ?: nav.navigate(playerRoute(playable, !fromStart))

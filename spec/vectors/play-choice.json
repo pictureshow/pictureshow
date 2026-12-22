@@ -1223,6 +1223,1099 @@
         }
       },
       "expected": 0
+    },
+    {
+      "id": "play-choice.choosable.version-without-an-id",
+      "operation": "choosable",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ]
+      },
+      "expected": [
+        "hd",
+        "uhd"
+      ]
+    },
+    {
+      "id": "play-choice.choosable.same-id-twice",
+      "operation": "choosable",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ]
+      },
+      "expected": [
+        "hd"
+      ]
+    },
+    {
+      "id": "play-choice.pick.audio-only",
+      "operation": "pick",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 1,
+          "subtitle": -1
+        },
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": false
+        },
+        "row": "audio",
+        "key": "2"
+      },
+      "expected": {
+        "source": "hd",
+        "audio": 2,
+        "subtitle": -1,
+        "picked": {
+          "version": false,
+          "audio": true,
+          "subtitle": false
+        },
+        "handed": {
+          "source": "hd",
+          "audio": 2,
+          "subtitle": null
+        }
+      }
+    },
+    {
+      "id": "play-choice.pick.subtitles-only",
+      "operation": "pick",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 1,
+          "subtitle": -1
+        },
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": false
+        },
+        "row": "subtitle",
+        "key": "4"
+      },
+      "expected": {
+        "source": "hd",
+        "audio": 1,
+        "subtitle": 4,
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": true
+        },
+        "handed": {
+          "source": "hd",
+          "audio": null,
+          "subtitle": 4
+        }
+      }
+    },
+    {
+      "id": "play-choice.pick.off-is-a-pick",
+      "operation": "pick",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 1,
+          "subtitle": 3
+        },
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": false
+        },
+        "row": "subtitle",
+        "key": "-1"
+      },
+      "expected": {
+        "source": "hd",
+        "audio": 1,
+        "subtitle": -1,
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": true
+        },
+        "handed": {
+          "source": "hd",
+          "audio": null,
+          "subtitle": -1
+        }
+      }
+    },
+    {
+      "id": "play-choice.pick.version-only",
+      "operation": "pick",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 1,
+          "subtitle": -1
+        },
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": false
+        },
+        "row": "version",
+        "key": "uhd"
+      },
+      "expected": {
+        "source": "uhd",
+        "audio": 2,
+        "subtitle": -1,
+        "picked": {
+          "version": true,
+          "audio": false,
+          "subtitle": false
+        },
+        "handed": {
+          "source": "uhd",
+          "audio": null,
+          "subtitle": null
+        }
+      }
+    },
+    {
+      "id": "play-choice.pick.version-keeps-the-picked-language",
+      "operation": "pick",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 2,
+          "subtitle": -1
+        },
+        "picked": {
+          "version": false,
+          "audio": true,
+          "subtitle": false
+        },
+        "row": "version",
+        "key": "uhd"
+      },
+      "expected": {
+        "source": "uhd",
+        "audio": 1,
+        "subtitle": -1,
+        "picked": {
+          "version": true,
+          "audio": true,
+          "subtitle": false
+        },
+        "handed": {
+          "source": "uhd",
+          "audio": 1,
+          "subtitle": null
+        }
+      }
+    },
+    {
+      "id": "play-choice.pick.second-row-adds-to-the-first",
+      "operation": "pick",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 2,
+          "subtitle": -1
+        },
+        "picked": {
+          "version": false,
+          "audio": true,
+          "subtitle": false
+        },
+        "row": "subtitle",
+        "key": "3"
+      },
+      "expected": {
+        "source": "hd",
+        "audio": 2,
+        "subtitle": 3,
+        "picked": {
+          "version": false,
+          "audio": true,
+          "subtitle": true
+        },
+        "handed": {
+          "source": "hd",
+          "audio": 2,
+          "subtitle": 3
+        }
+      }
+    },
+    {
+      "id": "play-choice.handed.nothing-picked",
+      "operation": "handed",
+      "input": {
+        "sources": [
+          {
+            "Id": "hd",
+            "Name": "1080p",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 1920,
+                "Height": 1080
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "eng",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "fra",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          },
+          {
+            "Id": "uhd",
+            "Name": "4K",
+            "MediaStreams": [
+              {
+                "Type": "Video",
+                "Index": 0,
+                "Width": 3840,
+                "Height": 2160
+              },
+              {
+                "Type": "Audio",
+                "Index": 1,
+                "Language": "jpn",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Audio",
+                "Index": 2,
+                "Language": "eng",
+                "Codec": "aac",
+                "Channels": 2
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 3,
+                "Language": "fra",
+                "Codec": "srt"
+              },
+              {
+                "Type": "Subtitle",
+                "Index": 4,
+                "Language": "eng",
+                "Codec": "srt"
+              }
+            ],
+            "DefaultAudioStreamIndex": 1
+          }
+        ],
+        "pick": {
+          "source": "hd",
+          "audio": 1,
+          "subtitle": -1
+        },
+        "picked": {
+          "version": false,
+          "audio": false,
+          "subtitle": false
+        }
+      },
+      "expected": {
+        "source": null,
+        "audio": null,
+        "subtitle": null
+      }
+    },
+    {
+      "id": "play-choice.saved.before-picks-were-marked",
+      "operation": "saved",
+      "input": {
+        "saved": {
+          "source": "hd",
+          "audio": 2,
+          "subtitle": -1
+        }
+      },
+      "expected": {
+        "version": false,
+        "audio": false,
+        "subtitle": false
+      }
+    },
+    {
+      "id": "play-choice.start.both-read",
+      "operation": "start",
+      "input": {
+        "page": 1100,
+        "title": {
+          "PlaybackPositionTicks": 3900,
+          "LastPlayedDate": "2026-01-02"
+        },
+        "version": {
+          "PlaybackPositionTicks": 1200,
+          "LastPlayedDate": "2026-01-01"
+        }
+      },
+      "expected": 1200
+    },
+    {
+      "id": "play-choice.start.version-unread-keeps-the-page",
+      "operation": "start",
+      "input": {
+        "page": 1200,
+        "title": {
+          "PlaybackPositionTicks": 3900,
+          "LastPlayedDate": "2026-01-02"
+        },
+        "version": null
+      },
+      "expected": 1200
+    },
+    {
+      "id": "play-choice.start.title-unread-keeps-the-page",
+      "operation": "start",
+      "input": {
+        "page": 1200,
+        "title": null,
+        "version": {
+          "PlaybackPositionTicks": 1200,
+          "LastPlayedDate": "2026-01-01"
+        }
+      },
+      "expected": 1200
     }
   ]
 }

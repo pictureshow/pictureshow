@@ -37,6 +37,8 @@ import app.pictureshow.core.control.castSubtitles
 import app.pictureshow.core.control.castUrlBase
 import app.pictureshow.core.control.reduceCast
 import app.pictureshow.core.control.reduceCastSession
+import app.pictureshow.core.playback.PlayChoice
+import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
@@ -91,6 +93,19 @@ internal class CastPlayRequest(
     val shuffled: Boolean = false,
     val continueEpisodes: Boolean = true
 )
+
+/** A title from its page. The receiver decides whatever the viewer left alone, so it can play the file as it is. */
+internal fun castTitleRequest(item: CastPlayItem, startMs: Long, choice: PlayChoice?, onThisDevice: () -> Unit): CastPlayRequest {
+    val picked = choice?.let(PlayChoices::picked)
+    return CastPlayRequest(
+        listOf(item),
+        startMs = startMs,
+        mediaSourceId = picked?.sourceId,
+        audioStreamIndex = picked?.audioIndex,
+        subtitleStreamIndex = picked?.subtitleIndex,
+        onThisDevice = onThisDevice
+    )
+}
 
 internal data class CastPlayItem(
     val id: String,

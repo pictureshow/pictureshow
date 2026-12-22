@@ -11,6 +11,11 @@ import app.pictureshow.core.ClientResult
 import app.pictureshow.core.Server
 import app.pictureshow.core.User
 import app.pictureshow.core.control.CastViewedItem
+import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStream
+import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayChoice
+import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
 import io.ktor.client.HttpClient
@@ -250,5 +255,28 @@ class CastGatewayTest {
         } finally {
             http.close()
         }
+    }
+
+    /** A film nobody changed anything on: the receiver may play the file itself, with its own pick of the audio. */
+    @Test fun aTitleWithNothingPickedIsLeftToTheReceiver() = runBlocking {
+        val source = MediaSourceInfo(
+            id = "uhd",
+            mediaStreams = listOf(MediaStream(MediaStreamType.Audio, 1, "aac"), MediaStream(MediaStreamType.Subtitle, 2, "srt"))
+        )
+        val automatic = PlayChoices.of(source, 1, -1)
+        suspend fun asked(choice: PlayChoice): String {
+            requests.clear()
+            val request = castTitleRequest(CastPlayItem("film", "Film"), 60_000, choice) {}
+            answering(HttpStatusCode.OK, openInfo).prepare(account, "film", request, request.startMs)
+            return requests.first().body.toByteArray().decodeToString()
+        }
+        val untouched = asked(automatic)
+        assertTrue("\"EnableDirectPlay\":true" in untouched && "\"EnableDirectStream\":true" in untouched, untouched)
+        assertFalse("\"AudioStreamIndex\":1" in untouched, untouched)
+        assertFalse("\"MediaSourceId\":\"uhd\"" in untouched, untouched)
+        val picked = asked(PlayChoices.onAudio(automatic, source, 1))
+        assertTrue("\"EnableDirectPlay\":false" in picked && "\"AudioStreamIndex\":1" in picked, picked)
+        assertTrue("\"MediaSourceId\":\"uhd\"" in picked, picked)
+        assertFalse("SubtitleStreamIndex\":-1" in picked, picked)
     }
 }

@@ -9,16 +9,19 @@ import app.pictureshow.core.playback.PlayChoices
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /** PLAY-65: the version, audio and subtitles picked before playing (spec/features/player.md). */
@@ -66,9 +69,49 @@ class PlayChoiceVectorsTest {
                     )
                 )
             }
+            "choosable" -> JsonArray(PlayChoices.choosable(sources).map { JsonPrimitive(it.id) })
+            "pick" -> {
+                val from = marked(picked(sources), input)
+                val file = sources.first { it.id == from.sourceId }
+                val key = input.getValue("key").jsonPrimitive.content
+                val next = when (input.getValue("row").jsonPrimitive.content) {
+                    "version" -> PlayChoices.onVersion(from, file, sources.first { it.id == key }, "eng")
+                    "audio" -> PlayChoices.onAudio(from, file, key.toInt())
+                    else -> PlayChoices.onSubtitle(from, file, key.toInt())
+                }
+                JsonObject(shown(next).jsonObject + ("picked" to marks(next)) + ("handed" to handed(next)))
+            }
+            "handed" -> handed(marked(picked(sources), input))
+            "saved" -> marks(json.decodeFromJsonElement<PlayChoice>(input.getValue("saved")))
+            "start" -> JsonPrimitive(
+                PlayChoices.start(
+                    input.getValue("page").jsonPrimitive.long,
+                    input.getValue("title").takeUnless { it is JsonNull }?.let(::user),
+                    input.getValue("version").takeUnless { it is JsonNull }?.let(::user)
+                )
+            )
             "position" -> JsonPrimitive(PlayChoices.position(user(input.getValue("title")), user(input.getValue("version"))))
             else -> error("Unhandled play-choice operation $operation")
         }
+    }
+
+    private fun marked(choice: PlayChoice, input: JsonObject): PlayChoice {
+        val picked = input.getValue("picked").jsonObject
+        fun mark(row: String) = picked.getValue(row).jsonPrimitive.boolean
+        return choice.copy(versionPicked = mark("version"), audioPicked = mark("audio"), subtitlePicked = mark("subtitle"))
+    }
+
+    private fun marks(choice: PlayChoice) = buildJsonObject {
+        put("version", choice.versionPicked)
+        put("audio", choice.audioPicked)
+        put("subtitle", choice.subtitlePicked)
+    }
+
+    private fun handed(choice: PlayChoice) = buildJsonObject {
+        val rows = PlayChoices.picked(choice)
+        put("source", rows.sourceId)
+        put("audio", rows.audioIndex)
+        put("subtitle", rows.subtitleIndex)
     }
 
     private fun shown(choice: PlayChoice?): JsonElement = choice?.let {

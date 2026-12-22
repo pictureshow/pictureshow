@@ -206,8 +206,17 @@ internal fun slowPlaybackMessage(state: PlaybackState): String = if (state.serve
     "Still waiting for playback. You can go back and try again."
 }
 
-/** Tracks a viewer already chose before this session opened; a null index leaves that choice to the server. */
-internal data class PlaybackStartTracks(val mediaSourceId: String?, val audioIndex: Int?, val subtitleIndex: Int?)
+/**
+ * The tracks a session opens with; a null index leaves that one to the server. Only one the viewer chose is reported as
+ * theirs (PLAY-20): the others play the same and stay out of the server's memory.
+ */
+internal data class PlaybackStartTracks(
+    val mediaSourceId: String?,
+    val audioIndex: Int?,
+    val subtitleIndex: Int?,
+    val audioChosen: Boolean = audioIndex != null,
+    val subtitleChosen: Boolean = subtitleIndex != null
+)
 
 /** Used on the player thread: network transitions are serialized; buffering feedback has its own deadline. */
 internal class PlaybackSession(
@@ -279,8 +288,8 @@ internal class PlaybackSession(
 
     fun start(positionMs: Long, tracks: PlaybackStartTracks? = null) = enqueue {
         if (decision == null && mutable.value.error == null) {
-            if (tracks?.audioIndex != null) audioChosenByViewer = true
-            if (tracks?.subtitleIndex != null) subtitleChosenByViewer = true
+            if (tracks?.audioChosen == true) audioChosenByViewer = true
+            if (tracks?.subtitleChosen == true) subtitleChosenByViewer = true
             carryPending = trackCarry != null && tracks?.audioIndex == null && tracks?.subtitleIndex == null
             negotiate(
                 PlaybackRequest(

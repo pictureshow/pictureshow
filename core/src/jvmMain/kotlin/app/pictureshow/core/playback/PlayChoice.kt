@@ -19,10 +19,29 @@ data class PlayChoice(
     /** -1 is Off, a real choice; null leaves it to the usual rules. */
     @SerialName("subtitle") val subtitleIndex: Int? = null,
     @SerialName("audioTrack") val audioTrack: String? = null,
-    @SerialName("subtitleTrack") val subtitleTrack: String? = null
-)
+    @SerialName("subtitleTrack") val subtitleTrack: String? = null,
+    /**
+     * Which of the three the viewer changed; the others are kept only so that the page and the player agree. A choice saved
+     * before this was written down says nothing about it, and then nothing counts as the viewer's.
+     */
+    @SerialName("versionPicked") val versionPicked: Boolean = false,
+    @SerialName("audioPicked") val audioPicked: Boolean = false,
+    @SerialName("subtitlePicked") val subtitlePicked: Boolean = false
+) {
+    /** The same file and tracks, whoever chose them. */
+    fun plays(other: PlayChoice?): Boolean = other != null &&
+        sourceId == other.sourceId &&
+        audioIndex == other.audioIndex &&
+        subtitleIndex == other.subtitleIndex
+}
+
+/** What the viewer decided, for a player that makes the rest of the choice itself. Null leaves that part to it. */
+data class PickedRows(val sourceId: String?, val audioIndex: Int?, val subtitleIndex: Int?)
 
 object PlayChoices {
+    /** The versions a list can offer: one without an ID can't be asked for, and two with the same one are the same file. */
+    fun choosable(sources: List<MediaSourceInfo>): List<MediaSourceInfo> = sources.filterNot { it.id.isNullOrBlank() }.distinctBy { it.id }
+
     /** Something to choose: a second version, a second language or commentary, or any subtitles at all. */
     fun offered(sources: List<MediaSourceInfo>): Boolean = sources.size > 1 ||
         sources.any { source ->
@@ -36,12 +55,35 @@ object PlayChoices {
         StreamDefaults.choose(source.mediaStreams, MediaStreamType.Subtitle, source.defaultSubtitleStreamIndex, preferredLanguage)
     )
 
-    fun of(source: MediaSourceInfo, audioIndex: Int?, subtitleIndex: Int?): PlayChoice = PlayChoice(
+    fun of(
+        source: MediaSourceInfo,
+        audioIndex: Int?,
+        subtitleIndex: Int?,
+        versionPicked: Boolean = false,
+        audioPicked: Boolean = false,
+        subtitlePicked: Boolean = false
+    ): PlayChoice = PlayChoice(
         source.id.orEmpty(),
         audioIndex?.takeIf { it >= 0 },
         subtitleIndex,
         source.tracks(MediaStreamType.Audio).firstOrNull { it.index == audioIndex }?.signature(),
-        source.tracks(MediaStreamType.Subtitle).firstOrNull { it.index == subtitleIndex }?.signature()
+        source.tracks(MediaStreamType.Subtitle).firstOrNull { it.index == subtitleIndex }?.signature(),
+        versionPicked,
+        audioPicked,
+        subtitlePicked
+    )
+
+    fun onAudio(current: PlayChoice, source: MediaSourceInfo, index: Int): PlayChoice =
+        of(source, index, current.subtitleIndex, current.versionPicked, audioPicked = true, subtitlePicked = current.subtitlePicked)
+
+    fun onSubtitle(current: PlayChoice, source: MediaSourceInfo, index: Int): PlayChoice =
+        of(source, current.audioIndex, index, current.versionPicked, audioPicked = current.audioPicked, subtitlePicked = true)
+
+    /** A track means nothing without its file, so a picked track names the version too. */
+    fun picked(choice: PlayChoice): PickedRows = PickedRows(
+        choice.sourceId.takeIf { choice.versionPicked || choice.audioPicked || choice.subtitlePicked },
+        choice.audioIndex.takeIf { choice.audioPicked },
+        choice.subtitleIndex.takeIf { choice.subtitlePicked }
     )
 
     /**
@@ -55,7 +97,15 @@ object PlayChoices {
         } else {
             find(source.tracks(MediaStreamType.Subtitle), saved.subtitleIndex, saved.subtitleTrack)
         }
-        return of(source, find(source.tracks(MediaStreamType.Audio), saved.audioIndex, saved.audioTrack), subtitle)
+        val audio = find(source.tracks(MediaStreamType.Audio), saved.audioIndex, saved.audioTrack)
+        return of(
+            source,
+            audio,
+            subtitle,
+            saved.versionPicked,
+            audioPicked = saved.audioPicked && audio != null,
+            subtitlePicked = saved.subtitlePicked && subtitle != null
+        )
     }
 
     /**
@@ -70,14 +120,19 @@ object PlayChoices {
             return tracks.firstOrNull { it.signature() == signature }?.index
                 ?: language?.let { wanted -> tracks.firstOrNull { it.language.equals(wanted, ignoreCase = true) }?.index }
         }
+        val audio = carried(MediaStreamType.Audio, current.audioIndex, current.audioTrack)
+        val subtitle = if (current.subtitleIndex == -1) {
+            -1
+        } else {
+            carried(MediaStreamType.Subtitle, current.subtitleIndex, current.subtitleTrack)
+        }
         return of(
             to,
-            carried(MediaStreamType.Audio, current.audioIndex, current.audioTrack) ?: usual.audioIndex,
-            if (current.subtitleIndex == -1) {
-                -1
-            } else {
-                carried(MediaStreamType.Subtitle, current.subtitleIndex, current.subtitleTrack) ?: usual.subtitleIndex
-            }
+            audio ?: usual.audioIndex,
+            subtitle ?: usual.subtitleIndex,
+            versionPicked = true,
+            audioPicked = current.audioPicked && audio != null,
+            subtitlePicked = current.subtitlePicked && subtitle != null
         )
     }
 
@@ -89,6 +144,13 @@ object PlayChoices {
         val newer = version.lastPlayedDate != null && version.lastPlayedDate >= title.lastPlayedDate.orEmpty()
         return if (newer || version.playbackPositionTicks > 0) version.playbackPositionTicks else title.playbackPositionTicks
     }
+
+    /**
+     * Where a version other than the title's own file resumes, in ticks. Without both places read there is nothing to
+     * compare, and the one the page showed stands: the title's own could be another version's.
+     */
+    fun start(pageTicks: Long, title: ItemUserData?, version: ItemUserData?): Long =
+        if (title == null || version == null) pageTicks else position(title, version)
 
     /** "4K · English · Subtitles off". A part that says nothing (no subtitles to turn off, a language nobody named) is left out. */
     fun line(choice: PlayChoice, sources: List<MediaSourceInfo>, languageName: (String?) -> String?): String {
