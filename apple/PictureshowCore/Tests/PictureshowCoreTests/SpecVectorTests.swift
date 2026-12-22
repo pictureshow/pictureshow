@@ -42,11 +42,8 @@ final class SpecVectorTests:XCTestCase {
     func decisionJSON(_ d:PlayDecision,urlParts:Bool=false)->[String:Any]{["method":d.method.rawValue,"mediaSourceId":d.source.id as Any? ?? NSNull(),"url":urlParts ? parts(d.url):d.url.absoluteString as Any,"headers":d.headers,"playSessionId":d.playSessionId as Any? ?? NSNull(),"transcodeReasons":d.transcodeReasons]}
     func parts(_ url:URL)->[String:Any]{let c=URLComponents(url:url,resolvingAgainstBaseURL:false)!;var q:[String:[String]]=[:];for x in c.queryItems ?? []{q[x.name,default:[]].append(x.value ?? "")};return ["scheme":c.scheme!,"host":c.host!,"port":c.port ?? (c.scheme == "https" ? 443:80),"path":c.percentEncodedPath,"query":q]}
     func testTrackLabelsVectors() async throws {
-        // The shared track-label vectors live on the apple branch until Android and web adopt them.
-        var spec = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PICTURESHOW_SPEC_DIR"] ?? #filePath)
-        if ProcessInfo.processInfo.environment["PICTURESHOW_SPEC_DIR"] == nil { for _ in 0..<5 { spec.deleteLastPathComponent() }; spec.appendPathComponent("spec") }
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: spec.appendingPathComponent("vectors/track-labels.json").path), "track-labels vectors are not on this branch's spec yet")
-        try await runVectors(operations: ["track-label", "track-labels"])
+        // The label cases live in application.json, the menu cases in track-lists.json.
+        try await runVectors(operations: ["track-label", "track-labels", "track-menu-rows", "language-preference-option"])
     }
     func testEpisodeHistoryReadsUserDefaultsForTheRightSeries() async throws {
         let host = UUID().uuidString.lowercased()
