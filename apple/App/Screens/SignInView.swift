@@ -315,7 +315,8 @@ struct PasswordView: View {
     @FocusState private var field: Field?
     enum Field { case username, password }
 
-    init(server: Server, username: String, deviceID: String) {
+    init(server: Server, username: String, deviceID: String, pending: SignInHeaders? = nil) {
+        self.pending = pending
         self.server = server
         self._username = State(initialValue: username)
         self.deviceID = deviceID
