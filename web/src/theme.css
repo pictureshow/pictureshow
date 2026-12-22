@@ -9,7 +9,10 @@
     /* Over a picture, behind words. */
     --veil: 76%;
     --veil-half: 34%;
+    --veil-mid: 38%;
     --veil-low: 50%;
+    --veil-to: 52%;
+    --veil-end: 82%;
     --badge: #10131ce6;
     --glass-deep: rgb(20 19 26 / 80%);
     --raised: #1b1e2b;
@@ -38,8 +41,12 @@
     --deep: 247 246 251;
     --shade: 247 246 251;
     --veil: 90%;
-    --veil-half: 62%;
-    --veil-low: 68%;
+    --veil-half: 82%;
+    --veil-mid: 52%;
+    /* Dark words need more than light ones do: a phone's wash holds until the summary has ended. */
+    --veil-low: 88%;
+    --veil-to: 76%;
+    --veil-end: 100%;
     --badge: #ffffffe6;
     --glass-deep: rgb(255 255 255 / 84%);
     --raised: #ffffff;

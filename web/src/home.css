@@ -42,7 +42,7 @@
         linear-gradient(
             90deg,
             rgb(var(--deep) / var(--veil)),
-            rgb(var(--deep) / var(--veil-half)) 38%,
+            rgb(var(--deep) / var(--veil-half)) var(--veil-mid),
             rgb(var(--deep) / 4%) 72%
         ),
         linear-gradient(
@@ -327,8 +327,8 @@
             linear-gradient(
                 180deg,
                 rgb(var(--deep) / 78%) 0%,
-                rgb(var(--deep) / var(--veil-low)) 52%,
-                transparent 82%
+                rgb(var(--deep) / var(--veil-low)) var(--veil-to),
+                transparent var(--veil-end)
             ),
             linear-gradient(
                 0deg,
