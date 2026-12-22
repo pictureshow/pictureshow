@@ -1183,6 +1183,10 @@ html:not([data-input="keyboard"]) .settings-groups button[aria-current]:hover {
     padding-inline: 1rem;
     font-size: 0.875rem;
 }
+/* A question asked from a row lines up with its own title. */
+.setting-list dialog:not(.ps-sheet) p {
+    padding-inline: 0;
+}
 .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
 .setting-list .setting-readonly {
     display: flex;
