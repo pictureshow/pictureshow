@@ -52,10 +52,10 @@ class DesktopRoundThreeTest {
             put("KeepUntil", kotlinx.serialization.json.JsonPrimitive("UntilDeleted"))
         })
         setContent { MaterialTheme { DesktopLiveScheduleEditor(original, true, false, false, true, {}, {}) } }
-        onNodeWithTag("live:retention").performScrollTo().requestFocus().performKeyInput { pressKey(Key.Enter) }
-        onNodeWithTag("live:retention:UntilDeleted").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
-        onNodeWithTag("live:retention:UntilSpaceNeeded").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-        onNodeWithTag("live:retention").assertIsFocused()
+        onNodeWithTag("live:option:KeepUntil").performScrollTo().requestFocus().performKeyInput { pressKey(Key.Enter) }
+        onNodeWithTag("live:option:KeepUntil:UntilDeleted").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithTag("live:option:KeepUntil:UntilSpaceNeeded").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        onNodeWithTag("live:option:KeepUntil").assertIsFocused()
     }
 
     @Test fun guideDayAndTimeMenusStartOnSelectedValues() = runComposeUiTest {
