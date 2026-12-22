@@ -185,7 +185,13 @@ class DesktopCatalogStreamTest {
                 c.login(s)
                 c.browse(movies, "DateCreated", true)
                 c.await { it.route == DesktopRoute.Library && !it.busy && it.sortBy == "DateCreated" }
-                c.setLibraryListView(true)
+                c.setLibraryLook(LibraryDisplay(wide = true, size = PosterSize.Large))
+                withTimeout(10000) { while (readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.wide != true) delay(20) }
+                c.browse(movies, "ProductionYear", true)
+                withTimeout(10000) { while (readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.sortBy != "ProductionYear") delay(20) }
+                assertEquals(LibraryDisplay("ProductionYear", true, wide = true, size = PosterSize.Large), readHomePreferences(s.displayPreferences)?.libraries?.get("movies"), "a new order keeps the look")
+                c.browse(movies, "DateCreated", true)
+                c.setLibraryLook(c.state.value.catalog.look.copy(list = true))
                 withTimeout(10000) { while (readHomePreferences(s.displayPreferences)?.libraries?.get("movies")?.list != true) delay(20) }
             }
             // A fresh app on another device reads the same viewer's choice from the server.
@@ -194,6 +200,7 @@ class DesktopCatalogStreamTest {
                 c.browse(movies)
                 val state = c.await { it.route == DesktopRoute.Library && !it.busy && it.items.isNotEmpty() }
                 assertEquals("DateCreated", state.sortBy); assertTrue(state.descending); assertTrue(state.catalog.listView)
+                assertEquals(PosterSize.Large, state.catalog.posterSize)
             }
         }
     }

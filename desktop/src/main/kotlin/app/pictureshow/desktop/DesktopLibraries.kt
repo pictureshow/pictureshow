@@ -202,9 +202,9 @@ internal fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector
 }
 
 @Composable
-internal fun ToolIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ToolIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     DesktopTooltip(label) {
-        OutlinedIconButton(onClick, Modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled, border = BorderStroke(1.dp, Color.White.copy(alpha = .18f))) { Icon(icon, label, Modifier.size(18.dp)) }
+        OutlinedIconButton(onClick, modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled, border = BorderStroke(1.dp, Color.White.copy(alpha = .18f))) { Icon(icon, label, Modifier.size(18.dp)) }
     }
 }
 

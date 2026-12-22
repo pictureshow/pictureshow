@@ -292,10 +292,13 @@ fun PlayerPage(
             LaunchedEffect(p.decision, p.ready, showControls, barHeight, constraints.maxHeight) {
                 if (p.ready) c.subtitleLift(if (showControls && !mini) barHeight.toDouble() / constraints.maxHeight.coerceAtLeast(1) else 0.0)
             }
-            Fade(showControls && opened && state.error == null, Modifier.fillMaxSize()) {
+            // A message stands in the middle of the picture; the bar under it stays where it is, without play and skip behind it.
+            val failed = state.error != null
+            if (failed) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)))
+            Fade(showControls && opened && !(failed && mini), Modifier.fillMaxSize()) {
                 if (mini) MiniControls(p, c) { onMini?.invoke() } else {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)))
-                    if (p.ready) Transport(p, c, tuning, Modifier.align(Alignment.Center)) { overControls = it }
+                    if (p.ready && !failed) Transport(p, c, tuning, Modifier.align(Alignment.Center)) { overControls = it }
                     PlayerBar(p, state, c, menu, { if (menu == null) clickedOpen = !DesktopInputMode.keyboard; menu = it }, fullscreen, if (full) null else onMini, full, openHelp, wide, edge,
                         Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height }) { overControls = it }
                 }
@@ -319,7 +322,7 @@ fun PlayerPage(
             p.end?.let { end ->
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { EndCard(p, end, c) }
             }
-            state.error?.let { Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { PlayerProblem(it, c) } }
+            state.error?.let { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PlayerProblem(it, c) } }
             strip(chromeVisible && !full)
             if (menu == "subtitle-download") DesktopSubtitleDownloadDialog(c) { menu = null; chrome.wake() }
             if (state.sleep.asleep) Column(
@@ -611,10 +614,13 @@ private fun ConversionMessage(notice: ConversionNotice) = PlayerPanel(Modifier.s
 /** Something stopped the film: why, and the way back. */
 @Composable
 private fun PlayerProblem(message: String, c: DesktopController) {
-    LaunchedEffect(message) { withFrameNanos { }; withFrameNanos { }; runCatching { DesktopUiProbe.requestFocus["player-problem-back"]?.requestFocus() } }
+    LaunchedEffect(message) { withFrameNanos { }; withFrameNanos { }; runCatching { DesktopUiProbe.requestFocus["player-problem-retry"]?.requestFocus() } }
     PlayerPanel(Modifier.width(440.dp)) {
         Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = MaterialTheme.typography.bodyLarge)
-        Button(c::stopPlayback, Modifier.padding(top = 8.dp).controlFocus().heightIn(min = 44.dp).probe("player-problem-back")) { Text("Back to title") }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(c::retryPlayback, Modifier.controlFocus().heightIn(min = 44.dp).probe("player-problem-retry")) { Text("Try again") }
+            QuietButton("Back to title", "player-problem-back", c::stopPlayback)
+        }
     }
 }
 

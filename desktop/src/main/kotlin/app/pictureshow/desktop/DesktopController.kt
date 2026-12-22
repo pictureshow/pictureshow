@@ -173,11 +173,14 @@ class DesktopController(
         searchTitles.keys.retainAll(s.accounts.filter { it.signedIn }.toSet())
         pins.retain(s.accounts.map { it.key }.toSet()); seerr.retain(s.accounts.filter { !it.signedOut }.map { it.key }.toSet())
     }
+    /** The player's last opening, for "Try again" when it never got as far as a viewing. */
+    private var opened: (suspend (Long) -> Unit)? = null
     @Synchronized internal fun page(route: DesktopRoute, remember: Boolean = false, block: suspend (Long) -> Unit) {
         val before = mutable.value
         if (remember && before.route !in setOf(DesktopRoute.Loading, DesktopRoute.Player)) synchronized(history) { history.add(before) }
         val g = generation.incrementAndGet()
         pageJob?.cancel()
+        if (route == DesktopRoute.Player) opened = block
         if (route !in setOf(DesktopRoute.SignIn, DesktopRoute.QuickConnect)) { pendingQuick = null; quickOwner = null }
         updateState { it.copy(route = route, busy = true, error = null, errorKind = null, root = desktopRootFor(route, it.root), finished = null) }
         pageJob = scope.launch {
@@ -1094,7 +1097,7 @@ class DesktopController(
             catch (e: Exception) {
                 if (viewing === v && !v.ended) {
                     events.log("playback loop-failed item=${v.item.id} type=${e.javaClass.simpleName}")
-                    updateState { it.copy(error = "Playback stopped unexpectedly. Return to the title and try again.") }
+                    updateState { it.copy(error = "Playback stopped unexpectedly. Try again, or go back.") }
                 }
             } finally { v.reportEnded = true }
         }
@@ -1120,7 +1123,7 @@ class DesktopController(
         val p = mutable.value.playback ?: return@withLock
         v.local?.let { local -> runCatching { v.engine.snapshot() }.getOrNull()?.let { offline.localProgress(local, it.place(p.positionSeconds)) }; return@withLock }
         val observed = runCatching { v.engine.snapshot() }.getOrElse {
-            updateState { state -> state.copy(error = "Progress could not be read from the player. Return to the title and try again.") }
+            events.log("playback progress item=${v.item.id} read=failed") // the report loop says so if the player is really gone
             return@withLock
         }
         val r = playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(observed.place(p.positionSeconds).seconds, observed.paused,
@@ -1478,6 +1481,17 @@ class DesktopController(
             prepareViewing(g, a, p.item, p.positionSeconds, audioIndex.takeIf { it >= 0 } ?: p.audioIndex, subtitleIndex, p.decision.mediaSourceId,
                 current.audioChosen, true, null, null, p.extras.carry(p.zoom, current.pictureWatch).copy(paused = p.paused, muted = p.muted),
                 saved = current.saved, pick = TrackPick(p.positionSeconds, current.pick?.audio == true, -1 to false)) // the server renumbered the streams
+        }
+    }
+    /** The same title once more after it failed: where it was, with the tracks it had. */
+    fun retryPlayback() {
+        val s = mutable.value; val v = viewing; val p = s.playback
+        if (s.route != DesktopRoute.Player || s.busy) return
+        if (v == null || p == null) { opened?.let { page(DesktopRoute.Player, block = it) }; return }
+        page(DesktopRoute.Player) { g ->
+            finishViewing()
+            prepareViewing(g, v.account, v.item, if (p.isLiveChannel) 0.0 else p.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex, v.decision.mediaSourceId, v.audioChosen, v.subtitleChosen,
+                liveChannel = p.liveChannel, carry = p.extras.carry(p.zoom, v.pictureWatch).copy(muted = p.muted), local = v.local, saved = v.saved, pick = v.pick)
         }
     }
     /** Manual "Next episode" in the control bar, or Play now on the end card. */

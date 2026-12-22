@@ -40,6 +40,9 @@ data class DesktopCatalogState(
     val filters: LibraryFilters = LibraryFilters(),
     /** HOME-06: list rows instead of the poster grid. */
     val listView: Boolean = false,
+    /** BROWSE-11: wide pictures instead of posters, and how large. */
+    val wideView: Boolean = false,
+    val posterSize: PosterSize = PosterSize.Medium,
     val facets: LibraryFacets? = null,
     val facetsError: String? = null,
     val people: List<MediaItem> = emptyList(),
@@ -400,16 +403,16 @@ internal fun DesktopController.browseLibrary(item: MediaItem, sortBy: String?, d
     if ((sortBy != null || descending != null) && (sort != display.sortBy || direction != display.descending)) {
         changeHome { p -> p.copy(libraries = p.libraries + (item.id to (p.libraries[item.id] ?: LibraryDisplay()).copy(sortBy = sort, descending = direction))) }
     }
-    loadLibrary(item, sort, direction, filters, display.list.takeUnless { sameLibrary } ?: before.catalog.listView, remember = before.library?.id != item.id || before.route != DesktopRoute.Library)
+    loadLibrary(item, sort, direction, filters, if (sameLibrary) before.catalog.look else display, remember = before.library?.id != item.id || before.route != DesktopRoute.Library)
 }
 
 /** BROWSE-03: a sort or filter change starts a new result generation (page() cancels the old reads). */
-private fun DesktopController.loadLibrary(item: MediaItem, sort: String, descending: Boolean, filters: LibraryFilters, list: Boolean, remember: Boolean) {
+private fun DesktopController.loadLibrary(item: MediaItem, sort: String, descending: Boolean, filters: LibraryFilters, look: LibraryDisplay, remember: Boolean) {
     page(DesktopRoute.Library, remember = remember) { g ->
         val a = mutable.value.account ?: return@page
         catalogSession.filters[filterKey(a, item.id)] = filters
         publish(g) { it.copy(library = item, sortBy = sort, descending = descending, items = emptyList(), total = 0,
-            catalog = it.catalog.copy(filters = filters, listView = list, railIds = null, railNames = emptyList(), jumpTarget = null,
+            catalog = it.catalog.copy(filters = filters, listView = look.list, wideView = look.wide, posterSize = look.size, railIds = null, railNames = emptyList(), jumpTarget = null,
                 queueMessage = null, facets = if (it.library?.id == item.id) it.catalog.facets else null, facetsError = null)) }
         if (isLiveTvView(item)) return@page
         loadRail(g, a, item, sort, descending, filters)
@@ -433,13 +436,17 @@ fun DesktopController.setLibraryFilters(filters: LibraryFilters) {
     val s = mutable.value
     val library = s.library ?: return
     if (s.route != DesktopRoute.Library) return
-    loadLibrary(library, s.sortBy, s.descending, filters, s.catalog.listView, remember = false)
+    loadLibrary(library, s.sortBy, s.descending, filters, s.catalog.look, remember = false)
 }
 
-fun DesktopController.setLibraryListView(list: Boolean) {
+/** What the View button changes. The sort in it is not this look's to say. */
+internal val DesktopCatalogState.look get() = LibraryDisplay(list = listView, wide = wideView, size = posterSize)
+
+/** BROWSE-06, BROWSE-11: how this library is drawn; it stays that way, here and on the viewer's other devices. */
+internal fun DesktopController.setLibraryLook(look: LibraryDisplay) {
     val library = mutable.value.library ?: return
-    updateState { it.copy(catalog = it.catalog.copy(listView = list)) }
-    changeHome { p -> p.copy(libraries = p.libraries + (library.id to (p.libraries[library.id] ?: LibraryDisplay()).copy(list = list))) }
+    updateState { it.copy(catalog = it.catalog.copy(listView = look.list, wideView = look.wide, posterSize = look.size)) }
+    changeHome { p -> p.copy(libraries = p.libraries + (library.id to (p.libraries[library.id] ?: LibraryDisplay()).copy(list = look.list, wide = look.wide, size = look.size))) }
 }
 
 /** BROWSE-01 choices: user/library-scoped facets, authorized through the library item first (core). */

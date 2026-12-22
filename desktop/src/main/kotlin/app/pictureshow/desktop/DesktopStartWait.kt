@@ -20,7 +20,7 @@ internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime(
         if (!heard) {
             val waited = at - (silentSince ?: at.also { silentSince = it })
             return when {
-                waited >= SILENT_LIMIT_MS -> Step(stop = "The server hasn't sent any of this title. Go back and try again.")
+                waited >= SILENT_LIMIT_MS -> Step(stop = "The server hasn't sent any of this title. Try again, or go back.")
                 waited >= SAY_AFTER_MS -> Step(say = "Waiting for the server to send this title. You can go back and try again.")
                 else -> Step()
             }
@@ -28,7 +28,7 @@ internal class DesktopStartWait(private val now: () -> Long = { System.nanoTime(
         val waited = at - (openingSince ?: at.also { openingSince = it })
         if (waited < OPEN_LIMIT_MS) return Step()
         // After it has played, thirty seconds without a picture is a stall, not a start that failed.
-        return Step(stop = if (played) "The video stopped loading. Go back to the title and try again." else "The video did not start. Go back to the title and try again.")
+        return Step(stop = if (played) "The video stopped loading. Try again, or go back." else "The video did not start. Try again, or go back.")
     }
 
     companion object {

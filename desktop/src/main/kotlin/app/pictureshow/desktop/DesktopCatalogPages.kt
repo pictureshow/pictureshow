@@ -364,7 +364,8 @@ internal fun ColumnScope.AllTitles(state: DesktopState, c: DesktopController) {
     state.catalog.queueMessage?.let { Text(it, Modifier.padding(horizontal = inset).semantics { liveRegion = LiveRegionMode.Polite }.probe("queue-message")) }
     if (state.items.isEmpty() && !state.busy) Text(libraryEmptyLine(state), Modifier.padding(horizontal = inset, vertical = 16.dp).probe("library-empty"))
     BoxWithConstraints(Modifier.weight(1f)) {
-        val poster = posterWidth(maxWidth)
+        val wide = state.catalog.wideView
+        val card = (if (wide) stillWidth(maxWidth) else posterWidth(maxWidth)) * state.catalog.posterSize.scale
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 val around = PaddingValues(start = inset, end = 20.dp, top = 6.dp, bottom = 32.dp)
@@ -374,9 +375,9 @@ internal fun ColumnScope.AllTitles(state: DesktopState, c: DesktopController) {
                     }
                     VerticalScrollbar(rememberScrollbarAdapter(rows), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
                 } else {
-                    LazyVerticalGrid(GridCells.Adaptive(poster), state = grid, modifier = Modifier.fillMaxSize(), contentPadding = around, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    LazyVerticalGrid(GridCells.Adaptive(card), state = grid, modifier = Modifier.fillMaxSize(), contentPadding = around, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         items(state.items, key = { it.id }) { item ->
-                            DesktopCard(item, account, false, { c.open(item) }, Modifier.probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, false, c))
+                            DesktopCard(item, account, wide, { c.open(item) }, Modifier.probe("grid:${item.id}"), announcement = catalogAnnouncement(item), tag = "grid:${item.id}", artwork = collageArtwork(item, account, wide, c))
                         }
                     }
                     VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))

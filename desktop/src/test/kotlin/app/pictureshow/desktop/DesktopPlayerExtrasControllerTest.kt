@@ -432,6 +432,24 @@ class DesktopPlayerExtrasControllerTest {
         }
     }
 
+    /** After a stall it goes on where it was; after a player that couldn't even start, it opens as it would have. */
+    @Test fun tryAgainOpensTheTitleWhereItWas(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engines = CopyOnWriteArrayList<Engine>(); val factories = java.util.concurrent.atomic.AtomicInteger()
+            DesktopController(directory(), playbackFactory = { if (factories.getAndIncrement() == 0) throw UnsatisfiedLinkError("no player") else Engine().also { engines += it } }).use { c ->
+                c.login(f)
+                c.play(movie); c.await { it.error != null && it.playback == null && !it.busy }
+                c.retryPlayback(); c.await { it.playback?.ready == true && it.error == null }
+                assertEquals(30.0, engines.single().openedAt)
+                poll { f.starts.size == 1 }
+                engines.first().position = 41.0; c.await { it.playback?.positionSeconds == 41.0 }
+                engines.first().error = "The connection was lost."; c.await { it.error != null }
+                c.retryPlayback(); c.await { engines.size == 2 && it.playback?.ready == true && it.error == null }
+                assertEquals(41.0, engines.last().openedAt)
+            }
+        }
+    }
+
     /** Opened behind another window, or paused before it began: ready, but nothing of it was seen. */
     @Test fun aFilmThatWasReadyButNeverPlayedKeepsItsPlace(): Unit = runBlocking {
         Fixture().use { f ->

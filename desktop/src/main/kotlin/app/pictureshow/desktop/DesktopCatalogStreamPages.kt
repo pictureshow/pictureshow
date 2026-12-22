@@ -239,7 +239,7 @@ internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
         }
         if (sortHasDirection(state.sortBy)) ToolIcon(if (state.descending) "Descending. Turn it round" else "Ascending. Turn it round", app.pictureshow.touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), "sort-direction") { c.browse(library, state.sortBy, !state.descending) }
         if (libraryFiltersOffered(library)) LibraryFilterButton(state, c)
-        ToolIcon(if (state.catalog.listView) "Show as posters" else "Show as a list", app.pictureshow.touchActionIcon(if (state.catalog.listView) "grid" else "list"), "view") { c.setLibraryListView(!state.catalog.listView) }
+        LibraryViewButton(state.catalog.look, c)
         SurpriseButton(state, c)
         Spacer(Modifier.weight(1f))
         if (collectionPlayScope(library.type, library.collectionType) != null) {
@@ -251,6 +251,31 @@ internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
         }
     }
 }
+
+/** BROWSE-11: the shapes a library can be drawn in. */
+private enum class LibraryLook(val label: String) { Posters("Posters"), Wide("Wide pictures"), List("List") }
+
+/** The sheet stays open: the library behind it changes at once, so sizes can be compared. */
+@Composable
+private fun LibraryViewButton(look: LibraryDisplay, c: DesktopController) {
+    var open by remember { mutableStateOf(false) }
+    val opener = remember { FocusRequester() }
+    val now = if (look.list) LibraryLook.List else if (look.wide) LibraryLook.Wide else LibraryLook.Posters
+    Box {
+        ToolIcon("View: ${now.label}", app.pictureshow.touchActionIcon(if (look.list) "list" else "grid"), "view", Modifier.focusRequester(opener)) { open = true }
+        DesktopSheet(open, "View", opener, { open = false }, width = 280.dp, tag = "view-sheet") {
+            SheetHeading("Show as")
+            LibraryLook.entries.forEach { SheetChoice(it.label, it == now, "view:${it.name.lowercase()}") { c.setLibraryLook(look.copy(list = it == LibraryLook.List, wide = it == LibraryLook.Wide)) } }
+            if (!look.list) {
+                SheetHeading("Size")
+                PosterSize.entries.forEach { SheetChoice(it.name, it == look.size, "view:${it.name.lowercase()}", entry = false) { c.setLibraryLook(look.copy(size = it)) } }
+            }
+        }
+    }
+}
+
+/** How much wider or narrower than usual the smallest card may be, which decides how many fit across. */
+internal val PosterSize.scale: Float get() = when (this) { PosterSize.Small -> .74f; PosterSize.Medium -> 1f; PosterSize.Large -> 1.45f }
 
 /** BROWSE-05: # and A–Z beside a title-sorted library; letters with no title are dimmed and skipped. */
 @Composable

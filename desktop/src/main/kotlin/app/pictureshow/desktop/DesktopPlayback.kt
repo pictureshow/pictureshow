@@ -310,7 +310,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
                 finish = { target -> check(bridge.ps_finish(target) >= 0) { "Native GPU drain failed" } },
                 destroy = { target -> receiptAccess.close { surface = null; bridge.ps_destroy(target) } },
                 player = playerRelease,
-                failed = { if (!stopped.get()) failure.set("The video surface stopped. Return to the title and try again.") }
+                failed = { if (!stopped.get()) failure.set("The video surface stopped. Try again, or go back.") }
             )
             nativeOwner = owner
             render.submit(owner)

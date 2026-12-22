@@ -150,7 +150,7 @@ internal class LinuxPlayerWindow(
         } catch (e: Exception) {
             clock.stop()
             recordDesktopPlayerFailure("wayland", e)
-            failure.set("The player window stopped. Return to the title and try again.")
+            failure.set("The player window stopped. Try again, or go back.")
         }
     }
 

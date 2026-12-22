@@ -21,7 +21,7 @@ class DesktopStartWaitTest {
         val step = wait.poll(false, false, false)
         assertNull(step.stop, "thirty silent seconds are a disk waking up, not a file that failed")
         assertTrue(requireNotNull(step.say).startsWith("Waiting for the server"))
-        at = 45_000; assertTrue(requireNotNull(wait.poll(false, false, false).stop).startsWith("The server hasn't sent any"))
+        at = 45_000; assertTrue(requireNotNull(wait.poll(false, false, false).stop).startsWith("The server hasn't sent any of this title. Try again"))
     }
 
     @Test fun theFileGetsItsThirtySecondsFromTheFirstByte() {
