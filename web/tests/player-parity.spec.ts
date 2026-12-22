@@ -257,6 +257,7 @@ test("chapters and trickplay seek once and return to opener; credible intro expo
                 .evaluate((v: HTMLVideoElement) => v.currentTime),
         )
         .toBeGreaterThanOrEqual(15);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page.getByRole("button", { name: "Chapters", exact: true }).click();
     await page
         .getByRole("button", { name: "The middle · 0:20", exact: true })
@@ -944,6 +945,7 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
     // Space on a focused button presses that button, never also toggles playback.
     await page.keyboard.press("k");
     await expect.poll(paused).toBe(false);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page.getByRole("button", { name: /^Speed/ }).focus();
     await page.keyboard.press(" ");
     await expect(page.getByRole("dialog", { name: "Speed" })).toBeVisible();
@@ -959,12 +961,14 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
     await expect(sheet).toContainText("Full screen");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const help = page.getByRole("button", {
         name: "Keyboard shortcuts (?)",
         exact: true,
     });
     await expect(help).toBeVisible();
     await expect(help).toHaveAttribute("title", "Keyboard shortcuts (?)");
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Pause" })).toHaveAttribute(
         "aria-keyshortcuts",
         "K Space",
@@ -973,6 +977,7 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
         page.getByRole("button", { name: "Back 10 seconds" }),
     ).toHaveAttribute("aria-keyshortcuts", "J ArrowLeft");
     // The speaker button and M are one mute toggle.
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const speaker = page.getByRole("button", { name: "Mute", exact: true });
     await expect(speaker).toHaveAttribute("aria-keyshortcuts", "M");
     await speaker.click();
@@ -991,6 +996,7 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
     if (await page.evaluate(() => !!document.fullscreenElement))
         await page.keyboard.press("f");
     // The screen-reader choice lives in Settings only (W-12).
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Subtitles", exact: true }).click();
     const subtitles = page.getByRole("dialog", { name: "Subtitles" });
     await expect(subtitles).toBeVisible();
@@ -1066,7 +1072,7 @@ test("PLAY-29: controls that hide on their own tell a keyboard viewer how to bri
     await expect(pause).toBeVisible();
 });
 
-test("the Volume slider remains keyboard accessible in More at 200% zoom on a desktop (web-jo N1)", async ({
+test("the Volume slider remains keyboard accessible in Options at 200% zoom on a desktop (web-jo N1)", async ({
     page,
 }) => {
     await fixture(page);
@@ -1074,7 +1080,7 @@ test("the Volume slider remains keyboard accessible in More at 200% zoom on a de
     // 1280x800 at 200% zoom leaves a 640x400 CSS viewport with a fine pointer.
     await page.setViewportSize({ width: 640, height: 400 });
     await page.mouse.move(320, 200);
-    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const volume = page.getByRole("slider", { name: "Volume", exact: true });
     await expect(volume).toBeVisible();
     await volume.focus();
@@ -1112,7 +1118,7 @@ test("phone rotation preserves viewing, pause intent and selected sheet", async 
         page.getByRole("button", { name: "Landscape", exact: true }),
     ).toBeHidden();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(
         page.getByRole("button", { name: "Landscape", exact: true }),
     ).toBeVisible();

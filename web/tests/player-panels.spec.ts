@@ -157,7 +157,7 @@ test("conversion notice appears once after ready, never takes focus, hides under
     ).toBe(false);
     await capture(page, "notice-over-video");
     // A panel hides it; on return it is visible again but not re-announced.
-    const speed = page.getByRole("button", { name: /^Speed, / });
+    const speed = page.getByRole("button", { name: "Options", exact: true });
     await speed.focus();
     await page.keyboard.press("Enter");
     await expect(notice(page)).toHaveCount(0);
@@ -300,6 +300,7 @@ test("no conversion notice for direct play, and Playback info says Direct play",
     await play(page);
     await page.waitForTimeout(2500);
     await expect(notice(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page
         .getByRole("button", { name: "Playback info", exact: true })
         .click();
@@ -321,6 +322,7 @@ test("no conversion notice for a quality cap or audio-only reason", async ({
     await play(page);
     await page.waitForTimeout(2500);
     await expect(notice(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page
         .getByRole("button", { name: "Playback info", exact: true })
         .click();
@@ -494,6 +496,7 @@ test("conversion notice switch: settings row defaults On, Off is stored and supp
     await expect(notice(page)).toHaveCount(0);
     await capture(page, "notice-off-playing");
     // Playback info still explains the conversion.
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page
         .getByRole("button", { name: "Playback info", exact: true })
         .click();
@@ -511,6 +514,7 @@ test("speed panel opens on the current rate, applies with pitch preserved, survi
 }) => {
     const f = await fixture(page);
     await play(page);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const speed = page.getByRole("button", { name: /^Speed, / });
     await expect(speed).toHaveAccessibleName("Speed, 1×");
     await speed.focus();
@@ -526,7 +530,10 @@ test("speed panel opens on the current rate, applies with pitch preserved, survi
     await page.keyboard.press("ArrowDown");
     await expect(dialog.getByRole("radio", { name: "1.5×" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(speed).toBeFocused();
+    await expect(
+        page.getByRole("button", { name: "Options", exact: true }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(speed).toHaveAccessibleName("Speed, 1.5×");
     const rate = () =>
         page.locator("video").evaluate((v: HTMLVideoElement) => ({
@@ -558,6 +565,7 @@ test("speed panel opens on the current rate, applies with pitch preserved, survi
         )
         .toBeGreaterThanOrEqual(2);
     await expect.poll(async () => (await rate()).rate).toBe(1.5);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(speed).toHaveAccessibleName("Speed, 1.5×");
     // Playback info shows the rate actually in use.
     await page
@@ -574,9 +582,11 @@ test("speed panel opens on the current rate, applies with pitch preserved, survi
         .first()
         .click();
     await expect(page.locator("video")).toBeVisible();
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(
         page.getByRole("button", { name: /^Speed, / }),
     ).toHaveAccessibleName("Speed, 1×");
+    await page.keyboard.press("Escape");
     expect((await rate()).rate).toBe(1);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
@@ -594,6 +604,7 @@ test("a rate the browser refuses is explained and never claimed active", async (
             set: () => {},
         });
     });
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page.getByRole("button", { name: /^Speed, / }).click();
     const dialog = page.getByRole("dialog", { name: "Speed" });
     await dialog.getByRole("radio", { name: "2×" }).click();
@@ -677,11 +688,14 @@ test("speed returns to 1× with a visible explanation when a replacement stream 
 }) => {
     const f = await fixture(page);
     await play(page);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const speed = page.getByRole("button", { name: /^Speed, / });
     await speed.focus();
     await page.keyboard.press("Enter");
     await page.getByRole("radio", { name: "1.5×" }).click();
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(speed).toHaveAccessibleName("Speed, 1.5×");
+    await page.keyboard.press("Escape");
     // From here this decoder cannot change speed: it reports 1× whatever is set.
     await page.locator("video").evaluate((v: HTMLVideoElement) => {
         Object.defineProperty(v, "playbackRate", {
@@ -700,7 +714,9 @@ test("speed returns to 1× with a visible explanation when a replacement stream 
     await expect(status).toHaveText(`${reason} Choose Speed to try again.`, {
         timeout: 20000,
     });
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(speed).toHaveAccessibleName("Speed, 1×");
+    await page.keyboard.press("Escape");
     // R3: a readable card in the right-aligned message column above controls.
     expect(
         await status.evaluate((e) => getComputedStyle(e).backgroundColor),
@@ -720,6 +736,7 @@ test("speed returns to 1× with a visible explanation when a replacement stream 
     }
     await capture(page, "speed-reset");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await speed.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Speed" });
@@ -786,6 +803,7 @@ test("Playback info never shows the previous stream while a new negotiation is p
     );
     const before = f.negotiations.length;
     await chooseSpanish(page);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page
         .getByRole("button", { name: "Playback info", exact: true })
         .click();
@@ -824,6 +842,7 @@ test("after a failed renegotiation Playback info closes and is unavailable, neve
         },
     );
     await chooseSpanish(page);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const info = page.getByRole("button", {
         name: "Playback info",
         exact: true,
@@ -838,13 +857,16 @@ test("after a failed renegotiation Playback info closes and is unavailable, neve
         page.getByRole("button", { name: "Retry playback" }),
     ).toBeVisible();
     await expect(page.locator(".playback-feedback")).not.toHaveText("");
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(info).toBeDisabled();
+    await page.keyboard.press("Escape");
     await expect(page.getByText("Preparing the new stream")).toHaveCount(0);
     // Retry negotiates again; Playback info describes the new stream.
     failing = false;
     const before = f.negotiations.length;
     await page.getByRole("button", { name: "Retry playback" }).click();
     await expect.poll(() => f.negotiations.length).toBeGreaterThan(before);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await expect(info).toBeEnabled({ timeout: 20000 });
     await info.click();
     await expect(
@@ -1008,6 +1030,19 @@ test("keyboard: Down then Playback info opens the panel the notice points to", a
     await expect(notice(page).locator(".conversion-notice-line")).toHaveText(
         `${REASON} ${ACTION.keyboard}`,
     );
+    for (
+        let i = 0;
+        i < 30 &&
+        (await page.evaluate(
+            () => document.activeElement?.textContent?.trim() !== "Options",
+        ));
+        i++
+    )
+        await page.keyboard.press("Tab");
+    await expect(
+        page.getByRole("button", { name: "Options", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
     for (let i = 0; i < 30; i++) {
         if (
             (await page.evaluate(() => document.activeElement?.textContent)) ===
@@ -1030,7 +1065,9 @@ test("keyboard: Down then Playback info opens the panel the notice points to", a
     ).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(opener).toBeFocused();
+    await expect(
+        page.getByRole("button", { name: "Options", exact: true }),
+    ).toBeFocused();
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
@@ -1039,6 +1076,7 @@ test("pointer: a click on the backdrop closes a panel and returns to video", asy
 }) => {
     await fixture(page);
     await play(page);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     const opener = page.getByRole("button", {
         name: "Playback info",
         exact: true,

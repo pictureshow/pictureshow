@@ -744,7 +744,7 @@ test("rc26 Retry qualifies the predecessor reason while publishing current loadi
     await scan(page);
 });
 
-test("rc26 Home return uses retained rows without repeating unchanged reads", async ({
+test("rc26 Home return retains focus while refreshing rows", async ({
     page,
 }) => {
     let homeReads = 0;
@@ -767,8 +767,7 @@ test("rc26 Home return uses retained rows without repeating unchanged reads", as
     await expect(
         page.locator('[data-focus="latest:library:movie"]'),
     ).toBeFocused();
-    await page.waitForTimeout(150);
-    expect(homeReads).toBe(initial);
+    await expect.poll(() => homeReads).toBeGreaterThan(initial);
 });
 
 test("rc26 failed Series read keeps unknown season and toggle state neutral with one idle reason", async ({

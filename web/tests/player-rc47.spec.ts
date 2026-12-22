@@ -152,6 +152,7 @@ test("a downloaded subtitle reopens the same movie with remapped audio and retai
                 .evaluate((v: HTMLVideoElement) => v.readyState),
         )
         .toBeGreaterThanOrEqual(2);
+    await page.getByRole("button", { name: "Options", exact: true }).click();
     await page.getByRole("button", { name: /Speed, 1/ }).click();
     await page.getByRole("radio", { name: "1.25×", exact: true }).click();
     await page.getByRole("button", { name: "Subtitles", exact: true }).click();
