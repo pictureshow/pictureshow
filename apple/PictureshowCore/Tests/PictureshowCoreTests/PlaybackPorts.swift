@@ -172,6 +172,29 @@ enum PlaybackPorts {
                 return ["Dialogue": curve(.dialogue), "Night": curve(.night), "ceilingDbtp": DialogueCompressor.ceilingDbtp] as Object
             default: break
             }
+        case "playback-info-reasons":
+            let source = try decode(MediaSource.self, input["source"])
+            let received = input["received"] as! Object
+            let codes = input["reasons"] as! [String]
+            let reasons = codes.isEmpty ? [] : PlaybackInformation.detailedReasons(source: source, method: text("method"), reasons: codes)
+            return reasons + PlaybackInformation.observations(source: source, method: text("method"), reasons: codes,
+                receivedWidth: received["width"] as? Int, receivedHeight: received["height"] as? Int,
+                receivedCodec: received["codec"] as? String, receiverAudio: flag("receiverAudio"))
+        case "playback-information":
+            let source = try decode(MediaSource.self, input["source"] ?? Object())
+            let result = PlaybackInformation.explanation(method: text("method"), url: text("url"), source: source,
+                reasons: input["reasons"] as! [String], subtitleIndex: input["subtitleIndex"] as? Int ?? -1,
+                device: text("device"), qualityMbps: input["qualityMbps"] as? Int, videoFormat: input["videoFormat"] as? String)
+            let lines = [result.kind, "method: " + result.method, result.heading.map { "heading: " + $0 }, result.summary].compactMap { $0 }
+            return (lines + result.remedies).joined(separator: "\n")
+        case "playback-formats":
+            switch op {
+            case "range": return PlaybackFormatInformation.range(input["range"] as? String, profile: input["profile"] as? Int)
+            case "profile": return PlaybackFormatInformation.profile(input["profile"] as? String)
+            case "display": return PlaybackFormatInformation.display(receivedTransfer: input["transfer"] as? String, output: text("output"))
+            case "decoder": return PlaybackFormatInformation.decoder(input["hwdec"] as? String)
+            default: break
+            }
         case "subtitle-timing":
             switch op {
             case "label": return SubtitleTiming.label(int("ms"))

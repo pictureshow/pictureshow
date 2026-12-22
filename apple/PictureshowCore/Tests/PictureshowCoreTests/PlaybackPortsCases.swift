@@ -4,12 +4,31 @@ extension SharedPorts {
     static let playbackPorts = SharedPorts(
         run: PlaybackPorts.run,
         rows: """
+        decoder-hardware|playback-formats/decoder
+        decoder-missing|playback-formats/decoder
+        decoder-software|playback-formats/decoder
+        decoder-unsafe|playback-formats/decoder
+        display-hdr-inactive|playback-formats/display
+        display-hlg-inactive|playback-formats/display
+        display-linux|playback-formats/display
+        display-mac|playback-formats/display
+        display-missing-frame|playback-formats/display
+        display-sdr-monitor|playback-formats/display
+        display-sdr-on-hdr|playback-formats/display
+        display-sdr-on-inactive|playback-formats/display
+        display-unknown|playback-formats/display
+        display-windows|playback-formats/display
+        format-profile-main10|playback-formats/profile
+        format-profile-missing|playback-formats/profile
+        format-profile-private|playback-formats/profile
         frame-rate-match.avoid-pulldown|frame-rate-match/frame-rate-mode
         frame-rate-match.fifty-for-twenty-five|frame-rate-match/frame-rate-mode
         frame-rate-match.lowest-multiple|frame-rate-match/frame-rate-mode
         frame-rate-match.native-fractional|frame-rate-match/frame-rate-mode
         frame-rate-match.preserve-hdr|frame-rate-match/frame-rate-mode
         frame-rate-match.same-resolution|frame-rate-match/frame-rate-mode
+        invalid-profile|playback-formats/range
+        missing-range|playback-formats/range
         play-11.burned-in-line|subtitle-timing/burned-in
         play-11.can-step-at-limit|subtitle-timing/can-step
         play-11.can-step-below-limit|subtitle-timing/can-step
@@ -66,6 +85,37 @@ extension SharedPorts {
         playback-engine.mpv-failed-this-viewing-uses-platform|playback-engine/engine
         playback-engine.mpv-live-uses-platform|playback-engine/engine
         playback-engine.mpv-unavailable-uses-platform|playback-engine/engine
+        playback-info-reasons.codec-alias|playback-info-reasons/case
+        playback-info-reasons.codec-tag-covers-change|playback-info-reasons/case
+        playback-info-reasons.direct-device|playback-info-reasons/case
+        playback-info-reasons.direct-receiver|playback-info-reasons/case
+        playback-info-reasons.missing-received|playback-info-reasons/case
+        playback-info-reasons.named-audio-codec|playback-info-reasons/case
+        playback-info-reasons.named-codec-constraints|playback-info-reasons/case
+        playback-info-reasons.named-video-codec|playback-info-reasons/case
+        playback-info-reasons.one-dimension-changed|playback-info-reasons/case
+        playback-info-reasons.server-covers-scaling|playback-info-reasons/case
+        playback-info-reasons.unreported-codec|playback-info-reasons/case
+        playback-info-reasons.unreported-scaling|playback-info-reasons/case
+        playback-information.conversion-explanation.audio-carried-alternative-dca|playback-information/conversion-explanation
+        playback-information.conversion-explanation.audio-format-outranks-channels|playback-information/conversion-explanation
+        playback-information.conversion-explanation.audio-format-single-track|playback-information/conversion-explanation
+        playback-information.conversion-explanation.audio-format-two-tracks|playback-information/conversion-explanation
+        playback-information.conversion-explanation.audio-other-tracks-also-converted|playback-information/conversion-explanation
+        playback-information.conversion-explanation.audio-selected-track-not-counted|playback-information/conversion-explanation
+        playback-information.conversion-explanation.burn-in-over-copied-video|playback-information/conversion-explanation
+        playback-information.conversion-explanation.burn-in-with-subtitle-code|playback-information/conversion-explanation
+        playback-information.conversion-explanation.burn-in-without-subtitle-code|playback-information/conversion-explanation
+        playback-information.conversion-explanation.channels-only-single-track|playback-information/conversion-explanation
+        playback-information.conversion-explanation.channels-target-not-reported|playback-information/conversion-explanation
+        playback-information.conversion-explanation.container-only-is-repackaging|playback-information/conversion-explanation
+        playback-information.conversion-explanation.direct-play|playback-information/conversion-explanation
+        playback-information.conversion-explanation.direct-stream-method|playback-information/conversion-explanation
+        playback-information.conversion-explanation.quality-cap|playback-information/conversion-explanation
+        playback-information.conversion-explanation.repackage-reasons-without-copy-say-direct-stream|playback-information/conversion-explanation
+        playback-information.conversion-explanation.subtitle-code-without-burn-in|playback-information/conversion-explanation
+        playback-information.conversion-explanation.unknown-code-is-not-repackaging|playback-information/conversion-explanation
+        playback-information.conversion-explanation.video-limit-outranks-burn-in|playback-information/conversion-explanation
         playback-settings.active-read.emits-before-transfer-end|playback-settings/active-read-bandwidth
         playback-settings.active-read.eof-does-not-flush|playback-settings/active-read-bandwidth
         playback-settings.active-read.local-excluded|playback-settings/active-read-bandwidth
@@ -213,6 +263,17 @@ extension SharedPorts {
         quality-auto-floor.unknown-source-not-a-measured-rate|quality-auto-floor/stream-bitrate
         quality-auto-floor.unknown-stream|quality-auto-floor/case
         quality-auto-floor.url-ceiling-cannot-inflate-clock|quality-auto-floor/stream-bitrate
+        range-DOVIInvalid|playback-formats/range
+        range-DOVIWithHDR10Plus|playback-formats/range
+        range-DOVIWithHDR10|playback-formats/range
+        range-DOVIWithHLG|playback-formats/range
+        range-DOVIWithSDR|playback-formats/range
+        range-DOVI|playback-formats/range
+        range-HDR10Plus|playback-formats/range
+        range-HDR10|playback-formats/range
+        range-HLG|playback-formats/range
+        range-SDR|playback-formats/range
+        range-Unknown|playback-formats/range
         seek-previews.days-left-done|seek-previews/days-left
         seek-previews.days-left-no-earlier|seek-previews/days-left
         seek-previews.days-left-no-progress|seek-previews/days-left
