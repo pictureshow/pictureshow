@@ -365,7 +365,7 @@ internal fun LinuxPlayerContent(window: LinuxPlayerWindow, controller: DesktopCo
         CompositionLocalProvider(
             LocalDensity provides Density(density.density * if (state.settings.largeInterface) 1.25f else 1f, density.fontScale),
             LocalScrollbarStyle provides desktopScrollbars(), LocalDesktopMenus provides menus, LocalModalOpen provides help, LocalProbed provides probed
-        ) {
+        ) { DesktopHoverHost {
             BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) DesktopInputMode.keyboard = false } }) {
                 PlayerPage(state, controller, window::toggleFullscreen, onMini = null, full = window.full, openHelp = { help = true }) { visible ->
                     Box(Modifier.fillMaxWidth().height(44.dp)) {
@@ -380,6 +380,6 @@ internal fun LinuxPlayerContent(window: LinuxPlayerWindow, controller: DesktopCo
                 }
                 if (help) DesktopShortcutsDialog(false, false, (maxHeight - 64.dp).coerceAtLeast(240.dp)) { help = false }
             }
-        }
+        } }
     }
 }

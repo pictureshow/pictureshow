@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.Account
 import app.pictureshow.core.MediaItem
@@ -178,7 +177,8 @@ internal fun SidebarItem(label: String, selected: Boolean, tag: String, icon: Im
     val narrow = LocalNarrowSidebar.current
     var clipped by remember(label) { mutableStateOf(false) }
     val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-    SidebarTooltip(label, narrow || clipped) {
+    // Beside the bar rather than over the item under it.
+    DesktopTooltip(label, side = TipSide.Beside, delayMillis = 350, enabled = narrow || clipped) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).controlFocus(SidebarShape, insetRing = true).probe(tag).clip(SidebarShape)
                 .background(if (selected) Color.White.copy(alpha = .11f) else Color.Transparent)
@@ -193,15 +193,6 @@ internal fun SidebarItem(label: String, selected: Boolean, tag: String, icon: Im
         }
     }
 }
-
-/** Beside the bar rather than over the item under it. */
-@Composable
-private fun SidebarTooltip(label: String, shown: Boolean, content: @Composable () -> Unit) = TooltipArea(
-    tooltip = { if (shown) TooltipLabel(label) },
-    delayMillis = 350,
-    tooltipPlacement = TooltipPlacement.CursorPoint(alignment = Alignment.CenterEnd, offset = DpOffset(20.dp, 0.dp)),
-    content = content
-)
 
 /** Who is signed in, as one button; its menu holds Switch account, Settings and Sign out (D-6, CAT-01a). */
 @Composable

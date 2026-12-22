@@ -4,6 +4,7 @@
 package app.pictureshow.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -21,10 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.*
 import app.pictureshow.core.playback.*
@@ -97,25 +94,17 @@ internal fun SeekPreview(p: DesktopPlaybackState, c: DesktopController, fraction
     SeekPreviewFrame(image, info, tile, words, x, trackWidth)
 }
 
-/** The preview itself, in a [Popup] so nothing below the seek bar's own layer can cut it off. */
+/** The preview itself, over the window so nothing around the seek bar can cut it off. */
 @Composable
 internal fun SeekPreviewFrame(image: ImageBitmap?, info: TrickplayInfo?, tile: TrickplayTile?, words: String, x: Float, trackWidth: Int) {
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
-    val position = remember(x, trackWidth, gap) {
-        object : PopupPositionProvider {
-            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
-                trickplayFramePosition(anchorBounds, windowSize, x, trackWidth, popupContentSize.width, popupContentSize.height, gap)
-        }
-    }
-    Popup(popupPositionProvider = position, properties = PopupProperties(focusable = false)) {
-        Surface(shape = RoundedCornerShape(10.dp), color = SheetColor.copy(alpha = .96f), contentColor = androidx.compose.ui.graphics.Color.White) {
-            Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (image != null && info != null && tile != null) Canvas(Modifier.width(240.dp).aspectRatio(info.width.toFloat() / info.height.coerceAtLeast(1)).clip(RoundedCornerShape(7.dp))
-                    .semantics { contentDescription = "Preview at $words" }.probe("trickplay-preview")) {
-                    drawImage(image, srcOffset = IntOffset(tile.column * info.width, tile.row * info.height), srcSize = IntSize(info.width, info.height), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
-                }
-                Text(words, Modifier.widthIn(max = 240.dp).padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    DesktopHoverOver({ anchor, window, own -> trickplayFramePosition(anchor, window, x, trackWidth, own.width, own.height, gap) }) {
+        Column(Modifier.background(SheetColor.copy(alpha = .96f), RoundedCornerShape(10.dp)).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (image != null && info != null && tile != null) Canvas(Modifier.width(240.dp).aspectRatio(info.width.toFloat() / info.height.coerceAtLeast(1)).clip(RoundedCornerShape(7.dp))
+                .semantics { contentDescription = "Preview at $words" }.probe("trickplay-preview")) {
+                drawImage(image, srcOffset = IntOffset(tile.column * info.width, tile.row * info.height), srcSize = IntSize(info.width, info.height), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
             }
+            Text(words, Modifier.widthIn(max = 240.dp).padding(horizontal = 10.dp, vertical = 4.dp), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -116,27 +116,6 @@ internal fun Modifier.menuItemFocus(): Modifier = padding(horizontal = 4.dp)
     .controlFocus(RoundedCornerShape(6.dp), allowInModal = true, insetRing = true)
 
 @Composable
-internal fun TooltipLabel(label: String) = Surface(color = SheetColor, contentColor = Color.White, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Color.White.copy(alpha = .1f))) {
-    Text(label, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
-}
-
-@Composable
-internal fun DesktopTooltip(label: String, above: Boolean = false, content: @Composable () -> Unit) {
-    TooltipArea(
-        tooltip = { TooltipLabel(label) },
-        delayMillis = 500,
-        // Keep the cursor provider used by the qualified resize/hover flow. The
-        // component-coordinate provider reproduced a disposed popup scene on
-        // Windows; an explicit cursor gap preserves visibility without it.
-        tooltipPlacement = TooltipPlacement.CursorPoint(
-            alignment = if (above) Alignment.TopCenter else Alignment.BottomCenter,
-            offset = DpOffset(0.dp, if (above) (-24).dp else 24.dp)
-        ),
-        content = content
-    )
-}
-
-@Composable
 internal fun ShortcutRow(keys: String, action: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(4.dp)) {
@@ -206,7 +185,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
         CompositionLocalProvider(
             LocalDensity provides Density(density.density * if (state.settings.largeInterface) 1.25f else 1f, density.fontScale),
             LocalScrollbarStyle provides desktopScrollbars()
-        ) {
+        ) { DesktopHoverHost {
             // Preview phase: only what must win over every control (fullscreen, and keeping
             // modal dialogs modal). It stays active when resize or pointer input clears a
             // child's focus, and when focus is in the custom title bar.
@@ -358,7 +337,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                 DesktopDialog(onDismissRequest = { remove = null }, title = { Text("Remove ${a.user.name}?") }, text = { Text("${a.user.name} will be removed from this computer. You can sign in again any time.") }, dismissButton = { TextButton(onClick = { remove = null }, modifier = Modifier.controlFocus(allowInModal = true).probe("remove-cancel")) { Text("Cancel") } }, confirmButton = { TextButton(onClick = { modalReturnFocus = null; remove = null; controller.removeAccount(a.key) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.controlFocus(allowInModal = true).probe("remove-confirm")) { Text("Remove account") } }) }
             DesktopPinDialogs(controller)
             }
-        }
+        } }
     }
 }
 
