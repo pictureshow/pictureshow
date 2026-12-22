@@ -9,7 +9,7 @@ import {
     remoteEnded,
     type RemoteCommand,
 } from "./remote-engine";
-import { Together, useTogether } from "./together";
+import { useTogether } from "./together";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import {
     automaticNext,
@@ -4059,8 +4059,7 @@ export function Player({
             >
                 Playback info
             </button>
-            <Together id={item.Id} player />
-            <Devices id={item.Id} start={position} />
+            <Devices id={item.Id} start={position} player />
             <div className="volume-control tool-row">
                 <button
                     className="icon-control"

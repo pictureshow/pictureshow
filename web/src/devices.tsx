@@ -1,3 +1,4 @@
+import { Together } from "./together";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { createContext, useContext, useState, useEffect } from "react";
 import type { Item, Jellyfin } from "@pictureshow/core";
@@ -29,10 +30,12 @@ export function Devices({
     id,
     start = 0,
     settings = false,
+    player = false,
 }: {
     id?: string;
     start?: number;
     settings?: boolean;
+    player?: boolean;
 }) {
     const engine = useContext(remote);
     const [opened, setOpened] = useState(false),
@@ -71,23 +74,55 @@ export function Devices({
                     </span>
                 </button>
             )}
-            <button
-                className={settings ? "ps-choice" : undefined}
-                data-focus="devices"
-                onClick={() => setOpened(true)}
-            >
-                {settings ? "Control another device" : "Play on…"}
-                {settings && <span>Devices</span>}
-            </button>
+            {!settings && (
+                <button
+                    className={id ? undefined : "devices-icon"}
+                    aria-label="Devices"
+                    title="Watch together or control another device"
+                    data-focus="devices"
+                    onClick={() => setOpened(true)}
+                >
+                    {id ? (
+                        "Devices"
+                    ) : (
+                        <svg
+                            viewBox="0 0 24 24"
+                            width="24"
+                            height="24"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            fill="none"
+                            aria-hidden="true"
+                        >
+                            <rect x="2" y="4" width="19" height="13" rx="2" />
+                            <path d="M8 20h6" />
+                            <rect
+                                x="15"
+                                y="9"
+                                width="7"
+                                height="12"
+                                rx="1"
+                                fill="var(--color-app-window)"
+                            />
+                        </svg>
+                    )}
+                </button>
+            )}
             {opened && (
                 <Sheet
-                    title={id ? "Play on another device" : "Remote control"}
+                    title="Devices"
                     close={() => {
                         setOpened(false);
                         select("");
                         setText("");
                     }}
                 >
+                    <Together id={id} player={player} />
+                    <h3>
+                        {id
+                            ? "Play on another device"
+                            : "Control another device"}
+                    </h3>
                     <p>Choose a device on this server.</p>
                     {engine.targets.map((t) => (
                         <button

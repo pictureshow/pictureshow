@@ -392,13 +392,41 @@
         transition: none;
     }
 }
-.edit-home {
+.home-tools {
     position: absolute;
     z-index: 4;
     inset-inline-end: var(--home-inset);
     top: 5rem;
+    display: flex;
+    gap: 0.5rem;
+}
+.home-tools > button {
     font-size: 0.94rem;
     background: #14131acc;
+}
+.home-tools > .devices-icon {
+    display: grid;
+    place-items: center;
+    padding: 0.55rem;
+    min-width: 46px;
+}
+@media (max-width: 445px) {
+    .home-tools > .edit-home {
+        padding: 0.5rem 0.75rem;
+    }
+}
+@media (max-width: 375px) {
+    .home-tools {
+        gap: 0.25rem;
+        inset-inline-end: 0.5rem;
+    }
+    .home-tools > .edit-home {
+        font-size: 0.82rem;
+        padding: 0.4rem 0.5rem;
+    }
+    .app-header.home-header .wordmark {
+        font-size: clamp(16px, 5.6vw, 21px);
+    }
 }
 .catalog-card .catalog-art.catalog-face {
     aspect-ratio: 1;
@@ -406,7 +434,7 @@
     overflow: hidden;
 }
 @media (max-width: 999px) {
-    .edit-home {
+    .home-tools {
         top: 1rem;
     }
 }

@@ -1,3 +1,4 @@
+import { Devices } from "./devices";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -424,13 +425,16 @@ export function Home({
                     busy={busy}
                 />
             )}
-            <button
-                className="edit-home"
-                disabled={!ready}
-                onClick={() => edit(true)}
-            >
-                Edit Home
-            </button>
+            <div className="home-tools">
+                <Devices />
+                <button
+                    className="edit-home"
+                    disabled={!ready}
+                    onClick={() => edit(true)}
+                >
+                    Edit Home
+                </button>
+            </div>
             {editing && <EditHome client={client} close={() => edit(false)} />}
             <HomeHero
                 showClock={showClock}

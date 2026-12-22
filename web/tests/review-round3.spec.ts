@@ -338,7 +338,6 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
         .toEqual([
             "play",
             "restart",
-            "together",
             "devices",
             "favorite",
             "find-subtitles",

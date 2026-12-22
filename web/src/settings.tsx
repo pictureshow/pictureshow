@@ -344,7 +344,66 @@ export function Settings({
                     checked={value.showLogo}
                     onChange={(v) => patch("showLogo", v)}
                 />
-                <Heading id="playback">Playback</Heading>
+                <Heading id="playback">Playback</Heading>{" "}
+                <h3>Streaming quality</h3>
+                <label>
+                    At home · Max streaming bitrate
+                    <select
+                        aria-label="Max streaming bitrate"
+                        data-focus="setting:bitrate"
+                        value={value.bitrateMbps ?? "auto"}
+                        onChange={(e) =>
+                            patch(
+                                "bitrateMbps",
+                                e.target.value === "auto"
+                                    ? null
+                                    : Number(e.target.value),
+                            )
+                        }
+                    >
+                        <option value="auto">Auto · up to 200 Mbps</option>
+                        {[120, 80, 40, 20, 10, 4].map((v) => (
+                            <option key={v} value={v}>
+                                {v} Mbps
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                {(
+                    [
+                        ["remoteBitrateMbps", "Away from home"],
+                        ["meteredBitrateMbps", "Metered connection"],
+                    ] as const
+                ).map(([key, label]) => (
+                    <label key={key}>
+                        {label}
+                        <select
+                            value={value[key] ?? "auto"}
+                            onChange={(e) =>
+                                patch(
+                                    key,
+                                    e.target.value === "auto"
+                                        ? null
+                                        : +e.target.value,
+                                )
+                            }
+                        >
+                            {qualityChoices.map((n) => (
+                                <option key={n ?? "auto"} value={n ?? "auto"}>
+                                    {qualityLabel(n)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                ))}
+                <SwitchRow
+                    label="Adjust quality when the connection slows"
+                    captionId="quality-adjust-help"
+                    caption="Auto lowers the bitrate when buffering persists."
+                    checked={value.autoAdjustQuality}
+                    onChange={(v) => patch("autoAdjustQuality", v)}
+                />
+                <h3>When it ends</h3>
                 <label>
                     Rewind when resuming{" "}
                     <select
@@ -567,64 +626,6 @@ export function Settings({
                 )}
                 {busy && <p role="status">Saving…</p>}
                 <Heading id="sound">Sound &amp; picture</Heading>
-                <h3>Streaming quality</h3>
-                <label>
-                    At home · Max streaming bitrate
-                    <select
-                        aria-label="Max streaming bitrate"
-                        data-focus="setting:bitrate"
-                        value={value.bitrateMbps ?? "auto"}
-                        onChange={(e) =>
-                            patch(
-                                "bitrateMbps",
-                                e.target.value === "auto"
-                                    ? null
-                                    : Number(e.target.value),
-                            )
-                        }
-                    >
-                        <option value="auto">Auto · up to 200 Mbps</option>
-                        {[120, 80, 40, 20, 10, 4].map((v) => (
-                            <option key={v} value={v}>
-                                {v} Mbps
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                {(
-                    [
-                        ["remoteBitrateMbps", "Away from home"],
-                        ["meteredBitrateMbps", "Metered connection"],
-                    ] as const
-                ).map(([key, label]) => (
-                    <label key={key}>
-                        {label}
-                        <select
-                            value={value[key] ?? "auto"}
-                            onChange={(e) =>
-                                patch(
-                                    key,
-                                    e.target.value === "auto"
-                                        ? null
-                                        : +e.target.value,
-                                )
-                            }
-                        >
-                            {qualityChoices.map((n) => (
-                                <option key={n ?? "auto"} value={n ?? "auto"}>
-                                    {qualityLabel(n)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                ))}
-                <SwitchRow
-                    label="Adjust quality when the connection slows"
-                    captionId="quality-adjust-help"
-                    caption="Auto lowers the bitrate when buffering persists."
-                    checked={value.autoAdjustQuality}
-                    onChange={(v) => patch("autoAdjustQuality", v)}
-                />
                 <label>
                     Music quality
                     <MusicQuality />

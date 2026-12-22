@@ -1,7 +1,6 @@
 import { Devices } from "./devices";
 import { MissingTitles } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { Together } from "./together";
 import { MusicPage } from "./music";
 import { FindSubtitles } from "./find-subtitles";
 import { LiveTelevision } from "./live-tv";
@@ -2173,7 +2172,6 @@ export function Detail({
                                                   )}
                                         </button>
                                     )}
-                                {target && <Together id={target.Id} />}
                                 {target && <Devices id={target.Id} />}
                                 <button
                                     ref={favoriteRef}

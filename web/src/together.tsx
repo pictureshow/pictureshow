@@ -95,7 +95,7 @@ export function Together({
     id,
     player = false,
 }: {
-    id: string;
+    id?: string;
     player?: boolean;
 }) {
     const { engine, client } = useContext(context),
@@ -159,8 +159,13 @@ export function Together({
     const people = syncPeople(state.group?.participants ?? []);
     return (
         <>
-            <button data-focus="together" onClick={() => V(true)}>
-                {state.group?.name || "Watch together"}
+            <button
+                className="ps-choice"
+                data-focus="together"
+                onClick={() => V(true)}
+            >
+                Watch together
+                <span>{state.group?.name || "Start or join a group"}</span>
             </button>
             {visible && (
                 <Sheet title="Watch together" close={() => V(false)}>
