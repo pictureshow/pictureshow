@@ -803,15 +803,7 @@ internal class PlaybackSession(
             enqueue { if (source === decision) finishDecision(failed = true) }
             return false
         }
-        if (PlaybackStops.endedEarly(
-                opened === source,
-                requested.startPosition.inWholeMilliseconds * 10_000,
-                source.mediaSource.runTimeTicks
-            )
-        ) {
-            enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
-            return false
-        }
+        if (recoversEarlyEnd(source)) return false
         // What plays to its end has played, however short it was.
         val playedThrough = opened === source
         ending = true
@@ -835,6 +827,21 @@ internal class PlaybackSession(
             ending = false
         }
         return true
+    }
+
+    /**
+     * True when [source] was cut off before it played (PLAY-20). It is asked for again, and is nobody's reason to move on:
+     * not this viewing's, and not the group's.
+     */
+    fun recoversEarlyEnd(source: PlayDecision): Boolean {
+        val early = (!source.isLive || allowLiveCompletion) &&
+            PlaybackStops.endedEarly(
+                opened === source,
+                requested.startPosition.inWholeMilliseconds * 10_000,
+                source.mediaSource.runTimeTicks
+            )
+        if (early) enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
+        return early
     }
 
     /** Snapshot before releasing the actual player. Final network work survives the screen's disposal. */

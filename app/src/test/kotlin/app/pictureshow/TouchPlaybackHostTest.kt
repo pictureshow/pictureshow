@@ -606,6 +606,35 @@ class TouchPlaybackHostTest {
     @Test fun groupedRepeatOneObsoleteDecisionCannotRequestRestartOrComplete() =
         groupedVideoContinuationCase("sync-completion-reporting.repeat-one-obsolete-decision")
 
+    @Test fun aSharedFileCutOffBeforeItPlaysDoesNotMoveTheGroupOn() = cutOffInAGroup(queueCount = 2, repeatMode = "RepeatNone")
+
+    @Test fun aSharedFileCutOffBeforeItPlaysIsNotRestartedForTheGroup() = cutOffInAGroup(queueCount = 1, repeatMode = "RepeatOne")
+
+    private fun cutOffInAGroup(queueCount: Int, repeatMode: String) {
+        val requests = mutableListOf<app.pictureshow.core.sync.SyncRequest>()
+        val sync = terminalVideoGroup(requests)
+        catalogApi.detail = app.pictureshow.core.ClientResult.Success(episode)
+        launch(providedSync = sync, becomesReady = false)
+        releaseLookup.complete(Unit)
+        joinTerminalVideoGroup(sync, queueCount = queueCount, repeatMode = repeatMode)
+        val asked = preparations.get()
+        compose.runOnIdle {
+            requests.clear()
+            observedHost.applySyncTimeline(null, true, 1.0)
+            output.onEnded(decision())
+        }
+        waitUntil { preparations.get() > asked || observedHost.state.error != null }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val sent = requests.map { it.operation }
+            assertTrue(sent.none { it in setOf("NextItem", "SetPlaylistItem", "Stop", "Leave") }, "The group was told: $sent")
+            assertTrue(sync.participating)
+            assertEquals(0, exits)
+            assertTrue(next.isEmpty())
+            assertTrue(catalogApi.actions.isEmpty(), "Not watched")
+        }
+    }
+
     private fun groupedVideoContinuationCase(id: String) {
         val case = terminalVideoCase(id)
         val requests = mutableListOf<app.pictureshow.core.sync.SyncRequest>()
@@ -825,7 +854,8 @@ class TouchPlaybackHostTest {
         noNext: Boolean = false,
         failAlways: Boolean = false,
         offlineEngine: OfflineEngine? = null,
-        providedSync: SyncPlayHost? = null
+        providedSync: SyncPlayHost? = null,
+        becomesReady: Boolean = true
     ) {
         val store = object : DataStore<Preferences> {
             override val data = MutableStateFlow(emptyPreferences())
@@ -933,7 +963,7 @@ class TouchPlaybackHostTest {
                 error
             )
         }
-        ready()
+        if (becomesReady) ready()
     }
 
     // The screen's finite reporting scope uses Android's Main dispatcher, outside Compose's test scheduler.

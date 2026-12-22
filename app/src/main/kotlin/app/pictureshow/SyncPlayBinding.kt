@@ -276,6 +276,9 @@ internal fun SyncPlaybackBinding(host: PlaybackHostState) {
         host.onSyncEnded = { source ->
             if (active == null || host.controller?.acceptsCompletion(source) != true) {
                 sync.participating
+            } else if (host.controller?.recoversEarlyEnd(source) == true) {
+                // A cut-off file on this device: it is asked for again here, and the group hears nothing of it.
+                true
             } else {
                 sync.rendererEnded(token, bridge, active, generation, entryId) { host.controller?.ended(source) == true }
             }
