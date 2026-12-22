@@ -55,7 +55,7 @@ import {
     frameDisplayAspect,
     pictureOrientation,
 } from "../core/src/picture-band";
-import { nextCardDue, PlaybackEnd } from "./player-end";
+import { decoderArrived, nextCardDue, PlaybackEnd } from "./player-end";
 import { PlayerOrientationLock } from "./player-orientation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { atNaturalEnd, playsNativeHls, trimSubFrameTail } from "./hls-end";
@@ -315,6 +315,14 @@ const clock = (s: number) =>
     `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 const plausibleDuration = (n: number) =>
     Number.isFinite(n) && n > 0 && n <= 86400;
+const arrivedAt = (el: HTMLVideoElement, target: number, askedAt: number) =>
+    decoderArrived({
+        position: el.currentTime,
+        target,
+        seeking: el.seeking,
+        rate: el.playbackRate,
+        since: (performance.now() - askedAt) / 1000,
+    });
 const frameReady = (el: HTMLVideoElement) =>
     !el.seeking && el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
 // A media endpoint is exclusive. Keep the decoder inside the final buffered
@@ -553,6 +561,8 @@ export function Player({
         panelOpener = useRef<HTMLElement | null>(null),
         panelInput = useRef(currentInput()),
         pendingSeek = useRef<number | undefined>(undefined),
+        /** When the decoder was last sent somewhere (performance.now()). */
+        seekAskedAt = useRef(0),
         trackOrigins = useRef({ audio: false, subtitle: false }),
         subtitleSelection = useRef(0),
         reportSequence = useRef(0),
@@ -1297,6 +1307,7 @@ export function Player({
                 method === "DirectPlay" &&
                 plausibleDuration(el.duration) &&
                 at >= el.duration;
+            seekAskedAt.current = performance.now();
             el.currentTime = pausedAtPhysicalEnd.current
                 ? decoderPositionBeforeEnd(el, el.duration, true)
                 : at;
@@ -2358,7 +2369,7 @@ export function Player({
             // browser engines must actually reach the full-timeline target.
             if (
                 !frameReady(el) ||
-                Math.abs(el.currentTime - decoderStart()) >= 0.5
+                !arrivedAt(el, decoderStart(), seekAskedAt.current)
             )
                 return false;
             if (!backgroundPlayAllowed()) pauseIntent.current = true;
@@ -2428,7 +2439,7 @@ export function Player({
             setNotice("");
             if (
                 pendingSeek.current !== undefined &&
-                Math.abs(el.currentTime - pendingSeek.current) < 0.5
+                arrivedAt(el, pendingSeek.current, seekAskedAt.current)
             )
                 pendingSeek.current = undefined;
             if (pauseIntent.current) pauseDecoder(el);
@@ -2511,6 +2522,7 @@ export function Player({
             // Native HLS and direct playback use the same full-media timeline.
             // hls.js also receives this target as startPosition before loading.
             const target = decoderStart();
+            seekAskedAt.current = performance.now();
             if (Math.abs(el.currentTime - target) >= 0.0005)
                 try {
                     el.currentTime = target;
@@ -2552,10 +2564,11 @@ export function Player({
             if (
                 current &&
                 (pausedAtPhysicalEnd.current ||
-                    Math.abs(
-                        el.currentTime -
-                            (pendingSeek.current ?? el.currentTime),
-                    ) < 0.5)
+                    arrivedAt(
+                        el,
+                        pendingSeek.current ?? el.currentTime,
+                        seekAskedAt.current,
+                    ))
             ) {
                 pendingSeek.current = undefined;
                 sample();

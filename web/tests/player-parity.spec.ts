@@ -1234,6 +1234,70 @@ test("native ended event completes once after actual final frames, independently
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
+test("a busy page that hears late of a start or a seek still reports it and follows the clock", async ({
+    page,
+}) => {
+    // Hold back what says the picture is there until it has played on for a while, as a page
+    // too busy to handle events does.
+    await page.addInitScript(() => {
+        const late = [
+            "loadeddata",
+            "canplay",
+            "canplaythrough",
+            "seeked",
+            "playing",
+        ];
+        const held = new Map<HTMLVideoElement, Set<string>>();
+        for (const name of late)
+            document.addEventListener(
+                name,
+                (event) => {
+                    const video = event.target;
+                    if (
+                        !event.isTrusted ||
+                        !(video instanceof HTMLVideoElement)
+                    )
+                        return;
+                    event.stopImmediatePropagation();
+                    const waiting = held.get(video);
+                    if (waiting) {
+                        waiting.add(name);
+                        return;
+                    }
+                    const names = new Set([name]);
+                    held.set(video, names);
+                    const from = video.currentTime;
+                    const timer = setInterval(() => {
+                        if (video.seeking || video.currentTime < from + 0.8)
+                            return;
+                        clearInterval(timer);
+                        held.delete(video);
+                        for (const n of late)
+                            if (names.has(n)) video.dispatchEvent(new Event(n));
+                    }, 20);
+                },
+                true,
+            );
+    });
+    const f = await fixture(page);
+    await openMovie(page);
+    await expect
+        .poll(
+            () =>
+                f.reports.filter((r) => r.path === "/Sessions/Playing").length,
+        )
+        .toBe(1);
+    await expect(page.getByText("Preparing playback…")).toHaveCount(0);
+    const clock = () =>
+        page
+            .locator("#seek")
+            .evaluate((input) => Number((input as HTMLInputElement).value));
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(clock).toBeGreaterThan(19);
+    const sought = await clock();
+    await expect.poll(clock, { timeout: 10000 }).toBeGreaterThan(sought + 1.5);
+});
+
 test("freeze policy pauses and retains the same viewing across a hidden and visible event", async ({
     page,
 }) => {

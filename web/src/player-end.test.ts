@@ -1,6 +1,27 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { describe, expect, it } from "vitest";
-import { nextCardDue, PlaybackEnd } from "./player-end";
+import { decoderArrived, nextCardDue, PlaybackEnd } from "./player-end";
+
+describe("decoderArrived", () => {
+    const at = (
+        position: number,
+        since: number,
+        seeking = false,
+        rate = 1,
+        target = 600,
+    ) => decoderArrived({ position, target, seeking, rate, since });
+    it("counts a decoder that has played on since it was asked", () => {
+        expect(at(600.2, 0)).toBe(true);
+        expect(at(601.3, 1.5)).toBe(true);
+        expect(at(602.8, 1.5, false, 2)).toBe(true);
+    });
+    it("does not count one that ignored the request, jumped past it or is still on its way", () => {
+        expect(at(0, 30)).toBe(false);
+        expect(at(599, 30)).toBe(false);
+        expect(at(640, 1.5)).toBe(false);
+        expect(at(601.3, 1.5, true)).toBe(false);
+    });
+});
 
 describe("PlaybackEnd", () => {
     it("takes the next card down when the viewer seeks back from the held final frame", () => {
