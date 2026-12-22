@@ -759,7 +759,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
             }
             val imageHeight = (maxHeight - controlsSize - 56.dp - chapterLine).coerceIn(0.dp, 135.dp)
-            if (!pictured || imageHeight > 0.dp) {
+            val pictureFits = pictured && imageHeight > 0.dp
+            if (pictureFits || chapterName != null) {
                 Surface(
                     // Over the transport while a finger holds the bar, so no button hides the time or the name; under it
                     // after a Back or Forward tap, whose next tap must still land.
@@ -771,7 +772,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
-                    if (pictured) {
+                    if (pictureFits) {
                         // A long name ends with the picture it belongs to.
                         Box(Modifier.padding(4.dp).widthIn(max = maxOf(imageHeight * 16 / 9, 160.dp))) {
                             TrickplayPreview(
@@ -783,6 +784,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                 chapterName
                             )
                         }
+                    } else if (maxHeight - controlsSize < 48.dp + chapterLine * 2) {
+                        // Large type on a short window: the time is beside the bar already, so the name goes alone.
+                        Text(
+                            chapterName.orEmpty(),
+                            Modifier.padding(horizontal = 12.dp, vertical = 4.dp).widthIn(max = 280.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     } else {
                         Column(
                             Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 280.dp),
