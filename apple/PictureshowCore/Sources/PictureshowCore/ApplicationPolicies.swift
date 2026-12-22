@@ -31,6 +31,19 @@ public struct UserConfiguration: Codable, Equatable, Sendable {
         guard ["AudioLanguagePreference", "SubtitleLanguagePreference", "SubtitleMode"].contains(name) else { throw ClientError.invalidResponse }
         var copy = self; copy.fields[name] = .string(value); return copy
     }
+    /// The server's own on-and-off choices for a viewer, with the server's defaults where it sends none.
+    public enum Switch: String, CaseIterable, Sendable {
+        case hidePlayedInLatest = "HidePlayedInLatest", missingEpisodes = "DisplayMissingEpisodes"
+        case fileAudio = "PlayDefaultAudioTrack", rememberAudio = "RememberAudioSelections", rememberSubtitles = "RememberSubtitleSelections"
+        var fallback: Bool { self != .missingEpisodes }
+    }
+    public subscript(_ option: Switch) -> Bool {
+        if case .bool(let value)? = fields[option.rawValue] { return value }
+        return option.fallback
+    }
+    public func with(_ option: Switch, _ on: Bool) -> UserConfiguration {
+        var copy = self; copy.fields[option.rawValue] = .bool(on); return copy
+    }
 }
 public enum SubtitleSize: String, Codable, CaseIterable, Sendable { case system = "System", small = "Small", normal = "Normal", large = "Large", extraLarge = "ExtraLarge"
     public var scale: Double? { switch self { case .system: return nil; case .small: return 0.75; case .normal: return 1; case .large: return 1.25; case .extraLarge: return 1.5 } }

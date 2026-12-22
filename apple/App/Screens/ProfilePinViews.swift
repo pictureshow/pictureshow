@@ -291,32 +291,23 @@ struct ProfilePinSettingsSection: View {
         if let account = app.account, app.pins.unlocked == account.key {
             let lock = app.pins.lock(account.key)
             let hasPin = app.pins.hasPin(account.key)
-            Section {
-                Button { start(.newPin, account) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(hasPin ? "Change PIN" : "Set a PIN")
-                        Text(hasPin ? "On. Asked when switching to \(account.username)." : "Off. Anyone using this device can open \(account.username).")
-                            .font(.caption).foregroundStyle(Theme.muted)
-                    }
+            SettingsBlock {
+                SettingsButton(hasPin ? "Change PIN" : "Set a PIN",
+                               note: hasPin ? "On. Asked when switching to \(account.username)." : "Asks for it before anyone on this device opens \(account.username).") {
+                    start(.newPin, account)
                 }
                 .accessibilityIdentifier("settings.pin")
                 if let lock {
-                    Toggle(isOn: Binding(get: { lock.askOnStart }, set: { start(.askOnStart($0), account) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Ask when Pictureshow opens")
-                            Text(lock.askOnStart ? "On: the PIN is asked every time Pictureshow starts on \(account.username)." : "Off: asked only when someone switches to \(account.username).")
-                                .font(.caption).foregroundStyle(Theme.muted)
-                        }
-                    }
-                    .accessibilityIdentifier("settings.pin-ask-on-open")
+                    SettingsToggle("Ask when Pictureshow opens",
+                                   note: lock.askOnStart ? "Every time Pictureshow starts." : "Only when someone switches to \(account.username).",
+                                   isOn: Binding(get: { lock.askOnStart }, set: { start(.askOnStart($0), account) }))
+                        .accessibilityIdentifier("settings.pin-ask-on-open")
                 }
                 if hasPin {
-                    Button(role: .destructive) { start(.remove, account) } label: { Text("Turn off PIN") }
+                    SettingsButton("Turn off PIN", role: .destructive) { start(.remove, account) }
                         .accessibilityIdentifier("settings.pin-remove")
                 }
-                if let error { Text(error).font(.footnote).foregroundStyle(Theme.warning) }
-            } footer: {
-                Text("The PIN stays on this device. Ratings, libraries and viewing hours are set for each user on your Jellyfin server.")
+                if let error { SettingsNote(error, warning: true) }
             }
             // Closing the sheet ends a permission the new-PIN screen never used (AUTH-19); the viewer changing ends it in
             // the store.

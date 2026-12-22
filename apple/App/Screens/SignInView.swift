@@ -69,7 +69,7 @@ struct SignInFlowView: View {
                         Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.accent).frame(width: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(account.username).font(.headline)
-                            Text(account.isSignedIn ? account.server.name : "\(account.server.name) · Signed out · Sign in again").font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                            Text(account.isSignedIn ? ServerLabels.label(account.server, all: app.servers) : "\(ServerLabels.label(account.server, all: app.servers)) · Signed out · Sign in again").font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
@@ -96,7 +96,7 @@ struct SignInFlowView: View {
                     HStack(spacing: 16) {
                         Image(systemName: "server.rack").font(.title3).foregroundStyle(Theme.accent).frame(width: 36)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(server.name).font(.headline)
+                            Text(server.displayName(among: app.servers) ?? "Your server").font(.headline)
                             Text(server.url.absoluteString).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
                         }
                         Spacer()
@@ -225,7 +225,7 @@ struct UserPickerView: View {
             VStack(alignment: .leading, spacing: 32) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Who's watching?").font(.largeTitle.weight(.bold))
-                    Text(server.name).font(.headline).foregroundStyle(Theme.muted)
+                    Text(ServerLabels.label(server, all: [server])).font(.headline).foregroundStyle(Theme.muted)
                 }
                 VStack(alignment: .leading, spacing: 14) {
                     if quickConnect {
@@ -327,7 +327,7 @@ struct PasswordView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(pickedName.map { "Sign in as \($0)" } ?? "Sign in").font(.largeTitle.weight(.bold))
-                Text(server.name).font(.headline).foregroundStyle(Theme.muted)
+                Text(ServerLabels.label(server, all: [server])).font(.headline).foregroundStyle(Theme.muted)
                 if pickedName == nil {
                     TextField("Username", text: $username)
                         .accessibilityLabel("Username")

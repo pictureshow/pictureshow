@@ -436,8 +436,9 @@ struct TitleLogo: View {
     let item: MediaItem?
     let fallback: String
     var televisionHeight: CGFloat = 200
+    @AppStorage(LookSettings.logos) private var logos = true
     var body: some View {
-        if let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
+        if logos, let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
                 .frame(maxWidth: platformValue(tv: 640, touch: 300), alignment: .leading)
                 .frame(height: platformValue(tv: televisionHeight, touch: 88), alignment: .leading)
@@ -595,37 +596,3 @@ struct AccountMenu: View {
         .confirmSignOut(account: $signOutAccount)
     }
 }
-
-#if os(tvOS)
-struct ViewerAccounts: View {
-    @EnvironmentObject private var app: AppModel
-    @State private var signOutAccount: Account?
-    let settings: () -> Void
-    var body: some View {
-        List {
-            Section("Switch viewer") {
-                ForEach(app.accounts, id: \.key) { viewer in
-                    Button { app.select(viewer) } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(viewer.username)
-                                if let title = viewer.server.displayName(among: app.servers) { Text(title).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            if !viewer.isSignedIn { Text("Signed out").foregroundStyle(.secondary) }
-                            Spacer()
-                            if viewer.key == app.account?.key { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-                Button("Add account") { app.addingAccount = true }
-            }
-            Button("Settings", action: settings)
-            if let account = app.account {
-                Button("Sign out of " + account.username, role: .destructive) { signOutAccount = account }
-            }
-        }
-        .navigationTitle("Who's watching?")
-        .confirmSignOut(account: $signOutAccount)
-    }
-}
-#endif

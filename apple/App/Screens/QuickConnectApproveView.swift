@@ -17,7 +17,7 @@ struct QuickConnectApproveView: View {
     var body: some View {
         Form {
             Section {
-                Text("On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as \(account.username) on \(account.server.name).")
+                Text("On the TV, choose Use Quick Connect. Enter the 6-character code it shows to sign it in as \(account.username)\(account.server.displayName(among: app.servers).map { " on " + $0 } ?? "").")
                 TextField("Code", text: $code)
                     .font(.title2.monospaced().weight(.semibold))
                     .textInputAutocapitalization(.characters)
