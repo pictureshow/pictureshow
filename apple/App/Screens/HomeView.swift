@@ -368,7 +368,9 @@ struct TitleLogo: View {
     var body: some View {
         if let item, let account = app.account, let url = app.client?.artworkURL(account: account, item: item, kind: .logo, width: 800) {
             ArtworkImage(url: url, contentMode: .fit, fallbackText: fallback)
-                .frame(maxWidth: platformValue(tv: 640, touch: 300), maxHeight: platformValue(tv: televisionHeight, touch: 96), alignment: .leading)
+                .frame(maxWidth: platformValue(tv: 640, touch: 300), alignment: .leading)
+                .frame(height: platformValue(tv: televisionHeight, touch: 88), alignment: .leading)
+                .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
                 .accessibilityLabel(fallback)
         } else {
             Text(fallback).font(platformValue(tv: .system(size: 64, weight: .bold), touch: .largeTitle.weight(.bold))).lineLimit(2).minimumScaleFactor(0.7)

@@ -189,8 +189,10 @@ struct DetailPage: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 12) {
             ArtworkImage(url: backdrop, placeholderSymbol: item.symbol)
-                .aspectRatio(16/9, contentMode: .fit)
                 .frame(maxWidth: .infinity)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .frame(maxHeight: 520, alignment: .center)
+                .clipped()
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
@@ -773,7 +775,7 @@ private struct ChapterShelf: View {
                                     if !item.chapterRowTimesOnly {
                                         ChapterPicture(item: item, chapter: card, source: item.mediaSources.first?.id,
                                                        seconds: Ticks.seconds(card.startTicks))
-                                            .aspectRatio(16/9, contentMode: .fit)
+                                            .frame(width: platformValue(tv: 340, touch: 178), height: platformValue(tv: 191, touch: 100)).clipped()
                                             .background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
                                     Text(card.name).font(.headline).lineLimit(2)
