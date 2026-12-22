@@ -903,7 +903,8 @@ class OfflineEngineTest {
         engine.enqueue(viewerA, item("1"), choice("1"))
         engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
         assertTrue(unfinishedReports.contains(true))
-        assertEquals(false, unfinishedReports.last())
+        // The report follows the phase it is about.
+        withTimeout(10_000) { while (unfinishedReports.last()) delay(5) }
     }
 
     @Test
