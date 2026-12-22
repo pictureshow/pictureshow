@@ -1,3 +1,4 @@
+import { PersonFace } from "./person";
 import { encodeQrCode } from "../core/src/qr-code";
 import { quickConnectApprovalUrl } from "../core/src/shell";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
@@ -107,14 +108,10 @@ export function AccountChooser({
                                             }
                                             onClick={() => onSelect(a)}
                                         >
-                                            <span
+                                            <PersonFace
+                                                account={a}
                                                 className="account-face"
-                                                aria-hidden="true"
-                                            >
-                                                {a.user.Name.trim()
-                                                    .charAt(0)
-                                                    .toUpperCase()}
-                                            </span>
+                                            />
                                             <span>
                                                 <span className="sr-only">
                                                     Continue as{" "}

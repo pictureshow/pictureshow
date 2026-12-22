@@ -810,8 +810,6 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         width: 26px;
         height: 26px;
         border-radius: 50%;
-        background: #5b6aa8;
-        color: white;
         font-size: 0.75rem;
         font-weight: 700;
     }
@@ -1326,6 +1324,16 @@ html[data-motion="less"] *::backdrop {
     color: var(--color-touch-onSecondaryContainer);
     font-size: 1.2rem;
     font-weight: 600;
+}
+.person-face {
+    overflow: hidden;
+    color: white;
+}
+.person-face img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 .account-page .account-list {
     display: flex;

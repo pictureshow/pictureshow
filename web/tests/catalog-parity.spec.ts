@@ -101,6 +101,9 @@ async function start(
     await page.route("https://catalog.example/**", async (route) => {
         const url = new URL(route.request().url()),
             method = route.request().method();
+        // A person's own picture is public and asked for without a token.
+        if (/^\/Users\/[^/]+\/Images\/Primary$/.test(url.pathname))
+            return route.fulfill({ status: 404 });
         expect(route.request().headers().authorization).toContain(
             "fixture-viewer-only",
         );

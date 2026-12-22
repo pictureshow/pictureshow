@@ -1,3 +1,4 @@
+import { PersonFace } from "./person";
 import { forgetSearches } from "./recent-searches";
 import { Icon } from "./icons";
 import { Pin, proof, needsPin, useRelock, forgetPin } from "./profile";
@@ -1283,10 +1284,7 @@ function App() {
                         onClick={() => navigate({ kind: "accounts" })}
                         title={viewerLabel}
                     >
-                        <span className="rail-avatar" aria-hidden="true">
-                            {account.user.Name.trim().charAt(0).toUpperCase() ||
-                                "?"}
-                        </span>
+                        <PersonFace account={account} className="rail-avatar" />
                         <span className="rail-account-label">
                             {viewerLabel}
                         </span>
