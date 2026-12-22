@@ -98,7 +98,10 @@ internal data class MpvSource(
     val subtitles: SubtitleAppearance = SubtitleAppearance(),
     /** SET-34. */
     val softwareVideo: Boolean = false,
-    val longerBuffer: Boolean = false
+    val longerBuffer: Boolean = false,
+    /** SET-25: how far a media controller's skip commands go. */
+    val skipBackMs: Long = 10_000L,
+    val skipForwardMs: Long = 10_000L
 )
 
 /**
@@ -637,8 +640,8 @@ internal class MpvPlayer(
             .setContentBufferedPositionMs(PositionSupplier.getConstant(positionMs + cacheMs))
             .setTotalBufferedDurationMs(PositionSupplier.getConstant(cacheMs))
             .setPlaybackParameters(PlaybackParameters(speed))
-            .setSeekBackIncrementMs(SEEK_STEP_MS)
-            .setSeekForwardIncrementMs(SEEK_STEP_MS)
+            .setSeekBackIncrementMs(source.skipBackMs)
+            .setSeekForwardIncrementMs(source.skipForwardMs)
             .setVideoSize(if (width > 0 && height > 0) VideoSize(width, height) else VideoSize.UNKNOWN)
         if (firstFramePending) {
             firstFramePending = false
@@ -821,7 +824,6 @@ internal class MpvPlayer(
 
     companion object {
         private const val TAG = "PictureshowMpv"
-        private const val SEEK_STEP_MS = 10_000L
         const val DETACH_WAIT_MS = 1_000L
         const val WATCHDOG_TICK_MS = 500L
         private const val MPV_ERROR_LOADING_FAILED = -13

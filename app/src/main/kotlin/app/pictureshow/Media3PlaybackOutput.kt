@@ -790,7 +790,9 @@ internal class Media3PlaybackOutput(
             spdif = spdif,
             subtitles = mpvSubtitles,
             softwareVideo = softwareVideo,
-            longerBuffer = longerBuffer
+            longerBuffer = longerBuffer,
+            skipBackMs = skipBackMs,
+            skipForwardMs = skipForwardMs
         )
         val next = try {
             MpvPlayer(context, source)

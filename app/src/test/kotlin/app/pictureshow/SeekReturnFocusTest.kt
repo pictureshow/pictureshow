@@ -44,6 +44,8 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
+import app.pictureshow.core.playback.ArrowKeys
+import app.pictureshow.core.playback.PlaybackTuning
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -54,6 +56,7 @@ import java.io.InterruptedIOException
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -320,6 +323,37 @@ class SeekReturnFocusTest {
         assertTrue(before != after, "The position read after a reader seek must be the new one: $before")
         compose.onNodeWithTag("player:surface").assertIsNotFocused()
         compose.runOnIdle { assertEquals(0, exits) }
+    }
+
+    private fun readerArrow(right: Boolean) {
+        hideControls()
+        val surfaceId = compose.onNodeWithTag("player:surface").fetchSemanticsNode().id
+        val arrow = if (right) {
+            android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT
+        } else {
+            android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT
+        }
+        compose.runOnIdle { host.accessibilityNodeProvider!!.performAction(surfaceId, arrow.id, null) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("An episode").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun readerArrowsSkipAsFarAsSettingsSay() {
+        launch(true, tuning = PlaybackTuning(skipBackSeconds = 5, skipForwardSeconds = 30))
+        val before = seekLines().size
+        readerArrow(right = true)
+        readerArrow(right = false)
+        assertEquals(
+            listOf("30000", "-5000"),
+            seekLines().drop(before).filter { "source=reader" in it }.map { it.substringAfter("deltaMs=").substringBefore(' ') }
+        )
+    }
+
+    @Test fun readerArrowsShowTheControlsWhereThatIsWhatTheyDo() {
+        launch(true, tuning = PlaybackTuning(arrows = ArrowKeys.ShowControls))
+        val before = seekLines().size
+        readerArrow(right = true)
+        readerArrow(right = false)
+        assertEquals(before, seekLines().size, seekLines().toString())
     }
 
     @Test fun hiddenControlsLetReaderUpAndDownRevealTheControls() {
@@ -818,7 +852,7 @@ class SeekReturnFocusTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Controls hidden")))
     }
 
-    private fun launch(accessible: Boolean, rtl: Boolean = false) {
+    private fun launch(accessible: Boolean, rtl: Boolean = false, tuning: PlaybackTuning? = null) {
         val account = Account(Server("server", "Test", "https://example.test", "12"), User("viewer", "Viewer"), "fake")
         val item = MediaItem("episode", "An episode", "Episode", seriesId = "series")
         val store = object : DataStore<Preferences> {
@@ -826,6 +860,7 @@ class SeekReturnFocusTest {
             override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
                 transform(data.value).also { data.value = it }
         }
+        tuning?.let { runBlocking { PlaybackPreferencesStore(store).update { saved -> saved.copy(tuning = it) } } }
         http = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->

@@ -83,6 +83,19 @@ class MpvPlayerThreadTest {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
     }
 
+    /** SET-25: a media controller's skip buttons go as far as the player's own, whichever engine plays. */
+    @Test fun aMediaControllersSkipsFollowTheSetting() {
+        val player = MpvPlayer(
+            ApplicationProvider.getApplicationContext(),
+            source.copy(skipBackMs = 5_000, skipForwardMs = 30_000),
+            hungMpv
+        )
+        assertEquals(5_000, player.seekBackIncrement)
+        assertEquals(30_000, player.seekForwardIncrement)
+        hungUntilTestEnds.countDown()
+        player.release()
+    }
+
     @Test fun controlsAndBackAnswerWhileMpvIsStuck() {
         val player = player()
         val surface = Surface(SurfaceTexture(0))

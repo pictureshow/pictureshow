@@ -101,6 +101,7 @@ import app.pictureshow.core.creditsStartMs
 import app.pictureshow.core.displayRuntimeMillis
 import app.pictureshow.core.episodeCode
 import app.pictureshow.core.nextEpisodeWillAutoAdvance
+import app.pictureshow.core.playback.ArrowKeys
 import app.pictureshow.core.playback.BACK_EXIT_HINT_MS
 import app.pictureshow.core.playback.BackPressGate
 import app.pictureshow.core.playback.BackPressPath
@@ -894,8 +895,9 @@ internal fun PlayerItemScreen(
                             // PLAY-03 with a TV screen reader: TalkBack keeps the D-pad arrows for its own
                             // navigation, and with the controls hidden this surface is its only node, so an arrow
                             // ends at "no next item". There TalkBack scrolls a focused scrollable node in the
-                            // arrow's direction, so the arrows keep their meaning: Left/Right seek 10 s and land
-                            // on the position control, Up/Down show the controls. Keys without a reader are unchanged.
+                            // arrow's direction, so the arrows keep their meaning: Left/Right skip as set (SET-25) and
+                            // land on the position control, or show the controls where that is what they do (SET-26);
+                            // Up/Down show the controls. Keys without a reader are unchanged.
                             val canSeekHere = !host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)
                             if (canSeekHere) horizontalScrollAxisRange = ReaderArrowRange
                             verticalScrollAxisRange = ReaderArrowRange
@@ -903,8 +905,10 @@ internal fun PlayerItemScreen(
                                 // Compose mirrors horizontal scroll amounts in RTL; the remote's Right still means forward.
                                 val forward = if (layoutDirection == LayoutDirection.Rtl) x < 0f else x > 0f
                                 when {
+                                    x != 0f && canSeekHere && localPreferences.tuning.arrows == ArrowKeys.ShowControls ->
+                                        readerShowControls()
                                     x != 0f && canSeekHere && (!forward || forwardSeekAllowed()) -> readerSeek(
-                                        if (forward) 10_000L else -10_000L,
+                                        if (forward) host.skipForwardMs else -host.skipBackMs,
                                         arrow = true
                                     )
                                     y != 0f -> readerShowControls()
