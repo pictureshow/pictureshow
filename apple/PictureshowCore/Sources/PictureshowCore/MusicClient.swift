@@ -28,6 +28,7 @@ public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable 
     /// A playlist row's own entry id, which removing and moving name (MUS-09).
     public var playlistItemID: String?
     public var isFavorite: Bool
+    public var playCount: Int
     public var container: String?
     public var codec: String?
     /// The shared catalog model: ordering, disc grouping, credits and artwork (spec/vectors/music-catalog.json).
@@ -38,7 +39,7 @@ public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable 
         case artists = "ArtistItems", albumArtists = "AlbumArtists", runTimeTicks = "RunTimeTicks", productionYear = "ProductionYear"
         case childCount = "ChildCount", playlistItemID = "PlaylistItemId", userData = "UserData", mediaSources = "MediaSources"
     }
-    private struct UserData: Decodable { var isFavorite: Bool?; enum CodingKeys: String, CodingKey { case isFavorite = "IsFavorite" } }
+
     private struct Source: Decodable {
         var container: String?; var streams: [Stream]?
         enum CodingKeys: String, CodingKey { case container = "Container", streams = "MediaStreams" }
@@ -58,7 +59,9 @@ public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable 
         productionYear = try c.decodeIfPresent(Int.self, forKey: .productionYear)
         childCount = try c.decodeIfPresent(Int.self, forKey: .childCount)
         playlistItemID = try c.decodeIfPresent(String.self, forKey: .playlistItemID)
-        isFavorite = try c.decodeIfPresent(UserData.self, forKey: .userData)?.isFavorite ?? false
+        let data = try c.decodeIfPresent(ItemUserData.self, forKey: .userData)
+        isFavorite = data?.isFavorite ?? false
+        playCount = data?.playCount ?? 0
         let source = try c.decodeIfPresent([Source].self, forKey: .mediaSources)?.first
         container = source?.container
         codec = source?.streams?.first { $0.type == "Audio" }?.codec

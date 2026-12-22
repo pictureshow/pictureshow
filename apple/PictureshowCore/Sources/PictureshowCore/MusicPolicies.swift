@@ -59,7 +59,7 @@ public struct MusicTrack: Decodable, Equatable, Sendable {
         parentBackdropTags = try c.decodeIfPresent([String].self, forKey: .parentBackdropTags) ?? []
         parentThumbID = try c.decodeIfPresent(String.self, forKey: .parentThumbID); parentThumbTag = try c.decodeIfPresent(String.self, forKey: .parentThumbTag)
     }
-    public var isAvailable: Bool { location != "Virtual" }
+    public var isAvailable: Bool { location?.lowercased() != "virtual" }
     public func artistLine(albumCredit: String? = nil) -> String? {
         let names = artistNames.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: ", ")
         let line = names.isEmpty ? (albumArtist ?? "") : names

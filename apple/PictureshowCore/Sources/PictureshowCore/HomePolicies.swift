@@ -27,6 +27,7 @@ public struct LibraryDisplay: Codable, Equatable, Sendable {
 }
 public struct HomePreferences: Codable, Equatable, Sendable {
     public var order: [String] = []
+    public var optionalRows = Set<String>()
     public var hidden: [String] = []
     public var pins: [HomePin] = []
     public var mergeWatching = true
@@ -34,10 +35,11 @@ public struct HomePreferences: Codable, Equatable, Sendable {
     public var landing = "home"
     public var libraries: [String: LibraryDisplay] = [:]
     public init(mergeWatching: Bool = true) { self.mergeWatching = mergeWatching }
-    enum CodingKeys: String, CodingKey { case order, hidden, pins, mergeWatching, hiddenSeries, landing, libraries }
+    enum CodingKeys: String, CodingKey { case order, optionalRows, hidden, pins, mergeWatching, hiddenSeries, landing, libraries }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
+        optionalRows = try c.decodeIfPresent(Set<String>.self, forKey: .optionalRows) ?? []
         hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
         pins = try c.decodeIfPresent([HomePin].self, forKey: .pins) ?? []
         mergeWatching = try c.decodeIfPresent(Bool.self, forKey: .mergeWatching) ?? true
@@ -57,7 +59,7 @@ extension Catalog {
         } else {
             prepared = rows.map { $0.id == "nextup" ? HomeRow(id: $0.id, title: $0.title, items: next, library: $0.library, wide: $0.wide, captions: $0.captions, libraryNames: $0.libraryNames) : $0 }
         }
-        return prepared.enumerated().filter { !p.hidden.contains($0.element.id) && !$0.element.items.isEmpty }.sorted {
+        return prepared.enumerated().filter { p.isHomeRowVisible($0.element.id) && !$0.element.items.isEmpty }.sorted {
             let a = homeRowSlot($0.element.id, p.order), b = homeRowSlot($1.element.id, p.order)
             return a == b ? $0.offset < $1.offset : (a.0, a.1) < (b.0, b.1)
         }.map(\.element)
@@ -79,7 +81,7 @@ extension Catalog {
             let slot = homeRowSlot(id, preferences.order)
             return (slot.0, slot.1, sourceOrder.firstIndex(of: id) ?? Int.max)
         }
-        let waiting = pending.map(displayedKey).filter { !preferences.hidden.contains($0) }
+        let waiting = pending.map(displayedKey).filter { preferences.isHomeRowVisible($0) }
         guard let first = waiting.map(position).min(by: { $0 < $1 }) else { return shown }
         return shown.filter { position($0.id) < first }
     }
