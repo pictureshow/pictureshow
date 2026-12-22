@@ -45,6 +45,21 @@ public enum PlaybackInformation {
         return explanations[key] ?? unknownReason
     }
 
+    public static func reason(_ code: String, tuning: PlaybackTuning, activeBitrate: Int? = nil) -> String {
+        switch code.lowercased() {
+        case "subtitlecodecnotsupported" where tuning.subtitleBurnIn == "Always":
+            return "Your subtitle burn-in setting requires conversion of the video."
+        case "videorangetypenotsupported" where tuning.hdr == "Disable" || tuning.dolbyVision == "Disable":
+            return "HDR or Dolby Vision is disabled in Playback settings. The server converts the video."
+        case "containerbitrateexceedslimit", "videobitratenotsupported":
+            if let activeBitrate, activeBitrate > 0 {
+                return "Quality is capped at \(bitrate(Int64(activeBitrate))) for this viewing. The server lowers the bitrate."
+            }
+        default: break
+        }
+        return reason(code)
+    }
+
     /// Preserve server order while removing duplicate wording for multiple equivalent reasons.
     public static func reasons(_ values: [String], qualityMbps: Int? = nil) -> [String] {
         var seen = Set<String>()
@@ -115,6 +130,7 @@ public enum PlaybackInformation {
 
     public static func bitrate(_ bitsPerSecond: Int64?) -> String {
         guard let bitsPerSecond, bitsPerSecond > 0 else { return "Not reported" }
+        if bitsPerSecond < 1_000 { return "<1 kbps" }
         if bitsPerSecond < 1_000_000 {
             return "\(bitsPerSecond / 1_000) kbps"
         }
