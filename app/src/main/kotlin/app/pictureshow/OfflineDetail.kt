@@ -127,13 +127,15 @@ internal fun rememberTouchDetailDownload(
     val engine = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<OfflineEngine>() } ?: return null
     val context = LocalContext.current
     val libraries by engine.libraries.collectAsStateWithLifecycle()
+    val away by engine.away.collectAsStateWithLifecycle()
     val settled by engine.viewings.revision.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var returns by remember { mutableStateOf(0) }
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { returns++ } }
     // Read on return too: the network can change while the player has the screen.
     val network = remember(returns, libraries) { measuredNetwork(context) }
-    val offline = touchDetailOffline(libraries[account.key], itemId, network).takeIf { offlineDetailPlaysDownload(type) }
+    val here = libraries[account.key]?.within(away[account.key])
+    val offline = touchDetailOffline(here, itemId, network).takeIf { offlineDetailPlaysDownload(type) }
     val readyEntry = offline?.entry?.takeIf { offline.ready }
     val place by produceState<Pair<OfflineOutboxEntry?, OfflineUserData?>?>(null, readyEntry?.id, returns, settled) {
         value = readyEntry?.let { engine.progressStore(account).place(it.itemId) }

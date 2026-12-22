@@ -151,9 +151,11 @@ internal fun rememberOfflineDownloads(
         engine.networkChanged()
         while (true) {
             network = measuredNetwork(context)
+            engine.cardsChanged()
             delay(2_000)
         }
     }
+    val away by engine.away.collectAsState()
     val open = rememberSaveable(account.key) { mutableStateOf(listOf<String>()) }
     val controller = remember(account.key) { OfflineDownloadsController(account, engine, scope, onPlay, open) }
     val library = libraries[account.key] ?: OfflineLibrary()
@@ -163,7 +165,8 @@ internal fun rememberOfflineDownloads(
     val places by produceState(emptyMap<String, Long>(), store, items, settled, conflicts) {
         value = withContext(Dispatchers.IO) { store.resumeTicks(items) }
     }
-    return OfflineDownloadsView(controller, library, offlineSections(library, network, tv, controller.open, places), conflicts, network)
+    val sections = offlineSections(library, network, tv, controller.open, places, away[account.key].orEmpty())
+    return OfflineDownloadsView(controller, library, sections, conflicts, network)
 }
 
 /** One preview's choices. Held apart from its screens so TV and touch can't drift on what gets downloaded. */

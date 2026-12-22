@@ -18,6 +18,7 @@ import app.pictureshow.core.offline.OfflineCollection
 import app.pictureshow.core.offline.OfflineEntry
 import app.pictureshow.core.offline.OfflineJobEvent
 import app.pictureshow.core.offline.OfflineManifest
+import app.pictureshow.core.offline.OfflineManifestResult
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePhase
 import app.pictureshow.core.offline.OfflineResource
@@ -31,13 +32,12 @@ import app.pictureshow.core.offline.offlineAdmit
 import app.pictureshow.core.offline.offlineCleanupRequest
 import app.pictureshow.core.offline.offlineConversionShort
 import app.pictureshow.core.offline.offlineDecodeManifest
-import app.pictureshow.core.offline.offlineDefaultCap
 import app.pictureshow.core.offline.offlineDurableOffset
 import app.pictureshow.core.offline.offlineEncodeManifest
-import app.pictureshow.core.offline.offlineEntryDir
 import app.pictureshow.core.offline.offlineEntryId
 import app.pictureshow.core.offline.offlinePresets
 import app.pictureshow.core.offline.offlineSafePath
+import app.pictureshow.core.offline.offlineStartingCap
 import app.pictureshow.core.offline.offlineVerify
 import app.pictureshow.core.offline.prunedCollections
 import app.pictureshow.core.offline.reconcile
@@ -59,6 +59,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -128,6 +129,7 @@ internal class OfflineEngine(
     private val unreachableDelayMs: (Int) -> Long = { tries -> minOf(300_000L, 5_000L shl tries.coerceAtMost(6)) },
     private val storageRecheckMs: Long = 30_000L,
     private val revocationRecheckMs: Long = 60_000L,
+    private val cards: () -> List<File> = { memoryCards(context) },
     private val trashCleaner: (OfflineFiles) -> Unit = OfflineFiles::emptyTrash,
     private val restartTrustedBytes: (Long) -> Long = ::offlineDurableOffset,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -146,9 +148,18 @@ internal class OfflineEngine(
         if (error is Error) throw error
         android.util.Log.w(OFFLINE_LOG, "Offline work ended: ${error.javaClass.simpleName}")
     }
-    internal val files = OfflineFiles(context.noBackupFilesDir)
+    internal val files = OfflineFiles(context.noBackupFilesDir, cards)
     private val mutex = Mutex()
     private val mutableLibraries = MutableStateFlow(emptyMap<String, OfflineLibrary>())
+    private val mutableAway = MutableStateFlow(emptyMap<String, Set<String>>())
+
+    /** Downloads on a card that isn't in the device, by viewer. */
+    val away: StateFlow<Map<String, Set<String>>> = mutableAway.asStateFlow()
+    private var seenCards: List<String>? = null
+    private val mutablePlace by lazy { MutableStateFlow(files.chosenCard()) }
+
+    /** The card new downloads go to; null for the device itself. */
+    val place: StateFlow<File?> get() = mutablePlace.asStateFlow()
 
     /** The attempt in charge of each download. [liveAttempts] also has the ones that were told to stop and haven't yet. */
     private val runners = mutableMapOf<String, Job>()
@@ -288,7 +299,7 @@ internal class OfflineEngine(
         }
         mutableLibraries.update { it - key }
         // The rename hides everything in one step; a failed slow delete stays private in trash and retries at next start.
-        files.moveToTrash(files.accountDir(key))
+        files.moveAccountToTrash(key)
         emptyTrashSoon()
         publishForeground()
     }
@@ -305,11 +316,11 @@ internal class OfflineEngine(
             mutableLibraries.update { it + (key to OfflineLibrary(recoverable = true)) }
             return
         }
-        val reconciled = manifest.reconcile(files.inventory(key))
-        reconciled.deletePaths.filter(::offlineSafePath).forEach { File(files.mediaDir(key), it).delete() }
+        val reconciled = reconciledLocked(key, manifest)
+        reconciled.deletePaths.filter(::offlineSafePath).forEach { files.deleteMedia(key, it) }
         val capped = if (reconciled.manifest.budget.capBytes == null) {
             reconciled.manifest.copy(
-                budget = reconciled.manifest.budget.copy(capBytes = offlineDefaultCap(quotaBytes(files.accountDir(key))))
+                budget = reconciled.manifest.budget.copy(capBytes = offlineStartingCap(quotaBytes(files.accountDir(key))))
             )
         } else {
             reconciled.manifest
@@ -317,8 +328,31 @@ internal class OfflineEngine(
         retryPendingCleanupLocked(key, capped).let { saveLocked(key, it) }
     }
 
+    /** Downloads on a card that is out are left exactly as they are: nothing here can say what's on it (OFF-16). */
+    private fun reconciledLocked(key: String, manifest: OfflineManifest): OfflineManifestResult {
+        val away = manifest.entries.filter { files.away(key, it.id) }.map(OfflineEntry::id).toSet()
+        mutableAway.update { it + (key to away) }
+        if (away.isEmpty()) return manifest.reconcile(files.inventory(key))
+        val here = manifest.copy(entries = manifest.entries.filterNot { it.id in away }).reconcile(files.inventory(key))
+        val settled = here.manifest.entries.associateBy(OfflineEntry::id)
+        return here.copy(manifest = here.manifest.copy(entries = manifest.entries.map { settled[it.id] ?: it }))
+    }
+
+    /** Looks again when a card goes in or out while a screen is watching. */
+    suspend fun cardsChanged() {
+        val now = files.mountedCards().map(File::getPath)
+        if (now == seenCards) return
+        seenCards = now
+        refresh()
+    }
+
+    fun savePlace(card: File?) {
+        files.choosePlace(card)
+        mutablePlace.value = files.chosenCard()
+    }
+
     private fun retryPendingCleanupLocked(key: String, manifest: OfflineManifest): OfflineManifest {
-        val left = manifest.pendingByteCleanup.filterNot { File(files.mediaDir(key), offlineEntryDir(it)).deleteRecursively() }
+        val left = manifest.pendingByteCleanup.filterNot { files.deleteEntry(key, it) }
         return manifest.copy(pendingByteCleanup = left)
     }
 
@@ -409,6 +443,7 @@ internal class OfflineEngine(
         // A second request for the same media is the same download (OFF-01: deduplicated).
         if (library.manifest.entries.any { it.id == id }) return true
         val entry = offlineBuildEntry(item, choice, library.manifest.nextSequence, warning)
+        files.place(account.key, entry.id)
         val manifest = library.manifest.copy(entries = library.manifest.entries + entry, nextSequence = library.manifest.nextSequence + 1)
         saveLocked(account.key, manifest)
         item.userData?.let { userData(account, item.id, it.core()) }
@@ -437,6 +472,7 @@ internal class OfflineEngine(
                 val choice = OfflineChoice(item.id, collection.preset, cellular = cellular)
                 if (manifest.entries.none { it.id == offlineEntryId(item.id, collection.preset) }) {
                     val entry = offlineBuildEntry(item, choice, manifest.nextSequence)
+                    files.place(account.key, entry.id)
                     manifest = manifest.copy(entries = manifest.entries + entry, nextSequence = manifest.nextSequence + 1)
                 }
             }
@@ -525,7 +561,7 @@ internal class OfflineEngine(
         lastAccountKeys.forEach { key ->
             storageMayHaveFreedLocked(key)
             val library = library(key) ?: return@forEach
-            val reconciled = library.manifest.reconcile(files.inventory(key))
+            val reconciled = reconciledLocked(key, library.manifest)
             if (library.manifest.entries.any { it.job.phase == OfflinePhase.ready } && reconciled.changedEntries.isNotEmpty()) {
                 val missing = reconciled.manifest.entries.filter { it.job.phase == OfflinePhase.missing }.map(OfflineEntry::id).toSet()
                 saveLocked(
@@ -635,9 +671,8 @@ internal class OfflineEngine(
 
     private fun deleteOwnedLocked(key: String, entryId: String) {
         val manifest = library(key)?.manifest ?: return
-        val dir = File(files.mediaDir(key), offlineEntryDir(entryId))
-        val bytes = dir.walkTopDown().filter(File::isFile).sumOf(File::length)
-        val removed = dir.deleteRecursively()
+        val bytes = files.entryBytes(key, entryId)
+        val removed = files.deleteEntry(key, entryId)
         val budget = manifest.budget.discard(entryId, bytes).budget
         verifyFailures.remove(runnerKey(key, entryId))
         saveLocked(
@@ -910,7 +945,7 @@ internal class OfflineEngine(
                 val more = mutex.withLock {
                     val waiting = lastAccountKeys.filter(::hasWaitingStorage)
                     waiting.forEach { key ->
-                        val free = freeBytes(files.accountDir(key)) ?: return@forEach
+                        val free = freeEverywhere(key) ?: return@forEach
                         val before = freeAtDenial[key]
                         if (before == null || free > before + OFFLINE_STORAGE_MARGIN) {
                             freeAtDenial[key] = free
@@ -934,10 +969,19 @@ internal class OfflineEngine(
         mutex.withLock { eventLocked(key, entryId, OfflineJobEvent("fail", attempt = attempt, reason = reason)) }
     }
 
+    /** A card that is out has no room, so its download waits instead of landing somewhere it wasn't sent. */
+    private fun freeFor(key: String, entryId: String): Long? = if (files.away(key, entryId)) 0L else freeBytes(files.entryDir(key, entryId))
+
+    private fun freeEverywhere(key: String): Long? {
+        val device = freeBytes(files.accountDir(key))
+        val onCards = files.mountedCards().mapNotNull(freeBytes)
+        return if (device == null && onCards.isEmpty()) null else (device ?: 0L) + onCards.sum()
+    }
+
     private fun ledger(key: String, entryId: String) = object : OfflineLedger {
         override suspend fun reserve(bytes: Long): Boolean = mutex.withLock {
             val budget = library(key)?.manifest?.budget ?: return@withLock false
-            val result = budget.reserve(entryId, bytes, freeBytes(files.accountDir(key)))
+            val result = budget.reserve(entryId, bytes, freeFor(key, entryId))
             setBudgetLocked(key, result.budget)
             result.granted
         }
@@ -1012,7 +1056,7 @@ internal class OfflineEngine(
                     mutex.withLock {
                         if (entryOrNull(key, entryId)?.job?.attempt != attempt) return false
                         eventLocked(key, entryId, OfflineJobEvent("storage-denied"))
-                        freeBytes(files.accountDir(key))?.let { freeAtDenial[key] = it }
+                        freeEverywhere(key)?.let { freeAtDenial[key] = it }
                         watchStorageLocked()
                     }
                     return false

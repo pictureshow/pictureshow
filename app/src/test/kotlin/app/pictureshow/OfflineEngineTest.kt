@@ -233,6 +233,57 @@ class OfflineEngineTest {
         assertEquals(1, viewerReturns)
     }
 
+    /** The memory cards in the device now. */
+    private var cardsIn: List<java.io.File> = emptyList()
+
+    @Test
+    fun `a download on a card that is taken out stays ready and plays again when the card is back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        val file = mediaFile(engine, viewerA, "1")
+        assertTrue(file.path, file.path.startsWith(card.path))
+        val away = java.io.File(card.parentFile, card.name + "-out")
+        assertTrue(card.renameTo(away))
+        cardsIn = emptyList()
+        engine.refresh()
+        val saved = requireNotNull(engine.entry(viewerA, "1"))
+        assertEquals(OfflinePhase.ready, saved.job.phase)
+        assertEquals(setOf(saved.id), engine.away.value[viewerA.key])
+        // Starting again with the card still out must not write off what is on it either.
+        val restarted = started()
+        assertEquals(OfflinePhase.ready, restarted.entry(viewerA, "1")?.job?.phase)
+        assertTrue(away.renameTo(card))
+        cardsIn = listOf(card)
+        restarted.refresh()
+        assertEquals(emptySet<String>(), restarted.away.value[viewerA.key])
+        assertTrue(mediaFile(restarted, viewerA, "1").exists())
+    }
+
+    @Test
+    fun `choosing the other place leaves saved downloads where they are and deleting finds them`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.enqueue(viewerA, item("1"), choice("1"))
+        engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        engine.savePlace(card)
+        engine.enqueue(viewerA, item("2"), choice("2"))
+        engine.awaitPhase(viewerA, "2", OfflinePhase.ready)
+        assertFalse(mediaFile(engine, viewerA, "1").path.startsWith(card.path))
+        assertTrue(mediaFile(engine, viewerA, "2").path.startsWith(card.path))
+        assertTrue(mediaFile(engine, viewerA, "1").exists())
+        val second = mediaFile(engine, viewerA, "2")
+        engine.delete(viewerA.key, requireNotNull(engine.entry(viewerA, "2")).id)
+        assertFalse(second.exists())
+        assertTrue(mediaFile(engine, viewerA, "1").exists())
+    }
+
     private fun engine(): OfflineEngine {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scopes += scope
@@ -259,6 +310,7 @@ class OfflineEngineTest {
                 check(!networkThrows) { "network" }
                 network
             },
+            cards = { cardsIn },
             freeBytes = {
                 check(!freeThrows) { "free" }
                 free
