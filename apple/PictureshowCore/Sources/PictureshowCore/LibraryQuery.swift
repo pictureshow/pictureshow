@@ -73,3 +73,27 @@ public struct LibraryQuery: Equatable, Sendable {
         return items + facets.query
     }
 }
+
+extension JellyfinClient {
+    public func libraryQueue(account: Account, library: MediaItem, query: LibraryQuery, shuffle: Bool) async throws -> [MediaItem] {
+        guard let scope = Catalog.collectionPlayScope(type: library.type, collectionType: library.collectionType) else { return [] }
+        var sort = query
+        if !scope.filtered { sort.filters = []; sort.facets = .init(); sort.genres = [] }
+        if shuffle { sort.sort = .random }
+        var params = sort.queryItems(startIndex: 0, limit: 1, fields: "UserData,MediaSources,PrimaryImageAspectRatio")
+            .filter { !["limit", "includeItemTypes", "recursive"].contains($0.name) }
+        params += [URLQueryItem(name: "includeItemTypes", value: scope.includeItemTypes),
+                   URLQueryItem(name: "limit", value: String(Catalog.queueLimit)),
+                   URLQueryItem(name: "recursive", value: String(scope.recursive))]
+        let data = try await request(account: account, path: "Items", query: params)
+        let titles = try JSONDecoder().decode(ItemPage.self, from: data).items
+        return Array(titles.filter { !$0.isMissing && ["Movie", "Episode", "Video"].contains($0.type) }.prefix(Catalog.queueLimit))
+    }
+
+    public func people(account: Account, library: String, term: String) async throws -> [MediaItem] {
+        let data = try await request(account: account, path: "Persons", query: [
+            URLQueryItem(name: "parentId", value: library), URLQueryItem(name: "searchTerm", value: term),
+            URLQueryItem(name: "limit", value: "40")])
+        return try JSONDecoder().decode(ItemPage.self, from: data).items
+    }
+}

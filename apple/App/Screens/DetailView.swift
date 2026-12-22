@@ -124,7 +124,13 @@ struct DetailPage: View {
                 }
                 if item.type == "Episode", let show = content.children.first {
                     Shelf(title: seasonHeading, items: content.children, wide: true, captions: [show.id: "All episodes"])
-                } else if !content.children.isEmpty { Shelf(title: "In this collection", items: content.children) }
+                } else if !content.children.isEmpty {
+                    if item.type == "BoxSet" {
+                        LibraryPlayActions(library: item, query: LibraryGridModel(library: item).query)
+                            .padding(.horizontal, Theme.gutter)
+                    }
+                    Shelf(title: "In this collection", items: content.children)
+                }
                 if playable && !item.isMissing { ChapterShelf(item: item) }
                 if !content.trailers.isEmpty { TrailersShelf(item: item, trailers: content.trailers) }
                 if !content.extras.isEmpty { ExtrasShelf(extras: content.extras) }

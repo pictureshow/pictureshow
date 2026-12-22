@@ -60,6 +60,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     let account: Account
     let client: JellyfinClient
     private let fromStart: Bool
+    private var remainingTitles: [MediaItem]?
+    var nextHeading: String { remainingTitles == nil ? "Next episode" : "Next title" }
+
+    private func following(_ item: MediaItem) async -> MediaItem? {
+        if let remainingTitles { return remainingTitles.first }
+        return try? await client.nextEpisode(account: account, item: item)
+    }
+
     private let requestedStartTicks: Int64?
     /// Set when this viewing plays a download from this device: nothing is asked of the server, and the
     /// place goes to the download's outbox to be brought back later (OFF-07, OFF-11).
@@ -118,6 +126,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         self.item = request.item
         self.fromStart = request.fromStart
         self.requestedStartTicks = request.startTicks
+        self.remainingTitles = request.remainingTitles
         self.local = request.local
         self.sync = request.local == nil ? request.sync : nil
         // SYN-10: AirPlay can't carry a group's timeline at launch; the viewer leaves the group to use it.
@@ -324,7 +333,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 return
             }
             async let segments = try? client.segments(account: account, itemID: full.id)
-            async let next = try? client.nextEpisode(account: account, item: full)
+            async let next = following(full)
             let resumeTicks = resumePosition(full.userData.playbackPositionTicks)
             readExtras()
             let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
@@ -711,6 +720,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         pictureZoom.release()
         cueTask?.cancel()
         videoSize = .zero
+        if remainingTitles?.first?.id == next.id { remainingTitles?.removeFirst() }
         item = next
         nextEpisode = nil; nextCountdown = nil; nextCardDismissed = false; askingStillWatching = false; heldAtEnd = false
         segments = []; autoSkipped = []; skippable = nil; cues = []; cue = nil
@@ -725,7 +735,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 guard !finished, mine == generation else { return }
                 item = full
                 async let segments = try? client.segments(account: account, itemID: full.id)
-                async let after = try? client.nextEpisode(account: account, item: full)
+                async let after = following(full)
                 readExtras()
                 let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
                 try await load(startTicks: resumePosition(full.userData.playbackPositionTicks, first: false),

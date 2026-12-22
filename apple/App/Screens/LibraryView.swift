@@ -159,6 +159,7 @@ struct LibraryView: View {
     let library: MediaItem
     @StateObject private var model: LibraryGridModel
 
+    @State private var choosingPerson = false
     @State private var chosen: Catalog.LibraryTab?
     @State private var collections: [MediaItem] = []
     @State private var picks: [HomeRow]?
@@ -219,7 +220,7 @@ struct LibraryView: View {
             case .genres:
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 380, touch: 150)))]) {
                     ForEach(model.genres, id: \.self) { genre in
-                        Button { clear(); model.query.genres = [genre]; chosen = .library } label: {
+                        Button { clear(); model.query.facets.genre = genre; chosen = .library } label: {
                             Text(genre).frame(maxWidth: .infinity, minHeight: 56)
                         }.buttonStyle(.bordered)
                     }
@@ -237,6 +238,12 @@ struct LibraryView: View {
         #endif
         .task(id: app.catalogRevision) { await model.reset(app: app) }
         .task { await model.loadGenres(app: app) }
+        .sheet(isPresented: $choosingPerson) {
+            LibraryPersonPicker(library: library.id) { person in
+                model.query.facets.personId = person.id
+                model.query.facets.personName = person.name
+            }
+        }
         .task(id: app.catalogRevision) {
             guard !tabs.isEmpty, let account = app.account, let client = app.client else { return }
             async let rows = client.recommendations(account: account, library: library)
@@ -257,6 +264,15 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var titles: some View {
+            HStack {
+                if Catalog.collectionPlayScope(type: library.type, collectionType: library.collectionType) != nil {
+                    LibraryPlayActions(library: library, query: model.query)
+                }
+                Spacer()
+                Button { list.toggle() } label: {
+                    Label(list ? "Grid" : "List", systemImage: list ? "square.grid.2x2" : "list.bullet")
+                }.secondaryAction()
+            }.padding(.horizontal, Theme.gutter)
             if filtered { activeFilters }
             if Catalog.letterRailShown(sortBy: model.query.sort.rawValue, available: model.letters, total: model.total) {
                 LetterStrip(letters: model.letters) { letter in
@@ -292,7 +308,7 @@ struct LibraryView: View {
                 if let error = model.error {
                     MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load this library", message: error, actionTitle: "Try again") { Task { await model.reset(app: app) } }
                 } else if model.total == 0 {
-                    MessageView(symbol: "line.3.horizontal.decrease.circle", title: "No matches", message: "Nothing in \(library.name) matches these filters.", actionTitle: "Clear filters") {
+                    MessageView(symbol: "line.3.horizontal.decrease.circle", title: LibraryFilters.emptyLabel(collectionType: library.collectionType), actionTitle: "Clear filters") {
                         clear()
                     }
                 }
@@ -316,18 +332,6 @@ struct LibraryView: View {
     private var controls: some View {
         HStack(spacing: 18) {
             Menu {
-                Button { list.toggle() } label: { Label(list ? "Grid" : "List", systemImage: list ? "square.grid.2x2" : "list.bullet") }
-                if ["movies","tvshows","musicvideos"].contains(library.collectionType ?? "") {
-                    Button {
-                        guard let account = app.account, let client = app.client else { return }
-                        var query = model.query
-                        query.sort = .random
-                        Task {
-                            if let item = try? await client.libraryPage(account: account, query: query, limit: 1).items.first,
-                               app.account == account { app.play(item) }
-                        }
-                    } label: { Label("Shuffle", systemImage: "shuffle") }
-                }
                 Picker("Sort by", selection: Binding(get: { model.query.sort }, set: { sort in
                     model.query.descending = sort.defaultDescending; model.query.sort = sort
                 })) {
@@ -347,20 +351,21 @@ struct LibraryView: View {
             .buttonStyle(TVActionStyle(prominent: false))
             #endif
             Menu {
-                ForEach(LibraryQuery.Filter.allCases, id: \.self) { filter in
+                Toggle("Unwatched", isOn: Binding(get: { model.query.facets.unwatched == true }, set: { on in
+                    if on { model.query.filters.remove(.played) }
+                    model.query.facets.unwatched = on
+                }))
+                Toggle("Favorites", isOn: Binding(get: { model.query.facets.favorite == true }, set: { model.query.facets.favorite = $0 }))
+                ForEach([LibraryQuery.Filter.played, .resumable], id: \.self) { filter in
                     Toggle(filter.title, isOn: Binding(get: { model.query.filters.contains(filter) }, set: { on in
-                        if on { model.query.filters.insert(filter) } else { model.query.filters.remove(filter) }
+                        if on {
+                            if filter == .played { model.query.facets.unwatched = nil }
+                            model.query.filters.insert(filter)
+                        } else { model.query.filters.remove(filter) }
                     }))
                 }
-                if !model.genres.isEmpty {
-                    Menu("Genres") {
-                        ForEach(model.genres, id: \.self) { genre in
-                            Toggle(genre, isOn: Binding(get: { model.query.genres.contains(genre) }, set: { on in
-                                if on { model.query.genres.insert(genre) } else { model.query.genres.remove(genre) }
-                            }))
-                        }
-                    }
-                }
+                Button("Person") { choosingPerson = true }
+                facet("Genre", model.genres, $model.query.facets.genre)
                 Picker("Picture quality", selection: $model.query.facets.resolution) {
                     Text("Any quality").tag(nil as LibraryFilters.Resolution?)
                     ForEach([LibraryFilters.Resolution.sd, .hd, .fullHD, .uhd], id: \.self) { Text($0.summary).tag(Optional($0)) }
@@ -375,7 +380,7 @@ struct LibraryView: View {
                 facet("Studio", model.studios, $model.query.facets.studio)
                 if filtered { Button("Clear filters", action: clear) }
             } label: {
-                Label("Filter", systemImage: !filtered ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                Label(filtered ? "Filter (\(model.query.facets.constraintKeys.count + model.query.filters.count))" : "Filter", systemImage: !filtered ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
             #if os(tvOS)
             .buttonStyle(TVActionStyle(prominent: false))
@@ -394,11 +399,19 @@ struct LibraryView: View {
     }
 
     private var activeFilters: some View {
-        let names = LibraryQuery.Filter.allCases.filter(model.query.filters.contains).map(\.title) + model.query.genres.sorted() + model.query.facets.constraintKeys.map(model.query.facets.constraintLabel)
-        return Text("Showing: " + names.joined(separator: ", "))
-            .font(.footnote).foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.gutter).padding(.top, 8)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(model.query.facets.constraintKeys, id: \.self) { key in
+                    Button { model.query.facets = model.query.facets.withoutConstraint(key) } label: {
+                        Label(model.query.facets.constraintLabel(key), systemImage: "xmark.circle")
+                    }
+                }
+                ForEach(LibraryQuery.Filter.allCases.filter(model.query.filters.contains), id: \.self) { filter in
+                    Button { model.query.filters.remove(filter) } label: { Label(filter.title, systemImage: "xmark.circle") }
+                }
+                Button("Clear filters", action: clear)
+            }.buttonStyle(.bordered).padding(.horizontal, Theme.gutter).padding(.vertical, 8)
+        }
     }
 }
 
@@ -436,6 +449,74 @@ struct LetterStrip: View {
                     }.accessibilityLabel("Jump to \(letter)")
                 }
             }.padding(.horizontal, Theme.gutter).padding(.vertical, 8)
+        }
+    }
+}
+
+struct LibraryPlayActions: View {
+    @EnvironmentObject private var app: AppModel
+    let library: MediaItem
+    let query: LibraryQuery
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        HStack {
+            Button { start(false) } label: { Label("Play", systemImage: "play.fill") }.primaryAction()
+            Button { start(true) } label: { Label("Shuffle", systemImage: "shuffle") }.secondaryAction()
+        }
+        .disabled(loading)
+        .alert("Couldn't start playback", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: { Text(error ?? "") }
+    }
+
+    private func start(_ shuffle: Bool) {
+        guard let account = app.account, let client = app.client else { return }
+        loading = true
+        Task {
+            defer { loading = false }
+            do {
+                let items = try await client.libraryQueue(account: account, library: library, query: query, shuffle: shuffle)
+                guard app.account == account else { return }
+                guard let first = items.first else { error = "Nothing here can be played."; return }
+                if app.syncPlay.participating { app.play(first); return }
+                app.player = PlayerRequest(account: account, item: first, fromStart: false, remainingTitles: Array(items.dropFirst()))
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct LibraryPersonPicker: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let library: String
+    let pick: (MediaItem) -> Void
+    @State private var query = ""
+    @State private var results: [MediaItem] = []
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error { Text(error) }
+                ForEach(results) { person in
+                    Button(person.name) { pick(person); dismiss() }
+                }
+            }
+            .navigationTitle("Person")
+            .searchable(text: $query)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task(id: query) {
+                guard let account = app.account, let client = app.client else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                    let people = try await client.people(account: account, library: library, term: query)
+                    try Task.checkCancellation()
+                    results = people
+                    error = people.isEmpty ? "No people found" : nil
+                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
         }
     }
 }

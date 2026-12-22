@@ -350,6 +350,7 @@ struct PlayerRequest: Identifiable {
     var startTicks: Int64? = nil
     /// Set when Watch together opened this viewing for the group's current entry.
     var sync: SyncStamp? = nil
+    var remainingTitles: [MediaItem]? = nil
 }
 
 enum AppInfo {

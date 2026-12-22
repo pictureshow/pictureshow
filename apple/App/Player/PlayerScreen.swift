@@ -248,8 +248,8 @@ struct NextEpisodeCard: View {
     }
 
     private var countdownText: String {
-        if let left = controller.nextCountdown, left > 0 { return "Next episode in \(left)" }
-        return "Next episode"
+        if let left = controller.nextCountdown, left > 0 { return "\(controller.nextHeading) in \(left)" }
+        return controller.nextHeading
     }
 }
 
