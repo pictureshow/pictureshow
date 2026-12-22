@@ -530,7 +530,13 @@ function commandEvent(state: Dict, event: Dict): Dict {
             p = state.pending;
         if (!p || p.id !== id || p.result !== "sent") return freshState;
         if (BigInt(now) - BigInt(p.sentAtMs ?? "0") < confirmWindowMs(p.operation)) return freshState;
-        return { ...freshState, pending: { ...p, result: "unknown" }, effect: "refresh" };
+        return {
+            ...freshState,
+            pending: { ...p, result: "unknown" },
+            fresh: false,
+            seekTarget: null,
+            effect: "refresh",
+        };
     }
     if (op === "observe") {
         const id = int64(event.id, "command observe.id", false),
@@ -539,7 +545,13 @@ function commandEvent(state: Dict, event: Dict): Dict {
         if (event.nowMs !== undefined) {
             const now = int64(event.nowMs, "command observe.nowMs", false);
             if (BigInt(now) - BigInt(p.sentAtMs ?? "0") >= confirmWindowMs(p.operation))
-                return { ...freshState, pending: { ...p, result: "unknown" }, effect: "refresh" };
+                return {
+                    ...freshState,
+                    pending: { ...p, result: "unknown" },
+                    fresh: false,
+                    seekTarget: null,
+                    effect: "refresh",
+                };
         }
         const observedTicks = event.value === undefined
             ? state.observed.ticks
@@ -555,9 +567,10 @@ function commandEvent(state: Dict, event: Dict): Dict {
             (p.paused === undefined || observedPaused === p.paused) &&
             (!p.stopped || event.stopped === true);
         const observed = { entry: observedEntry ?? null, ticks: observedTicks, paused: observedPaused };
+        const seekTarget = state.seekTarget === observedTicks ? null : state.seekTarget;
         return matches
-            ? { ...freshState, observed, pending: { ...p, result: "confirmed" } }
-            : { ...freshState, observed };
+            ? { ...freshState, observed, seekTarget, pending: { ...p, result: "confirmed" } }
+            : { ...freshState, observed, seekTarget };
     }
     if (op === "denied") {
         const p = state.pending;
@@ -588,6 +601,7 @@ function commandEvent(state: Dict, event: Dict): Dict {
         return {
             ...freshState,
             observed: { entry, ticks: observedTicks, paused: event.paused ?? true },
+            seekTarget: null,
             capabilities: clone(event.capabilities),
             authorized: event.authorized ?? state.authorized,
             fresh: true,
@@ -1227,6 +1241,14 @@ export function controlProjection(actual: unknown, expected: unknown, path = "ex
 
 export function reduceQueue(state: unknown, event: unknown): Dict {
     return queueEditEvent(defaultState("queue", state), eventFor("queue", event));
+}
+
+export function defaultCommandState(state: unknown): Dict {
+    return defaultState("command", state);
+}
+
+export function reduceCommand(state: unknown, event: unknown): Dict {
+    return commandEvent(defaultState("command", state), eventFor("command", event));
 }
 
 export function runControlCase(suite: string, value: unknown) {

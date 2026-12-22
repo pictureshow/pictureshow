@@ -111,6 +111,11 @@ import * as serverHeaders from "./server-headers";
 import * as accountStore from "./account-store";
 import * as quickConnect from "./quick-connect";
 import * as profileLock from "./profile-lock";
+import * as remoteTargets from "./remote-targets";
+import * as remoteWire from "./remote-wire";
+import * as remoteReceive from "./remote-receive";
+import * as remoteController from "./remote-controller";
+import * as remoteQueue from "./remote-queue";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -149,11 +154,6 @@ const pendingPortSuites = new Set([
     "playback-settings-layout",
     // MUS-10 offline music (Android leg 169): web has no in-app offline library at launch (OFF-PD04).
     "music-offline",
-    "remote-targets",
-    "remote-wire",
-    "remote-receive",
-    "remote-reconnect",
-    "remote-queue",
     "offline-job",
     "offline-budget",
     "offline-resume",
@@ -228,6 +228,13 @@ const musicSuites = new Set([
     "music-browse",
     "music-photo",
 ]);
+const remoteSuites = new Set([
+    "remote-targets",
+    "remote-wire",
+    "remote-receive",
+    "remote-reconnect",
+    "remote-queue",
+]);
 const pendingApplicationCases = new Map([
     ["sync-group-list-loading", "sync-group-list"],
     ["sync-group-list-failed-is-not-empty", "sync-group-list"],
@@ -273,7 +280,23 @@ const ids = new Set<string>(),
 // Runtime browser playback uses its own actual MIME/MSE/native capability probes.
 // Passing these inputs is not a claim that browsers render Android formats.
 for (const file of files) {
-    const suite = JSON.parse(readFileSync(spec + "/vectors/" + file, "utf8"));
+    const rawText = readFileSync(spec + "/vectors/" + file, "utf8");
+    const suite =
+        file === "remote-targets.json"
+            ? (
+                  JSON.parse as (
+                      t: string,
+                      r: (k: string, v: unknown, ctx?: { source?: string }) => unknown,
+                  ) => any
+              )(rawText, (_k, v, ctx) =>
+                  typeof v === "number" &&
+                  ctx?.source &&
+                  /^-?\d+$/.test(ctx.source) &&
+                  !Number.isSafeInteger(v)
+                      ? BigInt(ctx.source)
+                      : v,
+              )
+            : JSON.parse(rawText);
     if (
         suite.schemaVersion !== 1 ||
         ![
@@ -292,6 +315,7 @@ for (const file of files) {
             "hero-switch",
             ...catalogSuites,
             ...musicSuites,
+            ...remoteSuites,
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites,
@@ -321,6 +345,119 @@ for (const file of files) {
                 it(c.id, () =>
                     expect(runSyncStayVector(c)).toEqual(c.expected),
                 );
+        });
+        continue;
+    }
+    if (remoteSuites.has(suite.suite)) {
+        const remoteProject = (actual: any, expected: any): any => {
+            if (
+                expected !== null &&
+                typeof expected === "object" &&
+                !Array.isArray(expected)
+            ) {
+                if (
+                    actual === null ||
+                    typeof actual !== "object" ||
+                    Array.isArray(actual)
+                ) {
+                    return actual;
+                }
+                const out: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(expected)) {
+                    out[k] = remoteProject(
+                        Object.hasOwn(actual, k) ? actual[k] : null,
+                        v,
+                    );
+                }
+                return out;
+            }
+            return actual;
+        };
+        const execRemote = (
+            operation: string,
+            state: any,
+            event: any,
+        ): unknown => {
+            switch (operation) {
+                case "targets":
+                    return {
+                        targets: remoteTargets.remoteTargets(
+                            state.sessions,
+                            state.viewer,
+                            state.selfDevice,
+                        ),
+                    };
+                case "track-selected":
+                    return {
+                        selected: remoteTargets.remoteTrackSelected(
+                            state.reported,
+                            state.offered,
+                        ),
+                    };
+                case "request":
+                    return remoteWire.remoteRequest(state.target, event);
+                case "queue":
+                    return remoteQueue.reduceRemoteQueue(state, event);
+                case "parse":
+                    return remoteWire.parseRemoteMessage(event.text);
+                case "capabilities":
+                    return remoteWire.remoteCapabilitiesBody(
+                        event.enabled,
+                        event.commands,
+                    );
+                case "advertised":
+                    return {
+                        commands: remoteWire.remoteAdvertisedCommands(
+                            event.fixedVolume,
+                        ),
+                    };
+                case "relay-rights":
+                    return {
+                        enforces: remoteReceive.remoteRelayEnforcesRights(
+                            event.version,
+                        ),
+                    };
+                case "socket-url":
+                    return {
+                        url: remoteTargets.remoteSocketUrl(event.server),
+                    };
+                case "targets-path":
+                    return {
+                        path: remoteTargets.remoteTargetsPath(event.viewer),
+                    };
+                case "cap-note":
+                    return {
+                        text: remoteWire.remoteCapNote({
+                            sent: event.sent,
+                            total: event.total,
+                        }),
+                    };
+                case "receive":
+                    return remoteReceive.reduceRemoteReceive(state, event);
+                case "controller":
+                    return remoteController.reduceRemoteController(
+                        state,
+                        event,
+                    );
+                default:
+                    throw new Error(
+                        "Unknown remote vector operation: " + operation,
+                    );
+            }
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    let state = c.state;
+                    for (const step of c.steps) {
+                        const out = execRemote(c.operation, state, step.event);
+                        expect(remoteProject(out, step.expected)).toEqual(
+                            step.expected,
+                        );
+                        state = out;
+                    }
+                });
+            }
         });
         continue;
     }
