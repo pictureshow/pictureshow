@@ -13,6 +13,9 @@ extension SharedPorts {
         audio-track-viewer-choice|application/audio-track-index
         audio-track-zero-is-valid|application/audio-track-index
         audio.server-minus-one-falls-back|application/default-stream
+        genuine-adjustment-after-group|sync-rate-presentation/case
+        grouped-audio-output-maintenance|sync-speed-intent-origin/case
+        grouped-viewer|sync-speed-intent-origin/case
         held-seek-repeat-allowed-at-interval|application/held-seek-repeat
         held-seek-repeat-allowed-without-prior-step|application/held-seek-repeat
         held-seek-repeat-initial-always-allowed|application/held-seek-repeat
@@ -55,17 +58,22 @@ extension SharedPorts {
         next-episode-will-auto-advance-default|application/next-episode-will-auto-advance
         next-episode-will-auto-advance-paused-off|application/next-episode-will-auto-advance
         next-episode-will-auto-advance-sync-off|application/next-episode-will-auto-advance
+        restore-viewer-choice|sync-rate-presentation/case
         runtime-label-short-clip-keeps-seconds|application/runtime-label
         server-label.a-container-hostname-is-its-address|application/server-label
         server-label.a-guid-name-is-its-address|application/server-label
         server-label.a-word-of-hex-letters-stays-a-name|application/server-label
         source-layouts-before-transcoded-count|track-lists/track-menu-rows
+        standalone-audio-output-maintenance|sync-speed-intent-origin/case
+        standalone-viewer|sync-speed-intent-origin/case
         sync-group-list-empty|application/sync-group-list
         sync-group-list-failed-is-not-empty|application/sync-group-list
         sync-group-list-groups|application/sync-group-list
         sync-group-list-join-only|application/sync-group-list
         sync-group-list-loading|application/sync-group-list
         sync-group-list-no-access|application/sync-group-list
+        temporary-fast|sync-rate-presentation/case
+        temporary-slow|sync-rate-presentation/case
         track-carry-source.entries-without-sources-are-skipped|application/track-carry-source
         track-carry-source.latest-other-episode|application/track-carry-source
         track-carry-source.nothing-played|application/track-carry-source

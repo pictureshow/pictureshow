@@ -5,10 +5,57 @@ import XCTest
 
 enum ViewerPorts {
     static func run(_ suite: String, _ op: String, _ vector: [String: Any], _ document: [String: Any]) throws -> Any {
-        let input = try XCTUnwrap(vector["input"] as? [String: Any])
+        let input = try XCTUnwrap(suite == "sync-rate-presentation" ? vector : vector["input"] as? [String: Any])
         func read<T: Decodable>(_ key: String) throws -> T {
             let value = try XCTUnwrap(input[key])
             return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed))
+        }
+        if suite == "sync-rate-presentation" {
+            // Kotlin PlaybackSpeedTest checks the selected speed after *each* native callback.
+            var speed = ViewingPlaybackSpeed()
+            let viewer: Double = try read("viewerSpeed")
+            let rates: [Double] = try read("temporaryRates")
+            speed.select(viewer)
+            XCTAssertFalse(rates.isEmpty)
+            for rate in rates {
+                speed.syncRate(rate)
+                XCTAssertEqual(speed.nativeRate, rate)
+                speed.observed(rate)
+                speed.observed(0.97)
+                XCTAssertEqual(speed.viewerSpeed, viewer)
+                XCTAssertNil(speed.message)
+            }
+            speed.endSyncRate()
+            XCTAssertEqual(speed.nativeRate, viewer)
+            speed.observed(0.97, current: viewer)
+            XCTAssertEqual(speed.viewerSpeed, viewer)
+            XCTAssertNil(speed.message)
+            if let adjusted = input["genuineAdjustedSpeed"] as? Double {
+                speed.observed(adjusted)
+                XCTAssertEqual(speed.viewerSpeed, adjusted)
+                XCTAssertNotNil(speed.message)
+            }
+            speed.audioOutput(encoded: true)
+            XCTAssertEqual(speed.viewerSpeed, 1)
+            XCTAssertEqual(speed.message, PlaybackSpeeds.unsupportedOutputNotice)
+            return NSNull()
+        }
+        if suite == "sync-speed-intent-origin" {
+            var speed = ViewingPlaybackSpeed()
+            var requests: [String] = []
+            let participating: Bool = try read("participating")
+            speed.select(try read("initialViewerSpeed"))
+            switch input["origin"] as? String {
+            case "viewer":
+                speed.select(try read("selectedSpeed")) {
+                    if participating { requests.append("speed") }
+                    return participating
+                }
+            case "audio-output-maintenance": speed.audioOutput(encoded: try read("encoded"))
+            default: throw ClientError.invalidResponse
+            }
+            return ["groupRequests": requests, "nativeRate": speed.nativeRate, "viewerSpeed": speed.viewerSpeed,
+                    "pcmObserved": speed.pcmObserved] as [String: Any]
         }
         switch op {
         case "track-carry":
