@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.pictureshow.core.*
 import app.pictureshow.ui.*
 import kotlinx.coroutines.launch
@@ -48,6 +49,12 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
     val types = searchTypes(search.rows)
     val results = narrowedSearch(search.rows, type)
     LaunchedEffect(type) { list.scrollToItem(0) }
+    // Rows arrive one by one, songs often before films. A viewer at the top stays there, not with the row that came first.
+    remember(results.map { it.key }) {
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        }
+    }
     val firstTag = results.firstOrNull()?.let { row -> row.items.firstOrNull()?.let { "search:${row.key}:${it.id}" } }
     val firstRowIndex = listOf(search.storageError != null, search.completed && (search.someFailed || search.libraryError), search.showingFor != null).count { it }
     val enterResults: () -> Unit = {
@@ -171,6 +178,7 @@ private fun searchCardLine(item: MediaItem, library: String?): String = listOfNo
     val account = state.account ?: return
     val grid = rememberLazyGridState()
     val inset = LocalPageInset.current
+    val (episodes, titles) = remember(state.items) { state.items.partition { it.type == "Episode" } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val poster = posterWidth(maxWidth)
         Column(Modifier.fillMaxSize()) {
@@ -178,9 +186,15 @@ private fun searchCardLine(item: MediaItem, library: String?): String = listOfNo
             LazyVerticalGrid(columns = GridCells.Adaptive(poster), state = grid, modifier = Modifier.weight(1f).catalogPage(), contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (!state.busy && state.items.isEmpty() && state.error == null) item(span = { GridItemSpan(maxLineSpan) }) { SearchMessage("No titles to show", "This person has no movies or shows in your libraries.") }
-                items(state.items, key = { it.id }) { item ->
+                val card: @Composable (app.pictureshow.core.MediaItem) -> Unit = { item ->
                     DesktopCard(item, account, false, { c.open(item) }, Modifier.fillMaxWidth().probe("person:${item.id}"), announcement = catalogAnnouncement(item), tag = "person:${item.id}")
                 }
+                items(titles, key = { it.id }) { card(it) }
+                // Stills are wide and posters tall: each kind gets rows of its own, stills two columns each.
+                if (titles.isNotEmpty() && episodes.isNotEmpty()) item(key = "episodes", span = { GridItemSpan(maxLineSpan) }) {
+                    Text("Episodes", Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp))
+                }
+                items(episodes, key = { it.id }, span = { GridItemSpan(minOf(2, maxLineSpan)) }) { card(it) }
                 if (state.items.size < state.total) item(span = { GridItemSpan(maxLineSpan) }) { InlineTextAction("Load more", "person-more", c::morePerson, enabled = !state.busy) }
             }
         }

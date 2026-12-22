@@ -78,9 +78,12 @@ internal fun InformationSettingsSection(c: DesktopController) {
     }
 }
 
+/** A page on the web: what it is, where it goes, and the button that opens it in the browser. */
 @Composable
 private fun LinkRow(label: String, url: String, tag: String) {
-    TextButton(onClick = { desktopOpenLink(url) }, modifier = Modifier.controlFocus().probe(tag).semantics { role = Role.Button }) { Text("$label: $url") }
+    SettingRow(label, url.removePrefix("https://").removeSuffix("/")) {
+        QuietButton(onClick = { desktopOpenLink(url) }, modifier = Modifier.controlFocus().probe(tag).semantics { contentDescription = "Open $label" }) { Text("Open") }
+    }
 }
 
 internal fun desktopOpenLink(url: String) {
@@ -90,12 +93,20 @@ internal fun desktopOpenLink(url: String) {
 /** INFO-03. */
 @Composable
 internal fun DesktopAboutPage(c: DesktopController) {
-    FormPage("Pictureshow", "Version ${c.appVersion}") {
-        Text("Free and open-source under the Mozilla Public License 2.0")
-        Text("Made by Legitimate LLC")
-        LinkRow("Source code", PICTURESHOW_SOURCE_URL, "about:source")
-        LinkRow("Privacy", PICTURESHOW_PRIVACY_URL, "about:privacy")
-        Button(onClick = c::openLicenses, modifier = Modifier.controlFocus().probe("about:licenses")) { Text("Open-source licenses") }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("About Pictureshow")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = LocalPageInset.current).padding(top = 12.dp, bottom = 32.dp).widthIn(max = 760.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Version ${c.appVersion}", style = MaterialTheme.typography.bodyLarge)
+                Text("Free and open source under the Mozilla Public License 2.0. Made by Legitimate LLC.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SettingRow("Open-source licenses", "The libraries Pictureshow is built with") {
+                QuietButton(onClick = c::openLicenses, modifier = Modifier.controlFocus().probe("about:licenses")) { Text("View") }
+            }
+            LinkRow("Source code", PICTURESHOW_SOURCE_URL, "about:source")
+            LinkRow("Privacy", PICTURESHOW_PRIVACY_URL, "about:privacy")
+        }
     }
 }
 

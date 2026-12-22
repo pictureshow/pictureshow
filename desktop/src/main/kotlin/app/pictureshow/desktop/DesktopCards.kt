@@ -78,7 +78,7 @@ internal fun DesktopCard(
 ) {
     val poster = catalogCardIsPoster(item, wide)
     val shape: Shape = if (round) CircleShape else ArtShape
-    DesktopTile(onClick, announcement, tag, shape, if (round) 1f else if (poster) 2f / 3f else 16f / 9f, modifier, art = {
+    DesktopTile(onClick, announcement, tag, shape, if (round || item.type == "MusicAlbum" || item.type == "Audio") 1f else if (poster) 2f / 3f else 16f / 9f, modifier, art = {
         if (artwork == null) CatalogArtwork(item, account, wide, Modifier.fillMaxSize(), artworkUrl = artworkUrl) else artwork(Modifier.fillMaxSize())
         if (showState) {
             DesktopWatchedMark(item, Modifier.align(Alignment.TopEnd).padding(6.dp))
