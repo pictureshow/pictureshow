@@ -41,12 +41,14 @@ class DesktopMusicTest {
 
     private class FakeGateway : DesktopMusicGateway {
         val negotiated = CopyOnWriteArrayList<Pair<String, Int>>()
+        @Volatile var away = false
         val started = CopyOnWriteArrayList<String>()
         val progressed = CopyOnWriteArrayList<PlaybackProgressInfo>()
         val stopped = CopyOnWriteArrayList<PlaybackStopInfo>()
         @Volatile var gone = emptySet<String>()
         override suspend fun negotiate(account: Account, media: String, ceiling: Int, decoders: Set<AudioCodec>): ClientResult<PlayOutcome> {
             negotiated += media to ceiling
+            if (away) return ClientResult.Failure(app.pictureshow.core.ClientError(app.pictureshow.core.ErrorKind.NETWORK, "offline"))
             return ClientResult.Success(PlayOutcome.Play(decision(media, "${account.server.url}/Audio/$media/stream")))
         }
         override suspend fun start(account: Account, info: PlaybackProgressInfo) { started += info.itemId }
@@ -122,6 +124,18 @@ class DesktopMusicTest {
             assertFalse(h.gateway.stopped.single().failed)
             assertEquals(listOf("a", "b"), h.gateway.started)
             assertEquals(listOf("a"), h.music.state.value.played.map { it.track.id })
+        }
+    }
+
+    @Test
+    fun `a server out of reach is asked once more after the pause and then left alone`() = runBlocking {
+        Host(dir()).use { h ->
+            h.signIn()
+            h.gateway.away = true
+            h.music.request(albumPlay())
+            h.until("the pause that says why") { h.music.state.value.message != null && h.music.state.value.queue?.paused == true }
+            kotlinx.coroutines.delay(700)
+            assertTrue(h.gateway.negotiated.size <= 2, "Asked ${h.gateway.negotiated.size} times")
         }
     }
 
