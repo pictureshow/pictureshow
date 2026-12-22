@@ -405,9 +405,9 @@ internal class PlaybackSession(
                     bufferingSlow = false,
                     serverSilent = false,
                     error = if (answered) {
-                        "Playback is taking too long to resume. Return to details and try again."
+                        "Playback is taking too long to resume. Try again, or go back."
                     } else {
-                        "The server hasn't sent any of this title. Return to details and try again."
+                        "The server hasn't sent any of this title. Try again, or go back."
                     }
                 )
                 output.release()
