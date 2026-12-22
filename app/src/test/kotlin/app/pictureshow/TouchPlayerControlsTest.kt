@@ -532,6 +532,51 @@ class TouchPlayerControlsTest {
         compose.onNodeWithTag("touch:subtitle-delay").assertTextEquals("In sync")
     }
 
+    // PLAY-23: the row that is already on becomes the viewer's own choice when they tap it, Off included.
+    @Test fun tappingTheSelectedTrackReachesThePlayer() {
+        launch()
+        val source = MediaSourceInfo(
+            id = "source",
+            mediaStreams = listOf(
+                app.pictureshow.core.playback.MediaStream(app.pictureshow.core.playback.MediaStreamType.Subtitle, 3, "srt", language = "en")
+            )
+        )
+        val playing = PlayDecision("movie", source, PlayMethod.DirectPlay, "https://example.test/video", emptyMap(), "session")
+        val reports = mutableListOf<app.pictureshow.core.playback.PlaybackProgressInfo>()
+        val gateway = object : PlaybackGateway {
+            override suspend fun prepare(request: app.pictureshow.core.playback.PlaybackRequest) =
+                ClientResult.Success(app.pictureshow.core.playback.PlayOutcome.Play(playing))
+            override suspend fun start(info: app.pictureshow.core.playback.PlaybackProgressInfo) =
+                ClientResult.Success(Unit).also { reports += info }
+            override suspend fun progress(info: app.pictureshow.core.playback.PlaybackProgressInfo) = start(info)
+            override suspend fun stopped(info: app.pictureshow.core.playback.PlaybackStopInfo) = ClientResult.Success(Unit)
+            override suspend fun stopEncoding(sessionId: String) = ClientResult.Success(Unit)
+        }
+        val still = object : PlaybackOutput {
+            override fun position() = PlaybackPosition(0, false)
+            override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) = Unit
+            override fun select(type: app.pictureshow.core.playback.MediaStreamType, index: Int) = true
+            override fun pause() = Unit
+            override fun release() = Unit
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.Job())
+        compose.runOnIdle {
+            val session = PlaybackSession(gateway, still, scope, "en")
+            session.start(0)
+            session.ready()
+            host.controller = session
+            host.stateSource = androidx.compose.runtime.mutableStateOf(session.state.value)
+        }
+        compose.waitForIdle()
+        assertEquals(null, reports.single().subtitleStreamIndex, "automatic so far")
+        compose.onNodeWithTag("touch:open:Tracks").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("touch:track:Subtitles:-1").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("touch:track:Subtitles:-1").performClick()
+        compose.waitForIdle()
+        assertEquals(-1, reports.last().subtitleStreamIndex)
+        scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+    }
+
     // PLAY-08 (T-10): no subtitles at all reads as such, with no lone Off and no delay controls.
     @Test fun aVideoWithoutSubtitlesSaysSoInsteadOfOfferingDelay() {
         launch()

@@ -393,7 +393,8 @@ private fun TouchTracks(
                 TouchChoiceRow(choice.second, selected, "touch:track:$name:${choice.first}", "$name, ${choice.second}") {
                     if (choice.first in menu.needsConnection && reconnect != null) {
                         reconnect.pick(type, choice.first)
-                    } else if (!selected) {
+                    } else {
+                        // The selected row too: tapping it makes it the viewer's own choice (PLAY-23).
                         host.controller?.select(type, choice.first)
                     }
                 }

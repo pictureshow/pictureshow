@@ -1659,7 +1659,7 @@ internal fun PlayerItemScreen(
                                 return
                             }
                             if (keepOpen) {
-                                if (index != selectedFor(t)) controller?.select(t, index)
+                                controller?.select(t, index)
                                 interaction++
                             } else {
                                 select({
