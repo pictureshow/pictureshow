@@ -934,7 +934,10 @@ html[data-input="keyboard"]
     font-size: 0.9375rem;
     font-weight: 500;
 }
-.player-overlay .player-panel .subtitle-delay button:disabled {
+.player-overlay
+    .player-panel
+    .subtitle-delay
+    button:is(:disabled, [aria-disabled="true"]) {
     color: var(--color-touch-onSurfaceVariant);
 }
 .player-overlay .subtitle-delay-help {

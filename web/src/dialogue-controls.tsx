@@ -239,8 +239,9 @@ export function useDialogue(
                     <button
                         key={name}
                         aria-label={`Audio delay, ${name.toLowerCase()}`}
-                        disabled={off || busy}
-                        onClick={() => void holdBack(to)}
+                        // Not `disabled`: at the end of its reach it still holds a remote's place.
+                        aria-disabled={off || busy}
+                        onClick={() => void (off || holdBack(to))}
                     >
                         {name}
                     </button>

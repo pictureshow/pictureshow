@@ -5310,6 +5310,37 @@ export function Player({
                         const current = nodes.indexOf(
                             document.activeElement as HTMLElement,
                         );
+                        // Earlier, Reset and Later stand on one line: Left and Right go along it, Up and Down leave it.
+                        const line =
+                                document.activeElement?.closest(
+                                    ".subtitle-delay",
+                                ),
+                            along =
+                                e.key === "ArrowLeft" || e.key === "ArrowRight",
+                            back = e.key === "ArrowLeft" || e.key === "ArrowUp";
+                        if (line) {
+                            const inLine = nodes.filter((n) =>
+                                    line.contains(n),
+                                ),
+                                beside = along
+                                    ? nodes[current + (back ? -1 : 1)]
+                                    : undefined,
+                                beyond =
+                                    nodes[
+                                        nodes.indexOf(
+                                            back ? inLine[0] : inLine.at(-1)!,
+                                        ) + (back ? -1 : 1)
+                                    ];
+                            if (!along) {
+                                beyond?.focus();
+                                beyond?.scrollIntoView({ block: "nearest" });
+                                return;
+                            }
+                            if (beside && line.contains(beside)) {
+                                beside.focus();
+                                return;
+                            }
+                        }
                         // Audio and subtitles side by side: Left and Right cross between them.
                         const column = document.activeElement?.closest(
                                 ".track-lists > section",
