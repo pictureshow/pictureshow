@@ -26,8 +26,7 @@ async function openMovie(page: Page) {
             async () =>
                 (await page
                     .locator("video")
-                    .evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    .evaluate((v: HTMLVideoElement) => v.currentTime)) > 10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })
@@ -47,7 +46,7 @@ async function openMovie(page: Page) {
                     .evaluate((v: HTMLVideoElement) => v.currentTime),
             { timeout: 20000 },
         )
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
 }
 async function pause(page: Page) {
     await expect
@@ -58,7 +57,7 @@ async function pause(page: Page) {
                     .evaluate((v: HTMLVideoElement) => v.currentTime),
             { timeout: 20000 },
         )
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
     const button = page.getByRole("button", { name: "Pause", exact: true });
     if (await button.isVisible()) await button.click();
     await expect(
@@ -500,8 +499,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
             async () =>
                 (await page
                     .locator("video")
-                    .evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    .evaluate((v: HTMLVideoElement) => v.currentTime)) > 10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })
@@ -521,7 +519,7 @@ async function creditsEpisode(page: Page, automatic: boolean) {
                     .evaluate((v: HTMLVideoElement) => v.currentTime),
             { timeout: 20000 },
         )
-        .toBeGreaterThan(10.05);
+        .toBeGreaterThan(10.8);
     await expect(
         page.getByRole("button", { name: "Play now", exact: true }),
     ).toBeVisible();
@@ -773,6 +771,10 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
             { timeout: 20000 },
         )
         .toBeGreaterThanOrEqual(2);
+    // Only a viewing that has played is stopped on the server.
+    await expect
+        .poll(() => f.reports.some((r) => r.path === "/Sessions/Playing"))
+        .toBe(true);
     let deletes = 0;
     await page.route(
         "https://jellyfin.example/Videos/ActiveEncodings?**",
@@ -908,7 +910,7 @@ test("Chromium that claims native HLS still plays segmented streams through hls.
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
-test("a playback failure mid-stream leaves the action reading Play", async ({
+test("a playback failure mid-stream has its own two buttons in the middle, and none that can't do anything", async ({
     page,
 }) => {
     const f = await fixture(page);
@@ -930,14 +932,19 @@ test("a playback failure mid-stream leaves the action reading Play", async ({
     await expect(
         page.getByRole("button", { name: "Retry playback", exact: true }),
     ).toBeVisible();
-    // The decoder's own pause event after the failure must not relabel it Pause.
+    // The decoder's own pause event after the failure must not bring them back.
     await page.waitForTimeout(1000);
+    const round = page.getByRole("button", {
+        name: /^(Play|Pause|Back \d+ seconds|Forward \d+ seconds)$/,
+    });
+    await expect(round).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Retry playback" });
+    await expect(retry).toBeFocused();
     await expect(
-        page.getByRole("button", { name: "Pause", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-        page.getByRole("button", { name: "Play", exact: true }),
+        page.getByRole("button", { name: "Back to details" }),
     ).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(round).toHaveCount(3);
     await page.getByRole("button", { name: "Stop and go back" }).click();
 });
 
@@ -1117,7 +1124,7 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
             .getAttribute("aria-checked")) === "true"
     ) {
         await expect(
-            subtitles.getByRole("button", { name: "Earlier" }),
+            subtitles.getByRole("region", { name: "Subtitle timing" }),
         ).toHaveCount(0);
         await subtitles
             .getByRole("radio", { name: /English captions/ })
@@ -1528,9 +1535,9 @@ test("rc26 selected external text retries independently, caches Off on, and keep
         .getByRole("button", { name: "Audio & subtitles", exact: true })
         .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
-    await expect(page.getByRole("status")).toContainText(
-        "Playback can continue",
-    );
+    // One miss that is made good a second later is nobody's business.
+    await expect.poll(() => attempts).toBe(1);
+    await expect(page.locator(".playback-feedback")).toHaveText("");
     const before = await page
         .locator("video")
         .evaluate((v: HTMLVideoElement) => v.currentTime);
@@ -1632,7 +1639,7 @@ test("rc26 malformed selected captions retry and Off cancels optional loading wi
         .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect(page.getByRole("status")).toContainText(
-        "Playback can continue",
+        "These subtitles didn't arrive from the server.",
     );
     await expect.poll(() => attempts).toBe(2);
     await page

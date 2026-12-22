@@ -85,8 +85,7 @@ async function play(page: Page) {
             async () =>
                 (await page
                     .locator("video")
-                    .evaluate((v: HTMLVideoElement) => v.currentTime)) >
-                    10.05 ||
+                    .evaluate((v: HTMLVideoElement) => v.currentTime)) > 10.8 ||
                 (await page
                     .getByRole("status")
                     .filter({ hasText: "Press Play" })

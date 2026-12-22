@@ -503,7 +503,7 @@ test("failed final report retries its exact viewing snapshot before fresh action
                 .locator("video")
                 .evaluate((v: HTMLVideoElement) => v.currentTime),
         )
-        .toBeGreaterThan(10);
+        .toBeGreaterThan(10.8);
     await page.getByRole("button", { name: "Stop and go back" }).click();
     const retry = page.getByRole("button", {
         name: "Retry saving progress",
