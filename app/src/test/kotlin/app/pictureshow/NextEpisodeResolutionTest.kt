@@ -121,6 +121,7 @@ class NextEpisodeResolutionTest {
         compose.runOnIdle {
             assertTrue(!output.player.value!!.playWhenReady)
             output.onReady(decision(), output.position(), 42_000)
+            output.onMoved(decision())
         }
         waitUntil { reportBodies.any { "IsPaused" in it } }
         assertTrue(reportBodies.all { !it.contains("\"IsPaused\":false") }, reportBodies.toString())
@@ -386,6 +387,7 @@ class NextEpisodeResolutionTest {
     private fun ready() = compose.runOnIdle {
         output.player.value!!.pause()
         output.onReady(decision(), output.position(), output.position().milliseconds)
+        output.onMoved(decision())
         shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 

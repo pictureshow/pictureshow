@@ -319,7 +319,7 @@ class CatalogRecoveryOwnershipTest {
         )
         player.start(0)
         runCurrent()
-        player.ready()
+        player.plays()
         runCurrent()
         player.closeForNext({ true }) { advanced = true }
         runCurrent()

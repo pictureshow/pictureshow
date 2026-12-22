@@ -108,6 +108,9 @@ internal class Media3PlaybackOutput(
     var subtitleDiagnostics: SubtitleCueDiagnostics? = null
         private set
     var onReady: (PlayDecision, PlaybackPosition, Long) -> Unit = { _, _, _ -> }
+
+    /** The picture or sound of this stream has really moved; told once for each stream, by either engine. */
+    var onMoved: (PlayDecision) -> Unit = {}
     var onBuffering: (Boolean, PlayDecision) -> Unit = { _, _ -> }
     var onProgress: (PlayDecision) -> Unit = {}
     var onFailure: (Boolean, PlayDecision) -> Unit = { _, _ -> }
@@ -186,6 +189,8 @@ internal class Media3PlaybackOutput(
             if (loadDiagnostics != null) loadHandler.postDelayed(this, 10_000)
         }
     }
+
+    private var playedWatch: PlayedWatch? = null
     private var playback: PlaybackReleaseFence.Playback? = null
     private var reopenState: ReopeningPlayer? = null
     private var livePlayer: LivePlaybackPlayer? = null
@@ -299,6 +304,7 @@ internal class Media3PlaybackOutput(
         subtitle = subtitleIndex
         saved = PlaybackPosition(positionMs, paused || mutablePauseIntent.value || !mutableForeground.value)
         completedPosition = null
+        playedWatch = PlayedWatch(loadHandler) { onMoved(decision) }
         if (decision.engine == app.pictureshow.core.playback.PlaybackEngine.Mpv && MpvAvailability.available) {
             openMpv(decision, positionMs, paused)
             return
@@ -574,6 +580,7 @@ internal class Media3PlaybackOutput(
                 if (activePlayer === next) {
                     traceNative("events", "eventCount=${events.size()}")
                     playing.set(player.isPlaying)
+                    playedWatch?.look(player)
                     livePlayer?.observe()
                     onBuffering(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady, decision)
                 }
@@ -839,7 +846,9 @@ internal class Media3PlaybackOutput(
         var initialReady = false
         listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                if (mpv === next) onBuffering(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady, decision)
+                if (mpv !== next) return
+                playedWatch?.look(player)
+                onBuffering(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady, decision)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1013,6 +1022,8 @@ internal class Media3PlaybackOutput(
         syncPcmOutput = null
         viewingSpeed.endSyncRate(null)
         traceNative("release", "closeSession=$closeSession")
+        playedWatch?.stop()
+        playedWatch = null
         loadHandler.removeCallbacks(loadSummary)
         loadDiagnostics?.summary(final = true)
         loadDiagnostics = null

@@ -56,6 +56,9 @@ internal interface PlaybackGateway {
         stopped(info).also { observe(it.reportOutcome()) }
     suspend fun closeLiveStream(liveStreamId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun stopEncoding(sessionId: String): ClientResult<Unit>
+
+    /** A conversion this viewing still wants, while it hasn't played and so reports no progress that would say so. */
+    suspend fun keepEncoding(sessionId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
 
     /** The viewing is over and never played, so there is no stop to report. */
@@ -145,6 +148,7 @@ internal class ServerPlaybackGateway(
         captionLanguage?.let { captionSubtitleIndex(source.copy(defaultSubtitleStreamIndex = null), it) }
     override suspend fun closeLiveStream(liveStreamId: String) = client.closeLiveStream(account, liveStreamId)
     override suspend fun stopEncoding(sessionId: String) = client.stopEncoding(account, sessionId)
+    override suspend fun keepEncoding(sessionId: String) = client.keepEncoding(account, sessionId)
     override suspend fun played() = markPlayed()
 }
 
@@ -258,6 +262,14 @@ internal class PlaybackSession(
     private var decision: PlayDecision? = null
     private var requested = PlaybackRequest()
     private var ready = false
+
+    /** A stream of this viewing was ready once: from there the player knows whether it is paused. */
+    private var wasReady = false
+
+    /** The stream whose clock was last seen to move. */
+    private var moving: PlayDecision? = null
+
+    /** Picture or sound of this viewing has moved, and the server heard of it. Until then nothing is reported (PLAY-20). */
     private var started = false
 
     /** The stream that got as far as playing, known before its queued report runs. */
@@ -341,17 +353,13 @@ internal class PlaybackSession(
             return
         }
         ready = true
+        wasReady = true
         mutable.value = mutable.value.copy(
             preparing = false,
             reportError = null,
             seekTargetMs = mutable.value.seekTargetMs.takeUnless { it == target && pendingSeek == null }
         )
-        if (started) {
-            reportProgress()
-        } else {
-            started = true
-            reportProgress(start = true)
-        }
+        if (moving === source && !started) reportStart() else reportProgress()
         ticker?.cancel()
         ticker = owner.launch {
             while (true) {
@@ -359,6 +367,18 @@ internal class PlaybackSession(
                 progress()
             }
         }
+    }
+
+    /** The clock of [source] has moved while it played ([app.pictureshow.core.playback.PlayedClock]). */
+    fun moved(source: PlayDecision? = decision) = enqueue {
+        if (source == null || source !== decision || mutable.value.error != null) return@enqueue
+        moving = source
+        if (ready && !started) reportStart()
+    }
+
+    private suspend fun reportStart() {
+        started = true
+        reportProgress(start = true)
     }
 
     /** Called on the player thread. Feedback must not wait behind a suspending session report. */
@@ -426,6 +446,8 @@ internal class PlaybackSession(
     fun progress(source: PlayDecision? = decision) = enqueue {
         if (source === decision && ready && pendingSeek == null && !seeking && mutable.value.error == null) {
             if (pickedAtMs?.let { abs(output.position().milliseconds - it) >= PICK_PLAYED_MS } == true) pickPlayed()
+            // Opened paused, by a group or behind another app: the conversion has to outlast the wait.
+            if (!started && source?.method == PlayMethod.Transcode) source.playSessionId?.let { gateway.keepEncoding(it) }
             reportProgress()
         }
     }
@@ -790,6 +812,8 @@ internal class PlaybackSession(
             enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
             return false
         }
+        // What plays to its end has played, however short it was.
+        val playedThrough = opened === source
         ending = true
         onCompletionPending(output.position().milliseconds, true)
         capture()
@@ -800,6 +824,7 @@ internal class PlaybackSession(
         // This command survives a close queued by navigation immediately after the decoder's EOS.
         commands.trySend {
             if (source === decision && mutable.value.error == null) {
+                if (playedThrough && ready && !started) reportStart()
                 val stopped = finishDecision()
                 if (stopped) {
                     reportPlayed()
@@ -963,7 +988,7 @@ internal class PlaybackSession(
                     lastPosition.milliseconds,
                     audio,
                     subtitle,
-                    if (started || seeking) output.position().paused else paused
+                    if (wasReady || seeking) output.position().paused else paused
                 )
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1037,6 +1062,7 @@ internal class PlaybackSession(
     }
 
     private suspend fun reportProgress(start: Boolean = false): ClientResult<Unit> {
+        if (!started) return ClientResult.Success(Unit)
         val info = progressInfo()
         val observe =
             reportDiagnostic(

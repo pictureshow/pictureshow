@@ -101,7 +101,7 @@ class ReopenActivityIntentTest {
             session.start(12_000)
             runCurrent()
             output.ready()
-            session.ready()
+            session.plays()
             runCurrent()
             assertEquals(listOf("start"), boundaries)
             when (route) {
@@ -134,7 +134,7 @@ class ReopenActivityIntentTest {
             idle()
             assertTrue(output.position().paused)
             output.ready()
-            session.ready()
+            session.plays()
             runCurrent()
             assertTrue(progresses.last().isPaused, "Server progress must report the new stream paused")
             assertEquals(listOf("start"), boundaries, "A decoder replacement is not a new viewing")

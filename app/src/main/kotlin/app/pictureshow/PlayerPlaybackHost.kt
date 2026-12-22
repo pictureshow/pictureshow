@@ -953,6 +953,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.onStop = { if (sync?.transport("stop") != true) finish(reason = "system-stop") }
                 output.onSeek = { target, source -> session.seek(target, source) }
                 output.onReady = { source, position, target -> session.ready(source, position, target) }
+                output.onMoved = { session.moved(it) }
                 output.onBuffering = { waiting, source -> session.buffering(waiting, source) }
                 output.onProgress = { session.progress(it) }
                 output.onFailure = { retry, source -> session.failed(retry, source) }

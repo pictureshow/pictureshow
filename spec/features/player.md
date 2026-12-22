@@ -164,7 +164,10 @@ killed. The place it was asked to start at is not the viewer's place: it may be 
 the server counts a title whose length it doesn't know as watched on any stop. A start that fails is reported as failed,
 which changes no place there; a download's own record leaves its place alone too. A channel still reports, to free its
 tuner. A stream that ends before it played, short of the title's end, is a cut-off file: it is asked for again as a
-conversion at the same place, then shown as an error, never as watched. `stop-report` and `ended-early` in
+conversion at the same place, then shown as an error, never as watched. A title has played once its picture or sound has
+really moved, for a stream and a download alike; being ready is not enough, as a title opened paused by a group, or behind
+another app, is ready too. The start report waits for the same moment, so until then nobody else sees it as being watched,
+and a conversion is only kept alive (`Sessions/Playing/Ping`). `stop-report`, `ended-early` and `played` in
 `playback-start.json`. On Cast, a receiver still loading says zero; the last place stands until it plays (CAST-04b).
 
 **PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what

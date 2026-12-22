@@ -30,7 +30,7 @@ class ExternalSubtitleSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(126_000)
         runCurrent()
-        session.ready(gateway.decision)
+        session.plays(gateway.decision)
         runCurrent()
         for (index in listOf(2, -1, 1)) {
             session.select(MediaStreamType.Subtitle, index)
