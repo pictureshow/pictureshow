@@ -758,13 +758,18 @@ export function RetryNotice({
     );
 }
 export { Home } from "./home";
+const libraryCache = new WeakMap<Jellyfin, CatalogItem[]>();
 export function Libraries({ client, navigate, onError }: Props) {
-    const [items, setItems] = useState<CatalogItem[]>(),
+    const [items, setItems] = useState<CatalogItem[] | undefined>(() =>
+            libraryCache.get(client),
+        ),
         [error, setError] = useState(""),
         [attempt, setAttempt] = useState(0);
     const [offline, setOffline] = useState(false),
         [loading, load] = useState(true);
-    useReach(client, offline, loading, false, () => setAttempt((a) => a + 1));
+    const pulling = useReach(client, offline, loading, false, () =>
+        setAttempt((a) => a + 1),
+    );
     useEffect(() => {
         let live = true;
         load(true);
@@ -774,6 +779,7 @@ export function Libraries({ client, navigate, onError }: Props) {
         )
             .then((page) => {
                 if (live) {
+                    libraryCache.set(client, page.Items);
                     setItems(page.Items);
                     setOffline(false);
                     setError("");
@@ -784,7 +790,10 @@ export function Libraries({ client, navigate, onError }: Props) {
                     const network =
                         e instanceof ClientError && e.kind === "NETWORK";
                     setOffline(network);
-                    if (!network) setItems(undefined);
+                    if (!network) {
+                        libraryCache.delete(client);
+                        setItems(undefined);
+                    }
                     setError(
                         homeNotice(
                             network,
@@ -808,6 +817,7 @@ export function Libraries({ client, navigate, onError }: Props) {
     return (
         <div className="catalog-page" ref={ref}>
             <h1>Libraries</h1>
+            {pulling && <p role="status">Refreshing libraries…</p>}
             {!items && !error && <p role="status">Loading libraries…</p>}
             {error && (
                 <RetryNotice

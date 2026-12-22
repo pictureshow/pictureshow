@@ -239,7 +239,7 @@ export function Home({
     }, [ref]);
     const { prefs, ready } = useHomePreferences(client, onError);
     const [editing, edit] = useState(false);
-    useReach(client, !!data?.unreachable, busy, editing, () =>
+    const pulling = useReach(client, !!data?.unreachable, busy, editing, () =>
         setAttempt((a) => a + 1),
     );
     useEffect(() => {
@@ -271,32 +271,41 @@ export function Home({
         ref.current?.querySelector<HTMLElement>(
             '[data-shelf="watching"],[data-shelf="resume"]',
         );
-    const previous = useRef(data);
+    const previous = useRef(data),
+        scrolled = useRef(false);
+    function releaseRow() {
+        along.current = false;
+        scrolled.current = false;
+        if (waiting.current) {
+            setData(waiting.current);
+            waiting.current = undefined;
+        }
+    }
     useLayoutEffect(() => {
         const shelf = watching(),
             old = previous.current;
         previous.current = data;
         if (!shelf || !old || !data) return;
-        const first = old.rows.find((r) => r.key === shelf.dataset.shelf)
-            ?.items[0]?.Id;
+        const past =
+            old.rows.find((r) => r.key === shelf.dataset.shelf)?.items ?? [];
         const ids =
             data.rows
                 .find((r) => r.key === shelf.dataset.shelf)
                 ?.items.map((i) => i.Id) ?? [];
-        const place = watchingPlace(first, ids, focused, 0, false);
-        if (place.fromStart) {
-            shelf.scrollLeft = 0;
-            if (
-                shelf.contains(document.activeElement) ||
-                old.rows
-                    .find((r) => r.key === shelf.dataset.shelf)
-                    ?.items.some((i) => i.Id === focused)
-            ) {
-                setFocused(ids[0]);
-                setSettledFocus(ids[0]);
-                if (document.documentElement.dataset.input === "keyboard")
-                    shelf.querySelector<HTMLElement>(".catalog-card")?.focus();
-            }
+        const index = past.findIndex((i) => i.Id === focused);
+        const place = watchingPlace(past[0]?.Id, ids, focused, index, false);
+        if (place.index < 0) return;
+        if (place.fromStart) shelf.scrollLeft = 0;
+        const returnFocus =
+            shelf.contains(document.activeElement) ||
+            (index >= 0 && document.activeElement === document.body);
+        if (returnFocus && (place.fromStart || !ids.includes(focused ?? ""))) {
+            setFocused(ids[place.index]);
+            setSettledFocus(ids[place.index]);
+            if (document.documentElement.dataset.input === "keyboard")
+                shelf
+                    .querySelectorAll<HTMLElement>(".catalog-card")
+                    [place.index]?.focus();
         }
     }, [data]);
     useEffect(() => {
@@ -311,13 +320,16 @@ export function Home({
             (d) => {
                 if (live) {
                     if (
-                        along.current &&
+                        (scrolled.current ||
+                            (along.current &&
+                                watching()?.contains(
+                                    document.activeElement,
+                                ))) &&
                         d.rows.find((r) => r.key === watching()?.dataset.shelf)
                             ?.items[0]?.Id !==
                             previous.current?.rows.find(
                                 (r) => r.key === watching()?.dataset.shelf,
                             )?.items[0]?.Id &&
-                        watching()?.contains(document.activeElement) &&
                         !d.errors.length
                     )
                         waiting.current = d;
@@ -350,16 +362,40 @@ export function Home({
             ref={ref}
             className="catalog-page home-page"
             data-held={heldIndex >= 0 || undefined}
+            onTouchStart={(e) => {
+                if (!watching()?.contains(e.target as Node)) releaseRow();
+            }}
+            onScrollCapture={(e) => {
+                const w = watching();
+                if (
+                    !w ||
+                    e.target !== w ||
+                    document.documentElement.dataset.input === "keyboard"
+                )
+                    return;
+                if (Math.abs(w.scrollLeft) > 2) scrolled.current = true;
+                else releaseRow();
+            }}
+            onKeyDownCapture={(e) => {
+                const w = watching();
+                if (e.key.startsWith("Arrow") && w?.contains(e.target as Node))
+                    along.current = true;
+            }}
+            onBlur={(e) => {
+                if (
+                    watching()?.contains(e.target) &&
+                    e.relatedTarget instanceof Node &&
+                    !watching()?.contains(e.relatedTarget)
+                )
+                    releaseRow();
+            }}
             onFocus={(e) => {
                 const w = watching();
-                along.current =
-                    !!w?.contains(e.target) &&
-                    w.querySelector(".catalog-card") !== e.target;
-                if (!along.current && waiting.current) {
-                    setData(waiting.current);
-                    waiting.current = undefined;
-                }
-
+                if (
+                    !w?.contains(e.target) ||
+                    w.querySelector(".catalog-card") === e.target
+                )
+                    releaseRow();
                 const shelf = e.target.closest<HTMLElement>(".catalog-shelf");
                 if (
                     shelf &&
@@ -371,6 +407,7 @@ export function Home({
                     hold(shelf);
             }}
         >
+            {pulling && <p role="status">Refreshing Home…</p>}
             {!!data?.errors.length && (
                 <RetryNotice
                     error={
