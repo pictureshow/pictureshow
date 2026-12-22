@@ -25,7 +25,7 @@ private val PLAYABLE = setOf("Movie", "Episode", "Video")
 
 /** Everything a title offers beyond its buttons, in Android's order, and only what applies to it. */
 @Composable
-internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: MediaItem, selection: DesktopSelection) {
+internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: MediaItem, opens: PlayChoice?) {
     val account = state.account ?: return
     if (item.isMissing || item.type !in PLAYABLE + setOf("Series", "Season")) return
     val scope = rememberCoroutineScope()
@@ -38,7 +38,7 @@ internal fun DesktopTitleMenu(state: DesktopState, c: DesktopController, item: M
     var collections by remember(account.key) { mutableStateOf(false) }
     var lists by remember(item.id, page) { mutableStateOf<List<MediaItem>?>(null) }
     var likes by remember(item.id, item.userData.likes) { mutableStateOf(item.userData.likes) }
-    val source = item.mediaSources.firstOrNull { it.id == selection.source } ?: item.mediaSources.firstOrNull()
+    val source = item.source(opens)
     if (open) LaunchedEffect(account.key) { collections = c.titles.managesCollections(account) }
     fun go(to: String?) { if (to != null) from = to; page = to; note = null }
     fun close() { open = false; page = null; from = null; note = null }

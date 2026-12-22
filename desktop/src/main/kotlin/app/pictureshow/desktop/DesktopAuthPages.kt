@@ -140,7 +140,11 @@ internal fun ServerForm(state: DesktopState, c: AuthActions) {
         if (known.isNotEmpty() || found.isNotEmpty() || state.discovering) Text(if (known.isEmpty()) "On your network" else "Your servers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         // A container's id is no name (AUTH-20): such a server goes by what it is, with its address under it.
         known.forEach { s -> ServerRow(serverDisplayName(s, known) ?: "Jellyfin server", s.url, !state.busy) { c.connect(s.url) } }
-        found.forEach { d -> ServerRow(serverDisplayName(Server(d.id, d.name, d.address, ""), emptyList()) ?: "Jellyfin server", d.address, !state.busy) { c.connect(d.address) } }
+        // AUTH-22: one nobody named needs no port either, unless two of them share an address.
+        found.forEach { d ->
+            val name = serverDisplayName(Server(d.id, d.name, d.address, ""), emptyList())
+            ServerRow(name ?: "Jellyfin server", if (name == null) discoveredServerLabel(d, state.discovered) else d.address, !state.busy) { c.connect(d.address) }
+        }
         if (state.discovering) Text("Looking for Jellyfin servers…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else if (known.isEmpty() && found.isEmpty()) Text("No server found on your network. You can always enter its address above.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         InlineTextAction("Search again", "discover", c::discover, enabled = !state.discovering)
