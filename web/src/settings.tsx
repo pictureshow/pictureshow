@@ -5,7 +5,13 @@ import { countdownChoices, watchingChoices } from "../core/src/continuation";
 import { resumeSteps } from "../core/src/playback-tuning";
 import { qualityChoices, qualityLabel } from "../core/src/player-quality";
 import { languageOption } from "../core/src/track-language";
+import { CaptionEditor } from "./caption-style";
+import {
+    normalizeSubtitleStyle,
+    type SubtitleStyle,
+} from "../core/src/playback-settings";
 export type Preferences = {
+    subtitleStyle: SubtitleStyle;
     bitrateMbps: number | null;
     passthrough: boolean;
     /** SET-11: PLAY-27's notice, default On; read when the player opens. */
@@ -27,6 +33,7 @@ export type Preferences = {
     stillWatchingEpisodes: number;
 };
 export const defaultPreferences: Preferences = {
+    subtitleStyle: normalizeSubtitleStyle(),
     bitrateMbps: null,
     passthrough: true,
     conversionNotice: true,
@@ -64,6 +71,7 @@ export function readPreferences(): Preferences {
         passthrough: typeof v.passthrough === "boolean" ? v.passthrough : true,
         conversionNotice:
             typeof v.conversionNotice === "boolean" ? v.conversionNotice : true,
+        subtitleStyle: normalizeSubtitleStyle(v.subtitleStyle),
         subtitleSize: [
             "System",
             "Small",
@@ -300,49 +308,21 @@ export function Settings({
                     onChange={(v) => patch("conversionNotice", v)}
                 />
                 <Heading id="subtitles">Subtitles</Heading>
-                <label>
-                    Subtitle size
-                    <select
-                        value={value.subtitleSize}
-                        onChange={(e) =>
-                            patch(
-                                "subtitleSize",
-                                e.target.value as Preferences["subtitleSize"],
-                            )
+                <CaptionEditor
+                    value={value}
+                    change={(v) => {
+                        try {
+                            const next = { ...value, ...v };
+                            localStorage.setItem(
+                                "pictureshow.preferences",
+                                JSON.stringify(next),
+                            );
+                            onChange(next);
+                        } catch {
+                            setError("Could not save subtitle settings.");
                         }
-                    >
-                        {(
-                            [
-                                ["System", "System"],
-                                ["Small", "Small"],
-                                ["Normal", "Normal"],
-                                ["Large", "Large"],
-                                ["ExtraLarge", "Extra large"],
-                            ] as const
-                        ).map(([v, label]) => (
-                            <option key={v} value={v}>
-                                {label}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <label>
-                    Subtitle background
-                    <select
-                        value={value.subtitleBackground}
-                        onChange={(e) =>
-                            patch(
-                                "subtitleBackground",
-                                e.target
-                                    .value as Preferences["subtitleBackground"],
-                            )
-                        }
-                    >
-                        {["System", "None", "Shadow", "Box"].map((v) => (
-                            <option key={v}>{v}</option>
-                        ))}
-                    </select>
-                </label>
+                    }}
+                />
                 <p className="muted">
                     System follows your browser's caption settings. Subtitles
                     the server draws into the video keep their original look.

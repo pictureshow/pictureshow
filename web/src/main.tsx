@@ -986,6 +986,14 @@ function App() {
                                 : undefined
                         }
                         preferences={preferences}
+                        onCaptions={(v) => {
+                            const next = { ...preferences, ...v };
+                            localStorage.setItem(
+                                "pictureshow.preferences",
+                                JSON.stringify(next),
+                            );
+                            setPreferences(next);
+                        }}
                         onLeaving={(
                             barrier: Promise<void>,
                             retryReport?: () => Promise<void>,

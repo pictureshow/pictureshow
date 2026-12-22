@@ -144,7 +144,17 @@ export function disposeHlsDecoder(
 type Continuation = { timer: SleepTimer; episodes: number; lastInput: number };
 const handoffs = new WeakMap<Jellyfin, { id: string; chain: Continuation }>();
 type SegmentType = "Intro" | "Recap" | "Preview" | "Commercial" | "Outro";
+import {
+    CaptionEditor,
+    captionCSS,
+    type CaptionPreferences,
+} from "./caption-style";
+import {
+    normalizeSubtitleStyle,
+    type SubtitleStyle,
+} from "../core/src/playback-settings";
 export type PlayerPreferences = {
+    subtitleStyle?: SubtitleStyle;
     bitrateMbps?: number | null;
     subtitleSize?: "System" | "Small" | "Normal" | "Large" | "ExtraLarge";
     subtitleBackground?: "System" | "None" | "Shadow" | "Box";
@@ -262,6 +272,7 @@ type Panel =
     | "Speed"
     | "Info"
     | "Shortcuts"
+    | "Subtitle appearance"
     | "More";
 const panelTitle = (panel: Panel) =>
     panel === "Info"
@@ -269,7 +280,7 @@ const panelTitle = (panel: Panel) =>
         : panel === "Shortcuts"
           ? "Keyboard shortcuts"
           : panel === "More"
-            ? "More controls"
+            ? "Options"
             : panel;
 const clock = (s: number) =>
     `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
@@ -351,6 +362,7 @@ export function Player({
     onLeaving,
     queueNext,
     preferences = {},
+    onCaptions,
 }: {
     client: Jellyfin;
     item: Item;
@@ -374,6 +386,7 @@ export function Player({
         stop?: { positionTicks: number; naturalEnd: boolean },
     ) => void;
     preferences?: PlayerPreferences;
+    onCaptions?: (v: CaptionPreferences) => void;
 }) {
     const [viewerConfig, setViewerConfig] = useState<ViewerConfiguration>();
     const viewerRead = useRef<
@@ -1203,6 +1216,39 @@ export function Player({
             setPosition(at);
             report("progress");
         }
+    }
+    const holdTimer = useRef<number | undefined>(undefined),
+        repeated = useRef(false);
+    const stopHold = () => window.clearInterval(holdTimer.current);
+    useEffect(() => stopHold, []);
+    function skipButton(sign: number) {
+        return {
+            onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+                if (!e.isPrimary || e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                stopHold();
+                repeated.current = false;
+                const start = performance.now();
+                holdTimer.current = window.setInterval(() => {
+                    repeated.current = true;
+                    seekStep(
+                        (sign *
+                            heldSeekStep(
+                                performance.now() - start,
+                                duration * 1000,
+                            )) /
+                            1000,
+                    );
+                }, 450);
+            },
+            onLostPointerCapture: stopHold,
+            onPointerUp: stopHold,
+            onPointerCancel: stopHold,
+            onClick: (e: React.MouseEvent) => {
+                if (!e.detail || !repeated.current) seekStep(sign * 10);
+                repeated.current = false;
+            },
+        };
     }
     function seekStep(delta: number) {
         seek((pendingSeek.current ?? viewing.current.position) + delta);
@@ -2844,6 +2890,20 @@ export function Player({
             cue.endTime = Math.max(start + 0.000001, end);
             if (!attached.has(cue)) track.addCue(cue);
             if (cue instanceof VTTCue) {
+                const override = preferences.subtitleStyle?.position;
+                const line =
+                    override === "Top"
+                        ? 5
+                        : override === "Middle"
+                          ? 47
+                          : override === "Bottom"
+                            ? 90
+                            : null;
+                if (line !== null) {
+                    cue.snapToLines = false;
+                    cue.line = Math.min(line, safeCaptionLine.current ?? 100);
+                    continue;
+                }
                 cue.snapToLines =
                     safeCaptionLine.current === null
                         ? (source.snap ?? true)
@@ -3319,6 +3379,18 @@ export function Player({
         Large: 1.25,
         ExtraLarge: 1.5,
     }[preferences.subtitleSize ?? "System"];
+    const cueRules = Object.entries(captionCSS(preferences))
+        .filter(([, v]) => v)
+        .map(
+            ([name, v]) =>
+                name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) +
+                ":" +
+                v +
+                (preferences.subtitleStyle?.overrideEmbedded
+                    ? " !important"
+                    : ""),
+        )
+        .join(";");
     const captionClass = `caption-${preferences.subtitleBackground ?? "System"}`;
     useEffect(() => {
         const player = root.current,
@@ -3442,6 +3514,7 @@ export function Player({
         panel,
         size,
         preferences.subtitleSize,
+        preferences.subtitleStyle,
         subtitleBlob,
         pictureZoom.zoomed,
     ]);
@@ -3695,37 +3768,60 @@ export function Player({
                   decision.url,
               ).method
             : null;
-    const preview = seekPreview !== undefined && tp && frame !== undefined && (
+    const chapter =
+        seekPreview === undefined
+            ? undefined
+            : chapters
+                  .filter(
+                      (c) => (c.StartPositionTicks ?? 0) / 1e7 <= seekPreview,
+                  )
+                  .at(-1)?.Name;
+    const preview = seekPreview !== undefined && (
         <aside
             className="trickplay-preview"
+            style={
+                panel || !duration
+                    ? undefined
+                    : {
+                          left:
+                              "clamp(24%, " +
+                              (seekPreview / duration) * 100 +
+                              "%, 76%)",
+                      }
+            }
             aria-label={`Seek preview ${clock(seekPreview)}`}
         >
-            <div
-                style={{
-                    width: tp.Width,
-                    height: tp.Height,
-                    overflow: "hidden",
-                    position: "relative",
-                }}
-            >
-                <MediaImage
-                    client={client}
-                    path={`Videos/${encode(item.Id)}/Trickplay/${tp.Width}/${Math.floor(frame / (tp.TileWidth * tp.TileHeight))}.jpg?mediaSourceId=${encode(decision!.source.Id)}`}
+            {tp && frame !== undefined && (
+                <div
                     style={{
-                        position: "absolute",
-                        maxWidth: "none",
-                        width: tp.Width * tp.TileWidth,
-                        height: tp.Height * tp.TileHeight,
-                        left: -(frame % tp.TileWidth) * tp.Width,
-                        top:
-                            -Math.floor(
-                                (frame % (tp.TileWidth * tp.TileHeight)) /
-                                    tp.TileWidth,
-                            ) * tp.Height,
+                        width: tp.Width,
+                        height: tp.Height,
+                        overflow: "hidden",
+                        position: "relative",
                     }}
-                />
-            </div>
-            <p>{clock(seekPreview)}</p>
+                >
+                    <MediaImage
+                        client={client}
+                        path={`Videos/${encode(item.Id)}/Trickplay/${tp.Width}/${Math.floor(frame / (tp.TileWidth * tp.TileHeight))}.jpg?mediaSourceId=${encode(decision!.source.Id)}`}
+                        style={{
+                            position: "absolute",
+                            maxWidth: "none",
+                            width: tp.Width * tp.TileWidth,
+                            height: tp.Height * tp.TileHeight,
+                            left: -(frame % tp.TileWidth) * tp.Width,
+                            top:
+                                -Math.floor(
+                                    (frame % (tp.TileWidth * tp.TileHeight)) /
+                                        tp.TileWidth,
+                                ) * tp.Height,
+                        }}
+                    />
+                </div>
+            )}
+            <p>
+                {clock(seekPreview)}
+                {chapter ? " · " + chapter : ""}
+            </p>
         </aside>
     );
     const dialogueControls = useDialogue(video, playbackReady && !error);
@@ -3931,6 +4027,9 @@ export function Player({
                 }
             }}
         >
+            <style>
+                {".player.player-overlay video::cue{" + cueRules + "}"}
+            </style>
             <video
                 ref={video}
                 data-autofocus
@@ -4164,6 +4263,26 @@ export function Player({
                                         minute: "2-digit",
                                     })}
                                 </time>
+                                {plausibleDuration(duration) && (
+                                    <span>
+                                        {" "}
+                                        · Ends at{" "}
+                                        {new Date(
+                                            Date.now() +
+                                                (Math.max(
+                                                    0,
+                                                    duration -
+                                                        (seekPreview ??
+                                                            position),
+                                                ) *
+                                                    1000) /
+                                                    speed,
+                                        ).toLocaleTimeString([], {
+                                            hour: "numeric",
+                                            minute: "2-digit",
+                                        })}
+                                    </span>
+                                )}
                                 {chain.timer.caption(
                                     now,
                                     item.Type !== "Episode",
@@ -4185,7 +4304,7 @@ export function Player({
                                 (!decision && !viewing.current.decision) ||
                                 !!error
                             }
-                            onClick={() => seekStep(-10)}
+                            {...skipButton(-1)}
                             aria-label="Back 10 seconds"
                             aria-keyshortcuts="J ArrowLeft"
                             title="Back 10 seconds (J)"
@@ -4215,7 +4334,7 @@ export function Player({
                                 (!decision && !viewing.current.decision) ||
                                 !!error
                             }
-                            onClick={() => seekStep(10)}
+                            {...skipButton(1)}
                             aria-label="Forward 10 seconds"
                             aria-keyshortcuts="L ArrowRight"
                             title="Forward 10 seconds (L)"
@@ -4307,11 +4426,8 @@ export function Player({
                             aria-haspopup="dialog"
                             onClick={(e) => openPanel("More", e.currentTarget)}
                         >
-                            More
+                            Options
                         </button>
-                        <div className="secondary-controls">
-                            {secondaryTools}
-                        </div>
                     </div>
                 </div>
             )}
@@ -4528,6 +4644,28 @@ export function Player({
                             ))}
                         </div>
                     )}
+                    {panel === "Subtitle appearance" && (
+                        <CaptionEditor
+                            value={{
+                                subtitleSize:
+                                    preferences.subtitleSize ?? "System",
+                                subtitleBackground:
+                                    preferences.subtitleBackground ?? "System",
+                                subtitleStyle: normalizeSubtitleStyle(
+                                    preferences.subtitleStyle,
+                                ),
+                            }}
+                            change={(v) => {
+                                try {
+                                    onCaptions?.(v);
+                                } catch {
+                                    setNotice(
+                                        "Could not save subtitle settings.",
+                                    );
+                                }
+                            }}
+                        />
+                    )}
                     {panel === "More" && (
                         <div className="more-tools">{secondaryTools}</div>
                     )}
@@ -4655,6 +4793,15 @@ export function Player({
                     {((panel === "Audio" && !audio.length) ||
                         (panel === "Subtitles" && !subtitles.length)) && (
                         <p>{emptyTrackMessage(panel, 0)}</p>
+                    )}
+                    {panel === "Subtitles" && (
+                        <>
+                            <button
+                                onClick={() => setPanel("Subtitle appearance")}
+                            >
+                                Subtitle appearance
+                            </button>
+                        </>
                     )}
                     {panel === "Subtitles" && (
                         <FindSubtitles

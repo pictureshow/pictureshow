@@ -1107,3 +1107,49 @@ html:not([data-input="keyboard"]) .player-overlay input:focus {
         display: none;
     }
 }
+.player-overlay .more-control {
+    display: inline-flex;
+    align-items: center;
+}
+.player-overlay .trickplay-preview p {
+    padding: 0.4rem 0.6rem;
+    max-width: min(22rem, 80vw);
+    overflow-wrap: anywhere;
+}
+.caption-example {
+    display: flex;
+    justify-content: center;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 0.7rem;
+    height: 8rem;
+    background: linear-gradient(
+        160deg,
+        #182944,
+        #715664 55%,
+        #271d26 56%,
+        #14141e
+    );
+    border-radius: 0.8rem;
+}
+.caption-editor .ps-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.caption-editor .ps-line select {
+    width: auto;
+    max-width: 100%;
+    margin: 0;
+}
+@media (max-height: 540px) {
+    .caption-example {
+        height: 4rem;
+        position: static;
+    }
+}
+.player-overlay .transport button {
+    touch-action: manipulation;
+    user-select: none;
+}
