@@ -322,6 +322,10 @@ internal class PlaybackHostState(
             output.setSubtitleDelayMs(milliseconds)
         }
     }
+    /** SET-25: one press of Back or Forward, whichever button, key or tap asks. */
+    val skipBackMs: Long get() = localPreferences.tuning.skipBackMs
+    val skipForwardMs: Long get() = localPreferences.tuning.skipForwardMs
+
     var audioDelayMs by mutableIntStateOf(0)
 
     /** PLAY-64: for this viewing, like the subtitles' delay. It moves without a restart, so a held button needs no wait. */
@@ -800,6 +804,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.setDialogueBoost(
                     if (isLive) app.pictureshow.core.playback.DialogueBoostMode.Off else localPreferences.tuning.dialogueBoost
                 )
+                // SET-27: live TV can't run faster than it's broadcast, and a group keeps one speed.
+                if (!isLive && sync?.participating != true) output.startSpeed(localPreferences.tuning.normalized().defaultSpeed)
                 val activeProbe = DeviceCapabilityProbe(context, effectiveSettings)
                 probe = activeProbe
                 val clientIdentity =

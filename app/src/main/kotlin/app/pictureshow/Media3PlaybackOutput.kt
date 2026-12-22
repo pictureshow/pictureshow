@@ -91,6 +91,9 @@ internal class Media3PlaybackOutput(
     internal fun applySyncRate(rate: Float, player: Player) = viewingSpeed.syncRate(rate, player)
     internal fun endSyncRate() = applySync { viewingSpeed.endSyncRate(mutablePlayer.value) }
 
+    /** SET-27: call before the first player is built. */
+    fun startSpeed(value: Float) = viewingSpeed.startAt(value)
+
     fun setSpeed(value: Float) {
         viewingSpeed.select(value, mutablePlayer.value)
         PlaybackDiagnostics.write("speed requested=$value effective=${speed.value.speed} pitch=1.0 positionMs=${position().milliseconds}")
@@ -237,6 +240,10 @@ internal class Media3PlaybackOutput(
     var passthroughEnabled: Boolean = true
     val subtitleDelayMs: Int get() = subtitleDelay.milliseconds
     private val audioDelay = AudioDelay()
+
+    /** SET-25: what a headset's or the notification's skip moves by; set before the player is built. */
+    var skipBackMs = 10_000L
+    var skipForwardMs = 10_000L
 
     /** PLAY-35: applies at once to the engine playing now and to every one this output opens later. */
     fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
@@ -442,8 +449,8 @@ internal class Media3PlaybackOutput(
                 .setTrackSelector(selector)
                 .setMediaSourceFactory(sourceWrapper?.invoke(sourceFactory) ?: sourceFactory)
                 .setLoadControl(createPictureshowLoadControl())
-                .setSeekBackIncrementMs(10_000)
-                .setSeekForwardIncrementMs(10_000)
+                .setSeekBackIncrementMs(skipBackMs)
+                .setSeekForwardIncrementMs(skipForwardMs)
                 .build()
         } catch (failure: Throwable) {
             deferredMkvCues?.cancel()
@@ -806,6 +813,8 @@ internal class Media3PlaybackOutput(
         }
         next.selectStream(MediaStreamType.Audio, audio)
         next.selectStream(MediaStreamType.Subtitle, subtitle)
+        // SET-27: the speed this viewing started at or was given; mpv opens at 1x by itself.
+        if (speed.value.speed != 1f) viewingSpeed.apply(next)
         val managed = ReopeningPlayer(next, ::playIntent)
         reopenState = managed
         val exposed = managed

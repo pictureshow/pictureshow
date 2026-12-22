@@ -732,7 +732,8 @@ internal fun PlayerItemScreen(
     ControlsAutoHide(
         controls,
         accessibleControls || paused || actionsFocused || sheetOpen,
-        interaction
+        interaction,
+        localPreferences.tuning.controlsTimeoutMs(CONTROLS_TIMEOUT_MS)
     ) {
         controls = false
         lastAction.hidden(android.os.SystemClock.uptimeMillis())
@@ -771,6 +772,9 @@ internal fun PlayerItemScreen(
                     enabled = !sheetOpen && error == null && !switching,
                     rootFocused = rootFocused,
                     seek = ::keySeek,
+                    skipBackMs = host.skipBackMs,
+                    skipForwardMs = host.skipForwardMs,
+                    arrows = localPreferences.tuning.arrows,
                     showControls = { showRemoteControls() },
                     showPlayPause = { showRemoteControls(keepPlace = false) },
                     barFocused = barFocused,
@@ -912,15 +916,15 @@ internal fun PlayerItemScreen(
                             customActions = if (canSeekHere) {
                                 buildList {
                                     add(
-                                        CustomAccessibilityAction("Back 10 seconds") {
-                                            readerSeek(-10_000L)
+                                        CustomAccessibilityAction(skipLabel(forward = false, host.skipBackMs)) {
+                                            readerSeek(-host.skipBackMs)
                                             true
                                         }
                                     )
                                     if (forwardSeekAllowed()) {
                                         add(
-                                            CustomAccessibilityAction("Forward 10 seconds") {
-                                                readerSeek(10_000L)
+                                            CustomAccessibilityAction(skipLabel(forward = true, host.skipForwardMs)) {
+                                                readerSeek(host.skipForwardMs)
                                                 true
                                             }
                                         )
@@ -1405,9 +1409,9 @@ internal fun PlayerItemScreen(
                                 center = {
                                     TvChromeButton(
                                         playerActionIcon("back10"),
-                                        "Back 10 seconds",
+                                        skipLabel(forward = false, host.skipBackMs),
                                         onClick = {
-                                            seek(-10_000)
+                                            seek(-host.skipBackMs)
                                             interaction++
                                         },
                                         modifier = remembersAction(rewindFocus).testTag("player:rewind")
@@ -1429,9 +1433,9 @@ internal fun PlayerItemScreen(
                                     }
                                     TvChromeButton(
                                         playerActionIcon("forward10"),
-                                        "Forward 10 seconds",
+                                        skipLabel(forward = true, host.skipForwardMs),
                                         onClick = {
-                                            seek(10_000)
+                                            seek(host.skipForwardMs)
                                             interaction++
                                         },
                                         modifier = remembersAction(forwardFocus).testTag("player:forward")
@@ -1968,7 +1972,14 @@ internal fun PlayerItemScreen(
                 restoringSeekFocus = true
                 returnFocus = timelineFocus
             }, onHandoff = { restoringSeekFocus = true }, inActivityWindow = true) {
-                SeekPanel(position, if (host.isLive) host.liveWindow?.durationMs ?: 0 else duration, ::seek, forwardSeekAllowed()) {
+                SeekPanel(
+                    position,
+                    if (host.isLive) host.liveWindow?.durationMs ?: 0 else duration,
+                    ::seek,
+                    forwardSeekAllowed(),
+                    host.skipBackMs,
+                    host.skipForwardMs
+                ) {
                     close {
                         seekOpen = false
                         restoringSeekFocus = true

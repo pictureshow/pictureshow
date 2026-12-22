@@ -75,6 +75,8 @@ internal fun PlayerIconButton(
     videoSeekBacking: Boolean = false,
     size: Dp = 48.dp,
     iconSize: Dp = 24.dp,
+    /** What a Back or Forward mark says inside its ring. */
+    seconds: Int = 10,
     onClick: () -> Unit
 ) {
     IconButton(
@@ -102,7 +104,7 @@ internal fun PlayerIconButton(
         }
     ) {
         if ((liveSeek || videoSeekBacking) && icon in setOf("back10", "forward10")) {
-            LiveSeekMark(forward = icon == "forward10", live = liveSeek, scale = size / 48.dp)
+            LiveSeekMark(icon == "forward10", seconds, liveSeek, size / 48.dp)
         } else {
             Icon(playerActionIcon(icon), null, Modifier.size(iconSize))
         }
@@ -111,7 +113,7 @@ internal fun PlayerIconButton(
 
 /** A circular replay/forward mark with an actual numeral; the button owns its speech and disabled tint. */
 @Composable
-private fun LiveSeekMark(forward: Boolean, live: Boolean = true, scale: Float = 1f) {
+private fun LiveSeekMark(forward: Boolean, seconds: Int, live: Boolean = true, scale: Float = 1f) {
     val content = androidx.compose.material3.LocalContentColor.current
     val tint = content.copy(alpha = 1f)
     // Apply the disabled opacity once to the whole mark: overlapping arc/arrow strokes must not brighten it.
@@ -149,7 +151,7 @@ private fun LiveSeekMark(forward: Boolean, live: Boolean = true, scale: Float = 
         }
         // Part of the drawing: it keeps to its ring at any text size, and the button's name says the number.
         val number = with(LocalDensity.current) { 10.dp.toSp() }
-        Text("10", color = tint, fontSize = number, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text("$seconds", color = tint, fontSize = number, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     }
 }
 

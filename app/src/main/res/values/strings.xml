@@ -166,8 +166,8 @@
     <string name="pip_title">Pictureshow</string>
     <string name="pip_play">Play</string>
     <string name="pip_pause">Pause</string>
-    <string name="pip_back10">Back 10 seconds</string>
-    <string name="pip_forward10">Forward 10 seconds</string>
+    <string name="pip_back10">Skip back</string>
+    <string name="pip_forward10">Skip forward</string>
     <string name="player_pip">Picture in picture</string>
     <string name="player_close">Close player</string>
     <string name="player_rotate_portrait">Rotate to portrait</string>

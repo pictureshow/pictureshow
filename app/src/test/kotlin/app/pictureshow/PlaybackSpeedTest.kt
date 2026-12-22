@@ -53,6 +53,30 @@ class PlaybackSpeedTest {
         }
     }
 
+    @Test fun aViewingStartsAtTheViewersOwnSpeed() {
+        val output = Media3PlaybackOutput(RuntimeEnvironment.getApplication(), Server("s", "Fixture", "https://example.test", "12"))
+        try {
+            output.startSpeed(1.25f)
+            output.open(
+                PlayDecision(
+                    "film",
+                    MediaSourceInfo(runTimeTicks = 9_000_000_000),
+                    PlayMethod.DirectPlay,
+                    "https://example.test/Videos/film/stream.ts",
+                    emptyMap(),
+                    "session"
+                ),
+                0,
+                -1,
+                -1,
+                true
+            )
+            assertEquals(1.25f, output.player.value!!.playbackParameters.speed)
+        } finally {
+            output.release()
+        }
+    }
+
     @Test fun encodedOutputReturnsToNormalAndExplainsLimitationThenPcmAllowsSpeedAgain() {
         val speed = ViewingPlaybackSpeed()
         speed.select(2f, null)

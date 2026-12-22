@@ -191,7 +191,6 @@ internal class TouchControlsState {
     }
 }
 
-private const val TOUCH_SEEK_STEP_MS = 10_000L
 
 /** One width for the action column, so a card arriving or leaving never moves Cancel or Skip. */
 private val TOUCH_ACTIONS_WIDTH = 360.dp
@@ -417,8 +416,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     )
     val pip = rememberTouchPictureInPicture(pipRequest, onAction = { action ->
         when (action) {
-            "back10" -> host.seek(-TOUCH_SEEK_STEP_MS)
-            "forward10" -> host.seek(TOUCH_SEEK_STEP_MS)
+            "back10" -> host.seek(-host.skipBackMs)
+            "forward10" -> host.seek(host.skipForwardMs)
             else -> {
                 val pending = host.deferredNext
                 if (pending != null) host.finish(pending) else host.player?.performTouchPrimaryAction(host.sync)
@@ -475,7 +474,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     ControlsAutoHide(
         ui.visible,
         accessible || paused || ui.sheet != null || ui.scrubMs != null,
-        ui.interaction
+        ui.interaction,
+        host.localPreferences.tuning.controlsTimeoutMs(CONTROLS_TIMEOUT_MS)
     ) {
         ui.visible = false
     }
@@ -549,7 +549,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     onDoubleTap = { offset ->
                         val forward = offset.x >= size.width / 2
                         if (!forward || liveForwardSeekAllowed(host.isLive, host.liveWindow, host.position, host.liveBufferExpired)) {
-                            host.seek(if (forward) TOUCH_SEEK_STEP_MS else -TOUCH_SEEK_STEP_MS)
+                            host.seek(if (forward) host.skipForwardMs else -host.skipBackMs)
                         }
                     }
                 )
@@ -564,15 +564,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 customActions = if (!host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)) {
                     buildList {
                         add(
-                            CustomAccessibilityAction("Back 10 seconds") {
-                                host.seek(-TOUCH_SEEK_STEP_MS)
+                            CustomAccessibilityAction(skipLabel(forward = false, host.skipBackMs)) {
+                                host.seek(-host.skipBackMs)
                                 true
                             }
                         )
                         if (liveForwardSeekAllowed(host.isLive, host.liveWindow, host.position, host.liveBufferExpired)) {
                             add(
-                                CustomAccessibilityAction("Forward 10 seconds") {
-                                    host.seek(TOUCH_SEEK_STEP_MS)
+                                CustomAccessibilityAction(skipLabel(forward = true, host.skipForwardMs)) {
+                                    host.seek(host.skipForwardMs)
                                     true
                                 }
                             )
@@ -861,14 +861,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 val canSeek = !host.isLive || (host.liveCanTimeShift && !host.liveBufferExpired)
                 PlayerIconButton(
                     "back10",
-                    "Back 10 seconds",
+                    skipLabel(forward = false, host.skipBackMs),
                     Modifier.testTag("touch:back10"),
                     enabled = canSeek,
                     liveSeek = host.isLive,
                     videoSeekBacking = true,
-                    size = sizes.skip
+                    size = sizes.skip,
+                    seconds = (host.skipBackMs / 1_000).toInt()
                 ) {
-                    host.seek(-TOUCH_SEEK_STEP_MS)
+                    host.seek(-host.skipBackMs)
                 }
                 FilledIconButton(
                     onClick = {
@@ -888,14 +889,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 }
                 PlayerIconButton(
                     "forward10",
-                    "Forward 10 seconds",
+                    skipLabel(forward = true, host.skipForwardMs),
                     Modifier.testTag("touch:forward10"),
                     enabled = canSeek && liveForwardSeekAllowed(host.isLive, host.liveWindow, host.position, host.liveBufferExpired),
                     liveSeek = host.isLive,
                     videoSeekBacking = true,
-                    size = sizes.skip
+                    size = sizes.skip,
+                    seconds = (host.skipForwardMs / 1_000).toInt()
                 ) {
-                    host.seek(TOUCH_SEEK_STEP_MS)
+                    host.seek(host.skipForwardMs)
                 }
                 if (next != null) {
                     PlayerIconButton(

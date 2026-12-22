@@ -264,6 +264,50 @@ class PlayerRemoteKeysTest {
     }
 
     @Test
+    fun theArrowsSkipTheViewersOwnLengthOrBringUpTheControls() {
+        val root = FocusRequester()
+        var focused by mutableStateOf(false)
+        var arrows by mutableStateOf(app.pictureshow.core.playback.ArrowKeys.Skip)
+        val seeks = mutableListOf<Long>()
+        var playPause = 0
+        compose.setContent {
+            MaterialTheme {
+                Column(
+                    Modifier.focusRequester(root).onFocusChanged { focused = it.isFocused }
+                        .playerRemoteKeys(
+                            true,
+                            focused,
+                            { seeks += it },
+                            {},
+                            {},
+                            back = {},
+                            showPlayPause = { playPause++ },
+                            skipBackMs = 5_000,
+                            skipForwardMs = 30_000,
+                            arrows = arrows
+                        )
+                        .focusable()
+                ) { Text("Picture") }
+            }
+        }
+        compose.runOnIdle { root.requestFocus() }
+        compose.onRoot().performKeyInput {
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.DirectionRight)
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(-5_000L, 30_000L), seeks)
+            assertEquals(0, playPause)
+            arrows = app.pictureshow.core.playback.ArrowKeys.ShowControls
+        }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.runOnIdle {
+            assertEquals(2, seeks.size)
+            assertEquals(1, playPause)
+        }
+    }
+
+    @Test
     fun upAndDownOnTheSurfaceShowTheControlsWithoutSeeking() {
         val root = FocusRequester()
         var focused by mutableStateOf(false)

@@ -29,6 +29,11 @@ internal class ViewingPlaybackSpeed {
     }
     val state = mutable.asStateFlow()
 
+    /** SET-27: the speed this viewing starts at, before its first player. Sound that can't change speed still plays at 1x. */
+    fun startAt(speed: Float) {
+        if (speed in PlaybackSpeeds.choices) mutable.value = mutable.value.copy(speed = speed)
+    }
+
     fun select(speed: Float, player: Player?) {
         if (!PlaybackSpeeds.allowed(speed, mutable.value.encodedAudio)) return
         mutable.value = mutable.value.copy(speed = speed, message = if (mutable.value.encodedAudio) PlaybackSpeeds.ENCODED_AUDIO else null)
