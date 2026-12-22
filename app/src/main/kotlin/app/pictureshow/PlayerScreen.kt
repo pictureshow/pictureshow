@@ -1140,6 +1140,8 @@ internal fun PlayerItemScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            // Read so the time moves on while paused, when nothing else redraws it.
+                            rememberMinute().value
                             host.endsAtEpochMs(speedState.speed)?.let { endsAt ->
                                 Text(
                                     "Ends at ${liveTime().clock(endsAt)}",

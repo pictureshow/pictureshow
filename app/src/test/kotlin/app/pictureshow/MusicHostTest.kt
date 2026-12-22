@@ -708,6 +708,22 @@ class MusicHostTest {
         assertNull(music.state.value.message)
     }
 
+    /** MUS-10: pausing for a server out of reach doesn't ask it again and again; Play does. */
+    @Test fun aServerOutOfReachIsAskedOnceMoreAfterThePauseThenLeftAlone() {
+        unreachable = true
+        val music = host()
+        ready(music)
+        music.request(album("a", "b"))
+        until("the pause that says why") { music.state.value.message != null && music.state.value.queue?.paused == true }
+        val settled = System.currentTimeMillis() + 700
+        until("a moment to pass") { System.currentTimeMillis() > settled }
+        assertTrue(negotiated.size <= 2, "Asked ${negotiated.size} times")
+        val asked = negotiated.size
+        unreachable = false
+        music.play()
+        until("Play to ask again") { negotiated.size > asked && music.state.value.queue?.paused == false }
+    }
+
     /** MUS-10: an online-only track in a downloaded queue is skipped once with the reason, and the downloaded one after it plays. */
     @Test fun anOnlineOnlyTrackWithNoServerIsSkippedOnceAndSaysWhy() {
         unreachable = true
