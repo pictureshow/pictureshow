@@ -399,8 +399,10 @@ internal fun DesktopController.browseLibrary(item: MediaItem, sortBy: String?, d
         account != null -> catalogSession.filters[filterKey(account, item.id)] ?: LibraryFilters()
         else -> LibraryFilters()
     }
-    // HOME-06: an explicit sort change is remembered for this viewer and library.
-    if ((sortBy != null || descending != null) && (sort != display.sortBy || direction != display.descending)) {
+    // HOME-06: an explicit sort change is remembered for this viewer and library. What was saved can be behind what is shown:
+    // someone who changes the order straight back does it before the first save has returned.
+    val changed = sort != display.sortBy || direction != display.descending || (sameLibrary && (sort != before.sortBy || direction != before.descending))
+    if ((sortBy != null || descending != null) && changed) {
         changeHome { p -> p.copy(libraries = p.libraries + (item.id to (p.libraries[item.id] ?: LibraryDisplay()).copy(sortBy = sort, descending = direction))) }
     }
     loadLibrary(item, sort, direction, filters, if (sameLibrary) before.catalog.look else display, remember = before.library?.id != item.id || before.route != DesktopRoute.Library)
