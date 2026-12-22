@@ -144,8 +144,11 @@ void ps_window_chrome_visible(void *ptr,int visible) {
  if(!ptr) return;
  PSWindowCall *c=[PSWindowCall new];
  c.block=^{
-  NSWindow *w=(__bridge NSWindow*)ptr;
-  if(![NSApp.windows containsObject:w]) return;
+  // This runs after the caller went on, and closing the app during a film calls it as the window goes. Only an open
+  // window's address is compared; even retaining one that has gone would crash.
+  NSWindow *w=nil;
+  for(NSWindow *open in NSApp.windows) if((__bridge void*)open==ptr) { w=open; break; }
+  if(!w) return;
   for(NSInteger tag=13700;tag<13703;tag++) {
    NSView *button=[w.contentView viewWithTag:tag];
    if(visible) { button.hidden=NO; button.alphaValue=1; }

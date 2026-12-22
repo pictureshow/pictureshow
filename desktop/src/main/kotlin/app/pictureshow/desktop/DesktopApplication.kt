@@ -141,7 +141,7 @@ fun desktopMain(args: Array<String>) {
                     override fun windowIconified(e:WindowEvent) { controller.pauseForBackground() }
                 }
                 window.addWindowListener(listener)
-                onDispose { window.removeWindowListener(listener);controller.detachWindow() }
+                onDispose { macChromeWindow = null; window.removeWindowListener(listener);controller.detachWindow() }
             }
             PictureshowTheme {
                 DesktopApp(controller, ::fullscreen, full, { keys.set(it) }, macChrome,
