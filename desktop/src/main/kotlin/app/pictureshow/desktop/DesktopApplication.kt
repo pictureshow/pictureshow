@@ -20,6 +20,7 @@ import java.awt.Dimension
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
 
 fun desktopMain(args: Array<String>) {
     val smoke = args.firstOrNull() == "app-smoke"
@@ -37,6 +38,7 @@ fun desktopMain(args: Array<String>) {
         val state = rememberWindowState(width=1280.dp,height=800.dp,position=if(smoke && System.getenv("PICTURESHOW_SMOKE_WINDOW_X")!=null) WindowPosition.Absolute(System.getenv("PICTURESHOW_SMOKE_WINDOW_X").toInt().dp,(System.getenv("PICTURESHOW_SMOKE_WINDOW_Y") ?: "0").toInt().dp) else WindowPosition.PlatformDefault)
         var closing by remember { mutableStateOf(false) }
         var miniRestore by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+        var miniFit by remember { mutableStateOf<Dimension?>(null) }
         var full by remember { mutableStateOf(false) }
         var macChrome by remember { mutableStateOf(false) }
         val keys = remember { java.util.concurrent.atomic.AtomicReference<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>({ false }) }
@@ -91,9 +93,11 @@ fun desktopMain(args: Array<String>) {
             }
             fun toggleMini() {
                 val previous = miniRestore
-                val bounds = previous ?: java.awt.Rectangle(window.x, window.y, 520, 360)
+                val mini = miniWindowSize(controller.filmAspect() ?: (16f / 9f))
+                val bounds = previous ?: java.awt.Rectangle(window.x, window.y, mini.width, mini.height)
+                miniFit = mini
                 miniRestore = if (previous == null) java.awt.Rectangle(window.bounds) else null
-                window.minimumSize = if (previous == null) Dimension(400, 260) else Dimension(800, 600)
+                window.minimumSize = if (previous == null) Dimension(MINI_MIN, 100) else Dimension(800, 600)
                 if (window.isAlwaysOnTopSupported) window.isAlwaysOnTop = previous == null
                 state.placement = WindowPlacement.Floating
                 state.position = WindowPosition.Absolute(bounds.x.dp, bounds.y.dp)
@@ -101,6 +105,18 @@ fun desktopMain(args: Array<String>) {
             }
             LaunchedEffect(viewer.route) {
                 if (viewer.route != DesktopRoute.Player && miniRestore != null) toggleMini()
+            }
+            // The system's own "make it large" button means the full window here.
+            LaunchedEffect(state.placement) { if (miniRestore != null && state.placement != WindowPlacement.Floating) toggleMini() }
+            // Another film, a zoom past black bars or a drag at the edge: the window takes the picture's shape again.
+            val zoom = viewer.playback?.zoom
+            LaunchedEffect(miniRestore == null, state.size, viewer.playback?.item?.id, viewer.playback?.ready, zoom?.zoomed, zoom?.band) {
+                if (miniRestore == null) return@LaunchedEffect
+                delay(200)
+                val now = Dimension(state.size.width.value.roundToInt(), state.size.height.value.roundToInt())
+                val fit = miniWindowSize(controller.filmAspect() ?: return@LaunchedEffect, now, miniFit)
+                miniFit = fit
+                if (fit != now) state.size = DpSize(fit.width.dp, fit.height.dp)
             }
             fun fullscreen() {
                 if (miniRestore != null) { toggleMini(); return }

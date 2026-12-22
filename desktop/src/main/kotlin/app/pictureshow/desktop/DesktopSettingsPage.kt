@@ -74,7 +74,7 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
             }
         }
         Row(Modifier.fillMaxSize().padding(start = inset - 12.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            if (showMenu) Box(if (wide) Modifier.width(248.dp) else Modifier.fillMaxSize()) {
+            if (showMenu) Box(if (wide) Modifier.width(264.dp) else Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().verticalScroll(menuScroll).padding(top = 8.dp, end = if (wide) 0.dp else 24.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     groups.forEach { group ->
@@ -94,10 +94,13 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
                                         true
                                     }
                                 }.controlFocus(shape).probe("jump:${group.name}").semantics { this.selected = active }) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Icon(settingsIcon(group), null, Modifier.size(22.dp), tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(group.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+                                Column(Modifier.weight(1f)) {
+                                    Text(group.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+                                    Text(settingsInside(group), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 if (!wide) Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -127,6 +130,16 @@ internal fun SettingsPage(state: DesktopState, c: DesktopController, onSignOut: 
         }
     }
     }
+}
+
+/** SET-25's line under each group, in the shared words where they are true here: a computer has no mobile data, Wi-Fi rule or casting. */
+internal fun settingsInside(group: SettingsGroup): String = when (group) {
+    SettingsGroup.Appearance -> "Size of text and controls"
+    SettingsGroup.Playback -> "Quality, skipping, what plays next"
+    SettingsGroup.Sound -> "Surround sound, volume"
+    SettingsGroup.Downloads -> "How much space they can take"
+    SettingsGroup.Devices -> "Who can control this computer, requests"
+    else -> group.inside
 }
 
 @Composable

@@ -5,6 +5,8 @@
 
 package app.pictureshow.desktop
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -36,6 +38,9 @@ import app.pictureshow.core.serverDisplayName
 import app.pictureshow.libraryIconKind
 import app.pictureshow.touchActionIcon
 import app.pictureshow.tvIcon
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 /** The first line of a page, level with the window's own buttons. */
 internal val HEADER_HEIGHT = 56.dp
@@ -135,10 +140,12 @@ internal fun DesktopSidebar(
             }
             SidebarGap()
             val scroll = rememberScrollState()
-            // The fade says there is more; the bar comes with the pointer, so it never stands among the icons.
-            val pointer = remember { MutableInteractionSource() }
-            val pointed by pointer.collectIsHoveredAsState()
-            Box(Modifier.weight(1f).fillMaxWidth().hoverable(pointer).testTag("sidebar-list")) {
+            // The fade says there is more; the bar shows while the list moves, or while the pointer holds it.
+            val bar = remember { MutableInteractionSource() }
+            val held by bar.collectIsHoveredAsState()
+            var moving by remember { mutableStateOf(false) }
+            LaunchedEffect(scroll) { snapshotFlow { scroll.value }.drop(1).collectLatest { moving = true; delay(900); moving = false } }
+            Box(Modifier.weight(1f).fillMaxWidth().testTag("sidebar-list")) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = side), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     libraries.forEach { library ->
                         SidebarItem(library.name, root == desktopLibraryRoot(library.id), "nav:library:${library.id}", tvIcon(libraryIconKind(library.collectionType, library.name))) { onLibrary(library) }
@@ -147,7 +154,9 @@ internal fun DesktopSidebar(
                 }
                 if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
                     .background(Brush.verticalGradient(listOf(RailColor.copy(alpha = 0f), RailColor))).testTag("sidebar-more-below"))
-                if (pointed) VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp))
+                androidx.compose.animation.AnimatedVisibility(moving || held, Modifier.align(Alignment.CenterEnd).fillMaxHeight(), enter = fadeIn(), exit = fadeOut()) {
+                    VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.fillMaxHeight().hoverable(bar).padding(vertical = 2.dp).testTag("sidebar-scrollbar"))
+                }
             }
             SidebarGap()
             Column(Modifier.padding(horizontal = side).testTag("sidebar-footer"), verticalArrangement = Arrangement.spacedBy(2.dp)) {

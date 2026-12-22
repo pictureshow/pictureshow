@@ -311,7 +311,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                             DesktopRoute.Library -> LibraryPage(state, controller)
                                             DesktopRoute.Detail -> DetailPage(state, controller)
                                             DesktopRoute.Player -> if (filmElsewhere) Spacer(Modifier.fillMaxSize().background(Color.Black)) else PlayerPage(state, controller, onFullscreen, mini, onMini.takeUnless { linux }, fullscreen, { modalReturnFocus = null; help = true }, onPlayerControls, overFilm = !linux) { visible ->
-                                                chrome { Row(Modifier.fillMaxWidth().height(44.dp).padding(end = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { if (visible && !mini) windowControls() } }
+                                                chrome { Row(Modifier.fillMaxWidth().height(44.dp).padding(end = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { if (visible) windowControls() } }
                                             }
                                             DesktopRoute.Settings -> SettingsPage(state, controller) { modalReturnFocus = "sign-out"; signOut = state.account }
                                             DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.About, DesktopRoute.Licenses, DesktopRoute.License, DesktopRoute.Supporter, DesktopRoute.ThisComputer -> DesktopAccountsPage(state, controller)

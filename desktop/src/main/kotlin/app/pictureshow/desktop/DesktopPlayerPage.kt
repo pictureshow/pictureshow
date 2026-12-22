@@ -58,6 +58,7 @@ import app.pictureshow.core.playback.*
 import app.pictureshow.playerActionIcon
 import app.pictureshow.touchActionIcon
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /** PLAY-29 on desktop: what a key press in the player means. Pure, so the rules are unit-tested. */
 internal enum class PlayerKey { Toggle, Back, Forward, Fullscreen, Mute, VolumeUp, VolumeDown, Help, Info, Slower, Faster }
@@ -186,8 +187,12 @@ fun PlayerPage(
         runCatching { DesktopUiProbe.requestFocus[tag]?.requestFocus() }
         chrome.focus = null
     }
-    val showControls = chrome.visible && p.end == null
-    LaunchedEffect(chrome.visible, full) { onControls(chrome.visible && !full) }
+    // A mini player is all picture: its controls and window buttons come only with the pointer, or with a key.
+    var pointed by remember { mutableStateOf(false) }
+    LaunchedEffect(mini) { pointed = false }
+    val chromeVisible = chrome.visible && (!mini || pointed || DesktopInputMode.keyboard)
+    val showControls = chromeVisible && p.end == null
+    LaunchedEffect(chromeVisible, full) { onControls(chromeVisible && !full) }
     DisposableEffect(Unit) { onDispose { onControls(true) } }
 
     // PLAY-29: the picture holds focus when a viewing opens, so every key works before anything is clicked.
@@ -263,7 +268,8 @@ fun PlayerPage(
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val at = event.changes.firstOrNull()?.position ?: continue
                             // Layout under a resting pointer also reports a move; only a real one counts.
-                            if ((event.type == PointerEventType.Move || event.type == PointerEventType.Enter) && at != last || event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) chrome.wake()
+                            if ((event.type == PointerEventType.Move || event.type == PointerEventType.Enter) && at != last || event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) { chrome.wake(); pointed = true }
+                            if (event.type == PointerEventType.Exit) pointed = false
                             last = at
                         }
                     }
@@ -312,7 +318,7 @@ fun PlayerPage(
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { EndCard(p, end, c) }
             }
             state.error?.let { Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { PlayerProblem(it, c) } }
-            strip(chrome.visible && !full)
+            strip(chromeVisible && !full)
             if (menu == "subtitle-download") DesktopSubtitleDownloadDialog(c) { menu = null; chrome.wake() }
             if (state.sleep.asleep) Column(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = .94f)).clickable(onClickLabel = "Wake") { c.wakePlayer() },
@@ -544,6 +550,22 @@ private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Mod
         val x = hoverX
         if (x != null && width > 0 && p.durationSeconds > 0) SeekPreview(p, c, (x / width).coerceIn(0f, 1f), x, width)
     }
+}
+
+internal const val MINI_MIN = 240
+
+/**
+ * The mini player's window, in the picture's own shape so no black shows. A first one covers about the same area whatever
+ * the shape. Once the viewer has dragged an edge ([now], from [before]), the side they changed stays.
+ */
+internal fun miniWindowSize(aspect: Float, now: java.awt.Dimension? = null, before: java.awt.Dimension? = null): java.awt.Dimension {
+    val shape = aspect.coerceIn(.4f, 3f)
+    val width = when {
+        now == null -> kotlin.math.sqrt(153_000f * shape)
+        before != null && now.width == before.width && now.height != before.height -> now.height * shape
+        else -> now.width.toFloat()
+    }.coerceIn(MINI_MIN.toFloat(), 1600f).roundToInt()
+    return java.awt.Dimension(width, (width / shape).roundToInt())
 }
 
 /** A small player over other windows: the picture, Play, and the way back. */

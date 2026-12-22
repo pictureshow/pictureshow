@@ -102,7 +102,7 @@ internal fun ProfilePinSettingsSection(state: DesktopState, c: DesktopController
     val lock = pins.locks[account.key]
     val name = account.user.name
     SettingsSection("Profile PIN") {
-        SettingRow(if (lock == null) "Set a PIN" else "Change PIN", if (lock == null) "Off. Anyone using this computer can open $name." else "On. Asked when switching to $name.") {
+        SettingRow(if (lock == null) "Set a PIN" else "Change PIN", if (lock == null) "Off. Anyone using this computer can open $name." else if (lock.askOnStart) "On. Asked when switching to $name. Asks again after 5 minutes away." else "On. Asked when switching to $name.") {
             QuietButton(onClick = { c.pins.beginSetOrChange(account) }, modifier = Modifier.controlFocus().probe("settings:pin")) { Text(if (lock == null) "Set a PIN" else "Change PIN") }
         }
         if (lock != null) {
@@ -110,7 +110,7 @@ internal fun ProfilePinSettingsSection(state: DesktopState, c: DesktopController
             SettingRow("Turn off PIN", "The PIN stays on this computer. Ratings, libraries and viewing hours are set for each user on your Jellyfin server.") {
                 QuietButton(onClick = { c.pins.beginRemove(account) }, modifier = Modifier.controlFocus().probe("settings:pin-remove")) { Text("Turn off") }
             }
-        } else Text("Five minutes or more away from Pictureshow (minimized, or in another app while nothing plays) counts as opening it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         pins.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }

@@ -1069,6 +1069,12 @@ class DesktopController(
         if (r is ClientResult.Failure && viewing === v) updateState { it.copy(error = "Progress could not be saved. ${r.error.message}") }
     }
     fun fullscreen(enabled: Boolean) { engine?.fullscreen(enabled) }
+    /** Width over height of what the viewer sees: the picture, without the black bars it is zoomed past. Null until there is one. */
+    fun filmAspect(): Float? {
+        val frame = engine?.pictureAspect() ?: return null
+        val zoom = mutable.value.playback?.zoom ?: return frame
+        return zoom.band?.takeIf { zoom.zoomed }?.aspect(frame) ?: frame
+    }
     /** When the picture last started a zoom in or out: samples wait it out, so mpv's writes for the motion never queue behind a frame copy. */
     @Volatile private var pictureMovedAt = 0L
     private val PICTURE_POLL_MS = 100L
