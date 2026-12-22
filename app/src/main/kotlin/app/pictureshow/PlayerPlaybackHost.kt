@@ -796,7 +796,16 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
             try {
                 val chosenLoad = if (offline == null && handoff == null && !localCopy && item.type in PLAY_CHOICE_TYPES) {
-                    async { chosenOpening(account, catalog, item, preferences.choices) }
+                    async {
+                        chosenOpening(
+                            account,
+                            catalog,
+                            item,
+                            preferences.choices,
+                            startMs,
+                            resumes = startOrigin == PlaybackStartOrigin.SavedResume
+                        ) { opensWith(context, http, clientIdentity(context, account, identity), account, it, preferences)?.id }
+                    }
                 } else {
                     null
                 }
@@ -993,9 +1002,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 activeProbe.observe(notifyInitial = false) { capabilityChanges.observed(it.revision) }
                 val routeStartMs = startMs
                 chosen = chosenLoad?.await()
-                // Play from start stays zero; a resume uses the chosen version's own place where the server keeps one.
-                startMs = chosen?.positionTicks?.takeIf { startOrigin == PlaybackStartOrigin.SavedResume }?.let { it / 10_000 }
-                    ?: freshStart.await()
+                // Play from start stays zero; a resume uses the place of the version that plays, where the server keeps one.
+                startMs = chosen?.startMs ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
                 session.start(initialPositionMs, handoff?.tracks ?: chosen?.tracks)

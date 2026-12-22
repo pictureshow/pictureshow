@@ -32,6 +32,8 @@ import app.pictureshow.core.playback.PlayChoice
 import app.pictureshow.core.playback.PlayChoices
 import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackClient
+import app.pictureshow.core.playback.PlaybackEngineContext
+import app.pictureshow.core.playback.PlaybackEngineRule
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.trackLanguage
 import io.ktor.client.HttpClient
@@ -229,7 +231,7 @@ private suspend fun usualChoice(
 }
 
 /** With several versions the server picks by what this device can play, so it is asked, as Play itself will ask. */
-private suspend fun opensWith(
+internal suspend fun opensWith(
     context: Context,
     http: HttpClient,
     identity: ClientIdentity,
@@ -238,8 +240,10 @@ private suspend fun opensWith(
     store: PlaybackPreferencesStore
 ): MediaSourceInfo? = try {
     val network = playbackNetwork(context, account.server.url)
-    val capabilities = DeviceCapabilityProbe(context, store.read().deviceSettings(network)).use { it.capture().capabilities }
-    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest())
+    val settings = store.read()
+    val capabilities = DeviceCapabilityProbe(context, settings.deviceSettings(network)).use { it.capture().capabilities }
+    val engine = PlaybackEngineRule.first(PlaybackEngineContext(settings.tuning.engine, MpvAvailability.available))
+    val answer = PlaybackClient(http, identity).prepare(account, item.id, capabilities, PlaybackRequest(engine = engine))
     val opened = ((answer as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision?.mediaSourceId
     item.mediaSources.firstOrNull { it.id == opened }
 } catch (cancelled: CancellationException) {
