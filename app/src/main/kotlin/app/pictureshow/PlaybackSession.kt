@@ -209,7 +209,9 @@ internal class PlaybackSession(
      * PLAY-31: the series' latest track choice for the source about to open, given the indices it would open with.
      * Asked once, at the first preparation of a viewing that had no handoff tracks; null carries nothing.
      */
-    private val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> app.pictureshow.core.playback.TrackCarry.Choice?)? = null
+    private val trackCarry: (suspend (MediaSourceInfo, Int, Int) -> app.pictureshow.core.playback.TrackCarry.Choice?)? = null,
+    /** The viewer picked a track in the player; the audio and subtitle this viewing now plays, from this file. */
+    private val onPicked: (MediaSourceInfo, Int, Int) -> Unit = { _, _, _ -> }
 ) {
     private val mutable = MutableStateFlow(PlaybackState())
     val state = mutable.asStateFlow()
@@ -464,6 +466,7 @@ internal class PlaybackSession(
         }
         val nextAudio = if (type == MediaStreamType.Audio) index else mutable.value.audioIndex
         val nextSubtitle = if (type == MediaStreamType.Subtitle) index else mutable.value.subtitleIndex
+        onPicked(current.mediaSource, nextAudio, nextSubtitle)
         val leavingAudioRecovery = type == MediaStreamType.Audio && index != mutable.value.audioIndex && audioRecoveryRequest != null
         val baseline = audioRecoveryRequest
         if (leavingAudioRecovery) {

@@ -493,7 +493,13 @@ internal fun PlayerPanelScope.TvPlaybackSettingsSheet(
                 chevron = dialogueBoostEnabled
             )
         }
-        TvSheetLinkRow("Playback info", onInfo, Modifier.focusRequester(infoFocus).testTag("player:info"), detail = converting, indent = false)
+        TvSheetLinkRow(
+            "Playback info",
+            onInfo,
+            Modifier.focusRequester(infoFocus).testTag("player:info"),
+            detail = converting,
+            indent = false
+        )
         TvSheetLinkRow(
             watchTogether,
             onWatchTogether,

@@ -2281,7 +2281,7 @@ internal fun sectionTitleScrollDistance(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun CatalogDetail(
+internal fun CatalogDetail(
     state: CatalogDetailState,
     onOpen: (MediaItem) -> Unit,
     onSeason: (MediaItem) -> Unit,
@@ -2314,7 +2314,9 @@ fun CatalogDetail(
      */
     chapterFrame: (suspend (MediaItem, Long) -> ImageBitmap?)? = null,
     /** CAT-05: Shuffle on a Series page plays a random episode; null hides it. */
-    onShuffle: (() -> Unit)? = null
+    onShuffle: (() -> Unit)? = null,
+    /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
+    choice: PlayChoiceState? = null
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     DisposableEffect(Unit) {
@@ -3496,7 +3498,11 @@ fun CatalogDetail(
                                     if (facts.isEmpty && shownEpisode != null && shownEpisode.id !in state.episodeDetails) {
                                         DetailFactsRowSpace()
                                     } else {
-                                        DetailFactsRow(facts, arrivalMetadataSemantics)
+                                        // The line under Play names the tracks when there is one; saying them twice is noise.
+                                        DetailFactsRow(
+                                            if (choice == null) facts else facts.copy(audio = null, subtitle = null),
+                                            arrivalMetadataSemantics
+                                        )
                                     }
                                     // Large type has no room for it above the actions; it is decoration, the overview is not.
                                     app.pictureshow.core.detailTagline(described)?.takeUnless { compactHeader }?.let { tagline ->
@@ -3604,6 +3610,7 @@ fun CatalogDetail(
                                             ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
                                         onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
+                                        choice = choice,
                                         onShuffle = onShuffle?.takeIf {
                                             // Not offered for a show with nothing to play (review-f1 #8).
                                             item.type == "Series" &&
@@ -4265,6 +4272,7 @@ private fun DetailActions(
     onTrailer: (() -> Unit)? = null,
     /** CAT-05: a random episode of this series. */
     onShuffle: (() -> Unit)? = null,
+    choice: PlayChoiceState? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
     /**
@@ -4769,6 +4777,10 @@ private fun DetailActions(
                         }
                     }
                 }
+            }
+            choice?.let {
+                // Its own line under the buttons, however few of them there are.
+                Box(Modifier.fillMaxWidth()) { TvPlayChoiceLine(it, enabled = !blocked) }
             }
         }
     }

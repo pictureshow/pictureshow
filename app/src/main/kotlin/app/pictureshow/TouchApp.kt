@@ -759,8 +759,9 @@ internal fun TouchPictureshow(
                             play = { ready, startMs -> nav.navigate(offlinePlayerRoute(ready, startMs)) },
                             openDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } }
                         )
+                        val choice = rememberPlayChoice(account, screen, catalog, local = download?.local != null)
                         TouchCatalogDetail(
-                            screen,
+                            choice?.applied(screen) ?: screen,
                             { nav.navigate(itemRoute(it)) },
                             vm::season,
                             vm::played,
@@ -775,6 +776,9 @@ internal fun TouchPictureshow(
                                     CastPlayRequest(
                                         listOf(castPlayItem(account.server, playable)),
                                         startMs = startMs,
+                                        mediaSourceId = choice?.current?.sourceId,
+                                        audioStreamIndex = choice?.current?.audioIndex,
+                                        subtitleStreamIndex = choice?.current?.subtitleIndex,
                                         // On this phone a ready download is what plays, as the page's own Play does.
                                         onThisDevice = {
                                             download?.local?.play?.invoke(fromStart) ?: nav.navigate(playerRoute(playable, !fromStart))
@@ -807,7 +811,8 @@ internal fun TouchPictureshow(
                             onDiscovery = { chosen ->
                                 openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }
                             },
-                            onSubtitleDownload = { subtitleTarget = it }
+                            onSubtitleDownload = { subtitleTarget = it },
+                            choice = choice
                         )
                         subtitleTarget?.let { target ->
                             TouchSubtitleDownloadDialog(account, target) { subtitleTarget = null }

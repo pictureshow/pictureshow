@@ -314,7 +314,9 @@ internal fun TouchDetailHeroActions(
     onDownload: (() -> Unit)?,
     downloadEnabled: Boolean,
     onSubtitles: (() -> Unit)?,
-    subtitlesEnabled: Boolean
+    subtitlesEnabled: Boolean,
+    /** What Play will open, when there is something to choose (PLAY-65). */
+    choice: PlayChoiceState? = null
 ) {
     val primary = actions.first { it.target == "primary" }
     val fromStart = actions.firstOrNull { it.target == "from-start" }?.takeIf(TouchDetailAction::visible)
@@ -323,6 +325,7 @@ internal fun TouchDetailHeroActions(
     Column(Modifier.fillMaxWidth().testTag("touch:detail:actions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // One the library doesn't have says so in Play's place, and has nothing to play.
         TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else primary.icon), fromStart)
+        choice?.let { TouchPlayChoiceLine(it, Modifier.align(Alignment.CenterHorizontally)) }
         val findSubtitles = androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)
         val offered = listOfNotNull("Download".takeIf { onDownload != null }, "Subtitles".takeIf { onSubtitles != null })
         TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {

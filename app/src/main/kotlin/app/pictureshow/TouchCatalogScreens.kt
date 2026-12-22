@@ -640,7 +640,9 @@ internal fun TouchCatalogDetail(
     discovery: List<DiscoveryRow> = emptyList(),
     onDiscovery: (DiscoveryEntry) -> Unit = {},
     /** SUB-DL: open the subtitle download dialog; null hides Find subtitles. */
-    onSubtitleDownload: ((MediaItem) -> Unit)? = null
+    onSubtitleDownload: ((MediaItem) -> Unit)? = null,
+    /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
+    choice: PlayChoiceState? = null
 ) {
     val page = rememberTouchDetailPresentation(
         state,
@@ -711,7 +713,8 @@ internal fun TouchCatalogDetail(
                             startDownload.takeIf { downloadOffered },
                             !state.busy && !state.loading,
                             findSubtitles,
-                            !state.loading
+                            !state.loading,
+                            choice
                         )
                     }
                     if (heroPage && item != null) {

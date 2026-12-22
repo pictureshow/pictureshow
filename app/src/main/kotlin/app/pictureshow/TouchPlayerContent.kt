@@ -191,7 +191,6 @@ internal class TouchControlsState {
     }
 }
 
-
 /** One width for the action column, so a card arriving or leaving never moves Cancel or Skip. */
 private val TOUCH_ACTIONS_WIDTH = 360.dp
 
@@ -1213,8 +1212,9 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             offlineQuality -> stringResource(R.string.sync_download_unavailable)
             else -> null
         }
+        val device = touchDeviceNoun(LocalConfiguration.current.smallestScreenWidthDp)
         val conversionReason = host.state.decision?.let {
-            ConversionNotice.of(it, host.state.subtitleIndex, noticeDevice, host.localPreferences.tuning)?.reason
+            ConversionNotice.of(it, host.state.subtitleIndex, device, host.localPreferences.tuning)?.reason
         }
         val options = TouchPlayerOptions(
             speed = app.pictureshow.core.playback.PlaybackSpeeds.label(speed.speed),
@@ -1233,7 +1233,6 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             onZoom = pictureZoom::toggle,
             onPictureInPicture = if (pipAvailable) ({ pip.enterNow() }) else null,
             converting = conversionReason,
-            watchTogether = host.sync != null,
             watchTogetherUnavailable = watchable,
             onWatchTogether = { host.sync?.show() }
         )

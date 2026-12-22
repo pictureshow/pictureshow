@@ -322,6 +322,7 @@ internal class PlaybackHostState(
             output.setSubtitleDelayMs(milliseconds)
         }
     }
+
     /** SET-25: one press of Back or Forward, whichever button, key or tap asks. */
     val skipBackMs: Long get() = localPreferences.tuning.skipBackMs
     val skipForwardMs: Long get() = localPreferences.tuning.skipForwardMs
@@ -794,12 +795,19 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
             // streaming keeps its exact position: the viewer was just watching it here.
             val freshStart = async { freshStartPositionMs(account, catalog, item, startMs, startOrigin, localCopy || handoff != null) }
             try {
+                val chosenLoad = if (offline == null && handoff == null && !localCopy && item.type in PLAY_CHOICE_TYPES) {
+                    async { chosenOpening(account, catalog, item, preferences.choices) }
+                } else {
+                    null
+                }
                 localPreferences = preferences.read()
                 network = playbackNetwork(context, account.server.url)
                 output.passthroughEnabled = localPreferences.passthrough && !localPreferences.tuning.downmix
                 output.matchFrameRate = localPreferences.tuning.matchFrameRate
                 output.disabledPassthrough = localPreferences.tuning.disabledPassthrough
                 output.mpvSubtitles = localPreferences.appearance
+                output.skipBackMs = skipBackMs
+                output.skipForwardMs = skipForwardMs
                 // PLAY-35: live TV has no row to see or change it by, so it plays as broadcast.
                 output.setDialogueBoost(
                     if (isLive) app.pictureshow.core.playback.DialogueBoostMode.Off else localPreferences.tuning.dialogueBoost
@@ -863,6 +871,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                         }
                     }
                 val report = Any()
+                var chosen: ChosenOpening? = null
                 val capabilityChanges = PlaybackCapabilityChanges { controller?.routeChanged() }
                 val localOwner = LocalVideoOwnerAdapter(
                     app.pictureshow.core.control.ViewingIdentity(
@@ -916,7 +925,16 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                     },
                     diagnostic = PlaybackDiagnostics::write,
                     allowLiveCompletion = item.type != "TvChannel",
-                    trackCarry = trackCarry
+                    trackCarry = trackCarry,
+                    // A title with a choice of its own follows what the viewer changes while watching it.
+                    onPicked = { source, audio, subtitle ->
+                        if (chosen != null) {
+                            reportScope.launch {
+                                val now = app.pictureshow.core.playback.PlayChoices.of(source, audio, subtitle)
+                                preferences.choices.save(account, item.id, now)
+                            }
+                        }
+                    }
                 )
                 controller = session
                 output.onStop = { if (sync?.transport("stop") != true) finish(reason = "system-stop") }
@@ -973,10 +991,13 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 }
                 activeProbe.observe(notifyInitial = false) { capabilityChanges.observed(it.revision) }
                 val routeStartMs = startMs
-                startMs = freshStart.await()
+                chosen = chosenLoad?.await()
+                // Play from start stays zero; a resume uses the chosen version's own place where the server keeps one.
+                startMs = chosen?.positionTicks?.takeIf { startOrigin == PlaybackStartOrigin.SavedResume }?.let { it / 10_000 }
+                    ?: freshStart.await()
                 if (startMs != routeStartMs) position = startMs
                 PlaybackDiagnostics.write("start-request item=${item.id} requestedMs=$startMs routeMs=$routeStartMs")
-                session.start(initialPositionMs, handoff?.tracks)
+                session.start(initialPositionMs, handoff?.tracks ?: chosen?.tracks)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
