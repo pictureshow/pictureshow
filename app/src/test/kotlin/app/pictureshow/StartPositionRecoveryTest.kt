@@ -200,6 +200,31 @@ class StartPositionRecoveryTest {
         runCurrent()
     }
 
+    /** Disks that take most of a minute to wake up: the film still gets its ten seconds, then the server's conversion. */
+    @Test
+    fun aFirstByteJustBeforeTheSilenceEndsStillGetsTenSeconds() = runTest {
+        for (firstByteAt in listOf(38_000L, 44_500L)) {
+            val gateway = Gateway()
+            val output = Output().apply { arrived = 0 }
+            val session = PlaybackSession(gateway, output, backgroundScope, "en")
+            session.start(160_000)
+            runCurrent()
+            session.buffering(true)
+            advanceTimeBy(firstByteAt)
+            output.arrived = 500_000
+            advanceTimeBy(9_500)
+            runCurrent()
+            assertNull(session.state.value.error, "First byte at $firstByteAt")
+            assertEquals(1, gateway.requests.size, "Ten seconds aren't over: $firstByteAt")
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertNull(session.state.value.error)
+            assertEquals(2, gateway.requests.size, "Then it is converted: $firstByteAt")
+            session.close()
+            runCurrent()
+        }
+    }
+
     @Test
     fun directPlaybackThatWasAlreadyReadyKeepsItsRouteDuringAnOrdinaryStall() = runTest {
         val gateway = Gateway()

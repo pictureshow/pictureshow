@@ -340,22 +340,21 @@ internal class PlaybackSession(
             val generation = ++bufferingGeneration
             bufferingTimer = owner.launch {
                 // A server whose disks were asleep sends nothing for a while. That says nothing about the file, so the
-                // ten seconds a start gets begin with its first byte; silence itself ends at the terminal deadline.
+                // ten seconds a start gets begin with its first byte, however late it is; only silence ends at the deadline.
                 val silent = { !ready && source?.method != PlayMethod.Transcode && output.received() == 0L }
                 var waited = 0L
                 var arriving = 0L
-                while (arriving < SLOW_BUFFER_MS && waited < SILENT_SERVER_MS) {
-                    val nothing = silent()
+                var answered = !silent()
+                while (if (answered) arriving < SLOW_BUFFER_MS else waited < SILENT_SERVER_MS) {
                     delay(BUFFER_STEP_MS)
                     if (source !== decision || generation != bufferingGeneration || closing) return@launch
                     waited += BUFFER_STEP_MS
-                    if (!nothing) arriving += BUFFER_STEP_MS
+                    if (answered) arriving += BUFFER_STEP_MS else answered = !silent()
                     if (waited >= SLOW_BUFFER_MS) mutable.value = mutable.value.copy(bufferingSlow = true, serverSilent = silent())
                 }
-                val unanswered = arriving < SLOW_BUFFER_MS
                 // A sparse sync-sample index can require decoding from the beginning. Let the
                 // server perform this initial seek once instead of waiting for the terminal timer.
-                if (!unanswered &&
+                if (answered &&
                     !ready &&
                     requested.startPosition.inWholeMilliseconds > 0 &&
                     source?.method != PlayMethod.Transcode &&
@@ -365,19 +364,17 @@ internal class PlaybackSession(
                         if (source === decision && !ready) recoverStart(requireNotNull(source), "initial-seek-timeout")
                     }
                 }
-                if (!unanswered) delay(35_000)
+                if (answered) delay(35_000)
                 if (source !== decision || generation != bufferingGeneration || closing) return@launch
                 capture()
-                val reason = if (unanswered) "server-silent" else "buffering-timeout"
+                val reason = if (answered) "buffering-timeout" else "server-silent"
                 trace("failure", "reason=$reason positionMs=${lastPosition.milliseconds}")
                 // Detach immediately, even while the command consumer awaits a slow report.
                 mutable.value = mutable.value.copy(
                     preparing = false,
                     bufferingSlow = false,
                     serverSilent = false,
-                    error = if (unanswered) {
-                        "The server hasn't sent any of this title. Return to details and try again."
-                    } else {
+                    error = if (answered) {
                         "Playback is taking too long to resume. Return to details and try again."
                     }
                 )
