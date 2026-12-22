@@ -116,6 +116,10 @@ import * as remoteWire from "./remote-wire";
 import * as remoteReceive from "./remote-receive";
 import * as remoteController from "./remote-controller";
 import * as remoteQueue from "./remote-queue";
+import * as syncTiming from "./sync-timing";
+import * as syncProtocol from "./sync-protocol";
+import * as syncPresentation from "./sync-presentation";
+import * as syncDeparture from "./sync-departure";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -168,19 +172,8 @@ const pendingPortSuites = new Set([
     "cast-handoff",
     "cast-capability",
     "cast-session",
-    "sync-clock",
-    "sync-presentation",
     "sync-application",
-    "sync-drift",
-    "sync-state",
-    "sync-queue",
-    "sync-completion",
     "sync-completion-reporting",
-    "sync-source",
-    // New Android reference adapters and native UI remain explicit Web port obligations.
-    "sync-chip-name",
-    "sync-departure",
-    "sync-local-display",
     "sync-membership-registration",
     "sync-phone-player-chrome",
     "sync-phone-quality-cue",
@@ -189,7 +182,6 @@ const pendingPortSuites = new Set([
     // Native search layout and deliberate keyboard-submit UI remain owed.
     "sync-phone-remote-search",
     "sync-phone-surfaces",
-    "sync-player-intent-presentation",
     "sync-rate-presentation",
     "sync-route-consent",
     "sync-socket-readiness",
@@ -235,13 +227,18 @@ const remoteSuites = new Set([
     "remote-reconnect",
     "remote-queue",
 ]);
-const pendingApplicationCases = new Map([
-    ["sync-group-list-loading", "sync-group-list"],
-    ["sync-group-list-failed-is-not-empty", "sync-group-list"],
-    ["sync-group-list-empty", "sync-group-list"],
-    ["sync-group-list-groups", "sync-group-list"],
-    ["sync-group-list-join-only", "sync-group-list"],
-    ["sync-group-list-no-access", "sync-group-list"],
+const syncCoreSuites = new Set([
+    "sync-clock",
+    "sync-drift",
+    "sync-state",
+    "sync-queue",
+    "sync-presentation",
+    "sync-completion",
+    "sync-source",
+    "sync-departure",
+    "sync-chip-name",
+    "sync-local-display",
+    "sync-player-intent-presentation",
 ]);
 const homeBrowse: Record<string, (i: any) => unknown> = {
     ...homeVectorOperations,
@@ -279,24 +276,34 @@ const ids = new Set<string>(),
 // Full Media3 profile fixtures are evaluated as pure reference-policy translations.
 // Runtime browser playback uses its own actual MIME/MSE/native capability probes.
 // Passing these inputs is not a claim that browsers render Android formats.
+const int64JsonFiles = new Set([
+    "remote-targets.json",
+    "sync-clock.json",
+    "sync-drift.json",
+    "sync-state.json",
+    "sync-queue.json",
+    "sync-departure.json",
+    "sync-presentation.json",
+]);
+function parseVectorJson(file: string, rawText: string): any {
+    if (!int64JsonFiles.has(file)) return JSON.parse(rawText);
+    return (
+        JSON.parse as (
+            t: string,
+            r: (k: string, v: unknown, ctx?: { source?: string }) => unknown,
+        ) => any
+    )(rawText, (_k, v, ctx) =>
+        typeof v === "number" &&
+        ctx?.source &&
+        /^-?\d+$/.test(ctx.source) &&
+        !Number.isSafeInteger(v)
+            ? BigInt(ctx.source)
+            : v,
+    );
+}
 for (const file of files) {
     const rawText = readFileSync(spec + "/vectors/" + file, "utf8");
-    const suite =
-        file === "remote-targets.json"
-            ? (
-                  JSON.parse as (
-                      t: string,
-                      r: (k: string, v: unknown, ctx?: { source?: string }) => unknown,
-                  ) => any
-              )(rawText, (_k, v, ctx) =>
-                  typeof v === "number" &&
-                  ctx?.source &&
-                  /^-?\d+$/.test(ctx.source) &&
-                  !Number.isSafeInteger(v)
-                      ? BigInt(ctx.source)
-                      : v,
-              )
-            : JSON.parse(rawText);
+    const suite = parseVectorJson(file, rawText);
     if (
         suite.schemaVersion !== 1 ||
         ![
@@ -316,6 +323,7 @@ for (const file of files) {
             ...catalogSuites,
             ...musicSuites,
             ...remoteSuites,
+            ...syncCoreSuites,
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites,
@@ -345,6 +353,631 @@ for (const file of files) {
                 it(c.id, () =>
                     expect(runSyncStayVector(c)).toEqual(c.expected),
                 );
+        });
+        continue;
+    }
+    if (syncCoreSuites.has(suite.suite)) {
+        const asBig = (v: any) => BigInt(v);
+        const asNullableBig = (v: any) => (v == null ? null : BigInt(v));
+        describe("shared " + file, () => {
+            for (const c of suite.cases) {
+                it(c.id, () => {
+                    if (suite.suite === "sync-clock") {
+                        const i = c.input;
+                        switch (c.op) {
+                            case "clock-refresh-due": {
+                                const anchor = i.anchor
+                                    ? new syncTiming.SyncClockAnchor(
+                                          i.anchor.serverTicksAtAnchor,
+                                          i.anchor.localWallMillis,
+                                          i.anchor.localMonotonicMillis,
+                                          i.anchor.uncertaintyTicks,
+                                      )
+                                    : null;
+                                expect(
+                                    syncTiming.syncClockRefreshDue(
+                                        anchor,
+                                        i.lastAttemptFinishedMillis,
+                                        i.monotonicMillis,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            }
+                            case "prepared-future-unpause":
+                                expect(
+                                    syncTiming.syncPreparedUnpause(
+                                        i.command,
+                                        i.future,
+                                        i.ready,
+                                        i.buffering,
+                                        i.unpaused,
+                                        i.pending,
+                                        i.current,
+                                        i.base,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "unpause-replay-rate":
+                                expect(
+                                    syncTiming.syncUnpauseReplayRate(
+                                        {
+                                            lastSeekMonotonicMillis: null,
+                                            rateStartedMonotonicMillis:
+                                                asNullableBig(i.started),
+                                            rate: i.rate,
+                                        },
+                                        i.same,
+                                        i.playing,
+                                        i.allowsRate,
+                                        i.now,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "pcm-rate-capability":
+                                expect(
+                                    syncTiming.syncPcmRateSupported(
+                                        i.knownPcm,
+                                        i.softwareRate,
+                                        i.commandAvailable,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "sample": {
+                                const m = syncTiming.measureSyncClockSample({
+                                    t0Millis: i[0],
+                                    t1Millis: i[1],
+                                    t2Millis: i[2],
+                                    t3Millis: i[3],
+                                });
+                                if (c.expected === null) {
+                                    expect(m).toBeNull();
+                                } else {
+                                    expect(m).not.toBeNull();
+                                    expect(m!.networkRttMillis).toBe(
+                                        asBig(c.expected.rtt),
+                                    );
+                                    expect(m!.offsetTicks).toBe(
+                                        asBig(c.expected.offsetTicks),
+                                    );
+                                    expect(m!.uncertaintyTicks).toBe(
+                                        asBig(c.expected.uncertaintyTicks),
+                                    );
+                                }
+                                return;
+                            }
+                            case "target": {
+                                const tgt = syncTiming.syncTarget(
+                                    i.position,
+                                    i.when,
+                                    i.now,
+                                    i.playing,
+                                    i.duration,
+                                );
+                                expect(tgt).not.toBeNull();
+                                expect(tgt!.positionTicks).toBe(
+                                    asBig(c.expected.position),
+                                );
+                                expect(tgt!.delayMillis).toBe(
+                                    asBig(c.expected.delay),
+                                );
+                                return;
+                            }
+                            case "scheduled-position": {
+                                const res = syncTiming.syncScheduledPosition(
+                                    i.command,
+                                    i.current,
+                                    i.target,
+                                );
+                                expect(res).toBe(asNullableBig(c.expected));
+                                return;
+                            }
+                            case "correction-position": {
+                                const res = syncTiming.syncCorrectionPosition(
+                                    i.current,
+                                    i.target,
+                                    i.playing,
+                                    i.sampledAt,
+                                    i.executionAt,
+                                    i.duration,
+                                    i.resolution,
+                                );
+                                expect(res).toBe(asNullableBig(c.expected));
+                                return;
+                            }
+                            case "same-unpause-timeline": {
+                                const toCmd = (
+                                    v: any,
+                                ): syncTiming.SyncCommandLike | null =>
+                                    v
+                                        ? {
+                                              groupId: v.group,
+                                              playlistItemId: v.entry,
+                                              command: v.command,
+                                              whenMs: asBig(v.when),
+                                              positionTicks: asNullableBig(
+                                                  v.position,
+                                              ),
+                                              emittedAtTicks: asBig(v.emitted),
+                                              whenTicks: asNullableBig(
+                                                  v.whenTicks,
+                                              ),
+                                          }
+                                        : null;
+                                expect(
+                                    syncTiming.syncSameUnpauseTimeline(
+                                        toCmd(i.applied),
+                                        toCmd(i.received)!,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            }
+                            case "seek-feedback":
+                                expect(
+                                    syncTiming.seekStepPreview(
+                                        asNullableBig(i.previous),
+                                        asBig(i.target),
+                                        i.showFeedback,
+                                    ),
+                                ).toBe(asNullableBig(c.expected));
+                                return;
+                            case "timeline-playing":
+                                expect(
+                                    syncTiming.syncTimelinePlaying(
+                                        i.command,
+                                        i.appliedPlaying,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "scheduled-playing":
+                                expect(
+                                    syncTiming.syncScheduledPlaying(
+                                        i.intended,
+                                        i.phase,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            default:
+                                throw new Error("Unknown sync-clock op: " + c.op);
+                        }
+                    }
+                    if (suite.suite === "sync-drift") {
+                        const i = c.input;
+                        const init: syncTiming.SyncDriftState = {
+                            lastSeekMonotonicMillis: asNullableBig(i.lastSeek),
+                            rateStartedMonotonicMillis: asNullableBig(
+                                i.rateStarted,
+                            ),
+                            rate: i.oldRate ?? 1.0,
+                        };
+                        const state =
+                            i.appliedSeek != null
+                                ? syncTiming.syncTransportApplied(
+                                      init,
+                                      i.appliedSeek,
+                                      i.appliedPositionChanged ?? true,
+                                  )
+                                : init;
+                        const res = syncTiming.syncDrift(
+                            state,
+                            50_000_000n + asBig(i.driftMs) * 10_000n,
+                            50_000_000n,
+                            i.playing,
+                            i.now,
+                            100_000_000n,
+                            i.allowsRate,
+                            i.rates,
+                        );
+                        expect({ action: res.action, rate: res.rate }).toEqual(
+                            c.expected,
+                        );
+                        expect(res.targetTicks).toBe(50_000_000n);
+                        return;
+                    }
+                    if (
+                        suite.suite === "sync-state" ||
+                        suite.suite === "sync-queue"
+                    ) {
+                        if (c.operation === "access-presentation") {
+                            expect(
+                                syncProtocol.syncAccessPresentation(
+                                    c.policy,
+                                    c.known,
+                                    c.busy,
+                                    c.failed,
+                                ),
+                            ).toEqual(c.expected);
+                            return;
+                        }
+                        if (c.operation === "readiness") {
+                            expect(
+                                syncProtocol.syncReportsReadiness(
+                                    c.phase,
+                                    c.currentEntryId,
+                                    c.stoppedEntryId,
+                                ),
+                            ).toBe(c.expected);
+                            return;
+                        }
+                        if (c.operation === "readiness-cache") {
+                            let st: syncProtocol.SyncReadinessState = {
+                                entryId: null,
+                                ready: null,
+                            };
+                            for (const step of c.steps) {
+                                if (step.op === "observe") {
+                                    const obs =
+                                        syncProtocol.syncReadinessObserve(
+                                            st,
+                                            step.entryId,
+                                            step.ready,
+                                        );
+                                    expect(obs.report).toBe(step.report);
+                                    st = obs.state;
+                                } else if (step.op === "position-applied") {
+                                    st =
+                                        syncProtocol.syncReadinessAfterPositionApplied(
+                                            st,
+                                            step.changed,
+                                        );
+                                } else if (step.op === "reset") {
+                                    st = { entryId: null, ready: null };
+                                } else {
+                                    throw new Error(
+                                        "Unknown readiness step: " + step.op,
+                                    );
+                                }
+                            }
+                            return;
+                        }
+                        if (c.operation === "renderer-readiness") {
+                            expect(
+                                syncProtocol.syncRendererOwnsEntry(
+                                    c.pendingEntryId,
+                                    c.renderedEntryId,
+                                    c.currentEntryId,
+                                ),
+                            ).toBe(c.expected);
+                            return;
+                        }
+                        if (c.operation === "renderer-bind") {
+                            expect(
+                                syncProtocol.syncOpenMatches(
+                                    c.openGeneration,
+                                    c.currentGeneration,
+                                    c.openEntryId,
+                                    c.currentEntryId,
+                                    c.openItemId,
+                                    c.currentItemId,
+                                ),
+                            ).toBe(c.expected);
+                            return;
+                        }
+                        expect(c.operation).toBe("membership");
+                        let state = syncProtocol.createSyncMembership({
+                            generation: asBig(c.state.generation),
+                            groupId: c.state.groupId ?? null,
+                            phase: c.state.phase,
+                        });
+                        const stringifyWithBigInt = (v: any): string =>
+                            JSON.stringify(v, (_k, val) =>
+                                typeof val === "bigint"
+                                    ? `__BIGINT__${val.toString()}__`
+                                    : val,
+                            ).replace(/"__BIGINT__(-?\d+)__"/g, "$1");
+                        for (const step of c.steps) {
+                            const ev = step.event;
+                            if (ev.op === "join") {
+                                state = syncProtocol.beginSyncJoin(
+                                    state,
+                                    ev.groupId ?? null,
+                                );
+                            } else if (ev.op === "leave") {
+                                state = syncProtocol.leaveSync(state);
+                            } else if (ev.op === "message") {
+                                const parsed = syncProtocol.parseSyncMessage(
+                                    stringifyWithBigInt(ev.envelope),
+                                );
+                                if (parsed !== null) {
+                                    state = syncProtocol.reduceSyncEvent(
+                                        state,
+                                        parsed,
+                                        ev.generation != null
+                                            ? asBig(ev.generation)
+                                            : state.generation,
+                                    );
+                                }
+                            } else {
+                                throw new Error(
+                                    "Unknown sync-state op: " + ev.op,
+                                );
+                            }
+                            const summary: Record<string, any> = {
+                                generation: Number(state.generation),
+                                groupId: state.groupId,
+                                phase: state.phase,
+                                hasSnapshot:
+                                    syncProtocol.syncMembershipHasSnapshot(
+                                        state,
+                                    ),
+                                canSelectSource:
+                                    syncProtocol.syncMembershipCanSelectSource(
+                                        state,
+                                    ),
+                                currentEntry:
+                                    syncProtocol.syncQueueCurrent(state.queue)
+                                        ?.playlistItemId ?? null,
+                                entries: (state.queue?.entries ?? []).map(
+                                    (e) => e.playlistItemId,
+                                ),
+                                items: (state.queue?.entries ?? []).map(
+                                    (e) => e.itemId,
+                                ),
+                                participants: state.group?.participants ?? [],
+                                command: state.command?.command ?? null,
+                                commandTicks:
+                                    state.command?.positionTicks != null
+                                        ? state.command.positionTicks.toString()
+                                        : null,
+                                startTicks:
+                                    state.queue != null
+                                        ? state.queue.startPositionTicks.toString()
+                                        : null,
+                                repeat: state.queue?.repeatMode ?? null,
+                                shuffle: state.queue?.shuffleMode ?? null,
+                            };
+                            for (const [k, v] of Object.entries(step.expected)) {
+                                if (k === "noticeContains") {
+                                    expect(state.notice ?? "").toContain(v);
+                                } else {
+                                    expect(k in summary).toBe(true);
+                                    expect(summary[k]).toEqual(v);
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-presentation") {
+                        switch (c.op) {
+                            case "chip-quality":
+                                expect(
+                                    syncPresentation.syncChipShowsQuality(
+                                        c.quality,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "panel-quality":
+                                expect(
+                                    syncPresentation.syncPanelQuality(
+                                        c.quality,
+                                        c.recoveryOffered,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "quality":
+                                expect(
+                                    syncPresentation.syncQuality(
+                                        c.usableClock,
+                                        c.ready,
+                                        c.applied,
+                                        c.errorTicks,
+                                        c.uncertaintyTicks,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "title":
+                                expect(
+                                    syncPresentation.syncAcceptTitle(
+                                        {
+                                            account: c.request[0],
+                                            membership: asBig(c.request[1]),
+                                            revision: asBig(c.request[2]),
+                                        },
+                                        {
+                                            account: c.current[0],
+                                            membership: asBig(c.current[1]),
+                                            revision: asBig(c.current[2]),
+                                        },
+                                        c.entries,
+                                        c.asked,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "phase":
+                                expect(
+                                    syncPresentation.syncPhase(
+                                        c.phase,
+                                        c.reason,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "transport":
+                                expect(
+                                    syncPresentation.syncTransportAvailable(
+                                        c.usable,
+                                        c.queueEntries,
+                                    ),
+                                ).toBe(c.expected);
+                                return;
+                            case "directional-transport":
+                                expect(
+                                    syncPresentation.syncDirectionAvailable(
+                                        c.usable,
+                                        c.queueEntries,
+                                        true,
+                                        c.navigation,
+                                    ),
+                                ).toBe(c.expectedPrevious);
+                                expect(
+                                    syncPresentation.syncDirectionAvailable(
+                                        c.usable,
+                                        c.queueEntries,
+                                        false,
+                                        c.navigation,
+                                    ),
+                                ).toBe(c.expectedNext);
+                                return;
+                            case "people": {
+                                const people = syncPresentation.syncPeople(
+                                    c.names,
+                                );
+                                expect(people.names).toEqual(c.visible);
+                                expect(people.remaining).toBe(c.remaining);
+                                return;
+                            }
+                            default:
+                                throw new Error(
+                                    "Unknown sync-presentation op: " + c.op,
+                                );
+                        }
+                    }
+                    if (suite.suite === "sync-completion") {
+                        const i = c.input;
+                        const queue: syncProtocol.SyncQueue = {
+                            entries: Array.from(
+                                { length: i.queueCount },
+                                (_, idx) => ({
+                                    itemId: "same-media",
+                                    playlistItemId: `entry-${idx}`,
+                                }),
+                            ),
+                            currentIndex: i.currentIndex,
+                            startPositionTicks: 0n,
+                            isPlaying: true,
+                            repeatMode: i.repeatMode,
+                            shuffleMode: "Sorted",
+                            lastUpdateTicks: 0n,
+                        };
+                        expect(
+                            syncProtocol.syncCompletionAction(
+                                queue,
+                                i.hasSnapshot,
+                                i.rendererMatches,
+                                i.unpaused,
+                            ),
+                        ).toBe(c.expected);
+                        return;
+                    }
+                    if (suite.suite === "sync-source") {
+                        const i = c.input;
+                        expect(
+                            syncTiming.syncSourceEligible(
+                                i.durationTicks,
+                                i.seekable,
+                                i.live,
+                                i.infinite,
+                                i.offline,
+                            ),
+                        ).toBe(c.expected);
+                        return;
+                    }
+                    if (suite.suite === "sync-departure") {
+                        const toState = (
+                            v: any,
+                        ): syncDeparture.SyncDepartureState => ({
+                            scope: asBig(v.scope),
+                            revision: asBig(v.revision),
+                            pending: v.pending
+                                ? {
+                                      id: asBig(v.pending.id),
+                                      groupName: v.pending.groupName ?? null,
+                                      cause: v.pending.cause,
+                                  }
+                                : null,
+                            presentedIn: asNullableBig(v.presentedIn),
+                        });
+                        const toEvent = (
+                            v: any,
+                        ): syncDeparture.SyncDepartureEvent => {
+                            const scope = asBig(v.scope);
+                            switch (v.kind) {
+                                case "ScopeChanged":
+                                    return { kind: "ScopeChanged", scope };
+                                case "MembershipStarted":
+                                    return { kind: "MembershipStarted", scope };
+                                case "Recorded":
+                                    return {
+                                        kind: "Recorded",
+                                        scope,
+                                        name: v.name ?? null,
+                                        cause: v.cause,
+                                    };
+                                case "Presented":
+                                    return {
+                                        kind: "Presented",
+                                        scope,
+                                        id: asBig(v.id),
+                                        chooserSession: asBig(v.chooserSession),
+                                    };
+                                case "Dismissed":
+                                    return {
+                                        kind: "Dismissed",
+                                        scope,
+                                        id: asBig(v.id),
+                                        chooserSession: asBig(v.chooserSession),
+                                    };
+                                default:
+                                    throw new Error(
+                                        "Unknown departure event: " + v.kind,
+                                    );
+                            }
+                        };
+                        let st = toState(c.initial);
+                        for (const step of c.steps) {
+                            st = syncDeparture.reduceSyncDeparture(
+                                st,
+                                toEvent(step.event),
+                            );
+                            expect(st).toEqual(toState(step.expected));
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-chip-name") {
+                        const fits = new Set<string>(c.fittingCandidates);
+                        expect(
+                            syncPresentation.syncChipName(
+                                c.name,
+                                c.graphemeEnds,
+                                (cand) => fits.has(cand),
+                            ),
+                        ).toEqual(c.expected);
+                        return;
+                    }
+                    if (suite.suite === "sync-local-display") {
+                        expect(
+                            syncPresentation.syncShowsLocalPlayback(
+                                c.queueEntries,
+                            ),
+                        ).toBe(c.expectedVisible);
+                        return;
+                    }
+                    if (suite.suite === "sync-player-intent-presentation") {
+                        const i = c.input;
+                        if (c.profile === "primary-transport") {
+                            expect(
+                                syncPresentation.syncPlayerPrimaryAction(
+                                    i.participating,
+                                    i.usable,
+                                    i.queueEntries,
+                                    i.phase,
+                                    i.localShowPlayButton,
+                                ),
+                            ).toEqual(c.expected.action);
+                        } else if (c.profile === "speed-selection") {
+                            expect(
+                                syncPresentation.syncPlayerSpeedSelection(
+                                    i.participating,
+                                ),
+                            ).toEqual(c.expected);
+                        } else {
+                            throw new Error(
+                                "Unknown sync-player-intent profile: " +
+                                    c.profile,
+                            );
+                        }
+                        return;
+                    }
+                });
+            }
         });
         continue;
     }
@@ -1765,17 +2398,6 @@ for (const file of files) {
     const runnable = suite.cases;
     describe("shared " + file, () => {
         for (const c of runnable) {
-            if (
-                suite.suite === "application" &&
-                pendingApplicationCases.has(c.id)
-            ) {
-                if (pendingApplicationCases.get(c.id) !== c.operation)
-                    throw new Error(
-                        "Changed owed application operation: " + c.id,
-                    );
-                it.todo(c.id + " (web application policy port owed)");
-                continue;
-            }
             it(c.id, async () => {
                 const i = c.input,
                     ctx = suite.context;
@@ -1974,6 +2596,15 @@ for (const file of files) {
                         break;
                     case "access-refusal":
                         value = accountStore.accessRefusal(i.signIn).message;
+                        break;
+                    case "sync-group-list":
+                        value = syncProtocol.syncGroupList(
+                            i.accessAllowed,
+                            i.policy,
+                            i.busy,
+                            i.failed,
+                            i.count,
+                        );
                         break;
                     case "audio-track-index":
                         value = audioTrackIndex(
