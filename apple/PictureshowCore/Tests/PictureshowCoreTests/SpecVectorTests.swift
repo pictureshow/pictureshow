@@ -127,9 +127,7 @@ final class SpecVectorTests:XCTestCase {
                     guard !id.isEmpty, ids.insert(id).inserted else { throw NSError(domain:"Malformed or duplicate vector \(id)",code:1) }
                     let pendingOperation = suite == "live-source" ? "observed-window" : (vector["operation"] as? String ?? "case")
                     try PendingSpecCaseManifest.validate(id: id, suite: suite, operation: pendingOperation)
-                    // Suites first seen on main after the last sync have shapes this runner hasn't learned yet.
-                    let learnedShape = PendingSpecCaseManifest.suites[suite]?.reason.hasPrefix("Merged on main after") != true
-                    if learnedShape && (vector["operation"] != nil || suite == "live-source") { try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite) }
+                    try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite)
                     continue
                 }
                 if !usesStandardAdapter(suite), SharedPorts.runner(id) != nil {
