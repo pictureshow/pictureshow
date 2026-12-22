@@ -70,6 +70,12 @@ internal fun formatDesktopMusicTime(ms: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
 }
 
+/** A whole album's length, written as on Android: "42 min", "1 hr 5 min". */
+internal fun desktopMusicLength(ms: Long): String {
+    val minutes = ((ms + 30_000) / 60_000).coerceAtLeast(1)
+    return if (minutes < 60) "$minutes min" else "${minutes / 60} hr" + if (minutes % 60 == 0L) "" else " ${minutes % 60} min"
+}
+
 internal fun desktopMusicRepeatLabel(mode: String): String = when (mode) {
     "one" -> "Repeat: this track"
     "all" -> "Repeat: all"

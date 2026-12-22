@@ -338,7 +338,7 @@ internal fun DesktopMusicItemPage(state: DesktopState, c: DesktopController) {
                             albumArtist.takeIf { s.isAlbum },
                             head.productionYear?.toString(),
                             s.tracks.size.takeIf { it > 0 && s.tracksComplete }?.let { "$it ${if (it == 1) "song" else "songs"}" },
-                            total.takeIf { it > 0 && s.tracksComplete }?.let { ms -> (ms / 60_000).coerceAtLeast(1).let { if (it < 60) "$it min" else "${it / 60} hr ${it % 60} min" } },
+                            total.takeIf { it > 0 && s.tracksComplete }?.let(::desktopMusicLength),
                             head.genres.takeIf { it.isNotEmpty() && s.isAlbum }?.take(3)?.joinToString(", ")
                         )
                         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
