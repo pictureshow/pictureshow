@@ -100,6 +100,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
@@ -265,9 +266,10 @@ private fun TouchLibrariesGrid(
     val shortWindow = isShortTouchWindow()
     val narrowPhone = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 360.dp }
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
+    val tablet = isRailTouchWindow() && !shortWindow
     LazyVerticalGrid(
-        // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down.
-        columns = GridCells.Adaptive(cardMinimum(if (narrowPhone) 128.dp else 148.dp)),
+        // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down. A tablet has room for big cards.
+        columns = if (tablet) TwoOrMoreAcross(cardMinimum(240.dp)) else GridCells.Adaptive(cardMinimum(if (narrowPhone) 128.dp else 148.dp)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
@@ -303,6 +305,15 @@ private fun TouchLibrariesGrid(
         if (downloads != null) {
             item(key = "destination:downloads") { TouchDownloadsCard(downloads, account, onDownloads) }
         }
+    }
+}
+
+/** [GridCells.Adaptive], but never a single column of huge cards on a small tablet. */
+private data class TwoOrMoreAcross(val minimum: Dp) : GridCells {
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val count = maxOf(2, (availableSize + spacing) / (minimum.roundToPx() + spacing))
+        val room = availableSize - spacing * (count - 1)
+        return List(count) { room / count + if (it < room % count) 1 else 0 }
     }
 }
 

@@ -1298,6 +1298,8 @@ internal fun Pictureshow(
                         home = home.first,
                         onHome = home.second,
                         onEditHome = rememberHomeEditor(nav, account, catalog, catalogService),
+                        downloads = account.takeIf { offlineEngine != null },
+                        onStorage = { nav.navigate(OFFLINE_STORAGE_ROUTE) },
                         onSyncPlay = sync::show,
                         seerrUser = rememberSeerrConnection(account.key)?.user?.name.orEmpty(),
                         onSeerr = { nav.navigate(SEERR_CONNECT_ROUTE) },

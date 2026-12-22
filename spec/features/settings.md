@@ -41,10 +41,10 @@ open one on the other; a phone lists the groups, each with a few words on what i
 | Account | Switch user, profile PIN, approve a sign-in, your server, sign out |
 | Home | Edit Home, Next up row, open libraries on, what Next up shows, rewatches, hide watched from Latest, missing episodes |
 | Appearance | Theme, artwork behind titles, title logos, ticks and counts, less motion, theme music, clock and screensaver (TV) |
-| Playback | Quality at home, away and on mobile data, music quality, skip lengths, Left and Right (TV), controls, usual speed; then everything that happens at a title's end, in one place: credits, countdown, still watching, and skipping intros, recaps and ads |
+| Playback | Quality at home, away and on mobile data (only on a device with a mobile connection, or while the connection in use is metered), music quality, skip lengths, Left and Right (TV), controls, usual speed; then everything that happens at a title's end, in one place: credits, countdown, still watching, and skipping intros, recaps and ads |
 | Subtitles & languages | Size and look, spoken and subtitle language, when subtitles show, what is remembered, drawing subtitles into the video |
 | Sound & picture | Speakers, stereo and its volume, dialogue boost, receiver formats, frame rate, HDR, Dolby Vision |
-| Downloads | Only where downloads can be kept: Wi-Fi only, device or SD card, most space, make room. The downloads themselves are under Libraries (OFF-15) |
+| Downloads | Only where downloads can be kept, which includes Android TV: Wi-Fi only (on TV, Wi-Fi or Ethernet), device or SD card, most space, make room. The downloads themselves are under Libraries (OFF-15) |
 | Devices & services | This device's name, TV home screen row, who can control it, casting, requests, seek previews (server admins) |
 | Help & about | Playback troubleshooting, say when a video is converted, what this device can play, support, version |
 

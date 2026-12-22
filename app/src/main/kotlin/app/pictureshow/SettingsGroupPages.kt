@@ -361,16 +361,18 @@ private fun PlaybackSettingsRows(env: SettingsEnv, touch: Boolean) {
         "settings:quality-away",
         optionSupporting = ::bitrateOptionSupporting
     ) { value -> tune { it.copy(remoteBitrateMbps = value) } }
-    SettingsChoice(
-        "On mobile data",
-        tuning.meteredBitrateMbps,
-        PlaybackPreferences.BITRATES,
-        touch,
-        ::bitrateLabel,
-        "settings:quality-mobile-data",
-        supporting = "Choose a lower number to use less data. Also for a hotspot.",
-        optionSupporting = ::bitrateOptionSupporting
-    ) { value -> tune { it.copy(meteredBitrateMbps = value) } }
+    if (rememberMobileData()) {
+        SettingsChoice(
+            "On mobile data",
+            tuning.meteredBitrateMbps,
+            PlaybackPreferences.BITRATES,
+            touch,
+            ::bitrateLabel,
+            "settings:quality-mobile-data",
+            supporting = "Choose a lower number to use less data. Also for a hotspot.",
+            optionSupporting = ::bitrateOptionSupporting
+        ) { value -> tune { it.copy(meteredBitrateMbps = value) } }
+    }
     SettingsToggle(
         "Lower quality when it's slow",
         tuning.autoAdjustQuality,
@@ -723,6 +725,19 @@ private fun SoundSettings(env: SettingsEnv, touch: Boolean) {
     ) { value -> tune { it.copy(preferDolbyVision = value) } }
 }
 
+/**
+ * Whether the mobile data limit means anything here: the device has a mobile connection, or it is on a metered one now (a
+ * phone's hotspot), where that limit is the one in force.
+ */
+@Composable
+private fun rememberMobileData(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY) ||
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+    }
+}
+
 @Composable
 private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
     val thisDevice = thisDevice(touch).removePrefix("this ").let { "This $it" }
@@ -733,11 +748,11 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
     val place by engine.place.collectAsState()
     val cards = remember(view.network) { engine.files.mountedCards() }
     SettingsToggle(
-        "Download over Wi-Fi only",
+        if (touch) "Download over Wi-Fi only" else "Download over Wi-Fi or Ethernet only",
         manifest.wifiOnly,
         touch,
         "settings:downloads-wifi",
-        supporting = "Off also uses mobile data."
+        supporting = if (touch) "Off also uses mobile data." else "Off also uses a phone's hotspot."
     ) { view.controller.setWifiOnly(it) }
     if (cards.isNotEmpty()) {
         SettingsChoice(
@@ -745,7 +760,7 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
             place,
             listOf<java.io.File?>(null) + cards,
             touch,
-            { if (it == null) thisDevice else "SD card" },
+            { if (it == null) thisDevice else if (touch) "SD card" else "Other storage" },
             "settings:downloads-place",
             supporting = "What's already saved stays where it is."
         ) { engine.savePlace(it) }

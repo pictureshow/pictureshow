@@ -4,6 +4,8 @@
 package app.pictureshow
 
 import android.app.Application
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -100,7 +103,22 @@ class SettingsGroupsTest {
         compose.waitForIdle()
     }
 
+    private fun mobileConnection(has: Boolean) {
+        val context = compose.activity
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, has)
+        shadowOf(context.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
+    }
+
+    /** A TV has no mobile data, so nothing about it is asked there. */
+    @Test fun theMobileDataLimitNeedsAMobileConnection() {
+        mobileConnection(false)
+        open(SettingsGroup.Playback)
+        compose.onNodeWithTag("settings:quality-away").assertExists()
+        compose.onNodeWithTag("settings:quality-mobile-data").assertDoesNotExist()
+    }
+
     @Test fun everyPlaybackRowKeepsWhatIsPicked() {
+        mobileConnection(true)
         open(SettingsGroup.Playback)
         pick("settings:quality-home", 2)
         pick("settings:quality-away", 3)
