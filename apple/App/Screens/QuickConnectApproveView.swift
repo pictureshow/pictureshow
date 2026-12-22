@@ -4,7 +4,7 @@
 import PictureshowCore
 import SwiftUI
 
-/// AUTH-15: Settings → Approve a TV sign-in. The viewer types the code a TV shows and approves it with this device's
+/// AUTH-15: Settings → Account → Approve a TV sign-in. The viewer types the code a TV shows and approves it with this device's
 /// own sign-in; the TV then signs in as them.
 struct QuickConnectApproveView: View {
     @EnvironmentObject private var app: AppModel

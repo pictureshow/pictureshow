@@ -84,7 +84,7 @@ struct SettingsTab: View {
             }
             .frame(width: 310)
             RoutedStack(bars: false) {
-                SettingsGroupPage(group: open, choices: choices)
+                SettingsGroupPage(group: open, choices: choices).environment(\.settingsPane, true)
             }
             .id(open)
             .frame(maxWidth: 760)

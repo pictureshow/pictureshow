@@ -9,6 +9,9 @@ import SwiftUI
 /// One page of settings: a system form on touch, a scrolling column on Apple TV.
 struct SettingsPage<Content: View>: View {
     var title: String?
+    #if os(iOS)
+    @Environment(\.settingsPane) private var pane
+    #endif
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -25,13 +28,28 @@ struct SettingsPage<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         #else
-        Form { Group { content() }.listRowBackground(Theme.surface) }
-            .scrollContentBackground(.hidden)
-            .pageBackground()
-            .navigationTitle(title ?? "")
+        VStack(alignment: .leading, spacing: 0) {
+            if pane, let title {
+                Text(title).font(.largeTitle.weight(.bold)).padding(.leading, 40).padding(.top, 20)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Form { Group { content() }.listRowBackground(Theme.surface) }
+                .scrollContentBackground(.hidden)
+                .contentMargins(.top, pane ? 12 : nil, for: .scrollContent)
+        }
+        .pageBackground()
+        .navigationTitle(title ?? "")
+        .toolbar(pane ? .hidden : .automatic, for: .navigationBar)
         #endif
     }
 }
+
+#if os(iOS)
+extension EnvironmentValues {
+    /// A page beside the list of groups writes its own title, level with the list's and in line with its rows.
+    @Entry var settingsPane = false
+}
+#endif
 
 /// Rows that belong together, under a heading where the page has more than one such group.
 struct SettingsBlock<Content: View>: View {
@@ -218,13 +236,18 @@ struct SettingsChoice<Value: Hashable>: View {
                 .navigationBarTitleDisplayMode(.inline)
             } label: { SettingsRowText(title: title, value: current, note: note) }
         } else {
-            Picker(selection: $selection) {
-                ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(options[index].0) }
+            Menu {
+                Picker(title, selection: $selection) {
+                    ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(options[index].0) }
+                }
+                .pickerStyle(.inline)
             } label: {
-                Text(title)
-                if let note { Text(note) }
+                SettingsRowText(title: title, value: current, note: note, opensMenu: true).contentShape(.rect)
             }
-            .pickerStyle(.menu)
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title).accessibilityValue(current).accessibilityHint(note ?? "")
+            .accessibilityAddTraits(.isButton)
         }
         #endif
     }
@@ -237,6 +260,7 @@ struct SettingsRowText: View {
     let title: String
     var value: String?
     var note: String?
+    var opensMenu = false
 
     var body: some View {
         let words = VStack(alignment: .leading, spacing: 3) {
@@ -250,7 +274,11 @@ struct SettingsRowText: View {
             HStack(spacing: 12) {
                 words
                 Spacer(minLength: 0)
-                Text(value).foregroundStyle(Theme.muted).multilineTextAlignment(.trailing)
+                HStack(spacing: 5) {
+                    Text(value).multilineTextAlignment(.trailing)
+                    if opensMenu { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true) }
+                }
+                .foregroundStyle(opensMenu ? Theme.accent : Theme.muted)
             }
         } else { words }
     }
