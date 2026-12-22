@@ -195,6 +195,31 @@ enum PlaybackPorts {
             case "decoder": return PlaybackFormatInformation.decoder(input["hwdec"] as? String)
             default: break
             }
+        case "playback-settings-layout":
+            let surface = try playRequired((input["surfaces"] as? [String])?.first)
+            let page = PlaybackSettingsPage(television: surface == "tv")
+            let caption = PlaybackSettingsPage.segmentCaption
+            let rows = page.rows
+            var result: Object = ["segmentCaption": caption, "segmentCaptionCount": page.sections.filter { $0.caption == caption }.count]
+            if op == "main-settings-contextual-copy" {
+                for row in input["rows"] as! [Object] {
+                    let actual = try playRequired(rows.first { $0.id == row["tag"] as? String })
+                    guard actual.title == row["title"] as? String, actual.panelTitle == row["panelTitle"] as? String,
+                          actual.supporting == row["supporting"] as? String else { throw CocoaError(.coderInvalidValue) }
+                }
+                result["shortcutMetaCopyCount"] = rows.filter { $0.supporting?.contains("Shortcut to") == true }.count
+            } else {
+                let removed = input["removedTags"] as! [String]
+                guard page.sections.map(\.title) == input["groups"] as! [String],
+                      rows.allSatisfy({ !removed.contains($0.id) }) else { throw CocoaError(.coderInvalidValue) }
+                for summary in input["summaries"] as! [Object] {
+                    let actual = try playRequired(rows.first { $0.id == summary["tag"] as? String })
+                    guard actual.supporting?.contains(summary["contains"] as! String) == true else { throw CocoaError(.coderInvalidValue) }
+                }
+                result["alsoInCopyCount"] = rows.filter { $0.supporting?.contains("Also in") == true }.count
+                result["thisTvGroup"] = page.section(containing: "settings:this-tv")?.title
+            }
+            return result
         case "subtitle-timing":
             switch op {
             case "label": return SubtitleTiming.label(int("ms"))

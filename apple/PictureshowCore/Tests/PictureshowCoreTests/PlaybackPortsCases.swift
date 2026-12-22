@@ -116,6 +116,8 @@ extension SharedPorts {
         playback-information.conversion-explanation.subtitle-code-without-burn-in|playback-information/conversion-explanation
         playback-information.conversion-explanation.unknown-code-is-not-repackaging|playback-information/conversion-explanation
         playback-information.conversion-explanation.video-limit-outranks-burn-in|playback-information/conversion-explanation
+        playback-settings-layout.contextual-main-settings-copy|playback-settings-layout/main-settings-contextual-copy
+        playback-settings-layout.tv-main-settings-groups|playback-settings-layout/main-settings-tv-groups
         playback-settings.active-read.emits-before-transfer-end|playback-settings/active-read-bandwidth
         playback-settings.active-read.eof-does-not-flush|playback-settings/active-read-bandwidth
         playback-settings.active-read.local-excluded|playback-settings/active-read-bandwidth
