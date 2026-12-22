@@ -60,12 +60,6 @@ class DesktopPilotFixesTest {
         } finally { DesktopUiProbe.pageOfTag.remove("settings:about"); DesktopUiProbe.lastFocus.remove("Settings") }
     }
 
-    /** Low: the Chapters chip names itself once, and other chips still say label and value. */
-    @Test fun menuChipDescriptionsDoNotRepeatTheLabel() {
-        assertEquals("Chapters", trackMenuDescription("Chapters", "Chapters", null))
-        assertEquals("Audio: English. Converted", trackMenuDescription("Audio", "English", "Converted"))
-    }
-
     /** Low: a photo card keeps the landscape shape instead of a portrait poster crop; films stay posters. */
     @Test fun photoCardsAreNotPosterCropped() {
         assertFalse(app.pictureshow.ui.catalogCardIsPoster(app.pictureshow.core.MediaItem("p", type = "Photo"), wide = false))

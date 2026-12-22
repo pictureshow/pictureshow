@@ -28,7 +28,7 @@ internal fun DesktopLiveScheduleEditor(original: LiveSchedule, series: Boolean, 
         else if (key in setOf("PrePaddingSeconds", "PostPaddingSeconds", "Priority", "KeepUpTo")) (original.fields[key] as? JsonPrimitive)?.content?.toIntOrNull() != (value as? JsonPrimitive)?.content?.toIntOrNull()
         else original.fields[key] != value
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+    DesktopDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (review) if (existing) "Review changes" else "Review recording" else if (series) "Series recording options" else "Recording options") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(original.name, style = MaterialTheme.typography.titleMedium)
@@ -82,7 +82,7 @@ internal fun DesktopLiveScheduleEditor(original: LiveSchedule, series: Boolean, 
                         val initialFocus = remember { FocusRequester() }
                         val choices = (listOfNotNull(current) + listOf("UntilDeleted", "UntilSpaceNeeded")).distinct()
                         Box {
-                            OutlinedButton({ open = true }, enabled = !busy, modifier = Modifier.focusRequester(opener).controlFocus(allowInModal = true, enabled = !open).probe("live:retention")) { Text(labels[current] ?: "Provider retention setting") }
+                            QuietButton({ open = true }, enabled = !busy, modifier = Modifier.focusRequester(opener).controlFocus(allowInModal = true, enabled = !open).probe("live:retention")) { Text(labels[current] ?: "Provider retention setting") }
                             DesktopDropdownMenu(open, { open = false }, opener, initialFocus) {
                                 choices.forEach { choice -> DropdownMenuItem(text = { Text(labels[choice] ?: "Provider retention setting") }, leadingIcon = { RadioButton(current == choice, null) }, modifier = Modifier.then(if (choice == (current ?: choices.first())) Modifier.focusRequester(initialFocus) else Modifier).menuItemFocus().probe("live:retention:$choice"), onClick = { edits = edits + ("KeepUntil" to JsonPrimitive(choice)); open = false }) }
                             }

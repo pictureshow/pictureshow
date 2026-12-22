@@ -86,7 +86,7 @@ internal fun desktopQueueNext(queue: List<MediaItem>, current: MediaItem): Media
     return if (index < 0) null else queue.getOrNull(index + 1)
 }
 
-internal val DESKTOP_SORTS = listOf("SortName" to "Title", "DateCreated" to "Date added", "PremiereDate" to "Release date", "CommunityRating" to "Rating")
+internal val DESKTOP_SORTS = GridSorts
 private val QUEUE_PLAYABLE = setOf("Movie", "Episode", "Video")
 
 /** BROWSE-04 scope plus sort, filters and paging: the one query every library page, refresh and jump uses. */

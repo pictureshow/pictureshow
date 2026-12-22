@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.subtitles.*
 import java.text.NumberFormat
+import androidx.compose.ui.graphics.Color
 
 /** SUB-DL-03: the line under a result's name, in the viewer's words (Android's wording). */
 internal fun desktopSubtitleDetails(result: RemoteSubtitle): String = RemoteSubtitlePolicy.details(result).map { token ->
@@ -78,7 +79,7 @@ internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Un
         withFrameNanos { }
         runCatching { if (state.phase == RemoteSubtitlePhase.Results && state.results.isNotEmpty()) firstResult.requestFocus() else closeFocus.requestFocus() }
     }
-    AlertDialog(onDismissRequest = close, modifier = Modifier.widthIn(max = 640.dp).probe("subtitle-download-dialog").onPreviewKeyEvent {
+    DesktopDialog(onDismissRequest = close, modifier = Modifier.widthIn(max = 640.dp).probe("subtitle-download-dialog").onPreviewKeyEvent {
         if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
     }, title = { Text("Download subtitles") }, text = {
         Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -90,7 +91,7 @@ internal fun DesktopSubtitleDownloadDialog(c: DesktopController, close: () -> Un
             }
             desktopSubtitleStatus(state)?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("subtitle-download-status")) }
             if (state.phase == RemoteSubtitlePhase.Results) state.results.forEachIndexed { i, result ->
-                OutlinedCard(onClick = {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = .06f)), onClick = {
                     search.download(result) { adopted -> c.adoptDownloadedSubtitle(adopted.subtitleIndex, adopted.audioIndex) }
                 }, modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(firstResult) else Modifier).controlFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp), allowInModal = true).probe("subtitle-result:$i")) {
                     Column(Modifier.padding(12.dp)) {

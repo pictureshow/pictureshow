@@ -24,6 +24,10 @@ import androidx.compose.ui.unit.dp
 import app.pictureshow.core.*
 import app.pictureshow.ui.*
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
 
 /** CAT-14–16: fixed field, grouped shelves and one roving Tab stop per shelf. */
 @Composable
@@ -54,22 +58,13 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
         } }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val contentWidth = (maxWidth - 48.dp).coerceAtLeast(120.dp)
-    // Whole cards fill the viewport; the scrollbar reveals that more cards follow without a clipped sliver.
-    fun cardWidth(target: Int): androidx.compose.ui.unit.Dp {
-        val columns = kotlin.math.ceil((contentWidth.value + 16) / (target + 16)).toInt().coerceAtLeast(1)
-        return (contentWidth - 16.dp * (columns - 1)) / columns
-    }
-    val posterWidth = cardWidth(156)
-    val episodeWidth = cardWidth(232)
+    val inset = LocalPageInset.current
+    val posterWidth = posterWidth(maxWidth)
+    val episodeWidth = stillWidth(maxWidth)
     CatalogTabScope(Modifier.fillMaxSize().catalogPage()) {
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    CatalogHeading("Search")
-                    if (types.isNotEmpty()) Choice("Type", types.map { it to it.label },
-                        type.takeIf { it in types } ?: SearchType.All, "search-type") { type = it }
-                }
+            PageHeader("Search")
+            Column(Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     fieldValue, { value ->
                         val text = value.text.take(SEARCH_QUERY_LIMIT)
@@ -77,77 +72,76 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
                         fieldValue = value.copy(text = text, selection = TextRange(value.selection.start.coerceAtMost(text.length), value.selection.end.coerceAtMost(text.length)))
                         if (changed) c.searchQuery(text)
                     },
-                    modifier = Modifier.fillMaxWidth().focusRequester(field).probe("search-field")
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().focusRequester(field).probe("search-field").semantics { contentDescription = "Search your libraries" }
                         .onFocusChanged { if (it.isFocused) fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length)) }
                         .onPreviewKeyEvent { e ->
                             if (e.type == KeyEventType.KeyDown && !e.isAltPressed && !e.isCtrlPressed && !e.isMetaPressed && e.key == Key.DirectionDown && firstTag != null) {
                                 enterResults(); true
                             } else false
                         },
-                    label = { Text("Search your libraries") }, singleLine = true,
+                    singleLine = true, shape = RoundedCornerShape(28.dp),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White.copy(alpha = .06f), focusedContainerColor = Color.White.copy(alpha = .08f), unfocusedBorderColor = Color.White.copy(alpha = .14f)),
                     placeholder = { Text("Movies, shows, people, music…") },
-                    trailingIcon = { if (search.query.isNotEmpty()) TextButton(onClick = { c.searchQuery(""); field.requestFocus() }, modifier = Modifier.controlFocus().probe("search-clear")) { Text("Clear") } },
+                    leadingIcon = { Icon(app.pictureshow.tvIcon("search"), null, Modifier.padding(start = 6.dp).size(22.dp)) },
+                    trailingIcon = { if (search.query.isNotEmpty()) DesktopTooltip("Clear") { IconButton(onClick = { c.searchQuery(""); field.requestFocus() }, modifier = Modifier.controlFocus().probe("search-clear")) { Icon(app.pictureshow.touchActionIcon("close"), "Clear", Modifier.size(20.dp)) } } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { c.rememberSearch(); enterResults() })
                 )
-                if (search.loading) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Searching" })
+                // One kind at a time, once the answers hold more than one.
+                if (types.isNotEmpty()) FlowRow(Modifier.offset(x = (-6).dp).probe("search-type"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val chosen = type.takeIf { it in types } ?: SearchType.All
+                    types.forEach { PageTab(it.label, it == chosen, "search-type:$it") { type = it } }
+                }
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).graphicsLayer { alpha = if (search.loading) 1f else 0f }.then(if (search.loading) Modifier.semantics { contentDescription = "Searching" } else Modifier.clearAndSetSemantics {}), trackColor = Color.Transparent)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize().probe("search-results"), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize().probe("search-results"), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     if (normalizeSearch(search.query).length < 2) {
                         item { SearchMessage("Find something to watch or listen to", if (normalizeSearch(search.query).isEmpty()) "Search titles, people and music across all your libraries." else "Enter at least 2 characters to search your libraries.") }
                         if (search.recent.isNotEmpty()) {
                             item {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CatalogHeading("Recent searches", section = true)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    ShelfHeading("Recent searches", Modifier.padding(bottom = 4.dp))
                                     search.recent.forEachIndexed { i, term ->
-                                        TextButton(
-                                            onClick = { c.searchQuery(term, immediate = true); field.requestFocus() },
-                                            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp)
-                                                .controlFocus(MaterialTheme.shapes.small).probe("search-recent:$i"),
-                                            shape = MaterialTheme.shapes.small,
-                                            contentPadding = PaddingValues(vertical = 12.dp)
-                                        ) {
+                                        val shape = RoundedCornerShape(10.dp)
+                                        Row(Modifier.padding(horizontal = inset - 12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 44.dp).controlFocus(shape, insetRing = true).probe("search-recent:$i").clip(shape)
+                                            .clickable(role = Role.Button) { c.searchQuery(term, immediate = true); field.requestFocus() }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Icon(app.pictureshow.tvIcon("history"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text(term, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
-                                    InlineTextAction("Clear recent searches", "search-clear-recent", { c.rememberSearch(clear = true); field.requestFocus() })
+                                    Box(Modifier.padding(horizontal = inset)) { InlineTextAction("Clear recent searches", "search-clear-recent", { c.rememberSearch(clear = true); field.requestFocus() }) }
                                 }
                             }
                         }
                     }
-                    search.storageError?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
+                    search.storageError?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = inset).semantics { liveRegion = LiveRegionMode.Polite }) } }
                     if (search.completed && (search.someFailed || search.libraryError)) item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SearchMessage(if (search.allFailed) "Search is unavailable" else "Some results are unavailable", if (search.allFailed) "Check your server or connection, then try again." else if (search.libraryError) "Some library names couldn't load. Try again to tell copies apart." else "The results that loaded are shown below. Try again for the remaining groups.")
-                            FilledTonalButton(onClick = { c.searchQuery(search.query, immediate = true); field.requestFocus() }, modifier = Modifier.controlFocus().probe("search-retry")) { Text("Retry") }
+                            FilledTonalButton(onClick = { c.searchQuery(search.query, immediate = true); field.requestFocus() }, modifier = Modifier.padding(horizontal = inset).controlFocus().probe("search-retry")) { Text("Retry") }
                         }
                     }
                     if (search.completed && !search.someFailed && search.rows.isEmpty()) item { SearchMessage("No results for “${normalizeSearch(search.query)}”", "Try another title, person or artist.") }
                     search.showingFor?.let { meant ->
-                        item { Text("No results for “${normalizeSearch(search.query)}”. Showing “$meant”.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                        item { Text("No results for “${normalizeSearch(search.query)}”. Showing “$meant”.", modifier = Modifier.padding(horizontal = inset).semantics { liveRegion = LiveRegionMode.Polite }) }
                     }
                     items(results, key = { it.key }) { row ->
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CatalogHeading(row.title, section = true)
-                            val laneScroll = rememberLazyListState()
-                            val librarySlot = row.items.any { it.id in search.libraries }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ShelfHeading(row.title)
                             CatalogLane("search:${row.key}", row.items.firstOrNull()?.id) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LazyRow(state = laneScroll, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                DesktopLane {
                                     items(row.items, key = { it.id }) { item ->
                                         val tag = "search:${row.key}:${item.id}"
                                         val library = search.libraries[item.id]
-                                        CatalogCard(item, account, row.wide, { c.openSearchResult(item) },
-                                            Modifier.width(if (row.wide) episodeWidth else posterWidth).catalogLaneItem(item.id)
-                                                .focusProperties { if (row == results.first()) up = field }
-                                                .focusOutline().probe(tag), tag = tag,
-                                            announcement = listOfNotNull(catalogAnnouncement(item), library).joinToString(". "),
-                                            caption = { SearchCaption(item, library, librarySlot) })
+                                        val round = item.type == "Person" || item.type == "MusicArtist"
+                                        DesktopCard(item, account, row.wide, { c.openSearchResult(item) },
+                                            Modifier.width(if (round) 132.dp else if (row.wide) episodeWidth else posterWidth).catalogLaneItem(item.id)
+                                                .focusProperties { if (row == results.first()) up = field }.probe(tag), tag = tag,
+                                            announcement = listOfNotNull(catalogAnnouncement(item), library).joinToString(". "), round = round,
+                                            title = item.name, subtitle = searchCardLine(item, library))
                                     }
                                 }
-                                HorizontalScrollbar(rememberScrollbarAdapter(laneScroll), Modifier.fillMaxWidth().height(8.dp))
-                            }
                             }
                         }
                     }
@@ -160,17 +154,13 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
     }
 }
 
-@Composable private fun SearchCaption(item: MediaItem, library: String?, librarySlot: Boolean) {
-    Column(Modifier.padding(12.dp).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(item.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val meta = if (item.type == "Episode") listOfNotNull(item.seriesName, episodeLabel(item)).joinToString(" · ") else item.productionYear?.toString().orEmpty()
-        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (librarySlot) Text(library.orEmpty(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
+/** Which show, or which year; and which library, where the same name is in more than one. */
+private fun searchCardLine(item: MediaItem, library: String?): String = listOfNotNull(
+    if (item.type == "Episode") item.seriesName else item.productionYear?.toString(), if (item.type == "Episode") episodeCode(item) else null, library
+).filter(String::isNotBlank).joinToString(" · ")
 
 @Composable private fun SearchMessage(title: String, body: String) {
-    Column(Modifier.widthIn(max = 560.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = LocalPageInset.current).widthIn(max = 560.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -180,15 +170,20 @@ internal fun SearchPage(state: DesktopState, c: DesktopController) {
 @Composable internal fun SearchPersonPage(state: DesktopState, c: DesktopController) {
     val account = state.account ?: return
     val grid = rememberLazyGridState()
-    Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(columns = GridCells.Adaptive(156.dp), state = grid, modifier = Modifier.fillMaxSize().padding(end = 20.dp).catalogPage(), contentPadding = PaddingValues(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            item(span = { GridItemSpan(maxLineSpan) }) { CatalogHeading(state.person?.name.orEmpty()) }
-            if (!state.busy && state.items.isEmpty() && state.error == null) item(span = { GridItemSpan(maxLineSpan) }) { SearchMessage("No titles to show", "This person has no movies or shows in your libraries.") }
-            items(state.items, key = { it.id }) { item ->
-                CatalogCard(item, account, false, { c.open(item) }, Modifier.fillMaxWidth().focusOutline().probe("person:${item.id}"), announcement = catalogAnnouncement(item), tag = "person:${item.id}")
+    val inset = LocalPageInset.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val poster = posterWidth(maxWidth)
+        Column(Modifier.fillMaxSize()) {
+            PageHeader(state.person?.name.orEmpty())
+            LazyVerticalGrid(columns = GridCells.Adaptive(poster), state = grid, modifier = Modifier.weight(1f).catalogPage(), contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp, bottom = 32.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (!state.busy && state.items.isEmpty() && state.error == null) item(span = { GridItemSpan(maxLineSpan) }) { SearchMessage("No titles to show", "This person has no movies or shows in your libraries.") }
+                items(state.items, key = { it.id }) { item ->
+                    DesktopCard(item, account, false, { c.open(item) }, Modifier.fillMaxWidth().probe("person:${item.id}"), announcement = catalogAnnouncement(item), tag = "person:${item.id}")
+                }
+                if (state.items.size < state.total) item(span = { GridItemSpan(maxLineSpan) }) { InlineTextAction("Load more", "person-more", c::morePerson, enabled = !state.busy) }
             }
-            if (state.items.size < state.total) item(span = { GridItemSpan(maxLineSpan) }) { InlineTextAction("Load more", "person-more", c::morePerson, enabled = !state.busy) }
         }
-        VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(top = HEADER_HEIGHT))
     }
 }

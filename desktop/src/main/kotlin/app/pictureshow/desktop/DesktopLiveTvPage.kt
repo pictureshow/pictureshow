@@ -66,22 +66,20 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
         }
     }
     CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || confirmation != null || s.selected != null || s.draft != null)) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Live TV", Modifier.padding(top = 12.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        PrimaryScrollableTabRow(selectedTabIndex = s.tab.ordinal, edgePadding = 0.dp, modifier = Modifier.fillMaxWidth()) {
-            DesktopLiveTab.entries.forEach { tab ->
-                Tab(selected = s.tab == tab, onClick = { owner.tab(tab) }, text = { Text(tab.name) },
-                    modifier = Modifier.liveTabFocus().probe("live:tab:${tab.name}"))
-            }
-        }
+    Column(Modifier.fillMaxSize()) {
+    PageHeader("Live TV") {
+        DesktopLiveTab.entries.forEach { tab -> PageTab(tab.name, s.tab == tab, "live:tab:${tab.name}") { owner.tab(tab) } }
+    }
+    Column(Modifier.weight(1f).padding(horizontal = LocalPageInset.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (s.policy?.access == false) {
             LiveEmpty("Live TV access is disabled", "Ask your server administrator to allow Live TV for this account.", "Back", back)
         } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(s.search, owner::search, label = { Text(if (s.tab == DesktopLiveTab.Channels || s.tab == DesktopLiveTab.Guide) "Search channels" else "Search ${s.tab.name.lowercase()}") },
-                    singleLine = true, modifier = Modifier.weight(1f).widthIn(max = 400.dp).controlFocus().probe("live:search"))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val what = if (s.tab == DesktopLiveTab.Channels || s.tab == DesktopLiveTab.Guide) "channels" else s.tab.name.lowercase()
+                OutlinedTextField(s.search, owner::search, placeholder = { Text("Search $what") }, shape = RoundedCornerShape(28.dp), leadingIcon = { Icon(app.pictureshow.tvIcon("search"), null, Modifier.padding(start = 6.dp).size(20.dp)) },
+                    singleLine = true, modifier = Modifier.weight(1f, fill = false).widthIn(max = 400.dp).fillMaxWidth().probe("live:search").semantics { contentDescription = "Search $what" })
                 if (s.tab in listOf(DesktopLiveTab.Channels, DesktopLiveTab.Guide)) LiveToggle(s.favorites, owner::favorites, "Favorites", Modifier.probe("live:favorites"))
-                OutlinedButton({ owner.refresh() }, enabled = !s.loading && !s.writing, modifier = Modifier.controlFocus().probe("live:refresh")) { Text("Refresh") }
+                ToolIcon("Refresh", app.pictureshow.tvIcon("restart"), "live:refresh", enabled = !s.loading && !s.writing) { owner.refresh() }
             }
             if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "Loading Live TV" })
             val stale = s.fetchedAt != null && !s.actionsAvailable(now)
@@ -119,7 +117,7 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                         val hovered by interaction.collectIsHoveredAsState()
                         var rowFocused by remember { mutableStateOf(false) }
                         Surface(modifier = Modifier.hoverable(interaction).onFocusChanged { rowFocused = it.hasFocus }.focusGroup(),
-                            shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                            shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .05f)) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 LiveChannelMark(channel, account)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -192,10 +190,11 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
             }
         }
     }
+    }
     } // Background controls share the shell’s modal focus-ring suppression.
     s.selected?.takeIf { s.draft == null }?.let { program ->
         val channel = s.channels.firstOrNull { it.id == program.channelId }
-        AlertDialog(onDismissRequest = owner::dismissProgram,
+        DesktopDialog(onDismissRequest = owner::dismissProgram,
             title = { Text(program.name) },
             text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${channel?.name ?: program.channelName.orEmpty()} · ${liveRange(program.startDate, program.endDate)}")
@@ -207,8 +206,8 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (channel != null && canTune(program, now)) Button({ owner.dismissProgram(); tune(channel) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:program:watch")) { Text("Watch now") }
                     if (s.policy?.manage == true) {
-                        if (!program.timerId.isNullOrBlank() || liveInstant(program.endDate)?.let { it > now } == true) OutlinedButton({ owner.defaults(program, false) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:program:record")) { Text(if (program.timerId.isNullOrBlank()) "Record once" else "Manage recording") }
-                        if (!program.seriesTimerId.isNullOrBlank() || program.isSeries && liveInstant(program.endDate)?.let { it > now } == true) OutlinedButton({ owner.defaults(program, true) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:program:series")) { Text(if (program.seriesTimerId.isNullOrBlank()) "Record series" else "Manage series") }
+                        if (!program.timerId.isNullOrBlank() || liveInstant(program.endDate)?.let { it > now } == true) QuietButton({ owner.defaults(program, false) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:program:record")) { Text(if (program.timerId.isNullOrBlank()) "Record once" else "Manage recording") }
+                        if (!program.seriesTimerId.isNullOrBlank() || program.isSeries && liveInstant(program.endDate)?.let { it > now } == true) QuietButton({ owner.defaults(program, true) }, enabled = fresh, modifier = Modifier.controlFocus().probe("live:program:series")) { Text(if (program.seriesTimerId.isNullOrBlank()) "Record series" else "Manage series") }
                     }
                 }
                 if (!fresh) Text("Refresh Live TV before tuning or scheduling.")
@@ -220,7 +219,7 @@ internal fun LiveTvPage(s: DesktopLiveState, account: Account?, owner: DesktopLi
         val title = if (confirm.item != null) "Delete recorded file?" else if (confirm.series) "Cancel series rule?" else "Cancel this airing?"
         val cancelFocus = remember { FocusRequester() }
         LaunchedEffect(Unit) { withFrameNanos { }; runCatching { cancelFocus.requestFocus() } }
-        AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(title) }, text = { Text("${confirm.item?.name ?: confirm.schedule?.name}\n\n" + when {
+        DesktopDialog(onDismissRequest = { confirmation = null }, title = { Text(title) }, text = { Text("${confirm.item?.name ?: confirm.schedule?.name}\n\n" + when {
             confirm.item != null -> "Deletes this recorded file from the server for every viewer. This does not cancel its recording schedule."
             confirm.series -> "Stops future recordings for this series rule. Completed recordings are kept."
             else -> "Cancels only this scheduled airing. The series rule and completed recordings are kept."
@@ -235,7 +234,7 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
     Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.Center) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         Text(message, Modifier.widthIn(max = 560.dp).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(click, modifier = Modifier.controlFocus().probe("live:empty-action")) { Text(action) }
+        QuietButton(click, modifier = Modifier.controlFocus().probe("live:empty-action")) { Text(action) }
     }
 }
 @Composable private fun ColumnScope.LiveScroll(state: LazyListState, content: LazyListScope.() -> Unit) {
@@ -262,9 +261,9 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
     var lastStart by rememberSaveable { mutableStateOf(s.start) }
     LaunchedEffect(s.start) { if (lastStart != s.start) { horizontal.scrollTo(0); lastStart = s.start } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton({ owner.moveWindow(s.start - DesktopLiveTv.WINDOW) }, enabled = !s.loading, modifier = Modifier.controlFocus()) { Text("Earlier") }
+        QuietButton({ owner.moveWindow(s.start - DesktopLiveTv.WINDOW) }, enabled = !s.loading, modifier = Modifier.controlFocus()) { Text("Earlier") }
         TextButton({ datePicker = true }, modifier = Modifier.controlFocus().probe("live:guide-date")) { Text(liveDay(s.start) + " · " + liveClock(s.start)) }
-        OutlinedButton({ owner.moveWindow(s.start + DesktopLiveTv.WINDOW) }, enabled = !s.loading, modifier = Modifier.controlFocus()) { Text("Later") }
+        QuietButton({ owner.moveWindow(s.start + DesktopLiveTv.WINDOW) }, enabled = !s.loading, modifier = Modifier.controlFocus()) { Text("Later") }
         Button(owner::jumpNow, enabled = !s.loading, modifier = Modifier.controlFocus().probe("live:now")) { Text("Now") }
         LiveToggle(linear, { linear = !linear }, "List view", Modifier.probe("live:guide:list"))
     }
@@ -339,9 +338,9 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
         val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         // Enumerating instants offers both fall-back offsets and never offers a nonexistent spring hour.
         val times = remember(day) { generateSequence(first) { it + 1_800_000 }.takeWhile { it < end }.toList() }
-        AlertDialog(onDismissRequest = { datePicker = false }, title = { Text("Guide date and time") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DesktopDialog(onDismissRequest = { datePicker = false }, title = { Text("Guide date and time") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box {
-                OutlinedButton({ daysOpen = true }, modifier = Modifier.focusRequester(dayOpener).controlFocus(allowInModal = true, enabled = !daysOpen).probe("live:guide-day")) { Text(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).format(day)) }
+                QuietButton({ daysOpen = true }, modifier = Modifier.focusRequester(dayOpener).controlFocus(allowInModal = true, enabled = !daysOpen).probe("live:guide-day")) { Text(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).format(day)) }
                 DesktopDropdownMenu(daysOpen, { daysOpen = false }, dayOpener, dayFocus) {
                     val today = Instant.now().atZone(zone).toLocalDate()
                     (listOf(day, initial) + (0L..6L).map { today.plusDays(it) }).distinct().forEach { date ->
@@ -350,7 +349,7 @@ private data class LiveConfirmation(val item: MediaItem? = null, val schedule: L
                 }
             }
             Box {
-                OutlinedButton({ timesOpen = true }, modifier = Modifier.focusRequester(timeOpener).controlFocus(allowInModal = true, enabled = !timesOpen).probe("live:guide-time")) { Text(liveClock(selected)) }
+                QuietButton({ timesOpen = true }, modifier = Modifier.focusRequester(timeOpener).controlFocus(allowInModal = true, enabled = !timesOpen).probe("live:guide-time")) { Text(liveClock(selected)) }
                 DesktopDropdownMenu(timesOpen, { timesOpen = false }, timeOpener, timeFocus, modifier = Modifier.heightIn(max = 280.dp)) {
                     (listOf(selected) + times).distinct().sorted().forEach { instant -> DropdownMenuItem(text = { Text(liveClock(instant)) }, leadingIcon = { RadioButton(selected == instant, null) }, modifier = Modifier.then(if (selected == instant) Modifier.focusRequester(timeFocus) else Modifier).menuItemFocus().probe("live:guide-time:$instant"), onClick = { selected = instant; timesOpen = false }) }
                 }
@@ -379,13 +378,8 @@ internal fun liveRange(start: String?, end: String?): String {
     return (if (day != today) "${liveDay(from)} · " else "") + liveClock(from) + " – " + (if (endDay != day) "${liveDay(to)} · " else "") + liveClock(to)
 }
 
-@Composable private fun Modifier.liveTabFocus(): Modifier {
-    var focused by remember { mutableStateOf(false) }
-    val modalOpen = LocalModalOpen.current
-    return onFocusChanged { focused = it.isFocused }.border(2.dp, if (focused && !modalOpen) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(6.dp))
-}
 @Composable private fun LiveToggle(selected: Boolean, action: () -> Unit, label: String, modifier: Modifier = Modifier) {
     val m = modifier.controlFocus().semantics { this.selected = selected; stateDescription = if (selected) "On" else "Off" }
     if (selected) FilledTonalButton(action, modifier = m) { Text(label) }
-    else OutlinedButton(action, modifier = m) { Text(label) }
+    else QuietButton(action, modifier = m) { Text(label) }
 }

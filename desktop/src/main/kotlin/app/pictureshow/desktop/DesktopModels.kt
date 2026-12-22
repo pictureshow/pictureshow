@@ -52,7 +52,9 @@ data class DesktopPlaybackState(
     val received: DesktopReceivedFormats = DesktopReceivedFormats(),
     val extras: DesktopPlayerExtras = DesktopPlayerExtras(),
     /** PLAY-63: zoom to a wide picture saved inside a tall frame. */
-    val zoom: DesktopPictureZoom = DesktopPictureZoom()
+    val zoom: DesktopPictureZoom = DesktopPictureZoom(),
+    /** What the viewer is told while the title still hasn't opened, once that takes longer than usual. */
+    val waiting: String? = null
 )
 
 /**

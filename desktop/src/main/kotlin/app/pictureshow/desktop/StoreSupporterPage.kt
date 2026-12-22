@@ -67,7 +67,7 @@ internal fun StoreSupporterPage(bridge: StoreKitBridge) {
             } else if (store == SupporterStore.APPLE) {
                 Text("Reopen this screen later.")
             }
-            OutlinedButton(
+            QuietButton(
                 onClick = { scope.launch { model.manage() } },
                 modifier = Modifier.controlFocus().probe("supporter:manage")
             ) { Text("Manage or cancel in the ${store.displayName}") }
@@ -94,7 +94,7 @@ internal fun StoreSupporterPage(bridge: StoreKitBridge) {
         (model.operation ?: model.notice?.takeUnless { it == pending && product != null })?.let {
             Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        OutlinedButton(
+        QuietButton(
             onClick = { scope.launch { model.restore() } },
             modifier = Modifier.controlFocus().probe("supporter:restore"),
             enabled = model.operation == null

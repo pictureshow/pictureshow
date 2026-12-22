@@ -8,19 +8,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,48 +47,63 @@ import java.util.Date
 import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
 
-/** The catalog card owns focus and its announcement. This read-only preview follows keyboard and mouse. */
+/**
+ * Home's picture: it stands still behind the top of the page while the words and the shelves scroll over it, and the page's
+ * own colour rises over it as they do. The card that has the pointer or the keys chooses it.
+ */
 @Composable
-internal fun DesktopHomeHero(account: Account, item: MediaItem, height: Dp) {
-    val base = MaterialTheme.colorScheme.surface
+internal fun DesktopHomePicture(account: Account, item: MediaItem, modifier: Modifier, covered: () -> Float) {
+    val ground = MaterialTheme.colorScheme.background
+    Box(modifier) {
+        DesktopHomeBackdrop(account, item, Modifier.fillMaxSize(), Alignment.TopCenter)
+        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.horizontalGradient(0f to Color(0xC2090A0E), .38f to Color(0x57090A0E), .72f to Color(0x0A090A0E), 1f to Color(0x33090A0E)) }))
+        Box(Modifier.fillMaxSize().background(remember(ground) { Brush.verticalGradient(0f to Color(0x66090A0E), .16f to Color.Transparent, .42f to ground.copy(alpha = 0f), .72f to ground.copy(alpha = .62f), 1f to ground) }))
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = covered().coerceIn(0f, 1f) * .88f }.background(ground))
+    }
+}
+
+/** What the picture is: the title's own lettering, the episode, one line of facts and two of its story. */
+@Composable
+internal fun DesktopHeroWords(account: Account, item: MediaItem, page: Dp, modifier: Modifier = Modifier) {
     val title = if (item.type == "Episode") item.seriesName ?: item.name else item.name
     val episode = if (item.type == "Episode" && item.seriesName != null) episodeTitle(item) else null
-    val logo = heroLogo(item)?.let { imageRefUrl(account.server, it, 400) }
-    var logoReady by remember(logo) { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(base).semantics(mergeDescendants = true) {}) {
-        Box(Modifier.fillMaxWidth().height(height)) {
-            DesktopHomeBackdrop(account, item, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(base, base.copy(alpha = .88f), base.copy(alpha = .14f)))))
-            Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.78f).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.clearAndSetSemantics { contentDescription = title; heading() }, contentAlignment = Alignment.CenterStart) {
-                    if (!logoReady) Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (logo != null) AsyncImage(logo, null, Modifier.size(176.dp, 42.dp), alignment = Alignment.CenterStart,
-                        contentScale = ContentScale.Inside, onSuccess = { logoReady = true }, onError = { logoReady = false })
-                }
-                if (episode != null) Text(episode, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val now = remember(item) { System.currentTimeMillis() }
-                val facts = heroFacts(item, now)
-                val line = listOfNotNull(facts.episodeCode, facts.year?.toString(), facts.runtime, facts.officialRating,
-                    facts.communityRating?.let { "★ ${"%.1f".format(it)}" },
-                    facts.endsAtEpochMillis?.let { "Ends at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }).joinToString(" · ")
-                if (homeHeroShowsFacts(item, now) && line.isNotBlank()) Text(line, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (height >= 118.dp) homeHeroSummary(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (height >= 145.dp) 2 else 1, overflow = TextOverflow.Ellipsis) }
-            }
-        }
+    val shade = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)
+    Column(modifier.widthIn(max = minOf(768.dp, page * .72f)).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DesktopTitleArt(account, item, title, (page * .08f).coerceIn(64.dp, 112.dp), (page * .34f).coerceIn(240.dp, 480.dp))
+        if (episode != null) Text(episode, style = MaterialTheme.typography.titleLarge.copy(shadow = shade), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val now = remember(item) { System.currentTimeMillis() }
+        val facts = heroFacts(item, now)
+        val line = listOfNotNull(facts.episodeCode, facts.year?.toString(), facts.runtime, facts.officialRating,
+            facts.communityRating?.let { "★ ${"%.1f".format(it)}" },
+            facts.endsAtEpochMillis?.let { "Ends at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }).joinToString(" · ")
+        if (homeHeroShowsFacts(item, now) && line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodyLarge.copy(shadow = shade, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        homeHeroSummary(item)?.let { Text(it, Modifier.widthIn(max = 700.dp), style = MaterialTheme.typography.bodyLarge.copy(shadow = shade), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** A title in its own lettering; its name stands in until that loads, and stays when there is none. */
+@Composable
+internal fun DesktopTitleArt(account: Account, item: MediaItem, name: String, height: Dp, width: Dp, modifier: Modifier = Modifier) {
+    val logo = heroLogo(item)?.let { imageRefUrl(account.server, it, 800) }
+    var ready by remember(logo) { mutableStateOf(false) }
+    Box(modifier.clearAndSetSemantics { contentDescription = name; heading() }.heightIn(min = if (logo != null) height else 0.dp), contentAlignment = Alignment.BottomStart) {
+        if (!ready) Text(name, style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(0f, 2f), 16f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (logo != null) AsyncImage(logo, null, Modifier.size(width, height), alignment = Alignment.BottomStart, contentScale = ContentScale.Fit,
+            onSuccess = { ready = true }, onError = { ready = false })
     }
 }
 
 /** A held arrow changes text immediately; image requests start after the selection settles. */
 @Composable
-internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier) {
+internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Modifier, alignment: Alignment = Alignment.Center) {
     val ref = heroBackdrop(item) ?: return
     var settled by remember(account) { mutableStateOf(item) }
     LaunchedEffect(account, ref) {
         if (heroBackdrop(settled) != ref) { delay(300); settled = item }
     }
     val selected = heroBackdrop(settled) ?: return
-    val url = imageRefUrl(account.server, selected, 1280)
+    val url = imageRefUrl(account.server, selected, 1920)
     val placeholder = remember(selected, settled.imageBlurHashes) {
         blurHashFor(settled, selected)?.let { BlurHash.decode(it, 24, 14) }?.let { pixels ->
             val image = BufferedImage(24, 14, BufferedImage.TYPE_INT_RGB)
@@ -103,7 +119,7 @@ internal fun DesktopHomeBackdrop(account: Account, item: MediaItem, modifier: Mo
     val shown = incoming ?: previous.takeIf { loading } ?: placeholder
     Box(modifier.clearAndSetSemantics {}) {
         Crossfade(shown, animationSpec = tween(450), label = "Home backdrop") { painter ->
-            if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (painter != null) Image(painter, null, Modifier.fillMaxSize(), alignment = alignment, contentScale = ContentScale.Crop)
         }
         key(url) {
             AsyncImage(url, null, Modifier.fillMaxSize().alpha(0f), contentScale = ContentScale.Crop,

@@ -217,7 +217,7 @@ internal fun DesktopPlaybackSections(group: SettingsGroup, state: DesktopState, 
             server.loading -> Text("Loading your server preferences…")
             else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(server.error ?: "Sign in to change these.", Modifier.weight(1f))
-                if (server.error != null) OutlinedButton(onClick = { c.serverPreferences.load(force = true) }, modifier = Modifier.controlFocus().probe("languages-retry")) { Text("Try again") }
+                if (server.error != null) QuietButton(onClick = { c.serverPreferences.load(force = true) }, modifier = Modifier.controlFocus().probe("languages-retry")) { Text("Try again") }
             }
         }
         server.error?.takeIf { config != null }?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

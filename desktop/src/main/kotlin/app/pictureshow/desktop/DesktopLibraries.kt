@@ -9,6 +9,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,49 +59,44 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
     val tabs = if (!hasTabs) emptyList() else libraryTabs(library.collectionType,
         libraryTabCount(sets.items.isNotEmpty(), sets.totalRecordCount, true),
         libraryTabCount(genres.items.isNotEmpty(), genres.totalRecordCount, true))
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            CatalogHeading(library.name, Modifier.weight(1f))
-            if (selected == LibraryTab.LIBRARY) Text(listOfNotNull(state.catalog.filters.genre, titleCountLabel(state.total)).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (tabs.isNotEmpty()) DesktopToolRow {
-            tabs.forEach { tab ->
-                FilterChip(selected == tab, { selected = tab },
-                    { Text(if (tab == LibraryTab.LIBRARY) "All" else tab.label) },
-                    Modifier.controlFocus().probe("library-tab:$tab"))
-            }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val page = maxWidth
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(library.name) {
+            tabs.forEach { tab -> PageTab(if (tab == LibraryTab.LIBRARY) "All" else tab.label, selected == tab, "library-tab:$tab") { selected = tab } }
         }
         when (selected) {
             LibraryTab.LIBRARY -> AllTitles(state, c)
-            LibraryTab.RECOMMENDED -> Recommendations(account, library, c)
+            LibraryTab.RECOMMENDED -> Recommendations(account, library, c, page)
             else -> key(selected) {
                 val genre = selected == LibraryTab.GENRES
-                val page = if (genre) genres else sets
+                val shown = if (genre) genres else sets
                 val grid = rememberLazyGridState()
                 val reads = remember { Semaphore(6) }
                 var error by remember { mutableStateOf<String?>(null) }
                 var retry by remember { mutableIntStateOf(0) }
-                val end = page.items.size
-                if (end < page.totalRecordCount && end > 0) LaunchedEffect(end, retry) {
+                val end = shown.items.size
+                if (end < shown.totalRecordCount && end > 0) LaunchedEffect(end, retry) {
                     snapshotFlow { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= end - 10 }
                         .first { it }
                     val more = c.client.namedItems(account, if (genre) "Genres" else "BoxSet", library.id, startIndex = end)
-                    val items = (page.items + more.success()?.items.orEmpty()).distinctBy { it.id }
+                    val items = (shown.items + more.success()?.items.orEmpty()).distinctBy { it.id }
                     if (items.size == end) error = "Could not load more"
-                    else if (genre) genres = page.copy(items = items) else sets = page.copy(items = items)
+                    else if (genre) genres = shown.copy(items = items) else sets = shown.copy(items = items)
                 }
-                error?.let { TextButton({ error = null; retry++ }) { Text("$it · Retry") } }
+                error?.let { TextButton({ error = null; retry++ }, Modifier.padding(horizontal = inset - 12.dp).controlFocus()) { Text("$it · Try again") } }
                 Box(Modifier.weight(1f)) {
-                    LazyVerticalGrid(GridCells.Adaptive(if (genre) 196.dp else 148.dp), state = grid,
-                        modifier = Modifier.fillMaxSize().padding(end = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(page.items, key = { it.id }) { item ->
-                            CatalogCard(item, account, genre, {
+                    LazyVerticalGrid(GridCells.Adaptive(if (genre) stillWidth(page) else posterWidth(page)), state = grid, modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp, bottom = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        items(shown.items, key = { it.id }) { item ->
+                            DesktopCard(item, account, genre, {
                                 if (genre) {
                                     selected = LibraryTab.LIBRARY
                                     c.setLibraryFilters(state.catalog.filters.copy(genre = item.name))
                                 } else c.open(item)
-                            }, Modifier.focusOutline().probe("group:${item.id}"), announcement = catalogAnnouncement(item),
+                            }, Modifier.probe("group:${item.id}"), announcement = catalogAnnouncement(item),
                                 artwork = if (!genre) collageArtwork(item, account, false, c) else { modifier ->
                                     val still by produceState<MediaItem?>(null, account, library.id, item.id) {
                                         val query = libraryQuery(library, "CommunityRating,SortName", true, LibraryFilters(genre = item.name), limit = 1)
@@ -118,9 +114,10 @@ internal fun LibraryPage(state: DesktopState, c: DesktopController) {
         }
     }
 }
+}
 
 @Composable
-private fun ColumnScope.Recommendations(account: Account, library: MediaItem, c: DesktopController) {
+private fun ColumnScope.Recommendations(account: Account, library: MediaItem, c: DesktopController, page: Dp) {
     var shelves by remember(account, library.id) { mutableStateOf<List<HomeRow>?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(library.id, account, retry) {
@@ -139,139 +136,75 @@ private fun ColumnScope.Recommendations(account: Account, library: MediaItem, c:
         shelves = first + personal.await() + titles.awaitAll().filter { it.items.isNotEmpty() }
     }
     val rows = shelves
-    if (rows == null) { LinearProgressIndicator(); return }
-    if (rows.isEmpty()) { TextButton({ shelves = null; retry++ }) { Text("No recommendations · Retry") }; return }
-    var hero by remember(library.id) { mutableStateOf<MediaItem?>(null) }
+    if (rows == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return }
+    if (rows.isEmpty()) { TextButton({ shelves = null; retry++ }, Modifier.padding(horizontal = LocalPageInset.current - 12.dp).controlFocus()) { Text("Nothing to recommend yet · Try again") }; return }
     val list = rememberLazyListState()
     Box(Modifier.weight(1f)) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 16.dp), state = list, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { DesktopHomeHero(account, hero ?: rows.first().items.first(), 164.dp) }
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(rows, key = { it.key }) { row ->
-                CatalogHeading(row.title, section = true)
-                val lane = rememberLazyListState()
-                LazyRow(state = lane, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-                    items(row.items, key = { it.id }) { item ->
-                        CatalogCard(item, account, row.wide, { c.open(item) },
-                            Modifier.width(if (row.wide) 238.dp else 158.dp).onFocusChanged { if (it.isFocused) hero = item }
-                                .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { hero = item }
-                                .focusOutline().probe("rec:${row.key}:${item.id}"), announcement = catalogAnnouncement(item))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ShelfHeading(row.title)
+                    CatalogLane("rec:${row.key}", row.items.first().id) {
+                        DesktopLane {
+                            items(row.items, key = { it.id }) { item ->
+                                DesktopCard(item, account, row.wide, { c.open(item) },
+                                    Modifier.width(if (row.wide) stillWidth(page) else posterWidth(page)).catalogLaneItem(item.id).probe("rec:${row.key}:${item.id}"), announcement = catalogAnnouncement(item))
+                            }
+                        }
                     }
                 }
-                if (lane.canScrollForward || lane.canScrollBackward) HorizontalScrollbar(rememberScrollbarAdapter(lane), Modifier.fillMaxWidth().height(8.dp))
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 
+/** Picks one title from what the library shows now, for people who can't. */
 @Composable
-internal fun LibraryFilterBar(state: DesktopState, c: DesktopController) {
+internal fun SurpriseButton(state: DesktopState, c: DesktopController) {
     val library = state.library ?: return
     val account = state.account ?: return
-    val applied = state.catalog.filters
-    var open by remember(library.id) { mutableStateOf(false) }
-    val opener = remember { FocusRequester() }
-    val keys = DesktopMenuRegistration(open, opener) { open = false }
-    OutlinedButton({ open = true }, Modifier.focusRequester(opener).controlFocus().probe("filters")) {
-        Text(if (applied.active) "Filter (${applied.constraintKeys().size})" else "Filter")
-    }
     val scope = rememberCoroutineScope()
     var picking by remember(library.id) { mutableStateOf(false) }
-    var message by remember(library.id, applied) { mutableStateOf<String?>(null) }
-    OutlinedButton({
+    var message by remember(library.id, state.catalog.filters) { mutableStateOf<String?>(null) }
+    ToolIcon("Surprise me", DesktopGlyph.Dice, "random", enabled = !picking && state.total > 0) {
         picking = true
         scope.launch {
-            val result = c.client.items(account, libraryQuery(library, "Random", false, applied, limit = 1))
+            val result = c.client.items(account, libraryQuery(library, "Random", false, state.catalog.filters, limit = 1))
             picking = false
             val item = result.success()?.items?.firstOrNull()
             if (item != null) c.open(item) else message = (result as? ClientResult.Failure)?.error?.message ?: "No matching titles"
         }
-    }, Modifier.controlFocus().probe("random"), enabled = !picking && state.total > 0) { Text("Surprise me") }
-    message?.let { Text(it) }
-    if (!open) return
-    var draft by remember { mutableStateOf(applied) }
-    val shows = library.collectionType == "tvshows"
-    val facets = state.catalog.facets ?: LibraryFacets()
-    var languages by remember { mutableStateOf(LibraryLanguages()) }
-    LaunchedEffect(library.id) { c.loadFacets() }
-    LaunchedEffect(state.catalog.facets) {
-        if (state.catalog.facets != null) languages = c.client.languages(account, library).success() ?: LibraryLanguages()
     }
-    AlertDialog(onDismissRequest = { open = false }, modifier = Modifier.onPreviewKeyEvent(keys),
-        title = { Text("Filter") },
-        confirmButton = { Button({ open = false; c.setLibraryFilters(draft) }, Modifier.probe("filter-apply")) { Text("Apply") } },
-        dismissButton = { TextButton({ draft = LibraryFilters() }, Modifier.probe("filter-clear")) { Text("Clear") } },
-        text = {
-            val scroll = rememberScrollState()
-            Box {
-                Column(Modifier.fillMaxWidth().padding(end = 16.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("unwatched" to draft.unwatched, "in-progress" to draft.inProgress, "watched" to draft.watched,
-                            "favorite" to draft.favorite, "has-subtitles" to draft.hasSubtitles, "has-trailer" to draft.hasTrailer,
-                            "has-extras" to draft.hasExtras).forEach { (key, on) ->
-                            FilterChip(on, { draft = when (key) {
-                                "favorite" -> draft.copy(favorite = !on)
-                                "has-subtitles" -> draft.copy(hasSubtitles = !on)
-                                "has-trailer" -> draft.copy(hasTrailer = !on)
-                                "has-extras" -> draft.copy(hasExtras = !on)
-                                else -> draft.withWatchState(key, !on)
-                            } }, { Text(draft.constraintLabel(key)) }, Modifier.controlFocus().probe("filter-$key"))
-                        }
-                    }
-                    if (shows) Choice("Status", listOf(null to "Any", SeriesStatus.Continuing to "Still running", SeriesStatus.Ended to "Ended"),
-                        draft.status, "filter-status") { draft = draft.copy(status = it) }
-                    Choice("Genre", listOf(null to "Any") + facets.genres.distinct().map { it to it }, draft.genre, "filter-genre") { draft = draft.copy(genre = it) }
-                    NamedFilter("Studio", draft.studio, account, library, c) { draft = draft.copy(studio = it?.name) }
-                    NamedFilter("Person", draft.personName, account, library, c) { draft = draft.copy(personName = it?.name, personId = it?.id) }
-                    if (facets.tags.isNotEmpty()) NamedFilter("Tag", draft.tag, account, library, c, facets.tags) { draft = draft.copy(tag = it?.name) }
-                    Choice("Year", listOf(null to "Any") + facets.years.sortedDescending().map { it to it.toString() }, draft.year, "filter-year") { draft = draft.copy(year = it) }
-                    Choice("Age rating", listOf(null to "Any") + facets.ratings.map { it to it }, draft.officialRating, "filter-rating") { draft = draft.copy(officialRating = it) }
-                    val widths = if (shows) listOf(VideoResolution.ANY, VideoResolution.HD, VideoResolution.UHD) else VideoResolution.entries
-                    Choice("Picture quality", widths.map { it to if (shows && it == VideoResolution.HD) "HD or better" else it.summary() },
-                        draft.resolution, "filter-resolution") { draft = draft.copy(resolution = it) }
-                    Choice("Disc type", listOf(null to "Any", "Dvd" to "DVD", "BluRay" to "Blu-ray", "Iso" to "ISO", "VideoFile" to "Video file"),
-                        draft.videoType, "filter-disc") { draft = draft.copy(videoType = it) }
-                    fun choices(values: List<LanguageFacet>) = listOf(null to "Any") + filterLanguages(values, ::trackLanguage).map { it to it.name }
-                    if (languages.audio.isNotEmpty()) Choice("Audio", choices(languages.audio), draft.audio, "filter-audio") { draft = draft.copy(audio = it) }
-                    if (languages.subtitles.isNotEmpty()) Choice("Subtitles", choices(languages.subtitles), draft.subtitles, "filter-subtitles") { draft = draft.copy(subtitles = it) }
-                    state.catalog.facetsError?.let { Text(it); TextButton({ c.loadFacets() }) { Text("Retry") } }
-                }
-                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd))
-            }
-        })
+    message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** One of a page's lists, beside its name. */
+@Composable
+internal fun PageTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(Modifier.heightIn(min = 40.dp).controlFocus(shape).probe(tag).clip(shape).background(if (selected) Color.White.copy(alpha = .14f) else Color.Transparent)
+        .selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** A tool with its word: what it is set to, or what it does. */
+@Composable
+internal fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, modifier: Modifier = Modifier, on: Boolean = false, opens: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    OutlinedButton(onClick, modifier.controlFocus().heightIn(min = 40.dp).probe(tag), enabled = enabled, contentPadding = PaddingValues(start = 14.dp, end = if (opens) 10.dp else 16.dp),
+        border = BorderStroke(1.dp, if (on) Color.Transparent else Color.White.copy(alpha = .18f)),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (on) MaterialTheme.colorScheme.primary.copy(alpha = .22f) else Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface)) {
+        Icon(icon, null, Modifier.size(18.dp))
+        Text(label, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (opens) Icon(app.pictureshow.touchActionIcon("chevron-down"), null, Modifier.padding(start = 4.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
-private fun NamedFilter(label: String, selected: String?, account: Account, library: MediaItem, c: DesktopController,
-    tags: List<String>? = null, change: (MediaItem?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val opener = remember { FocusRequester() }
-    val field = remember { FocusRequester() }
-    val tag = "filter-${label.lowercase()}"
-    Box {
-        OutlinedButton({ open = true }, Modifier.focusRequester(opener).controlFocus().probe(tag)) { Text("$label · ${selected ?: "Any"}") }
-        if (!open) return@Box
-        var term by remember { mutableStateOf("") }
-        var results by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
-        var error by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(term) {
-            if (tags != null) results = tags.filter { it.contains(term, true) }.map { MediaItem(it, it, "Tag") }
-            else {
-                if (term.isNotBlank()) delay(250)
-                val page = c.client.namedItems(account, "${label}s", library.id, term.trim())
-                results = page.success()?.items.orEmpty()
-                error = (page as? ClientResult.Failure)?.error?.message
-            }
-        }
-        DesktopDropdownMenu(open, { open = false }, opener, field, Modifier.widthIn(min = 300.dp, max = 420.dp)) {
-            OutlinedTextField(term, { term = it }, label = { Text("Find a ${label.lowercase()}") }, singleLine = true,
-                modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth().focusRequester(field).probe("$tag-search"))
-            DropdownMenuItem({ Text("Any") }, { open = false; change(null) }, Modifier.menuItemFocus())
-            error?.let { Text(it) }
-            results.take(60).forEach { result ->
-                DropdownMenuItem({ Text(result.name) }, { open = false; change(result) }, Modifier.menuItemFocus())
-            }
-        }
+internal fun ToolIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    DesktopTooltip(label) {
+        OutlinedIconButton(onClick, Modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled, border = BorderStroke(1.dp, Color.White.copy(alpha = .18f))) { Icon(icon, label, Modifier.size(18.dp)) }
     }
 }
 

@@ -38,6 +38,8 @@ class DesktopController(
     private val identity = ClientIdentity("Pictureshow Desktop", installationId()).let {
         System.getProperty("jpackage.app-version")?.let { version -> it.copy(version = version) } ?: it
     }
+    /** What a title's More menu asks: playlists, collections and ratings. */
+    internal val titles by lazy { app.pictureshow.core.TitleClient(http, identity) }
     internal val client = JellyfinClient(http, identity) { url, failure -> macLocalNetworkHint(url, failure) }
     /** Stream C1 (catalog): Home preferences, queues, filters and the landing view (DesktopCatalogStream.kt). */
     internal val catalogSession by lazy { DesktopCatalogSession(HomePreferencesStore(client, store)) }
@@ -522,7 +524,9 @@ class DesktopController(
         if (isLiveTvView(item)) { openLiveTv(item); return }
         if (item.isDesktopMusic()) { if (item.collectionType == "music") musicLibrary(item) else musicItem(item); return }
         if (item.type == "Photo") { openPhoto(item); return }
-        if (item.type in setOf("CollectionFolder", "Folder", "BoxSet", "Playlist") || item.isFolder && item.type !in setOf("Series", "Season")) browse(item) else detail(item)
+        // A library is the same place from a card as from the side bar, so its name there is the one that lights.
+        if (item.type == "CollectionFolder") { browseRoot(item); return }
+        if (item.type in setOf("Folder", "BoxSet", "Playlist") || item.isFolder && item.type !in setOf("Series", "Season")) browse(item) else detail(item)
     }
     /** BROWSE-01..06, HOME-06: [sortBy]/[descending] null use this viewer's remembered display for the library. */
     fun browse(item: MediaItem, sortBy: String? = null, descending: Boolean? = null) = browseLibrary(item, sortBy, descending)
@@ -958,17 +962,6 @@ class DesktopController(
                 currentCoroutineContext().ensureActive()
                 if (viewing !== v) return
                 player.informationQuality(carry?.qualityMbps ?: mutable.value.settings.bitrateMbps)
-                if (player is NativeDesktopPlayback) player.linuxShortcut = { code ->
-                    scope.launch {
-                        if (viewing === v && !v.closing) when (code) {
-                            java.awt.event.KeyEvent.VK_M -> toggleMute()
-                            java.awt.event.KeyEvent.VK_UP -> changeVolume(5)
-                            java.awt.event.KeyEvent.VK_DOWN -> changeVolume(-5)
-                            java.awt.event.KeyEvent.VK_OPEN_BRACKET -> stepSpeed(-1)
-                            java.awt.event.KeyEvent.VK_CLOSE_BRACKET -> stepSpeed(1)
-                        }
-                    }
-                }
                 player.preferences(prefs)
                 player.open(a, decision, start, ai, si, mutable.value.settings.volume)
                 if (carry?.paused == true) player.togglePause()
@@ -996,7 +989,7 @@ class DesktopController(
         reportJob = scope.launch {
             try {
                 var elapsed = 0
-                var unreadyPolls = 0
+                val start = DesktopStartWait()
                 while (isActive && viewing === v && !v.closing && !v.stopped) {
                     delay(500)
                     if (v.closing || viewing !== v) break
@@ -1004,14 +997,9 @@ class DesktopController(
                     updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = snap.positionSeconds, durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
                         paused = snap.paused, ready = snap.ready, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
-                    // Reopening an input after an audio underrun also needs time to decode.
-                    unreadyPolls = if (snap.ready) 0 else unreadyPolls + 1
-                    if (unreadyPolls > 60) {
-                        // After it has played, 30 s without a picture is a stall, not a start that failed.
-                        val message = if (v.startAttempted) "The video stopped loading. Return to the title and try again."
-                        else "The video did not start. Return to the title and try again."
-                        updateState { it.copy(error = message) }; break
-                    }
+                    val wait = start.poll(snap.ready, snap.heard != false, v.startAttempted)
+                    if (wait.stop != null) { updateState { it.copy(error = wait.stop) }; break }
+                    if (viewing === v && mutable.value.playback?.waiting != wait.say) updateState { s -> s.copy(playback = s.playback?.copy(waiting = wait.say)) }
                     if (snap.ready && !v.startAttempted) v.reports.withLock {
                         if (!v.closing && !v.startAttempted) {
                             val p = mutable.value.playback
@@ -1036,7 +1024,7 @@ class DesktopController(
                         updateState { if (it.sleep == timer) it.copy(sleep = timer.fire(item.id)) else it }
                     }
                     if (!snap.ended && !mutable.value.sleep.asleep) extrasTick(v, snap)
-                    if (snap.ended && !informationOpen && !snap.informationOpen) {
+                    if (snap.ended && !informationOpen) {
                         if (liveChannel != null || v.decision.isLive) {
                             updateState { it.copy(error = "The live stream ended. Return to Live TV and tune again.") }
                             scope.launch { finishViewing() }
@@ -1153,6 +1141,7 @@ class DesktopController(
         }
     }
     fun videoViewport(topRatio: Double, bottomRatio: Double) { engine?.viewport(topRatio,bottomRatio) }
+    fun subtitleLift(ratio: Double) { engine?.subtitleLift(ratio) }
     fun videoViewportReceipt(): String? = engine?.viewportReceipt()
     fun nativeTrackSelection(): DesktopSelectedTracks? = engine?.selectedTracks()
     fun pauseForBackground() {

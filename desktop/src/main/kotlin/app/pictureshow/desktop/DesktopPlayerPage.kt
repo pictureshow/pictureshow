@@ -3,67 +3,67 @@
  */
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 
-
 package app.pictureshow.desktop
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.VerticalScrollbar
-import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import kotlinx.coroutines.delay
-import androidx.compose.ui.*
-import androidx.compose.ui.focus.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.*
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.*
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
-
-import app.pictureshow.core.*
-import app.pictureshow.core.playback.*
-import app.pictureshow.ui.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
-import kotlin.math.roundToInt
-import java.util.concurrent.ConcurrentHashMap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import app.pictureshow.LiveSeekMark
+import app.pictureshow.core.*
+import app.pictureshow.core.playback.*
+import app.pictureshow.playerActionIcon
+import app.pictureshow.touchActionIcon
+import kotlinx.coroutines.delay
 
 /** PLAY-29 on desktop: what a key press in the player means. Pure, so the rules are unit-tested. */
 internal enum class PlayerKey { Toggle, Back, Forward, Fullscreen, Mute, VolumeUp, VolumeDown, Help, Info, Slower, Faster }
 
 /**
- * Space/K play or pause, Left/Right and J/L seek 10 s, Up/Down change volume, F full screen, M mute, ? the
+ * Space/K play or pause, Left/Right and J/L go back or forward by the viewer's own steps, Up/Down change volume, F full screen, M mute, ? the
  * shortcut sheet. Nothing while Ctrl, Alt or Cmd is held (those belong to the system and the menu bar). Space and
  * the arrows act only when no control has focus: a focused button keeps Space, a focused slider keeps its arrows.
  */
@@ -92,7 +92,7 @@ internal fun playerKeyAction(key: Key, codePoint: Int, shift: Boolean, ctrl: Boo
 /** The rows the Keyboard shortcuts sheet lists for the player (area 1's sheet reads them, so the two never drift). */
 internal val PLAYER_SHORTCUT_ROWS: List<Pair<String, String>> = listOf(
     "Space / K" to "Play or pause",
-    "← → / J L" to "Back or forward 10 seconds",
+    "← → / J L" to "Back or forward",
     "↑ ↓" to "Volume up or down",
     "M" to "Mute or unmute",
     "[ / ]" to "Slower or faster",
@@ -111,228 +111,408 @@ internal object PlayerKeyboard {
     fun handle(e: KeyEvent, openHelp: () -> Unit): Boolean = e.type == KeyEventType.KeyDown && (handler?.invoke(e, openHelp) ?: false)
 }
 
+/** What the player shows over the picture right now, and when it goes away again. */
+internal class PlayerChrome {
+    var visible by mutableStateOf(true)
+    /** Counts every sign of a viewer; each one starts the wait over. */
+    var stirred by mutableStateOf(0)
+        private set
+    /** The control people on the keyboard land on when the controls come back. */
+    var focus by mutableStateOf<String?>(null)
+    fun wake(focusOn: String? = null) { if (focusOn != null) focus = focusOn; visible = true; stirred++ }
+}
+
+private val Quiet = Color.White.copy(alpha = .76f)
+private val BarInk = Color(0xFF090A0E)
+private val TrackColor = Color(0xFFCAC4D0).copy(alpha = .34f)
+/** The smallest fill that still takes the mouse on a see-through window. */
+internal val TouchableGlass = Color.Black.copy(alpha = 1f / 255f)
+internal val NoCursor by lazy {
+    PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "none"))
+}
+private val OPTION_PAGES = setOf("options", "speed", "quality", "sleep", "chapters", "info")
+
+/**
+ * The film fills the window and everything else lies over it: Play in the middle, the title and the seek bar at the
+ * foot, and the menus beside the buttons that open them. The controls show when the mouse moves or a key is pressed
+ * and go away with the pointer after the viewer's own wait.
+ *
+ * [strip] is what lets the window be dragged and holds its own buttons where the system doesn't draw them. [overFilm] is
+ * false where the picture is in another window and nothing may show through this one.
+ */
 @Composable
-fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit, mini: Boolean = false, onMini: () -> Unit = {}, full: Boolean = false) {
-    val p = state.playback ?: return
-    var playerBottom by remember(p.decision) { mutableStateOf(0.0) }
-    var videoTop by remember(p.decision) { mutableStateOf(0.0) }
-    var videoBottom by remember(p.decision) { mutableStateOf(0.0) }
-    LaunchedEffect(p.decision, playerBottom, videoTop, videoBottom) {
-        if (playerBottom > 0.0 && videoBottom > videoTop) c.videoViewport(videoTop / playerBottom, (playerBottom - videoBottom) / playerBottom)
+fun PlayerPage(
+    state: DesktopState, c: DesktopController, fullscreen: () -> Unit, mini: Boolean = false, onMini: (() -> Unit)? = {}, full: Boolean = false,
+    openHelp: () -> Unit = {}, onControls: (Boolean) -> Unit = {}, overFilm: Boolean = true, strip: @Composable (visible: Boolean) -> Unit = {}
+) {
+    val p = state.playback
+    if (p == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            val error = state.error
+            if (error != null) PlayerProblem(error, c) else CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
+            strip(true)
+        }
+        return
     }
+    val tuning = state.settings.preferences().tuning
+    LaunchedEffect(p.decision) { c.videoViewport(0.0, 0.0) }
     // PLAY-63: the picture moves between the whole frame and the band in 450 ms; mpv is told each step.
     val zoomProgress by animateFloatAsState(if (p.zoom.zoomed) 1f else 0f, tween(PICTURE_ZOOM_MILLIS, easing = FastOutSlowInEasing), label = "picture-zoom")
     LaunchedEffect(p.decision, p.ready, p.zoom.band, p.zoom.zoomed, zoomProgress) { if (p.ready) c.pictureZoom(p.zoom.band, zoomProgress, p.zoom.zoomed) }
     val surfaceFocus = remember { FocusRequester() }
+    val chrome = remember { PlayerChrome() }
     var menu by remember { mutableStateOf<String?>(null) }
-    var infoOpener by remember { mutableStateOf("playback-info") }
-    var restoreInfoFocus by remember { mutableStateOf(false) }
-    fun closeInfo() { menu = null; restoreInfoFocus = true }
-    LaunchedEffect(menu, restoreInfoFocus) {
-        if (menu == null && restoreInfoFocus) {
-            withFrameNanos { }
-            runCatching { if (infoOpener == "surface") surfaceFocus.requestFocus() else DesktopUiProbe.requestFocus[infoOpener]?.requestFocus() }
-            restoreInfoFocus = false
-        }
-    }
-
+    // A sheet opened with a click gives the keyboard back to the film, so the arrows seek again; one opened with a key to its button.
+    var clickedOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menu == null) { if (menu == null && clickedOpen) { clickedOpen = false; repeat(4) { withFrameNanos { } }; runCatching { surfaceFocus.requestFocus() } } }
+    var overControls by remember { mutableStateOf(false) }
+    var opened by remember(p.item.id) { mutableStateOf(false) }
+    LaunchedEffect(p.ready) { if (p.ready) opened = true }
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSerial by remember { mutableStateOf(0) }
+    fun say(text: String?) { flash = text; flashSerial++ }
     LaunchedEffect(flashSerial) { if (flash != null) { delay(1500); flash = null } }
-    // PLAY-29: the playback surface holds focus when a viewing opens, so every key works before anything is clicked.
+
+    val hold = p.paused || menu != null || overControls || !p.ready || p.end != null || state.error != null
+    LaunchedEffect(chrome.stirred, hold) {
+        if (hold) { chrome.visible = true; return@LaunchedEffect }
+        delay(tuning.controlsTimeoutMs(3_000).toLong())
+        chrome.visible = false
+        runCatching { surfaceFocus.requestFocus() }
+    }
+    LaunchedEffect(chrome.visible, chrome.focus) {
+        val tag = chrome.focus ?: return@LaunchedEffect
+        withFrameNanos { }; withFrameNanos { }
+        runCatching { DesktopUiProbe.requestFocus[tag]?.requestFocus() }
+        chrome.focus = null
+    }
+    val showControls = chrome.visible && p.end == null
+    LaunchedEffect(chrome.visible, full) { onControls(chrome.visible && !full) }
+    DisposableEffect(Unit) { onDispose { onControls(true) } }
+
+    // PLAY-29: the picture holds focus when a viewing opens, so every key works before anything is clicked.
     LaunchedEffect(p.decision) { withFrameNanos { }; runCatching { surfaceFocus.requestFocus() } }
     LaunchedEffect(p.end != null) { if (p.end != null && menu != "info") menu = null }
     LaunchedEffect(menu == "info") { c.playbackInformationOpen(menu == "info") }
     DisposableEffect(c) { onDispose { c.playbackInformationOpen(false) } }
+    LaunchedEffect(state.sleep.asleep) { if (state.sleep.asleep) menu = null }
     val current by rememberUpdatedState(p)
     val currentMenu by rememberUpdatedState(menu)
+    val asleep by rememberUpdatedState(state.sleep.asleep)
     val currentFullscreen by rememberUpdatedState(fullscreen)
+    val steps by rememberUpdatedState(tuning)
+    val probed = LocalProbed.current
     DisposableEffect(c) {
-        PlayerKeyboard.handler = handler@{ e, openHelp ->
+        val handler = handler@{ e: KeyEvent, help: () -> Unit ->
+            if (asleep) { c.wakePlayer(); return@handler true }
             val open = currentMenu
             if (e.key == Key.Escape) {
                 if (open == null) return@handler false
-                closeInfo()
+                menu = null
                 return@handler true
             }
             if (open != null) return@handler false
-            val controlFocused = DesktopUiProbe.focus.values.any { it }
-            val action = playerKeyAction(e.key, e.utf16CodePoint, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, controlFocused)
-                ?: return@handler false
+            val focused = DesktopUiProbe.focus.entries.firstOrNull { it.value }?.key?.takeUnless { it == "player-surface" }
+            val plain = !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed
+            if (plain && focused == null && current.end == null && (e.key == Key.Tab || e.key == Key.Enter || e.key == Key.NumPadEnter)) {
+                chrome.wake(focusOn = "pause")
+                return@handler true
+            }
+            if (focused != null && !chrome.visible) chrome.wake()
+            // The seek bar keeps the picture's own keys: Left and Right go by the viewer's steps, Space plays or pauses.
+            val onSeek = focused == "seek" && e.key != Key.DirectionUp && e.key != Key.DirectionDown
+            val action = playerKeyAction(e.key, e.utf16CodePoint, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, focused != null && !onSeek)
+            if (action == null) { if (focused != null) chrome.wake(); return@handler false }
             // After the end only the window-level keys apply; the card's buttons own the rest.
             if (current.end != null && action != PlayerKey.Fullscreen && action != PlayerKey.Help) return@handler false
             when (action) {
-                PlayerKey.Slower, PlayerKey.Faster -> {
-                    if (!current.isLiveChannel) {
-                        c.stepSpeed(if (action == PlayerKey.Slower) -1 else 1)
-                        val applied = c.state.value.playback?.extras
-                        flash = applied?.speedMessage ?: PlaybackSpeeds.label(applied?.speed ?: 1f)
-                        flashSerial++
-                    }
+                PlayerKey.Slower, PlayerKey.Faster -> if (!current.isLiveChannel) {
+                    c.stepSpeed(if (action == PlayerKey.Slower) -1 else 1)
+                    val applied = c.state.value.playback?.extras
+                    say(applied?.speedMessage ?: PlaybackSpeeds.label(applied?.speed ?: 1f))
                 }
-                PlayerKey.Toggle -> c.playerToggle()
+                PlayerKey.Toggle -> { c.playerToggle(); chrome.wake() }
                 PlayerKey.Back, PlayerKey.Forward -> {
-                    val delta = if (action == PlayerKey.Back) -10.0 else 10.0
+                    val delta = if (action == PlayerKey.Back) -steps.skipBackMs / 1000.0 else steps.skipForwardMs / 1000.0
                     c.seekBy(delta)
                     val target = (current.positionSeconds + delta).coerceAtLeast(0.0)
-                    flash = chapterAt(current.extras.chapters, (target * 1000).toLong())?.name?.takeIf(String::isNotBlank)
-                    flashSerial++
+                    say(chapterAt(current.extras.chapters, (target * 1000).toLong())?.name?.takeIf(String::isNotBlank))
+                    chrome.wake()
                 }
                 PlayerKey.Fullscreen -> currentFullscreen()
-                PlayerKey.Help -> openHelp()
-                PlayerKey.Info -> {
-                    if (!current.ready) return@handler true
-                    infoOpener = DesktopUiProbe.focus.entries.firstOrNull { it.value }?.key ?: "surface"
-                    menu = "info"
-                }
-                PlayerKey.Mute -> { c.toggleMute(); flash = if (c.state.value.playback?.muted == true) "Muted" else "Volume ${c.state.value.settings.volume}%"; flashSerial++ }
-                PlayerKey.VolumeUp, PlayerKey.VolumeDown -> {
-                    c.changeVolume(if (action == PlayerKey.VolumeUp) 5 else -5)
-                    flash = if (c.state.value.playback?.muted == true) "Muted" else "Volume ${c.state.value.settings.volume}%"; flashSerial++
-                }
+                PlayerKey.Help -> help()
+                PlayerKey.Info -> if (current.ready) { chrome.wake(); menu = "info" }
+                PlayerKey.Mute -> { c.toggleMute(); say(volumeWords(c)) }
+                PlayerKey.VolumeUp, PlayerKey.VolumeDown -> { c.changeVolume(if (action == PlayerKey.VolumeUp) 5 else -5); say(volumeWords(c)) }
             }
             true
         }
-        onDispose { PlayerKeyboard.handler = null }
+        if (probed) PlayerKeyboard.handler = handler
+        onDispose { if (PlayerKeyboard.handler === handler) PlayerKeyboard.handler = null }
     }
-    LaunchedEffect(state.sleep.asleep) { if (state.sleep.asleep) menu = null }
-    if (state.sleep.asleep) androidx.compose.ui.window.Dialog(onDismissRequest = c::wakePlayer) {
-        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown) c.wakePlayer()
-            true
-        }.clickable { c.wakePlayer() }) { Text("Sleep timer · Wake", Modifier.padding(28.dp)) }
-    }
-    if (menu == "tracks" || menu == "options") PlayerOptions(menu == "tracks", p, c, state.sleep, ::closeInfo,
-        { menu = it }, if (full) null else onMini)
-    if (menu == "info") DesktopPlaybackInfoDialog(playbackInfoSections(p, p.extras.qualityMbps ?: state.settings.bitrateMbps), ::closeInfo)
-    if (menu == "subtitle-download") DesktopSubtitleDownloadDialog(c, ::closeInfo)
-    CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || menu == "info" || menu == "subtitle-download")) {
-    Column(Modifier.fillMaxSize().onGloballyPositioned { playerBottom = (it.positionInWindow().y + it.size.height).toDouble() }) {
-        Box(Modifier.weight(1f).fillMaxWidth()
-            .onGloballyPositioned { videoTop = it.positionInWindow().y.toDouble(); videoBottom = videoTop + it.size.height }
-            .focusRequester(surfaceFocus).focusable()
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent().type == PointerEventType.Press) runCatching { surfaceFocus.requestFocus() } } } }
-            .semantics { contentDescription = "Video: ${p.item.name}" })
-        Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f)) {
-            val end = p.end
-            if (end != null) EndCard(p, end, c) else if (mini) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = c::playerToggle) { Icon(if (p.paused) DesktopGlyph.Play else DesktopGlyph.Pause, "Play or pause") }
-                    Text(p.item.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = onMini) { Text("Restore") }
-                }
-            } else Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(if (p.notice != null) 12.dp else 10.dp)) {
-                CreditsCard(p, c)
-                p.notice?.takeIf { menu != "info" }?.let { notice ->
-                    Column(
-                        Modifier.widthIn(max = 720.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(notice.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                        Text("${notice.reason} ${notice.fix}", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (p.isLiveChannel) livePlayerProgram(p.liveChannel, System.currentTimeMillis())?.name ?: p.item.name else p.item.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!p.isLiveChannel) endsAtText((p.positionSeconds * 1000).toLong(), (p.durationSeconds * 1000).toLong(),
-                        p.extras.speed.toDouble())?.let { Text(it, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    state.sleep.caption(System.nanoTime() / 1_000_000, p.item.type == "Movie")?.let { Text(" · $it") }
-                    DesktopSyncChip(c) // Stream E: SYN-08, shown only while in a group.
-                    val video = p.decision.mediaSource.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }
-                    val sourceRange = PlaybackFormatInformation.range(video?.videoRangeType, video?.dvProfile)
-                    DesktopTooltip("$sourceRange source · ${PlaybackFormatInformation.display(p.received.transfer, p.received.output)} · Playback info", above = true) {
-                    AssistChip(onClick = { infoOpener = "format-badge"; menu = "info" }, border = null,
-                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        label = { Text(if (sourceRange == "Not reported") PlaybackInformation.codec(video?.codec) else sourceRange, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 240.dp).controlFocus().probe("format-badge").semantics { contentDescription = "Source format: $sourceRange. Open Playback info" })
-                    }
-                    SkipSegmentButton(p, c, state.settings.preferences().segmentModes)
-                    flash?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
-                }
-                if (p.isLiveChannel) {
-                    p.liveChannel?.let { channel -> Text(listOfNotNull(channel.number, channel.name, livePlayerProgram(channel, System.currentTimeMillis())?.let { liveRange(it.startDate, it.endDate) }).joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
-                    DesktopLiveTimeline(p, c)
-                } else Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text(clock(p.positionSeconds),Modifier.widthIn(min = 60.dp),textAlign=TextAlign.End,style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"))
-                    SeekBar(p, c, Modifier.weight(1f))
-                    Text(clock(p.durationSeconds),Modifier.widthIn(min = 60.dp),textAlign=TextAlign.Start,style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"))
-                }
 
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DesktopTooltip("Back 10 seconds", above = true) { IconButton(onClick={c.seekBy(-10.0)},enabled = !p.isLiveChannel || p.canTimeShift(),modifier = Modifier.controlFocus().probe("seek-back")) { Icon(DesktopGlyph.TransportBack,contentDescription="Back 10 seconds") } }
-                        DesktopTooltip(if (p.paused) "Play" else "Pause", above = true) { FilledIconButton(onClick=c::playerToggle,enabled = !p.isLiveChannel || p.liveWindow?.canTimeShift == true,modifier = Modifier.controlFocus().probe("pause")) { Icon(if (p.paused) DesktopGlyph.Play else DesktopGlyph.Pause, contentDescription = if (p.paused) "Play" else "Pause") } }
-                        DesktopTooltip("Forward 10 seconds", above = true) { IconButton(onClick={c.seekBy(10.0)},enabled = !p.isLiveChannel || p.canTimeShift(),modifier = Modifier.controlFocus().probe("seek-forward")) { Icon(DesktopGlyph.TransportForward,contentDescription="Forward 10 seconds") } }
+    CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || menu == "subtitle-download"), LocalContentColor provides Color.White) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(if (opened && overFilm) TouchableGlass else Color.Black)
+                .then(if (chrome.visible || !opened) Modifier else Modifier.pointerHoverIcon(NoCursor, overrideDescendants = true))
+                .pointerInput(Unit) {
+                    var last: Offset? = null
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val at = event.changes.firstOrNull()?.position ?: continue
+                            // Layout under a resting pointer also reports a move; only a real one counts.
+                            if ((event.type == PointerEventType.Move || event.type == PointerEventType.Enter) && at != last || event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) chrome.wake()
+                            last = at
+                        }
                     }
-                    // The track and action controls wrap one by one, so a narrow window (800 x 600 at the smallest) keeps
-                    // every control whole when chapters, the picture zoom and a next episode all show.
-                    FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { infoOpener = "tracks"; menu = "tracks" },
-                            modifier = Modifier.controlFocus().probe("tracks")) { Text("Audio & subtitles") }
-                        OutlinedButton(onClick = { infoOpener = "options"; menu = "options" },
-                            modifier = Modifier.controlFocus().probe("options")) { Text("Options") }
-                        DesktopTooltip("Fullscreen", above = true) { IconButton(onClick=fullscreen,modifier = Modifier.controlFocus().probe("player-fullscreen")) { Icon(DesktopGlyph.Fullscreen,contentDescription="Fullscreen") } }
-                        if(p.nextEpisode!=null) OutlinedButton(onClick=c::nextEpisode,modifier = Modifier.controlFocus().heightIn(min=40.dp).probe("next-episode")) { Text(if (c.catalogSession.queue.isNotEmpty()) "Next title" else "Next episode") }
-                        DesktopTooltip("Stop playback", above = true) { IconButton(onClick=c::stopPlayback,modifier = Modifier.controlFocus().probe("stop")) { Icon(DesktopGlyph.Stop,contentDescription="Stop playback") } }
-                    }
-
                 }
-                if(!p.ready) Text("Opening video…",modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+        ) {
+            val wide = maxWidth
+            val edge = (wide * .024f).coerceIn(16.dp, 32.dp)
+            Box(
+                Modifier.fillMaxSize().probe("player-surface").focusRequester(surfaceFocus).focusable()
+                    .pictureClicks(onPress = { runCatching { surfaceFocus.requestFocus() } }, onClick = { if (current.end == null && current.ready) c.playerToggle() }, onDoubleClick = { currentFullscreen() })
+                    .semantics { contentDescription = "Video: ${p.item.name}" }
+            )
+            if (!p.ready && p.end == null && state.error == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                CircularProgressIndicator(Modifier.size(56.dp), color = Color.White)
+                Text(p.waiting ?: "Opening video…", Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge)
+            }
+            var barHeight by remember { mutableStateOf(0) }
+            LaunchedEffect(p.decision, p.ready, showControls, barHeight, constraints.maxHeight) {
+                if (p.ready) c.subtitleLift(if (showControls && !mini) barHeight.toDouble() / constraints.maxHeight.coerceAtLeast(1) else 0.0)
+            }
+            Fade(showControls && opened && state.error == null, Modifier.fillMaxSize()) {
+                if (mini) MiniControls(p, c) { onMini?.invoke() } else {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)))
+                    if (p.ready) Transport(p, c, tuning, Modifier.align(Alignment.Center)) { overControls = it }
+                    PlayerBar(p, state, c, menu, { if (menu == null) clickedOpen = !DesktopInputMode.keyboard; menu = it }, fullscreen, if (full) null else onMini, full, openHelp, wide, edge,
+                        Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height }) { overControls = it }
+                }
+            }
+            if (!mini) {
+                val clear = if (showControls && opened) with(LocalDensity.current) { barHeight.toDp() } else edge
+                Column(Modifier.align(Alignment.BottomEnd).padding(end = edge, bottom = clear + 8.dp).widthIn(max = 440.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (opened && p.end == null) {
+                        p.notice?.takeIf { menu != "info" }?.let { ConversionMessage(it) }
+                        CreditsCard(p, c)
+                        SkipSegmentButton(p, c, state.settings.preferences().segmentModes)
+                    }
+                }
+                Fade(flash != null, Modifier.align(Alignment.TopCenter).padding(top = 56.dp)) {
+                    var words by remember { mutableStateOf("") }
+                    SideEffect { flash?.let { words = it } }
+                    Text(flash ?: words, Modifier.background(Color.Black.copy(alpha = .66f), CircleShape).padding(horizontal = 20.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            p.end?.let { end ->
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { EndCard(p, end, c) }
+            }
+            state.error?.let { Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)), contentAlignment = Alignment.Center) { PlayerProblem(it, c) } }
+            strip(chrome.visible && !full)
+            if (menu == "subtitle-download") DesktopSubtitleDownloadDialog(c) { menu = null; chrome.wake() }
+            if (state.sleep.asleep) Column(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = .94f)).clickable(onClickLabel = "Wake") { c.wakePlayer() },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+            ) {
+                Text("Sleep timer", style = MaterialTheme.typography.headlineSmall)
+                Text("Press any key or click to go on watching.", color = Quiet)
             }
         }
-    }
     }
 }
 
-/** PLAY-17 after a genuine end: Up next with Play now and a countdown, or Finished with Back to title and Replay. */
+private fun volumeWords(c: DesktopController) = if (c.state.value.playback?.muted == true) "Muted" else "Volume ${c.state.value.settings.volume}%"
+
 @Composable
-internal fun EndCard(p: DesktopPlaybackState, end: DesktopEndCard, c: DesktopController) {
-    if (end.stillWatching) { StillWatchingCard(end, c); return }
-    val next = end.next
-    val primary = if (next != null) "end-play-now" else "end-back"
-    LaunchedEffect(next?.id) { withFrameNanos { }; DesktopUiProbe.requestFocus[primary]?.let { runCatching { it.requestFocus() } } }
-    Column(Modifier.fillMaxWidth().padding(20.dp).probe("end-card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (next != null) {
-            val nextLabel = listOfNotNull(episodeLabel(next).takeIf { next.type == "Episode" }, next.name).joinToString(" · ")
-            if (end.secondsLeft != null) {
-                Text("Up next · Playing in ${end.secondsLeft} s", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(nextLabel, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            } else {
-                Text("${p.item.name} finished", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Next: $nextLabel", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Fade(visible: Boolean, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(140)), exit = fadeOut(tween(260))) { Box(Modifier.fillMaxSize(), content = content) }
+
+/**
+ * A click acts at once and a second one soon after undoes it and fills the screen. Dragging the window by its picture
+ * isn't a click.
+ */
+private fun Modifier.pictureClicks(onPress: () -> Unit, onClick: () -> Unit, onDoubleClick: () -> Unit): Modifier = pointerInput(Unit) {
+    var before = 0L
+    fun pointer() = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+    awaitEachGesture {
+        awaitFirstDown()
+        val primary = currentEvent.buttons.isPrimaryPressed
+        val from = pointer()
+        onPress()
+        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+        val to = pointer()
+        if (!primary || from != null && to != null && from.distance(to) > 6) return@awaitEachGesture
+        onClick()
+        if (up.uptimeMillis - before < viewConfiguration.doubleTapTimeoutMillis) { before = 0; onDoubleClick() } else before = up.uptimeMillis
+    }
+}
+
+/** Tells the page when the pointer rests on a control, so the controls stay. */
+@Composable
+private fun Modifier.staysWhileOver(over: (Boolean) -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    LaunchedEffect(hovered) { over(hovered) }
+    DisposableEffect(Unit) { onDispose { over(false) } }
+    return hoverable(source)
+}
+
+/** Back, Play, Forward and Next over the middle of the picture. */
+@Composable
+private fun Transport(p: DesktopPlaybackState, c: DesktopController, tuning: PlaybackTuning, modifier: Modifier, over: (Boolean) -> Unit) {
+    val canSeek = !p.isLiveChannel || p.canTimeShift()
+    val canPause = !p.isLiveChannel || p.liveWindow?.canTimeShift == true
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val gap = (maxWidth * .03f).coerceIn(20.dp, 40.dp)
+        Row(Modifier.staysWhileOver(over), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            // Next stands to the right of the three; an equal space on the left keeps Play in the middle.
+            if (p.nextEpisode != null) Spacer(Modifier.size(56.dp))
+            RoundControl("Back ${tuning.skipBackMs / 1000} seconds", "seek-back", canSeek, { c.seekBy(-tuning.skipBackMs / 1000.0) }) { LiveSeekMark(false, (tuning.skipBackMs / 1000).toInt(), live = false, scale = 1.06f) }
+            DesktopTooltip(if (p.paused) "Play" else "Pause", above = true) {
+                FilledIconButton(c::playerToggle, Modifier.controlFocus(CircleShape).size(72.dp).probe("pause"), enabled = canPause) {
+                    Icon(playerActionIcon(if (p.paused) "play" else "pause"), if (p.paused) "Play" else "Pause", Modifier.size(33.dp))
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = c::nextEpisode, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("end-play-now")) { Icon(DesktopGlyph.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (end.secondsLeft != null) "Play now" else "Play next") }
-                if (end.secondsLeft != null) OutlinedButton(onClick = c::cancelEndCountdown, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("end-cancel")) { Text("Cancel") }
-                else OutlinedButton(onClick = c::stopPlayback, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("end-back")) { Text("Back to title") }
-            }
-        } else {
-            Text("Finished", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(p.item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = c::stopPlayback, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("end-back")) { Text("Back to title") }
-                OutlinedButton(onClick = c::replay, modifier = Modifier.controlFocus().heightIn(min = 44.dp).probe("end-replay")) { Icon(DesktopGlyph.TransportBack, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Replay") }
+            RoundControl("Forward ${tuning.skipForwardMs / 1000} seconds", "seek-forward", canSeek, { c.seekBy(tuning.skipForwardMs / 1000.0) }) { LiveSeekMark(true, (tuning.skipForwardMs / 1000).toInt(), live = false, scale = 1.06f) }
+            p.nextEpisode?.let { next ->
+                val label = listOfNotNull(if (next.type == "Episode") "Next episode" else "Next title", episodeCode(next), next.name).joinToString(" · ")
+                RoundControl(label, "next-episode", true, c::nextEpisode) { Icon(playerActionIcon("next"), null, Modifier.size(25.dp)) }
             }
         }
     }
 }
 
-/** The seek bar: a thin thumb that grows on hover or drag, with the time under the pointer shown above the track. */
+@Composable
+private fun RoundControl(label: String, tag: String, enabled: Boolean, onClick: () -> Unit, mark: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    DesktopTooltip(label, above = true) {
+        IconButton(onClick, Modifier.controlFocus(CircleShape).size(56.dp).background(Color.Black.copy(alpha = if (hovered && enabled) .72f else .46f), CircleShape).probe(tag).semantics { contentDescription = label },
+            enabled = enabled, interactionSource = source, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = .38f)), content = mark)
+    }
+}
+
+/** The title, the seek bar and one row of buttons, on a shade that starts just above them. */
+@Composable
+private fun PlayerBar(
+    p: DesktopPlaybackState, state: DesktopState, c: DesktopController, menu: String?, show: (String?) -> Unit, fullscreen: () -> Unit, mini: (() -> Unit)?, full: Boolean,
+    openHelp: () -> Unit, wide: Dp, edge: Dp, modifier: Modifier, over: (Boolean) -> Unit
+) {
+    val shade = with(LocalDensity.current) { 80.dp.toPx() }
+    Column(
+        modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .34f to BarInk.copy(alpha = .64f), 1f to BarInk.copy(alpha = .9f), startY = 0f, endY = shade * 2.6f))
+            .padding(top = 28.dp).staysWhileOver(over).padding(start = edge, end = edge, bottom = 10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            DesktopTooltip("Back", above = true) {
+                IconButton(c::stopPlayback, Modifier.offset(x = (-12).dp).controlFocus(CircleShape).size(48.dp).probe("stop")) { Icon(touchActionIcon("back"), "Leave the player", Modifier.size(24.dp)) }
+            }
+            val now = System.currentTimeMillis()
+            val program = if (p.isLiveChannel) livePlayerProgram(p.liveChannel, now) else null
+            val (title, line) = when {
+                p.isLiveChannel -> (program?.name ?: p.item.name) to p.liveChannel?.let { channel -> listOfNotNull(channel.number, channel.name, program?.let { liveRange(it.startDate, it.endDate) }).joinToString(" · ") }
+                p.item.type == "Episode" && !p.item.seriesName.isNullOrBlank() -> p.item.seriesName!! to listOfNotNull(episodeCode(p.item), p.item.name).joinToString(" · ")
+                else -> p.item.name to null
+            }
+            Column(Modifier.weight(1f).offset(x = (-8).dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                line?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp), color = Color.White.copy(alpha = .84f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            DesktopSyncChip(c) // SYN-08, shown only while in a group.
+            Column(Modifier.align(Alignment.Bottom).padding(start = 12.dp, bottom = 4.dp), horizontalAlignment = Alignment.End) {
+                val small = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                state.sleep.caption(System.nanoTime() / 1_000_000, p.item.type == "Movie")?.let { Text(it, style = small, color = Quiet, maxLines = 1) }
+                if (!p.isLiveChannel) endsAtText((p.positionSeconds * 1000).toLong(), (p.durationSeconds * 1000).toLong(), p.extras.speed.toDouble())?.let { Text(it, style = small, color = Quiet, maxLines = 1) }
+            }
+        }
+        if (p.isLiveChannel) DesktopLiveTimeline(p, c)
+        else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val figures = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium)
+            Text(clock(p.positionSeconds), style = figures)
+            SeekBar(p, c, Modifier.weight(1f))
+            Text(clock(p.durationSeconds), style = figures)
+        }
+        val words = wide / LocalDensity.current.fontScale >= 460.dp
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (p.audioTracks.isNotEmpty() || p.subtitleTracks.isNotEmpty() || !p.isLiveChannel) Box(Modifier.offset(x = (-12).dp)) {
+                val opener = remember { FocusRequester() }
+                BarButton("Audio & subtitles", AudioSubtitlesIcon, "tracks", words, opener) { show("tracks") }
+                TracksSheet(menu == "tracks", p, c, opener, wide, { show(null) }) { show("subtitle-download") }
+            }
+            Box(Modifier.offset(x = (-12).dp)) {
+                val opener = remember { FocusRequester() }
+                BarButton("Options", playerActionIcon("options"), "options", words, opener) { show("options") }
+                OptionsSheet(menu.takeIf { it in OPTION_PAGES }, p, state, c, opener, show, mini, openHelp)
+            }
+            Spacer(Modifier.weight(1f))
+            VolumeControl(p, state.settings.volume, c)
+            DesktopTooltip(if (full) "Exit full screen" else "Full screen", above = true) {
+                IconButton(fullscreen, Modifier.offset(x = 12.dp).controlFocus(CircleShape).size(48.dp).probe("player-fullscreen")) {
+                    Icon(if (full) DesktopGlyph.ExitFullscreen else DesktopGlyph.EnterFullscreen, if (full) "Exit full screen" else "Full screen", Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarButton(label: String, icon: ImageVector, tag: String, words: Boolean, opener: FocusRequester, onClick: () -> Unit) {
+    val button: @Composable () -> Unit = {
+        Row(
+            Modifier.focusRequester(opener).controlFocus(CircleShape).probe(tag).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp)
+                .semantics { if (!words) contentDescription = label },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(icon, null, Modifier.size(24.dp))
+            if (words) Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp), maxLines = 1)
+        }
+    }
+    if (words) button() else DesktopTooltip(label, above = true, content = button)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VolumeControl(p: DesktopPlaybackState, volume: Int, c: DesktopController) {
+    val shown = if (p.muted) 0 else volume
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        DesktopTooltip(if (p.muted) "Unmute" else "Mute", above = true) {
+            IconButton(c::toggleMute, Modifier.controlFocus(CircleShape).size(48.dp).probe("mute")) {
+                Icon(if (shown == 0) DesktopGlyph.VolumeOff else playerActionIcon("audio"), if (p.muted) "Unmute" else "Mute", Modifier.size(24.dp))
+            }
+        }
+        val source = remember { MutableInteractionSource() }
+        Slider(shown.toFloat(), { value -> if (p.muted) c.toggleMute(); c.changeVolume(value.toInt() - c.state.value.settings.volume) },
+            Modifier.width(104.dp).controlFocus(CircleShape).probe("volume").semantics { contentDescription = "Volume" }, valueRange = 0f..100f, interactionSource = source,
+            thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
+            track = { Bar(shown / 100f, Color.White, 4.dp) })
+    }
+}
+
+/** A rounded track with its filled part, and the places a chapter starts. */
+@Composable
+private fun Bar(fraction: Float, fill: Color, height: Dp, ticks: List<Float> = emptyList(), modifier: Modifier = Modifier) = Canvas(modifier.fillMaxWidth().height(height)) {
+    val round = CornerRadius(size.height / 2)
+    drawRoundRect(TrackColor, cornerRadius = round)
+    if (fraction > 0f) drawRoundRect(fill, size = Size(size.width * fraction.coerceIn(0f, 1f), size.height), cornerRadius = round)
+    ticks.forEach { drawRect(BarInk.copy(alpha = .8f), Offset(size.width * it - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height)) }
+}
+
+/** The seek bar with the picture and time of the place under the pointer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val dragged by interaction.collectIsDraggedAsState()
-    val pressed by interaction.collectIsPressedAsState()
+    val source = remember { MutableInteractionSource() }
+    val dragged by source.collectIsDraggedAsState()
+    val focused by source.collectIsFocusedAsState()
     var hoverX by remember { mutableStateOf<Float?>(null) }
     var width by remember { mutableStateOf(0) }
-    var labelWidth by remember { mutableStateOf(0) }
-    val large = hoverX != null || dragged || pressed
-    val thumb = if (large) DpSize(12.dp, 28.dp) else DpSize(4.dp, 20.dp)
     val duration = p.durationSeconds.coerceAtLeast(1.0)
-    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val ticks = remember(p.extras.chapters, duration) { p.extras.chapters.map { (it.startMs / 1000.0 / duration).toFloat() }.filter { it > .002f && it < .998f } }
+    val primary = MaterialTheme.colorScheme.primary
     Box(modifier.onSizeChanged { width = it.width }.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -344,154 +524,103 @@ private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Mod
             }
         }
     }) {
-        Slider(value = p.positionSeconds.toFloat().coerceIn(0f, duration.toFloat()), onValueChange = { c.seek(it.toDouble()) },
-            valueRange = 0f..duration.toFloat(), interactionSource = interaction,
-            thumb = { SliderDefaults.Thumb(interaction, thumbSize = thumb) },
-            modifier = Modifier.fillMaxWidth().controlFocus(RoundedCornerShape(12.dp)).probe("seek").semantics { contentDescription = "Playback position" })
+        val round = focused && DesktopInputMode.keyboard
+        Slider(p.positionSeconds.toFloat().coerceIn(0f, duration.toFloat()), { c.seek(it.toDouble()) },
+            Modifier.fillMaxWidth().height(44.dp).onPreviewKeyEvent { e ->
+                // Up and Down leave the bar; without this they would move the film by minutes.
+                val away = when (e.key) { Key.DirectionUp -> FocusDirection.Up; Key.DirectionDown -> FocusDirection.Down; else -> return@onPreviewKeyEvent false }
+                if (e.type == KeyEventType.KeyDown) focus.moveFocus(away)
+                true
+            }.probe("seek").semantics { contentDescription = "Playback position"; stateDescription = "${clock(p.positionSeconds)} of ${clock(p.durationSeconds)}" },
+            valueRange = 0f..duration.toFloat(), interactionSource = source,
+            thumb = {
+                if (round) Box(Modifier.size(24.dp).background(Color.White, CircleShape).padding(3.dp).background(BarInk, CircleShape).padding(3.dp).background(Color.White, CircleShape))
+                else Box(Modifier.size(if (hoverX != null || dragged) DpSize(8.dp, 28.dp) else DpSize(4.dp, 24.dp)).background(primary, RoundedCornerShape(4.dp)))
+            },
+            track = { Bar((p.positionSeconds / duration).toFloat(), primary, 8.dp, ticks) })
         val x = hoverX
-        if (x != null && width > 0 && p.durationSeconds > 0) {
-            val inset = with(density) { (thumb.width / 2).toPx() }
-            val fraction = ((x - inset) / (width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
-            TrickplayPreview(p, c, fraction, x, width)
-            Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(4.dp),
-                modifier = Modifier.onSizeChanged { labelWidth = it.width }
-                    .offset { IntOffset((x - labelWidth / 2f).roundToInt().coerceIn(0, (width - labelWidth).coerceAtLeast(0)), -with(density) { 22.dp.roundToPx() }) }) {
-                val time = clock(fraction * p.durationSeconds)
-                val chapter = chapterAt(p.extras.chapters, (fraction * p.durationSeconds * 1000).toLong())
-                Text(listOfNotNull(time, chapter?.name?.takeIf(String::isNotBlank)).joinToString(" · "), Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.inverseOnSurface)
-            }
-        }
+        if (x != null && width > 0 && p.durationSeconds > 0) SeekPreview(p, c, (x / width).coerceIn(0f, 1f), x, width)
     }
 }
 
-/**
- * Audio and Subtitles: the menu opens upward from its chip and stops above the seek row ([ceiling], window px),
- * so the timeline and times stay visible (D-15). Escape closes it back to the chip (PLAY-05).
- */
+/** A small player over other windows: the picture, Play, and the way back. */
 @Composable
-internal fun TrackMenu(label: String, tag: String, icon: androidx.compose.ui.graphics.vector.ImageVector, items: List<Pair<Int, String>>, selected: Int,
-                      chipValue: String, note: String?, open: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit, ceiling: Int, chipWidth: Dp = 156.dp,
-                      refocusOnChoose: Boolean = false, footer: (@Composable ColumnScope.() -> Unit)? = null, onChoose: (Int) -> Unit) {
-    val density = LocalDensity.current
-    val opener = remember { FocusRequester() }
-    val menuKeys = DesktopMenuRegistration(open, opener, onDismiss)
-    val initialFocus = remember { FocusRequester() }
-    val initialKey = items.firstOrNull { it.first == selected }?.first ?: items.firstOrNull()?.first
-    var refocus by remember { mutableStateOf(false) }
-    LaunchedEffect(open, refocus) { if (!open && refocus) { withFrameNanos { }; runCatching { opener.requestFocus() }; refocus = false } }
-    Box {
-        OutlinedButton(onClick = { if (open) onDismiss() else onOpen() }, enabled = items.isNotEmpty(), contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.focusRequester(opener).controlFocus(enabled = !open).width(chipWidth).probe(tag).semantics { contentDescription = trackMenuDescription(label, chipValue, note) }) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                Text(chipValue, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
-                Spacer(Modifier.width(8.dp)); Icon(DesktopGlyph.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp))
+private fun BoxScope.MiniControls(p: DesktopPlaybackState, c: DesktopController, restore: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .3f)))
+    FilledIconButton(c::playerToggle, Modifier.align(Alignment.Center).controlFocus(CircleShape).size(56.dp).probe("mini-toggle")) {
+        Icon(playerActionIcon(if (p.paused) "play" else "pause"), if (p.paused) "Play" else "Pause", Modifier.size(26.dp))
+    }
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, BarInk.copy(alpha = .85f)))).padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(p.item.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DesktopTooltip("Back to the full window", above = true) {
+                IconButton(restore, Modifier.controlFocus(CircleShape).probe("mini-restore")) { Icon(DesktopGlyph.EnterFullscreen, "Back to the full window", Modifier.size(20.dp)) }
             }
         }
-        if (open) {
-            val gap = with(density) { 8.dp.roundToPx() }
-            val position = remember(ceiling, gap) { AboveSeekRow(ceiling, gap) }
-            Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-                LaunchedEffect(Unit) { if (items.isNotEmpty()) { withFrameNanos { }; initialFocus.requestFocus() } }
-                val maxHeight = with(density) { (ceiling - 2 * gap).coerceAtLeast(160).toDp() }
-                val popupFocus = LocalFocusManager.current
-                Surface(shape = RoundedCornerShape(8.dp), tonalElevation = 3.dp, shadowElevation = 8.dp,
-                    modifier = Modifier.onPreviewKeyEvent { event ->
-                        if (menuKeys(event)) true
-                        else if (event.key == Key.DirectionDown || event.key == Key.DirectionUp) {
-                            if (event.type == KeyEventType.KeyDown) popupFocus.moveFocus(
-                                if (event.key == Key.DirectionDown) FocusDirection.Next else FocusDirection.Previous)
-                            true
-                        } else false
-                    }.widthIn(min = 240.dp, max = 440.dp).heightIn(max = maxHeight)) {
-                    Column(Modifier.width(IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-                        Text(label, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        items.forEach { (key, text) ->
-                            DropdownMenuItem(text = { Text(text) }, onClick = { onDismiss(); if (refocusOnChoose) refocus = true; onChoose(key) }, leadingIcon = { RadioButton(selected == key, null) },
-                                modifier = Modifier.fillMaxWidth().then(if (key == initialKey) Modifier.focusRequester(initialFocus) else Modifier).menuItemFocus().probe("$tag:$key"))
-                        }
-                        note?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        footer?.invoke(this)
-                    }
-                }
+        if (p.durationSeconds > 0) Bar((p.positionSeconds / p.durationSeconds).toFloat(), MaterialTheme.colorScheme.primary, 3.dp, modifier = Modifier.padding(end = 8.dp, bottom = 8.dp))
+    }
+}
+
+/** What a panel over the picture looks like: messages, Up next, and the end of a title. */
+@Composable
+internal fun PlayerPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Surface(
+    modifier, shape = RoundedCornerShape(20.dp), color = SheetColor.copy(alpha = .94f), contentColor = Color.White
+) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }
+
+@Composable
+private fun ConversionMessage(notice: ConversionNotice) = PlayerPanel(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+    Text(notice.title, style = MaterialTheme.typography.titleMedium)
+    Text("${notice.reason} ${notice.fix}", style = MaterialTheme.typography.bodyMedium, color = Quiet)
+}
+
+/** Something stopped the film: why, and the way back. */
+@Composable
+private fun PlayerProblem(message: String, c: DesktopController) {
+    LaunchedEffect(message) { withFrameNanos { }; withFrameNanos { }; runCatching { DesktopUiProbe.requestFocus["player-problem-back"]?.requestFocus() } }
+    PlayerPanel(Modifier.width(440.dp)) {
+        Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = MaterialTheme.typography.bodyLarge)
+        Button(c::stopPlayback, Modifier.padding(top = 8.dp).controlFocus().heightIn(min = 44.dp).probe("player-problem-back")) { Text("Back to title") }
+    }
+}
+
+/** PLAY-17 after a genuine end: Up next with Play now and a countdown, or Finished with Back to title and Replay. */
+@Composable
+internal fun EndCard(p: DesktopPlaybackState, end: DesktopEndCard, c: DesktopController) {
+    if (end.stillWatching) { StillWatchingCard(end, c); return }
+    val next = end.next
+    val primary = if (next != null) "end-play-now" else "end-back"
+    LaunchedEffect(next?.id) { withFrameNanos { }; DesktopUiProbe.requestFocus[primary]?.let { runCatching { it.requestFocus() } } }
+    PlayerPanel(Modifier.width(440.dp).probe("end-card")) {
+        if (next != null) {
+            if (end.secondsLeft != null) {
+                Text("Up next · Playing in ${end.secondsLeft} s", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, color = Quiet)
+                Text(nextLine(next), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text("${p.item.name} finished", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Next: ${nextLine(next)}", style = MaterialTheme.typography.bodyLarge, color = Quiet)
+            }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(c::nextEpisode, Modifier.controlFocus().heightIn(min = 44.dp).probe("end-play-now")) { Icon(playerActionIcon("play"), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (end.secondsLeft != null) "Play now" else "Play next") }
+                if (end.secondsLeft != null) QuietButton("Cancel", "end-cancel", c::cancelEndCountdown) else QuietButton("Back to title", "end-back", c::stopPlayback)
+            }
+        } else {
+            Text("Finished", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, color = Quiet)
+            Text(p.item.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(c::stopPlayback, Modifier.controlFocus().heightIn(min = 44.dp).probe("end-back")) { Text("Back to title") }
+                QuietButton("Watch again", "end-replay", c::replay)
             }
         }
     }
 }
 
-/** Right-aligns the menu with its chip and puts its bottom [gap] above the seek row, inside the window. */
-private class AboveSeekRow(private val ceiling: Int, private val gap: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val bottom = (if (ceiling in 1 until anchorBounds.top) ceiling else anchorBounds.top) - gap
-        return IntOffset(x, (bottom - popupContentSize.height).coerceAtLeast(0))
-    }
-}
+internal fun nextLine(next: MediaItem): String = listOfNotNull(episodeLabel(next).takeIf { next.type == "Episode" }, next.name).joinToString(" · ")
+
+/** The second choice beside a filled button. */
+@Composable
+internal fun QuietButton(label: String, tag: String, onClick: () -> Unit) = Button(
+    onClick, Modifier.controlFocus().heightIn(min = 44.dp).probe(tag),
+    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = .12f), contentColor = MaterialTheme.colorScheme.onSurface)
+) { Text(label) }
+
 internal fun clock(seconds:Double):String { val s=seconds.toLong().coerceAtLeast(0); return if(s>=3600) "%d:%02d:%02d".format(s/3600,s/60%60,s%60) else "%d:%02d".format(s/60,s%60) }
-
-@Composable
-private fun PlayerOptions(tracks: Boolean, p: DesktopPlaybackState, c: DesktopController, sleep: SleepTimer,
-    close: () -> Unit, show: (String) -> Unit, mini: (() -> Unit)?) {
-    val movie = p.item.type == "Movie"
-    AlertDialog(onDismissRequest = close,
-        title = { Text(if (tracks) "Audio & subtitles" else "Options") },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } },
-        text = {
-            val scroll = rememberScrollState()
-            Box {
-                Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (tracks) {
-                        Text("Audio", style = MaterialTheme.typography.titleMedium)
-                        desktopAudioChoices(p.audioTracks).forEach { (index, label) ->
-                            DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(index == p.audioIndex, null) },
-                                modifier = Modifier.probe("audio:$index"), onClick = { close(); c.selectAudio(index) })
-                        }
-                        if (p.audioTracks.isNotEmpty()) {
-                            val delay = p.extras.audioDelayMs
-                            Text("Audio delay · ${SubtitleTiming.label(delay).substringAfter(": ")}")
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("Earlier", "Reset", "Later").forEachIndexed { i, label ->
-                                    OutlinedButton({ c.stepAudioDelay(i - 1) }, enabled = if (i == 1) delay != 0 else SubtitleTiming.canStep(delay, i - 1)) { Text(label) }
-                                }
-                            }
-                        }
-                        HorizontalDivider()
-                        Text("Subtitles", style = MaterialTheme.typography.titleMedium)
-                        SubtitleMenuFooter(p, c) { show("subtitle-download") }
-                        val subtitles = listOf(-1 to "Off") + p.subtitleTracks.zip(trackLabels(p.subtitleTracks)).map { (t, label) -> t.index to label }
-                        subtitles.forEach { (index, label) ->
-                            DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(index == p.subtitleIndex, null) },
-                                modifier = Modifier.probe("subtitles:$index"), onClick = { close(); c.selectSubtitle(index) })
-                        }
-                    } else {
-                        if (!p.isLiveChannel) {
-                            val speeds = PlaybackSpeeds.choices
-                            ChoiceButton("Speed", speeds.map(PlaybackSpeeds::label), speeds.indexOf(p.extras.speed)) { c.setSpeed(speeds[it]) }
-                            p.extras.speedMessage?.let { Text(it) }
-                            if (!p.decision.url.startsWith("file:")) {
-                                val rates = PlaybackPreferences.BITRATES
-                                ChoiceButton("Quality", rates.map { it?.let { rate -> "$rate Mbps" } ?: "Use settings" },
-                                    rates.indexOf(p.extras.qualityMbps)) { close(); c.quality(rates[it]) }
-                            }
-                            val timers = SleepTimerChoice.entries
-                            ChoiceButton("Sleep timer", timers.map { sleepTimerLabel(it, movie) }, timers.indexOf(sleep.choice)) { c.sleepAfter(timers[it]) }
-                        }
-                        if (p.zoom.offered) OutlinedButton({ close(); c.togglePictureZoom() }, Modifier.probe("picture-zoom")) { Text(p.zoom.label) }
-                        if (mini != null) OutlinedButton({ close(); mini() }, Modifier.probe("mini")) { Text("Mini player") }
-                        OutlinedButton({ show("info") }, Modifier.probe("playback-info")) { Text("Playback info") }
-                        if (p.extras.chapters.isNotEmpty()) {
-                            HorizontalDivider()
-                            Text("Chapters", style = MaterialTheme.typography.titleMedium)
-                            p.extras.chapters.forEachIndexed { i, chapter ->
-                                DropdownMenuItem(text = { Text(desktopChapterLabel(chapter, i)) },
-                                    onClick = { close(); c.seekChapter(i) }, modifier = Modifier.probe("chapters:$i"))
-                            }
-                        }
-                    }
-                }
-                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-            }
-        })
-}

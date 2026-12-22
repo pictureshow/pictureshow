@@ -67,13 +67,13 @@ fun DesktopController.openThisComputer() = openPage(DesktopRoute.ThisComputer) {
 internal fun InformationSettingsSection(c: DesktopController) {
     SettingsSection("About") {
         SettingRow("About Pictureshow", "Version ${c.appVersion}, license, source code and privacy") {
-            OutlinedButton(onClick = { rememberOpener("settings:about"); c.openAbout() }, modifier = Modifier.controlFocus().probe("settings:about")) { Text("About") }
+            QuietButton(onClick = { rememberOpener("settings:about"); c.openAbout() }, modifier = Modifier.controlFocus().probe("settings:about")) { Text("About") }
         }
         SettingRow("This computer", "What this computer can play without the server converting it") {
-            OutlinedButton(onClick = c::openThisComputer, modifier = Modifier.controlFocus().probe("settings:this-computer")) { Text("Open") }
+            QuietButton(onClick = c::openThisComputer, modifier = Modifier.controlFocus().probe("settings:this-computer")) { Text("Open") }
         }
         SettingRow("Support Pictureshow", "How monthly supporters help") {
-            OutlinedButton(onClick = c::openSupporter, modifier = Modifier.controlFocus().probe("settings:supporter")) { Text("Learn more") }
+            QuietButton(onClick = c::openSupporter, modifier = Modifier.controlFocus().probe("settings:supporter")) { Text("Learn more") }
         }
     }
 }
@@ -203,12 +203,12 @@ internal fun DesktopThisComputerPage(c: DesktopController) {
             InfoLine("Pictureshow", c.appVersion)
         }
         var details by remember { mutableStateOf(false) }
-        OutlinedButton(onClick = { details = !details }, modifier = Modifier.controlFocus().probe("this-computer:details")) { Text(if (details) "Hide technical details" else "Technical details") }
+        QuietButton(onClick = { details = !details }, modifier = Modifier.controlFocus().probe("this-computer:details")) { Text(if (details) "Hide technical details" else "Technical details") }
         if (details) {
             Text("The device profile Pictureshow sends your server, so it knows what to convert:", style = MaterialTheme.typography.bodySmall)
             SelectionContainer { Text(report.profileJson ?: "No profile: libmpv isn't loaded.", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.probe("this-computer:profile")) }
         }
-        OutlinedButton(onClick = { c.information.loadReport() }, modifier = Modifier.controlFocus().probe("this-computer:refresh")) { Text("Check again") }
+        QuietButton(onClick = { c.information.loadReport() }, modifier = Modifier.controlFocus().probe("this-computer:refresh")) { Text("Check again") }
     }
 }
 

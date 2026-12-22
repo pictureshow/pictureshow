@@ -139,6 +139,23 @@ int ps_window_desktop_chrome(void *ptr) {
  return configured;
 }
 
+/* Over a film the three buttons come and go with the player's own controls. The caller never waits for AppKit. */
+void ps_window_chrome_visible(void *ptr,int visible) {
+ if(!ptr) return;
+ PSWindowCall *c=[PSWindowCall new];
+ c.block=^{
+  NSWindow *w=(__bridge NSWindow*)ptr;
+  if(![NSApp.windows containsObject:w]) return;
+  for(NSInteger tag=13700;tag<13703;tag++) {
+   NSView *button=[w.contentView viewWithTag:tag];
+   if(visible) { button.hidden=NO; button.alphaValue=1; }
+   else [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) { context.duration=.26; button.animator.alphaValue=0; }
+    completionHandler:^{ if(button.alphaValue==0) button.hidden=YES; }];
+  }
+ };
+ [c performSelectorOnMainThread:@selector(run) withObject:nil waitUntilDone:NO modes:@[NSRunLoopCommonModes,@"AWTRunLoopMode",NSDefaultRunLoopMode]];
+}
+
 // MUS-05. The desktop worker owns the session. MediaPlayer callbacks only queue
 // commands, so neither the system nor AppKit waits for the player or the JVM.
 typedef NS_ENUM(int, PSMusicCommand) {

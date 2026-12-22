@@ -25,6 +25,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pictureshow.ui.CatalogHeading
 import app.pictureshow.core.normalizeSearch
@@ -42,8 +45,8 @@ internal fun SeerrSettingsSection(state: DesktopState, c: DesktopController) {
     SettingsSection("Requests") {
         val config = seerr.config
         SettingRow("Requests (Seerr)", config?.let { "Connected as ${it.user.name}" } ?: "Ask for movies and shows your library doesn't have yet") {
-            if (config == null) OutlinedButton(onClick = c.seerr::openConnect, modifier = Modifier.controlFocus().probe("settings:seerr-connect")) { Text("Connect") }
-            else OutlinedButton(onClick = c.seerr::disconnect, modifier = Modifier.controlFocus().probe("settings:seerr-disconnect")) { Text("Disconnect") }
+            if (config == null) QuietButton(onClick = c.seerr::openConnect, modifier = Modifier.controlFocus().probe("settings:seerr-connect")) { Text("Connect") }
+            else QuietButton(onClick = c.seerr::disconnect, modifier = Modifier.controlFocus().probe("settings:seerr-disconnect")) { Text("Disconnect") }
         }
         if (config != null) Text("The Seerr sign-in is saved on this computer for ${account.user.name} only, and removed when ${account.user.name} signs out.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -59,7 +62,7 @@ private fun SeerrConnectDialog(name: String, seerr: DesktopSeerrState, c: Deskto
     var key by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
     val submit = { c.seerr.connect(url, key.takeIf { apiMode }, username, password) { k -> c.state.value.accounts.any { it.key == k && it.signedIn } } }
-    AlertDialog(onDismissRequest = c.seerr::closeConnect, modifier = Modifier.probe("seerr-connect"),
+    DesktopDialog(onDismissRequest = c.seerr::closeConnect, modifier = Modifier.probe("seerr-connect"),
         title = { Text("Connect to Seerr") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -99,10 +102,8 @@ private fun SeerrPoster(title: SeerrTitle, modifier: Modifier = Modifier) {
 /** A Seerr title as a card: poster, name, year · kind · status. Opens the Seerr title page. */
 @Composable
 internal fun SeerrCard(title: SeerrTitle, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, line: String = desktopSeerrCardLine(title)) {
-    Column(modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick).controlFocus(MaterialTheme.shapes.small).probe(tag)
-        .semantics(mergeDescendants = true) { contentDescription = "${title.label}. $line"; role = Role.Button }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SeerrPoster(title, Modifier.fillMaxWidth())
-        Text(title.label, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    DesktopTile(onClick, "${title.label}. $line", tag, RoundedCornerShape(8.dp), 2f / 3f, modifier.probe(tag), art = { SeerrPoster(title, Modifier.fillMaxSize()) }) {
+        Text(title.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -113,7 +114,7 @@ private fun SeerrMessage(error: SeerrError?, loading: Boolean, empty: Boolean, e
         loading && empty -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         error != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(desktopSeerrErrorText(error), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (error !in setOf(SeerrError.EXPIRED, SeerrError.STORAGE)) OutlinedButton(onClick = retry, modifier = Modifier.controlFocus().probe("seerr-retry")) { Text("Retry") }
+            if (error !in setOf(SeerrError.EXPIRED, SeerrError.STORAGE)) QuietButton(onClick = retry, modifier = Modifier.controlFocus().probe("seerr-retry")) { Text("Retry") }
         }
         empty -> Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -123,48 +124,57 @@ private fun SeerrMessage(error: SeerrError?, loading: Boolean, empty: Boolean, e
 @Composable
 internal fun DesktopRequestsPage(c: DesktopController) {
     val s by c.seerr.state.collectAsState()
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        CatalogHeading("Requests")
-        if (!s.connected) { Text("Connect Seerr in Settings to ask for movies and shows.", color = MaterialTheme.colorScheme.onSurfaceVariant); return@Column }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(DesktopRequestsTab.Trending to "Trending", DesktopRequestsTab.Search to "Search", DesktopRequestsTab.Mine to "My requests").forEach { (tab, label) ->
-                FilterChip(s.tab == tab, { c.seerr.tab(tab) }, { Text(label) }, modifier = Modifier.controlFocus().probe("requests:tab:$label"))
-            }
-        }
-        val grid = Modifier.fillMaxSize().probe("requests-grid")
-        val cells = GridCells.Adaptive(150.dp)
-        when (s.tab) {
-            DesktopRequestsTab.Trending -> {
-                SeerrMessage(s.trendingError, s.trendingLoading, s.trending.isEmpty(), "Nothing is trending right now.") { c.seerr.loadTrending(force = true) }
-                LazyVerticalGrid(cells, grid, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(s.trending, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:trending:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) }
+    val inset = LocalPageInset.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val poster = posterWidth(maxWidth)
+        Column(Modifier.fillMaxSize()) {
+            PageHeader("Requests") {
+                if (s.connected) listOf(DesktopRequestsTab.Trending to "Trending", DesktopRequestsTab.Search to "Search", DesktopRequestsTab.Mine to "My requests").forEach { (tab, label) ->
+                    PageTab(label, s.tab == tab, "requests:tab:$label") { c.seerr.tab(tab) }
                 }
             }
-            DesktopRequestsTab.Search -> {
-                val field = remember { FocusRequester() }
-                OutlinedTextField(s.query, { c.seerr.search(it) }, singleLine = true, label = { Text("Search Seerr") }, placeholder = { Text("Movies and shows") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { c.seerr.search(s.query, immediate = true) }),
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().focusRequester(field).probe("requests-search"))
-                LaunchedEffect(Unit) { withFrameNanos { }; runCatching { field.requestFocus() } }
-                if (s.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-                val term = normalizeSearch(s.query)
-                SeerrMessage(s.searchError, false, s.searched != null && s.results.isEmpty(), "No results for “$term”.") { c.seerr.search(s.query, immediate = true) }
-                LazyVerticalGrid(cells, grid, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(s.results, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:search:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) }
+            if (!s.connected) { Text("Connect Seerr in Settings to ask for movies and shows.", Modifier.padding(horizontal = inset), color = MaterialTheme.colorScheme.onSurfaceVariant); return@Column }
+            when (s.tab) {
+                DesktopRequestsTab.Trending -> {
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.trendingError, s.trendingLoading, s.trending.isEmpty(), "Nothing is trending right now.") { c.seerr.loadTrending(force = true) } }
+                    SeerrGrid(poster) { items(s.trending, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:trending:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) } }
                 }
-            }
-            DesktopRequestsTab.Mine -> {
-                SeerrMessage(s.requestsError, s.requestsLoading, s.requests.isEmpty(), "You haven't requested anything yet.") { c.seerr.loadRequests() }
-                LazyVerticalGrid(cells, grid, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(s.requests, key = { it.request.id }) { row ->
-                        val t = row.title ?: SeerrTitle(row.request.media.tmdbId, row.request.type, title = "Title ${row.request.media.tmdbId}")
-                        val line = listOfNotNull(t.year.takeIf { it.isNotBlank() }, desktopSeerrStatusText(seerrRequestDisplay(row.request)),
-                            row.request.seasons.takeIf { it.isNotEmpty() }?.let { s -> if (s.size == 1) "Season ${s[0].seasonNumber}" else "${s.size} seasons" }).joinToString(" · ")
-                        SeerrCard(t, "requests:mine:${row.request.id}", { c.openSeerrTitle(t) }, line = line)
+                DesktopRequestsTab.Search -> {
+                    val field = remember { FocusRequester() }
+                    OutlinedTextField(s.query, { c.seerr.search(it) }, singleLine = true, placeholder = { Text("Movies and shows to ask for…") }, shape = RoundedCornerShape(28.dp),
+                        leadingIcon = { Icon(app.pictureshow.tvIcon("search"), null, Modifier.padding(start = 6.dp).size(22.dp)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { c.seerr.search(s.query, immediate = true) }),
+                        modifier = Modifier.padding(start = inset, end = inset, bottom = 12.dp).widthIn(max = 720.dp).fillMaxWidth().focusRequester(field).probe("requests-search").semantics { contentDescription = "Search Seerr" })
+                    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { field.requestFocus() } }
+                    if (s.searching) LinearProgressIndicator(Modifier.padding(horizontal = inset).fillMaxWidth().height(2.dp), trackColor = Color.Transparent)
+                    val term = normalizeSearch(s.query)
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.searchError, false, s.searched != null && s.results.isEmpty(), "No results for “$term”.") { c.seerr.search(s.query, immediate = true) } }
+                    SeerrGrid(poster) { items(s.results, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:search:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) } }
+                }
+                DesktopRequestsTab.Mine -> {
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.requestsError, s.requestsLoading, s.requests.isEmpty(), "You haven't requested anything yet.") { c.seerr.loadRequests() } }
+                    SeerrGrid(poster) {
+                        items(s.requests, key = { it.request.id }) { row ->
+                            val t = row.title ?: SeerrTitle(row.request.media.tmdbId, row.request.type, title = "Title ${row.request.media.tmdbId}")
+                            val line = listOfNotNull(t.year.takeIf { it.isNotBlank() }, desktopSeerrStatusText(seerrRequestDisplay(row.request)),
+                                row.request.seasons.takeIf { it.isNotEmpty() }?.let { s -> if (s.size == 1) "Season ${s[0].seasonNumber}" else "${s.size} seasons" }).joinToString(" · ")
+                            SeerrCard(t, "requests:mine:${row.request.id}", { c.openSeerrTitle(t) }, line = line)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SeerrGrid(poster: Dp, content: LazyGridScope.() -> Unit) {
+    val inset = LocalPageInset.current
+    val grid = rememberLazyGridState()
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Adaptive(poster), Modifier.fillMaxSize().probe("requests-grid"), grid, PaddingValues(start = inset, end = inset, top = 6.dp, bottom = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+        VerticalScrollbar(rememberScrollbarAdapter(grid), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 
@@ -173,16 +183,19 @@ internal fun DesktopRequestsPage(c: DesktopController) {
 internal fun DesktopSeerrTitlePage(c: DesktopController) {
     val s by c.seerr.state.collectAsState()
     val scroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 32.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Requests")
+        Box(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = inset, end = inset, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val title = s.title
             if (title == null) { SeerrMessage(s.titleError, s.titleLoading, true, "") {}; return@Column }
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                SeerrPoster(title, Modifier.width(180.dp))
-                Column(Modifier.weight(1f).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CatalogHeading(title.label)
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                SeerrPoster(title, Modifier.width(220.dp))
+                Column(Modifier.weight(1f).widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(title.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
                     Text(desktopSeerrCardLine(title), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("seerr-title-status"))
-                    title.overview?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    title.overview?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                     val user = s.config?.user
                     val canRequest = user?.canRequest(title.mediaType) != false
                     if (title.mediaType == "tv") {
@@ -219,6 +232,7 @@ internal fun DesktopSeerrTitlePage(c: DesktopController) {
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        }
     }
 }
 
@@ -235,13 +249,9 @@ internal fun LazyListScope.seerrOffersRow(c: DesktopController, search: DesktopS
         val library = search.rows.flatMap { it.items }.filter { it.type in setOf("Movie", "Series") }.map { it.name to it.productionYear }
         val offers = seerrSearchOffers(seerr.offers, library)
         if (offers.isEmpty()) return@item
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.probe("search-seerr")) {
-            CatalogHeading("Not in your library", section = true)
-            val lane = rememberLazyListState()
-            LazyRow(state = lane, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(offers, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "search-seerr:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }, Modifier.width(150.dp)) }
-            }
-            HorizontalScrollbar(rememberScrollbarAdapter(lane), Modifier.fillMaxWidth().height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.probe("search-seerr")) {
+            ShelfHeading("Not in your library")
+            DesktopLane { items(offers, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "search-seerr:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }, Modifier.width(150.dp)) } }
         }
     }
 }

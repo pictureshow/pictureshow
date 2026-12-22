@@ -71,7 +71,8 @@ class DesktopCatalogPagesTest {
                 type = app.pictureshow.core.playback.MediaStreamType.Video, videoRangeType = app.pictureshow.core.playback.VideoRangeType.HDR10)))
             val state = DesktopState(route = DesktopRoute.Detail, account = account, detail = item, detailLibrary = "Open Movies")
             window(state, c) { DetailPage(state, c) }
-            onNodeWithText("Open Movies · HDR10 · 2026").assertExists()
+            onNodeWithText("2026").assertExists()
+            onNodeWithText("Open Movies · HDR10").assertExists()
         }
     }
 

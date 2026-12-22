@@ -17,14 +17,14 @@ import kotlin.test.*
 @OptIn(ExperimentalTestApi::class)
 class DesktopPilotFixesUiTest {
     /** D2: inside the clipping controls Surface, the frame still draws in its own popup layer above the band. */
-    @Test fun trickplayFrameDrawsInAPopupNotInsideTheClippedControlsBand() = runComposeUiTest {
+    @Test fun seekPreviewDrawsInAPopupNotInsideTheClippedControlsBand() = runComposeUiTest {
         val info = TrickplayInfo(width = 320, height = 180, tileWidth = 10, tileHeight = 10, thumbnailCount = 100, interval = 10_000)
         setContent { PictureshowTheme {
             Column(Modifier.size(800.dp, 600.dp)) {
                 Spacer(Modifier.weight(1f))
                 Surface(Modifier.fillMaxWidth().height(40.dp)) {
                     Box(Modifier.fillMaxWidth().height(20.dp)) {
-                        TrickplayFrame(ImageBitmap(3200, 1800), info, TrickplayTile(info, 0, 1, 2), "Preview at 0:33", 300f, 1000)
+                        SeekPreviewFrame(ImageBitmap(3200, 1800), info, TrickplayTile(info, 0, 1, 2), "0:33", 300f, 1000)
                     }
                 }
             }

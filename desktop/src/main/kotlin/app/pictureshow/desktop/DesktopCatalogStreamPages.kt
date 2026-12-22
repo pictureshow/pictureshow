@@ -27,36 +27,48 @@ import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------- Home additions (HOME-01, 09, 10, 13)
 
-/** Home's heading row: the title, then Customize (enabled once this viewer's layout has resolved). */
+/** At the top of Home's picture: Edit Home, once this viewer's layout has resolved, and the time while nothing else on the screen says it. */
 @Composable
-internal fun HomeHeadingRow(state: DesktopState, c: DesktopController, heading: Modifier) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CatalogHeading("Home", heading)
-            OutlinedButton(onClick = c::openHomeEditor, enabled = canOpenHomeEditor(state.catalog.preferences != null),
-                modifier = Modifier.controlFocus().probe("home-customize")) { Text("Customize Home") }
+internal fun HomeActions(state: DesktopState, c: DesktopController, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (LocalWindowEdges.current.fullscreen) {
+            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
+            Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now)), style = MaterialTheme.typography.titleLarge)
         }
-        state.catalog.homeNotice?.let { notice ->
-            val offline by c.offline.state.collectAsState()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("home-notice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (offline.hasReady) TextButton(onClick = c::downloads, modifier = Modifier.controlFocus()) { Text("Watch downloads") }
-                TextButton(onClick = { state.account?.let { c.retryHome(it.key) } },
-                    modifier = Modifier.controlFocus().probe("home-notice-retry")) { Text(if (state.busy) "Retrying…" else "Retry") }
-            }
-        }
+        QuietButton(onClick = c::openHomeEditor, enabled = canOpenHomeEditor(state.catalog.preferences != null), modifier = Modifier.controlFocus().probe("home-customize"), overArt = true) { Text("Edit Home") }
     }
 }
+
+/** Home keeps what it had when the server stops answering, and says so with the ways on. */
+@Composable
+internal fun HomeNotice(notice: String, state: DesktopState, c: DesktopController) {
+    val offline by c.offline.state.collectAsState()
+    FlowRow(Modifier.padding(horizontal = LocalPageInset.current), horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("home-notice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (offline.hasReady) TextButton(onClick = c::downloads, modifier = Modifier.controlFocus()) { Text("Watch downloads") }
+        TextButton(onClick = { state.account?.let { c.retryHome(it.key) } },
+            modifier = Modifier.controlFocus().probe("home-notice-retry")) { Text(if (state.busy) "Retrying…" else "Retry") }
+    }
+}
+
+/** A shelf's name, level with the page's words. */
+@Composable
+internal fun ShelfHeading(title: String, modifier: Modifier = Modifier) = Text(
+    title, modifier.padding(horizontal = LocalPageInset.current).semantics { heading() },
+    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis
+)
 
 /** HOME-10: a Latest row's heading opens its library; every other heading is plain text. */
 @Composable
 internal fun HomeRowHeading(row: HomeRow, state: DesktopState, c: DesktopController) {
     val library = homeRowDestination(row.key)?.takeIf { it.startsWith("library:") }?.removePrefix("library:")
         ?.let { id -> state.sidebarLibraries().firstOrNull { it.id == id } }
-    if (library == null) CatalogHeading(row.title, section = true)
-    else TextButton(onClick = { c.browseRoot(library) }, contentPadding = PaddingValues(horizontal = 0.dp),
-        modifier = Modifier.controlFocus(RoundedCornerShape(8.dp)).probe("row-link:${row.key}").semantics { heading() }) {
-        Text("${row.title} ›", style = MaterialTheme.typography.titleLarge)
+    if (library == null) ShelfHeading(row.title)
+    else Row(Modifier.padding(start = LocalPageInset.current - 8.dp).controlFocus(RoundedCornerShape(8.dp)).probe("row-link:${row.key}").clip(RoundedCornerShape(8.dp))
+        .clickable(role = Role.Button) { c.browseRoot(library) }.padding(horizontal = 8.dp, vertical = 2.dp).semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        Text(row.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(app.pictureshow.touchActionIcon("chevron-right"), null, Modifier.padding(start = 2.dp).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -68,14 +80,16 @@ internal fun homeSubtitle(row: HomeRow, item: MediaItem): String? =
 
 @Composable
 internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
-    val prefs = state.catalog.preferences ?: run { Text("Loading your Home layout…", Modifier.padding(24.dp)); return }
+    val prefs = state.catalog.preferences ?: run { Column { PageHeader("Edit Home"); Text("Loading your Home layout…", Modifier.padding(horizontal = LocalPageInset.current)) }; return }
     val keys = homeEditorKeys(state)
     var confirmReset by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<HomePinKind?>(null) }
     val list = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp).catalogPage().probe("home-editor"), state = list, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { CatalogHeading("Customize Home") }
+    val inset = LocalPageInset.current
+    Column(Modifier.fillMaxSize()) {
+    PageHeader("Edit Home")
+    Box(Modifier.weight(1f)) {
+    LazyColumn(Modifier.widthIn(max = 820.dp).fillMaxSize().catalogPage().probe("home-editor"), state = list, contentPadding = PaddingValues(start = inset, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             val status = state.catalog.preferenceStatus
             if (state.catalog.saving) Text("Saving…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.probe("editor-saving"))
@@ -89,42 +103,38 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
                 c.changeHome { it.copy(mergeWatching = !on) }
             }
         }
-        item { CatalogHeading("Rows", section = true) }
+        item { EditorHeading("Rows") }
         itemsIndexed(keys, key = { _, k -> "row:$k" }) { index, key ->
             val shown = isHomeRowVisible(key, prefs)
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(homeEditorLabel(key, state))
-                        homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    Switch(shown, { c.changeHome { p -> toggleHomeRowVisibility(p, key) } }, enabled = !state.catalog.saving,
-                        modifier = Modifier.controlFocus().probe("editor-show:$key").semantics { contentDescription = "Show ${homeEditorLabel(key, state)}" })
-                    TextButton(onClick = { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, -1)) } }, enabled = index > 0 && !state.catalog.saving,
-                        modifier = Modifier.controlFocus().probe("editor-up:$key").semantics { contentDescription = "Move ${homeEditorLabel(key, state)} up" }) { Text("Up") }
-                    TextButton(onClick = { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, 1)) } }, enabled = index < keys.lastIndex && !state.catalog.saving,
-                        modifier = Modifier.controlFocus().probe("editor-down:$key").semantics { contentDescription = "Move ${homeEditorLabel(key, state)} down" }) { Text("Down") }
-                    prefs.pins.firstOrNull { it.key == key }?.let { pin ->
-                        TextButton(onClick = { c.removePin(pin) }, enabled = !state.catalog.saving, modifier = Modifier.controlFocus().probe("editor-unpin:$key")) { Text("Remove") }
-                    }
+            val label = homeEditorLabel(key, state)
+            Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha = .05f), RoundedCornerShape(12.dp)).heightIn(min = 56.dp).padding(start = 16.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.bodyLarge, color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    homeRowEditHint(shown, false, false)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
+                val idle = !state.catalog.saving
+                prefs.pins.firstOrNull { it.key == key }?.let { pin -> EditorIcon("Remove $label", "close", "editor-unpin:$key", idle) { c.removePin(pin) } }
+                EditorIcon("Move $label up", "arrow-up", "editor-up:$key", index > 0 && idle) { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, -1)) } }
+                EditorIcon("Move $label down", "arrow-down", "editor-down:$key", index < keys.lastIndex && idle) { c.changeHome { p -> p.copy(order = moveHomeRow(p.order, keys, key, 1)) } }
+                Switch(shown, { c.changeHome { p -> toggleHomeRowVisibility(p, key) } }, enabled = idle,
+                    modifier = Modifier.padding(start = 8.dp).controlFocus().probe("editor-show:$key").semantics { contentDescription = "Show $label" })
             }
         }
-        item { CatalogHeading("Add a row", section = true) }
+        item { EditorHeading("Add a row") }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(HomePinKind.COLLECTION to "Collection", HomePinKind.PLAYLIST to "Playlist", HomePinKind.GENRE to "Genre", HomePinKind.STUDIO to "Studio").forEach { (kind, label) ->
                     FilterChip(picking == kind, { picking = if (picking == kind) null else kind.also { c.loadPinChoices(it, "") } }, { Text(label) }, Modifier.controlFocus(RoundedCornerShape(8.dp)).probe("pin-kind:${kind.name}"))
                 }
                 val favorites = HomePin(HomePinKind.FAVORITES)
-                OutlinedButton(onClick = { c.addPin(favorites) }, enabled = prefs.pins.none { it.key == favorites.key } && !state.catalog.saving,
+                QuietButton(onClick = { c.addPin(favorites) }, enabled = prefs.pins.none { it.key == favorites.key } && !state.catalog.saving,
                     modifier = Modifier.controlFocus().probe("pin-favorites")) { Text(if (prefs.pins.any { it.key == favorites.key }) "Favorites is on your home" else "Add Favorites") }
             }
         }
         picking?.let { kind -> item(key = "picker:${kind.name}") { PinPicker(kind, state, c) } }
-        item { CatalogHeading("Next up", section = true) }
+        item { EditorHeading("Next up") }
         item { NextUpSeriesEditor(state, c, prefs) }
-        item { CatalogHeading("Start on", section = true) }
+        item { EditorHeading("Start on") }
         item {
             val libraries = state.sidebarLibraries()
             val choices = listOf("home" to "Home") + libraries.map { "library:${it.id}" to it.name }
@@ -133,7 +143,7 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!confirmReset) OutlinedButton(onClick = { confirmReset = true }, enabled = !state.catalog.saving, modifier = Modifier.controlFocus().probe("editor-reset")) { Text("Restore defaults") }
+                if (!confirmReset) QuietButton(onClick = { confirmReset = true }, enabled = !state.catalog.saving, modifier = Modifier.controlFocus().probe("editor-reset")) { Text("Restore defaults") }
                 else {
                     Text("Restore the default rows? Pins and removed series come back; library sort choices stay.")
                     Button(onClick = { confirmReset = false; c.changeHome { resetHomeLayout(it, true) } }, modifier = Modifier.controlFocus().probe("editor-reset-confirm")) { Text("Restore") }
@@ -144,6 +154,15 @@ internal fun HomeEditorPage(state: DesktopState, c: DesktopController) {
     }
     VerticalScrollbar(rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
+    }
+}
+
+@Composable
+private fun EditorHeading(text: String) = Text(text, Modifier.padding(top = 14.dp, bottom = 2.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+
+@Composable
+private fun EditorIcon(label: String, icon: String, tag: String, enabled: Boolean, onClick: () -> Unit) = DesktopTooltip(label) {
+    IconButton(onClick, Modifier.controlFocus(androidx.compose.foundation.shape.CircleShape).size(40.dp).probe(tag), enabled = enabled) { Icon(app.pictureshow.touchActionIcon(icon), label, Modifier.size(20.dp)) }
 }
 
 @Composable
@@ -172,7 +191,7 @@ private fun PinPicker(kind: HomePinKind, state: DesktopState, c: DesktopControll
                 // Collections and playlists pin by id; genres and studios by name (the server's own filter values).
                 val pin = HomePin(kind, if (kind == HomePinKind.COLLECTION || kind == HomePinKind.PLAYLIST) choice.id else choice.name)
                 val pinned = prefs.pins.any { it.key == pin.key }
-                OutlinedButton(onClick = { c.addPin(pin) }, enabled = !pinned && !state.catalog.saving, modifier = Modifier.controlFocus().probe("pin-choice:${choice.id}")) {
+                QuietButton(onClick = { c.addPin(pin) }, enabled = !pinned && !state.catalog.saving, modifier = Modifier.controlFocus().probe("pin-choice:${choice.id}")) {
                     Text(listOfNotNull(choice.name, homePinPickerSupport(pinned, null)).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -195,28 +214,41 @@ private fun NextUpSeriesEditor(state: DesktopState, c: DesktopController, prefs:
             }
         }
         if (offerRestoreAllSeries(prefs.hiddenSeries, series.mapNotNull { it.seriesId }.toSet()))
-            OutlinedButton(onClick = { c.changeHome { it.copy(hiddenSeries = emptySet()) } }, enabled = !state.catalog.saving,
+            QuietButton(onClick = { c.changeHome { it.copy(hiddenSeries = emptySet()) } }, enabled = !state.catalog.saving,
                 modifier = Modifier.controlFocus().probe("nextup-restore-all")) { Text("Restore all series") }
     }
 }
 
 // ---------------------------------------------------------------- Library toolbar, filters, rail, list (BROWSE, HOME-06)
 
-/** Sort, direction, Grid/List and, for a box set or Movies library, Play and Shuffle. */
+/** One slim line over the posters: how many, the order, what is filtered, the shape; Play and Shuffle at its end. */
 @Composable
 internal fun LibraryToolbar(state: DesktopState, c: DesktopController) {
     val library = state.library ?: return
-    DesktopToolRow {
-        if (libraryFiltersOffered(library)) LibraryFilterBar(state, c)
-        Choice("Sort", DESKTOP_SORTS, state.sortBy, "sort", buttonWidth = 260.dp) { c.browse(library, it, state.descending) }
-        OutlinedButton(onClick = { c.browse(library, state.sortBy, !state.descending) }, modifier = Modifier.controlFocus().probe("sort-direction")
-            .semantics { contentDescription = "Sort direction: ${sortDirectionLabel(state.descending)}" }) { Text(if (state.descending) "Descending ↓" else "Ascending ↑") }
-        Choice("View", listOf(false to "Grid", true to "List"), state.catalog.listView, "view") { c.setLibraryListView(it) }
-        if (collectionPlayScope(library.type, library.collectionType) != null) {
-            Button(onClick = { c.playCollection(false) }, enabled = !state.catalog.queueBusy && state.total > 0, modifier = Modifier.controlFocus().probe("queue-play")) { Text("▶ Play") }
-            OutlinedButton(onClick = { c.playCollection(true) }, enabled = !state.catalog.queueBusy && state.total > 0, modifier = Modifier.controlFocus().probe("queue-shuffle")) { Text("Shuffle") }
+    val inset = LocalPageInset.current
+    FlowRow(Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(titleCountLabel(state.total), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var sorting by remember { mutableStateOf(false) }
+        val opener = remember { FocusRequester() }
+        Box {
+            ToolButton(DESKTOP_SORTS.firstOrNull { it.first == state.sortBy }?.second ?: "Name", app.pictureshow.touchActionIcon("sort"), "sort", Modifier.focusRequester(opener), opens = true) { sorting = true }
+            DesktopSheet(sorting, "Sort by", opener, { sorting = false }, width = 280.dp, tag = "sort-sheet") {
+                DESKTOP_SORTS.forEach { (key, label) -> SheetChoice(label, key == state.sortBy, "sort:$key") { sorting = false; if (key != state.sortBy) c.browse(library, key, defaultSortDescending(key)) } }
+            }
         }
-
+        if (sortHasDirection(state.sortBy)) ToolIcon(if (state.descending) "Descending. Turn it round" else "Ascending. Turn it round", app.pictureshow.touchActionIcon(if (state.descending) "arrow-down" else "arrow-up"), "sort-direction") { c.browse(library, state.sortBy, !state.descending) }
+        if (libraryFiltersOffered(library)) LibraryFilterButton(state, c)
+        ToolIcon(if (state.catalog.listView) "Show as posters" else "Show as a list", app.pictureshow.touchActionIcon(if (state.catalog.listView) "grid" else "list"), "view") { c.setLibraryListView(!state.catalog.listView) }
+        SurpriseButton(state, c)
+        Spacer(Modifier.weight(1f))
+        if (collectionPlayScope(library.type, library.collectionType) != null) {
+            val ready = !state.catalog.queueBusy && state.total > 0
+            Button({ c.playCollection(false) }, Modifier.controlFocus().heightIn(min = 40.dp).probe("queue-play"), enabled = ready, contentPadding = PaddingValues(start = 16.dp, end = 20.dp)) {
+                Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.size(18.dp)); Text("Play", Modifier.padding(start = 6.dp))
+            }
+            ToolButton("Shuffle", app.pictureshow.tvIcon("shuffle"), "queue-shuffle", enabled = ready) { c.playCollection(true) }
+        }
     }
 }
 
@@ -270,18 +302,16 @@ internal fun LibraryJumpEffect(state: DesktopState, c: DesktopController, scroll
 /** HOME-06: the list form of a library page; it keeps the grid's tags so focus and jumps work in both. */
 @Composable
 internal fun LibraryListRow(item: MediaItem, account: Account, c: DesktopController) {
-    OutlinedCard(onClick = { c.open(item) }, modifier = Modifier.fillMaxWidth().focusOutline().probe("grid:${item.id}").semantics(mergeDescendants = true) { contentDescription = catalogAnnouncement(item) }) {
-        Row(Modifier.padding(8.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(48.dp).height(72.dp).clip(RoundedCornerShape(4.dp))) {
-                CatalogArtwork(item, account, false, Modifier.fillMaxSize())
-                CatalogWatchedBadge(item, Modifier.align(Alignment.TopEnd).padding(2.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
-                    item.childCount?.takeIf { item.isFolder }?.let { titleCountLabel(it) }).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
+    val shape = RoundedCornerShape(10.dp)
+    Row(Modifier.fillMaxWidth().controlFocus(shape, insetRing = true).probe("grid:${item.id}").clip(shape).clickable(role = Role.Button) { c.open(item) }
+        .semantics(mergeDescendants = true) { contentDescription = catalogAnnouncement(item) }.padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(44.dp).height(66.dp).clip(RoundedCornerShape(5.dp))) { CatalogArtwork(item, account, false, Modifier.fillMaxSize()) }
+        Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(item.productionYear?.toString(), item.officialRating, item.communityRating?.takeIf { it > 0 }?.let { "★ ${"%.1f".format(it)}" }, runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank),
+                item.childCount?.takeIf { item.isFolder }?.let { titleCountLabel(it) }).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
+        DesktopWatchedMark(item)
     }
 }
 
@@ -292,48 +322,50 @@ internal fun libraryEmptyLine(state: DesktopState): String =
 // ---------------------------------------------------------------- Title discovery (CAT-30..32)
 
 @Composable
-internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
+internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController, page: Dp) {
     val account = state.account ?: return
     val item = state.detail ?: return
     if (state.catalog.discoveryFor != item.id) return
-    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        if (state.catalog.trailers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CatalogHeading("Trailers", section = true)
-            state.catalog.trailerMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("trailer-message")) }
+    Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        if (state.catalog.trailers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ShelfHeading("Trailers")
+            state.catalog.trailerMessage?.let { Text(it, Modifier.padding(horizontal = LocalPageInset.current).semantics { liveRegion = LiveRegionMode.Polite }.probe("trailer-message")) }
             CatalogLane("trailers", state.catalog.trailers.firstOrNull()?.key) {
-                DesktopShelf() {
+                DesktopLane {
                     items(state.catalog.trailers, key = { it.key }) { t ->
                         val local = t.item
-                        if (local != null) CatalogCard(local, account, true, { c.openTrailer(t) }, Modifier.width(232.dp).catalogLaneItem(t.key).focusOutline().probe("trailer:${t.key}"),
-                            announcement = "${t.title}, ${trailerLine(t)}", tag = "trailer:${t.key}", subtitle = trailerLine(t))
-                        else OutlinedCard(onClick = { c.openTrailer(t) }, modifier = Modifier.width(232.dp).height(130.dp).catalogLaneItem(t.key).focusOutline().probe("trailer:${t.key}")
-                            .semantics(mergeDescendants = true) { contentDescription = "${t.title}, ${trailerLine(t)}, opens in your browser" }) {
-                            Column(Modifier.padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                                Text("▶ ${t.title}", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("${trailerLine(t)} ↗", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        val tile = Modifier.width(stillWidth(page)).catalogLaneItem(t.key).probe("trailer:${t.key}")
+                        if (local != null) DesktopCard(local, account, true, { c.openTrailer(t) }, tile, announcement = "${t.title}, ${trailerLine(t)}", tag = "trailer:${t.key}", subtitle = trailerLine(t))
+                        else DesktopTile({ c.openTrailer(t) }, "${t.title}, ${trailerLine(t)}, opens in your browser", "trailer:${t.key}", RoundedCornerShape(8.dp), 16f / 9f, tile, art = {
+                            // The trailer has no picture of its own, so the title's stands in, under a mark that says it plays.
+                            if (heroBackdrop(item) != null) DesktopHomeBackdrop(account, item, Modifier.fillMaxSize()) else CatalogArtwork(item, account, true, Modifier.fillMaxSize())
+                            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f)))
+                            Icon(app.pictureshow.touchActionIcon("play"), null, Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), androidx.compose.foundation.shape.CircleShape).padding(10.dp).size(24.dp), tint = Color.White)
+                        }) {
+                            Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${trailerLine(t)} · opens in your browser", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
-        if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CatalogHeading("Extras", section = true)
+        if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ShelfHeading("Extras")
             CatalogLane("extras", state.catalog.extras.firstOrNull()?.id) {
-                DesktopShelf() {
+                DesktopLane {
                     items(state.catalog.extras, key = { it.id }) { extra ->
-                        CatalogCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(232.dp).catalogLaneItem(extra.id).focusOutline().probe("extra:${extra.id}"),
+                        DesktopCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(stillWidth(page)).catalogLaneItem(extra.id).probe("extra:${extra.id}"),
                             announcement = "${extra.name}, ${extraLine(extra)}", tag = "extra:${extra.id}", subtitle = extraLine(extra))
                     }
                 }
             }
         }
-        if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CatalogHeading("More like this", section = true)
+        if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ShelfHeading("More like this")
             CatalogLane("similar", state.catalog.similar.firstOrNull()?.id) {
-                DesktopShelf() {
+                DesktopLane {
                     items(state.catalog.similar, key = { it.id }) { other ->
-                        CatalogCard(other, account, false, { c.open(other) }, Modifier.width(156.dp).catalogLaneItem(other.id).focusOutline().probe("similar:${other.id}"),
+                        DesktopCard(other, account, false, { c.open(other) }, Modifier.width(posterWidth(page)).catalogLaneItem(other.id).probe("similar:${other.id}"),
                             announcement = catalogAnnouncement(other), tag = "similar:${other.id}")
                     }
                 }
@@ -380,12 +412,12 @@ internal fun PhotoViewerPage(state: DesktopState, c: DesktopController) {
         if (controls) Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(photoPosition(state.catalog.photoIndex, photos.size, slideshow, seconds), Modifier.weight(1f).probe("photo-position"), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            OutlinedButton(onClick = { touched++; c.stepPhoto(false, false) }, enabled = state.catalog.photoIndex > 0, modifier = Modifier.controlFocus().probe("photo-previous")) { Text("Previous") }
-            OutlinedButton(onClick = { touched++; c.stepPhoto(true, false) }, enabled = state.catalog.photoIndex < photos.lastIndex, modifier = Modifier.controlFocus().probe("photo-next")) { Text("Next") }
+            QuietButton(onClick = { touched++; c.stepPhoto(false, false) }, enabled = state.catalog.photoIndex > 0, modifier = Modifier.controlFocus().probe("photo-previous")) { Text("Previous") }
+            QuietButton(onClick = { touched++; c.stepPhoto(true, false) }, enabled = state.catalog.photoIndex < photos.lastIndex, modifier = Modifier.controlFocus().probe("photo-next")) { Text("Next") }
             Button(onClick = { touched++; slideshow = !slideshow }, enabled = photos.size > 1, modifier = Modifier.controlFocus().probe("photo-slideshow")) { Text(if (slideshow) "Pause slideshow" else "Start slideshow") }
-            OutlinedButton(onClick = { touched++; seconds = SLIDESHOW_SECONDS[(SLIDESHOW_SECONDS.indexOf(seconds) + 1) % SLIDESHOW_SECONDS.size] }, modifier = Modifier.controlFocus().probe("photo-speed")
+            QuietButton(onClick = { touched++; seconds = SLIDESHOW_SECONDS[(SLIDESHOW_SECONDS.indexOf(seconds) + 1) % SLIDESHOW_SECONDS.size] }, modifier = Modifier.controlFocus().probe("photo-speed")
                 .semantics { contentDescription = "Slideshow speed, every $seconds seconds" }) { Text("Every $seconds s") }
-            OutlinedButton(onClick = c::back, modifier = Modifier.controlFocus().probe("photo-close")) { Text("Close") }
+            QuietButton(onClick = c::back, modifier = Modifier.controlFocus().probe("photo-close")) { Text("Close") }
         }
     }
 }
