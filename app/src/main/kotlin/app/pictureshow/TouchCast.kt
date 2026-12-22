@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -216,6 +217,8 @@ internal fun TouchPlayOnDialog(
     forgetPending: () -> Unit,
     openRemote: () -> Unit,
     openCast: () -> Unit,
+    /** Set for a title waiting to play: how it should start there. */
+    ways: ChooserWays? = null,
     /** Set where the list is the whole answer to "where am I watching": the header's button. */
     everywhere: Boolean = false,
     onDetachRemote: () -> Unit = {},
@@ -295,6 +298,13 @@ internal fun TouchPlayOnDialog(
                 "Titles play here"
             },
             overVideo = castRequest?.local != null,
+            ways = ways?.let {
+                ChooserWays(it.resume, it.fromStart, it.onFromStart) { target, next ->
+                    it.onQueue(target, next)
+                    close()
+                    openRemote()
+                }
+            },
             castHint = everywhere && castState.capability.canDiscover,
             watchTogether = watchTogether?.let {
                 it.copy(onOpen = {
@@ -309,6 +319,15 @@ internal fun TouchPlayOnDialog(
 /** Watching with other people, at the foot of the device list; [group] is the one this phone is in. */
 internal data class ChooserWatchTogether(val group: String?, val onOpen: () -> Unit)
 
+/** How a title waiting to play starts where it's sent: from its place or its beginning, or after what a TV is already playing. */
+internal class ChooserWays(
+    /** "Resume from 10:00"; null for a title with no place to resume, which has nothing to choose. */
+    val resume: String?,
+    val fromStart: Boolean,
+    val onFromStart: (Boolean) -> Unit,
+    val onQueue: (RemoteTarget, next: Boolean) -> Unit
+)
+
 /** What the header's list adds to the places a title can play: what is already going on, and watching together. */
 internal class ChooserExtras(
     val onRemote: (() -> Unit)? = null,
@@ -317,6 +336,7 @@ internal class ChooserExtras(
     /** What This device means here, where nothing is waiting to play. */
     val here: String? = null,
     val overVideo: Boolean = false,
+    val ways: ChooserWays? = null,
     val watchTogether: ChooserWatchTogether? = null
 )
 
@@ -375,6 +395,20 @@ internal fun TouchCastChooser(
                 }
             }
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                extras.ways?.let { ways ->
+                    if (ways.resume != null) {
+                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(ways.resume to false, "From the start" to true).forEach { (name, start) ->
+                                FilterChip(
+                                    selected = ways.fromStart == start,
+                                    onClick = { ways.onFromStart(start) },
+                                    label = { Text(name) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag(if (start) "cast:from-start" else "cast:resume")
+                                )
+                            }
+                        }
+                    }
+                }
                 if (onThisDevice != null) {
                     ChooserRow(chooserDeviceIcon(null), "This device", listOfNotNull(extras.here), "cast:this-device", onThisDevice)
                 }
@@ -388,11 +422,11 @@ internal fun TouchCastChooser(
                 }
                 if (columns) {
                     Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) { ChooserTvs(remote, extras.onRemote != null, onPickRemote) }
+                        Column(Modifier.weight(1f)) { ChooserTvs(remote, extras.onRemote != null, extras.ways, onPickRemote) }
                         Column(Modifier.weight(1f)) { ChooserCast(ui, onPickCast, onSetCastEnabled) }
                     }
                 } else {
-                    ChooserTvs(remote, extras.onRemote != null, onPickRemote)
+                    ChooserTvs(remote, extras.onRemote != null, extras.ways, onPickRemote)
                     if (castSection) ChooserCast(ui, onPickCast, onSetCastEnabled)
                 }
                 if (extras.castHint && extras.onCast == null) {
@@ -456,7 +490,7 @@ private fun chooserDeviceIcon(target: RemoteTarget?): ImageVector {
 }
 
 @Composable
-private fun ChooserTvs(remote: RemoteControllerUi, attachedAbove: Boolean, onPickRemote: (RemoteTarget) -> Unit) {
+private fun ChooserTvs(remote: RemoteControllerUi, attachedAbove: Boolean, ways: ChooserWays?, onPickRemote: (RemoteTarget) -> Unit) {
     ChooserHeading("TVs and other devices")
     // The one being controlled has its own row above.
     val attached = remote.controller?.target?.takeIf { attachedAbove }
@@ -479,6 +513,17 @@ private fun ChooserTvs(remote: RemoteControllerUi, attachedAbove: Boolean, onPic
             listOfNotNull(viewer, remoteTargetApp(target), remoteTargetDetail(target)),
             "remote:target:${target.session}"
         ) { onPickRemote(target) }
+        // Only a TV that is playing something has a next and a queue; its row itself plays the title there now.
+        if (ways != null && target.now != null) {
+            FlowRow(Modifier.padding(start = 28.dp)) {
+                TextButton({ ways.onQueue(target, true) }, Modifier.heightIn(min = 48.dp).testTag("remote:next:${target.session}")) {
+                    Text("Play next")
+                }
+                TextButton({ ways.onQueue(target, false) }, Modifier.heightIn(min = 48.dp).testTag("remote:queue:${target.session}")) {
+                    Text("Add to queue")
+                }
+            }
+        }
     }
 }
 
@@ -551,10 +596,6 @@ internal fun castSwitchState(capability: CastCapability, stored: Boolean): Boole
     capability.state in listOf("os-too-old", "browser-unsupported", "services-missing") -> null
     else -> stored
 }
-
-/** Queue actions may discover a Pictureshow TV even while a Cast receiver is playing. */
-@Suppress("UNUSED_PARAMETER")
-internal fun offersTvQueue(ui: CastUi, tvAttached: Boolean): Boolean = true
 
 /** Stays in reach while browsing. It shows what the receiver reports and opens the controls. */
 @Composable

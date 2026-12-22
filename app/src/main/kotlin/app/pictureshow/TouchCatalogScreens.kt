@@ -650,13 +650,10 @@ internal fun TouchCatalogDetail(
     onRetry: () -> Unit,
     onPlay: (MediaItem, Boolean) -> Unit,
     onBack: () -> Unit,
-    onPlayOnTv: (MediaItem, Boolean) -> Unit = { _, _ -> },
-    onPlayNext: (MediaItem) -> Unit = {},
-    onAddToQueue: (MediaItem) -> Unit = {},
+    onPlayOnTv: (MediaItem) -> Unit = {},
     origin: MediaItem? = null,
     onPlayedRequest: () -> Unit = {},
     onDownload: ((MediaItem, String?, String?) -> Unit)? = null,
-    offerTvQueue: Boolean = true,
     download: TouchDetailDownload? = null,
     /** Trailers, Extras and More like this (CAT-30..32): they arrive after the page and never hold it. */
     discovery: List<DiscoveryRow> = emptyList(),
@@ -678,10 +675,7 @@ internal fun TouchCatalogDetail(
         onRetry,
         onPlay,
         onPlayOnTv,
-        onPlayNext,
-        onAddToQueue,
         onPlayedRequest,
-        offerTvQueue,
         download?.local,
         download?.server ?: app.pictureshow.core.offline.OfflineServerReach.unknown
     )
@@ -1115,8 +1109,6 @@ internal fun TouchDetailPlayRow(primary: TouchDetailAction, fromStart: TouchDeta
 }
 
 private val TOUCH_PLAY_SIDE_BY_SIDE = 240.dp
-
-internal val TOUCH_TV_ACTIONS = setOf("on-tv", "play-next", "add-to-queue", "on-tv-start")
 
 /** State on its own quiet line, so a whole grid of "when ready" matches. A reader gets the one wording, unchanged. */
 @Composable

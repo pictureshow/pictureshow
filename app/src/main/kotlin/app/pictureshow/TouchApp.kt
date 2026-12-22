@@ -171,8 +171,10 @@ internal fun TouchPictureshow(
     }
     // What the viewer asked to play while choosing. Picking runs it once; closing the chooser forgets it.
     var remotePending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun chooseRemote(castRequest: CastPlayRequest? = null, then: (() -> Unit)?) {
+    var remoteWays by remember { mutableStateOf<ChooserWays?>(null) }
+    fun chooseRemote(castRequest: CastPlayRequest? = null, ways: ChooserWays? = null, then: (() -> Unit)?) {
         remotePending = then
+        remoteWays = ways
         cast.openChooser(castRequest)
     }
     // The header's button opens the same list with nothing waiting to play.
@@ -189,9 +191,13 @@ internal fun TouchPictureshow(
             cast,
             attachRemote = remote::attach,
             pendingRemote = { remotePending },
-            forgetPending = { remotePending = null },
+            forgetPending = {
+                remotePending = null
+                remoteWays = null
+            },
             openRemote = { if (nav.currentBackStackEntry?.destination?.route != "remote") nav.navigate("remote") },
             openCast = { nav.navigate("cast") { launchSingleTop = true } },
+            ways = remoteWays,
             everywhere = everywhere,
             onDetachRemote = remote::detach,
             watchTogether = ChooserWatchTogether(syncState.groupName?.takeIf { syncState.groupId != null }, sync::show)
@@ -806,36 +812,34 @@ internal fun TouchPictureshow(
                             vm::reload,
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
                             download = download,
-                            // Without a position the TV applies this viewer's own resume, which is newer than this screen.
-                            onPlayOnTv = { playable, fromStart ->
-                                val startMs = if (fromStart) 0 else playable.userData.playbackPositionTicks.coerceAtLeast(0) / 10_000
-                                chooseRemote(
-                                    CastPlayRequest(
-                                        listOf(castPlayItem(account.server, playable)),
-                                        startMs = startMs,
-                                        mediaSourceId = choice?.current?.sourceId,
-                                        audioStreamIndex = choice?.current?.audioIndex,
-                                        subtitleStreamIndex = choice?.current?.subtitleIndex,
-                                        // On this phone a ready download is what plays, as the page's own Play does.
-                                        onThisDevice = {
-                                            download?.local?.play?.invoke(fromStart) ?: nav.navigate(playerRoute(playable, !fromStart))
-                                        }
-                                    )
-                                ) { remote.playNow(listOf(playable.id), 0L.takeIf { fromStart }) }
-                            },
-                            onPlayNext = { playable ->
-                                if (remote.state.value.controller?.phase == "attached") {
-                                    remote.queue(listOf(playable.id), next = true)
-                                } else {
-                                    chooseRemote(then = { remote.queue(listOf(playable.id), next = true) })
+                            onPlayOnTv = { playable ->
+                                fun ask(fromStart: Boolean) {
+                                    val position = playable.userData.playbackPositionTicks.coerceAtLeast(0)
+                                    chooseRemote(
+                                        CastPlayRequest(
+                                            listOf(castPlayItem(account.server, playable)),
+                                            startMs = if (fromStart) 0 else position / 10_000,
+                                            mediaSourceId = choice?.current?.sourceId,
+                                            audioStreamIndex = choice?.current?.audioIndex,
+                                            subtitleStreamIndex = choice?.current?.subtitleIndex,
+                                            // On this phone a ready download is what plays, as the page's own Play does.
+                                            onThisDevice = {
+                                                download?.local?.play?.invoke(fromStart) ?: nav.navigate(playerRoute(playable, !fromStart))
+                                            }
+                                        ),
+                                        ChooserWays(
+                                            resume = app.pictureshow.core.resumeLabel(position).takeIf { position > 0 },
+                                            fromStart = fromStart,
+                                            onFromStart = { ask(it) },
+                                            onQueue = { target, next ->
+                                                remote.attach(target)
+                                                remote.queue(listOf(playable.id), next)
+                                            }
+                                        )
+                                        // Without a position the TV applies this viewer's own resume, which is newer than this screen.
+                                    ) { remote.playNow(listOf(playable.id), 0L.takeIf { fromStart }) }
                                 }
-                            },
-                            onAddToQueue = { playable ->
-                                if (remote.state.value.controller?.phase == "attached") {
-                                    remote.queue(listOf(playable.id), next = false)
-                                } else {
-                                    chooseRemote(then = { remote.queue(listOf(playable.id), next = false) })
-                                }
+                                ask(false)
                             },
                             onBack = { nav.popBackStack() },
                             origin = item,
@@ -843,7 +847,6 @@ internal fun TouchPictureshow(
                             onDownload = { shown, season, seasonName ->
                                 offlineDownloadRoute(shown, season, seasonName)?.let { nav.navigate(it) }
                             },
-                            offerTvQueue = offersTvQueue(castState, remoteState.controller?.phase == "attached"),
                             discovery = discoveryRows(screen.item ?: item, discovery),
                             onDiscovery = { chosen ->
                                 openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }

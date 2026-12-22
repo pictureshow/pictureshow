@@ -152,9 +152,18 @@ class TouchNavigationTest {
             override suspend fun me(account: Account) = ClientResult.Success(account.user)
             override suspend fun logout(account: Account) = ClientResult.Success(Unit)
         }
+        val stored = object : DataStore<Preferences> {
+            private val values = MutableStateFlow(emptyPreferences())
+            override val data = values
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                transform(values.value).also { values.value = it }
+        }
         startKoin {
             modules(
                 module {
+                    // A title page asks the server itself for the choice under Play and for More; nobody answers here.
+                    single { DeviceIdentityStore(stored) }
+                    single { io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine { throw java.io.IOException("offline") }) }
                     syncPlayFixture()
                     single { inertRemoteTarget() }
                     single { inertRemoteController() }

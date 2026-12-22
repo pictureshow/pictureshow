@@ -124,11 +124,8 @@ internal fun rememberTouchDetailPresentation(
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
     onPlay: (MediaItem, Boolean) -> Unit,
-    onPlayOnTv: (MediaItem, Boolean) -> Unit,
-    onPlayNext: (MediaItem) -> Unit,
-    onAddToQueue: (MediaItem) -> Unit,
+    onPlayOnTv: (MediaItem) -> Unit,
     onPlayedRequest: () -> Unit,
-    offerTvQueue: Boolean = true,
     local: TouchDetailLocal? = null,
     server: OfflineServerReach = OfflineServerReach.unknown
 ): TouchDetailPresentation {
@@ -206,8 +203,6 @@ internal fun rememberTouchDetailPresentation(
     val playsAgain = pendingItem?.let { detailPlaysAgain(it, state.finishedLine != null) } == true
     val latestPlaysAgain by rememberUpdatedState(playsAgain)
     val latestOnPlayOnTv by rememberUpdatedState(onPlayOnTv)
-    val latestOnPlayNext by rememberUpdatedState(onPlayNext)
-    val latestOnAddToQueue by rememberUpdatedState(onAddToQueue)
 
     LaunchedEffect(Unit) {
         for ((generation, mutation, command) in commands) {
@@ -338,10 +333,6 @@ internal fun rememberTouchDetailPresentation(
         if (playQueued == null && capture(requested) { runOnFresh(action) }) playQueued = target
     }
 
-    fun captureQueue(target: String, requested: String, action: (MediaItem) -> Unit) {
-        if (target !in pendingQueued && capture(requested) { runOnFresh(action) }) pendingQueued = pendingQueued + target
-    }
-
     fun captureMutation(watched: Boolean) {
         val target = if (watched) "played" else "favorite"
         if (target in pendingQueued) return
@@ -447,35 +438,28 @@ internal fun rememberTouchDetailPresentation(
         else -> "$name when ready"
     }
 
-    fun remote(
-        target: String,
-        name: String,
-        requested: Boolean,
-        inPlaySlot: Boolean,
-        fromStart: Boolean,
-        freshAction: (MediaItem) -> Unit
-    ) = TouchDetailAction(
-        target = target,
-        label = held(name, requested, inPlaySlot && playQueued != null),
+    // Opens the list of places to play; how it should start there is asked in that list.
+    fun remote(name: String = "Play on TV", requested: Boolean = playQueued == "on-tv") = TouchDetailAction(
+        target = "on-tv",
+        label = held(name, requested, playQueued != null),
         reserve = listOf(name, "$name when ready", "$name requested"),
         enabled = when {
             // Tappable so it can say why; a dead control on a page that otherwise works reads as broken.
             serverOut -> true
-            pendingEnabled -> captureOpen && !(inPlaySlot && playQueued != null && !requested)
+            pendingEnabled -> captureOpen && (playQueued == null || requested)
             else -> fresh && playItem != null
         },
         state = if (serverOut) {
             "Needs your server"
         } else {
-            TOUCH_OTHER_PLAY_REQUESTED.takeIf { pendingEnabled && inPlaySlot && playQueued != null && !requested }
+            TOUCH_OTHER_PLAY_REQUESTED.takeIf { pendingEnabled && playQueued != null && !requested }
         },
         requested = requested,
         onClick = {
             when {
                 serverOut -> commandNotice = DETAIL_TV_NEEDS_SERVER
-                pendingEnabled && inPlaySlot -> capturePlay(target, "$name requested") { latestOnPlayOnTv(it, fromStart) }
-                pendingEnabled -> captureQueue(target, "$name requested", freshAction)
-                else -> playItem?.let(freshAction)
+                pendingEnabled -> capturePlay("on-tv", "$name requested") { latestOnPlayOnTv(it) }
+                else -> playItem?.let(onPlayOnTv)
             }
         }
     )
@@ -622,27 +606,7 @@ internal fun rememberTouchDetailPresentation(
                 }
             )
         )
-        add(remote("on-tv", "Play on TV", playQueued == "on-tv", inPlaySlot = true, fromStart = false) { onPlayOnTv(it, false) })
-        if (offerTvQueue) {
-            add(
-                remote("play-next", "Play next on TV", "play-next" in pendingQueued, inPlaySlot = false, fromStart = false) {
-                    latestOnPlayNext(it)
-                }
-            )
-            add(
-                remote("add-to-queue", "Add to TV queue", "add-to-queue" in pendingQueued, inPlaySlot = false, fromStart = false) {
-                    latestOnAddToQueue(it)
-                }
-            )
-        }
-        // Last in the grid: its arrival with fresh resume data moves no other action.
-        if (position > 0 || playQueued == "on-tv-start") {
-            add(
-                remote("on-tv-start", "Play on TV from start", playQueued == "on-tv-start", inPlaySlot = true, fromStart = true) {
-                    onPlayOnTv(it, true)
-                }
-            )
-        }
+        add(remote())
     }
 
     // Failure text keeps one truthful reason for an episode; a transport refinement cannot contradict it.

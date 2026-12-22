@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -356,7 +354,15 @@ internal fun TouchDetailHeroActions(
                 on = favorite.icon == "heart",
                 onClick = favorite.onClick
             )
-            TouchHeroTv(actions.filter { it.target in TOUCH_TV_ACTIONS }, cell)
+            val tv = actions.first { it.target == "on-tv" }
+            TouchHeroIcon(
+                touchActionIcon("cast"),
+                touchHeroCaption("Play on TV", tv.label),
+                tv.label,
+                tv.enabled,
+                cell.testTag("touch:detail:on-tv").semantics { tv.state?.let { stateDescription = it } },
+                onClick = tv.onClick
+            )
             if (onDownload != null) {
                 TouchHeroIcon(
                     touchActionIcon("download"),
@@ -455,47 +461,6 @@ internal fun TouchHeroIcon(
             )
         }
     }
-}
-
-/** The TV's actions behind one icon. Its wording follows whichever request was accepted. */
-@Composable
-private fun TouchHeroTv(actions: List<TouchDetailAction>, modifier: Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    val lead = actions.firstOrNull(TouchDetailAction::requested) ?: actions.first()
-    Box(modifier) {
-        TouchHeroIcon(
-            touchActionIcon("cast"),
-            touchHeroCaption("Play on TV", lead.label),
-            lead.label,
-            actions.any(TouchDetailAction::enabled),
-            Modifier.fillMaxWidth().testTag("touch:detail:tv").touchMenuButton(expanded, "Show TV actions") { expanded = true },
-            onClick = { expanded = true }
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = MaterialTheme.shapes.medium) {
-            actions.forEach { action -> TouchTvMenuItem(action) { expanded = false } }
-        }
-    }
-}
-
-/** One row of the TV's menu, the same on a phone's icon and a tablet's button. */
-@Composable
-internal fun TouchTvMenuItem(action: TouchDetailAction, close: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(action.label) },
-        enabled = action.enabled,
-        onClick = {
-            close()
-            action.onClick()
-        },
-        trailingIcon = if (action.requested) {
-            { Icon(touchActionIcon("check"), contentDescription = null, modifier = Modifier.size(18.dp)) }
-        } else {
-            null
-        },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("touch:detail:${action.target}").semantics {
-            action.state?.let { stateDescription = it }
-        }
-    )
 }
 
 private const val TOUCH_SUMMARY_LINES = 4
