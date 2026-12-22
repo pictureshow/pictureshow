@@ -304,26 +304,47 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
     // Detail content width excludes the persistent sidebar and top chrome; this
     // breakpoint corresponds to a full window around 1440 dp wide.
     val expansive = maxWidth >= 1120.dp
+    val compact = maxWidth < 740.dp || LocalDensity.current.fontScale >= 1.6f
+    val bannerHeight = minOf(260.dp, maxWidth * .44f, maxHeight * .38f)
+    var selection by rememberSaveable(item.id, stateSaver = DesktopSelectionSaver) { mutableStateOf(DesktopSelection()) }
+    var more by remember(item.id) { mutableStateOf(false) }
     val detailState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
     CatalogTabScope(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(end = 20.dp).probe("detail"), state = detailState, contentPadding = PaddingValues(start = if (expansive) 40.dp else 24.dp, top = if (expansive) 40.dp else 24.dp, end = if (expansive) 40.dp else 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                val isEpisode = item.type == "Episode"
-                val posterWidth = when { isEpisode && expansive -> 480.dp; isEpisode -> 360.dp; expansive -> 240.dp; else -> 180.dp }
-                CatalogArtwork(item,account,isEpisode,Modifier.width(posterWidth).aspectRatio(if (isEpisode) 16f / 9f else 2f / 3f))
-                Column(Modifier.widthIn(min=280.dp).weight(1f),verticalArrangement=Arrangement.spacedBy(if (expansive) 18.dp else 14.dp)) {
-                    Text(item.name, style = if (expansive) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-                    Text(listOfNotNull(state.detailLibrary, titleHdrTag(item), item.productionYear?.toString(),item.officialRating,runtimeLabel(item.runTimeTicks).takeIf{it.isNotBlank()},episodeLabel(item).takeIf{item.type=="Episode" && it.isNotBlank()}).joinToString(" · "),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val base = MaterialTheme.colorScheme.surface
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(base)) {
+                val art = Modifier.fillMaxWidth().then(if (compact) Modifier.height(bannerHeight) else Modifier.matchParentSize())
+                key(item.id) {
+                    if (heroBackdrop(item) != null) DesktopHomeBackdrop(account, item, art)
+                    else CatalogArtwork(item, account, true, art)
+                }
+                Box(art.background(if (compact) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, base))
+                    else androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(base, base.copy(alpha = .93f), base.copy(alpha = .10f)))))
+                Column(Modifier.fillMaxWidth(if (compact) 1f else .61f).padding(start = 16.dp, end = 16.dp,
+                    top = if (compact) (bannerHeight - 78.dp).coerceAtLeast(8.dp) else 32.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DesktopTitle(item, account, selection, state)
                     // PLAY-17: the return from a viewing that played to its end says so, above the actions.
                     state.finished?.takeIf { it.itemId == item.id }?.let { Text(it.line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("finished")) }
                     FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         LaunchedEffect(state.returnFocus, state.busy, item.id) { if (state.returnFocus == "play" && !state.busy) { withFrameNanos { }; DesktopUiProbe.requestFocus["play"]?.requestFocus(); c.returnFocusDone() } }
-                        val (playLabel, playFromStart) = desktopDetailPlay(item, state.finished)
-                        Button(onClick={c.play(item, playFromStart)},enabled=!state.busy,modifier = Modifier.controlFocus().heightIn(min=48.dp).probe("play")) { Text(playLabel) }
-                        if(!playFromStart && item.userData.playbackPositionTicks>0) OutlinedButton(onClick={c.play(item,true)},modifier = Modifier.controlFocus().heightIn(min=48.dp).probe("play-start")) { Text("Play from start") }
-                        if (!item.isFolder && item.type in DESKTOP_REMOTE_VIDEO_TYPES + "Audio") DesktopPlayOnButton(c, item)
+                        val target = if (item.type == "Series") state.seriesNext else detailPlayItem(item, emptyList(), state.episodes)
+                        val (playLabel, playFromStart) = if (item.type in setOf("Series", "Season"))
+                            detailPrimaryLabel(item, target) to false else desktopDetailPlay(item, state.finished)
+                        val resume = target?.takeUnless { playFromStart }?.let(::resumeProgress)
+                        Button(onClick={c.play(item, playFromStart, selection = selection)},enabled=!state.busy && !item.isMissing,modifier = Modifier.widthIn(min = 180.dp).controlFocus().heightIn(min=48.dp).probe("play")) {
+                            Column(Modifier.width(IntrinsicSize.Max).semantics { resume?.remaining?.let { stateDescription = it } }) {
+                                Text(playLabel)
+                                if (resume != null) LinearProgressIndicator(progress = { resume.fraction }, modifier = Modifier.fillMaxWidth().height(3.dp))
+                            }
+                        }
+                        if(resume != null) OutlinedButton(onClick={c.play(item,true, selection = selection)},modifier = Modifier.controlFocus().heightIn(min=48.dp).probe("play-start")) { Text("Play from start") }
+                        TextButton(onClick = { more = !more }, modifier = Modifier.controlFocus()) { Text(if (more) "Less" else "More…") }
+                    }
+                    TitleTracks(item, selection) { selection = it }
+                    FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         DesktopTooltip(if (item.isWatched) "Mark unwatched" else "Mark watched") {
                             IconToggleButton(checked = item.isWatched, onCheckedChange = { c.toggleWatched() }, modifier = Modifier.controlFocus().probe("watched").semantics { contentDescription = "Watched"; stateDescription = if (item.isWatched) "Watched" else "Not watched" }) {
@@ -339,16 +360,25 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
                     }
                     // OFF-04a: this title's own download, and the way to start one (OFF-01).
                     val offlineState by c.offline.state.collectAsState()
-                    DesktopDetailDownload(item, offlineState, c.offline)
-                    item.overview?.let { Text(it, Modifier.widthIn(max = 640.dp), style=MaterialTheme.typography.bodyLarge) }
-                    if(item.genres.isNotEmpty()) Text(item.genres.joinToString(" · "),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (more) {
+                        if (item.type in setOf("Series", "Season")) OutlinedButton(
+                            onClick = { c.play(item, true, returnToOpener = true, allEpisodes = true) }, enabled = !state.busy,
+                            modifier = Modifier.controlFocus()) { Text("Play all from episode one") }
+                        if (!item.isFolder && item.type in DESKTOP_REMOTE_VIDEO_TYPES + "Audio") DesktopPlayOnButton(c, item)
+                        DesktopDetailDownload(item, offlineState, c.offline)
+                    }
+                    detailTagline(item)?.let { Text(it, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                    item.overview?.let { Text(it, Modifier.widthIn(max = 640.dp), style=MaterialTheme.typography.bodyLarge,
+                        maxLines = if (more) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis) }
+                    val credits = (item.genres + listOfNotNull(detailCreditsLine(item.people))).joinToString(" · ")
+                    if (credits.isNotBlank()) Text(credits, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         if(state.seasons.isNotEmpty()) item {
             Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 CatalogHeading("Seasons",section=true)
-                CatalogLane("seasons", state.selectedSeason?.id ?: state.seasons.firstOrNull()?.id) { LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) { items(state.seasons, key={it.id}) { s -> FilterChip(selected=state.selectedSeason?.id==s.id,onClick={c.selectSeason(s)},label={Text(s.name)},modifier=Modifier.catalogLaneItem(s.id).probe("season:${s.id}")) } } }
+                CatalogLane("seasons", state.selectedSeason?.id ?: state.seasons.firstOrNull()?.id) { DesktopShelf(10) { items(state.seasons, key={it.id}) { s -> FilterChip(selected=state.selectedSeason?.id==s.id,onClick={c.selectSeason(s)},label={Text(s.name)},modifier=Modifier.catalogLaneItem(s.id).probe("season:${s.id}")) } } }
             }
         }
         if(state.episodes.isNotEmpty()) item { CatalogHeading("Episodes",section=true) }
@@ -366,6 +396,7 @@ internal fun DetailPage(state: DesktopState, c: DesktopController) {
                 }
             }
         }
+        item(key = "title-rows") { TitleRows(item, account, c, selection) }
         item(key = "discovery") { DetailDiscoveryRows(state, c) }
     }
     }

@@ -396,13 +396,15 @@ internal fun DesktopSidebar(
     together: (@Composable () -> Unit)? = null,
     compact: Boolean = false
 ) {
-    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 620.dp }
+    val scale = LocalDensity.current.fontScale
+    val shortWindow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 620.dp * scale }
+    val railWidth = maxOf(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp, 144.dp * scale)
     val secondary: @Composable () -> Unit = {
         SidebarItem("Downloads", root == DESKTOP_ROOT_DOWNLOADS, "nav:downloads", onDownloads)
         onRequests?.let { SidebarItem("Requests", root == DESKTOP_ROOT_REQUESTS, "nav:requests", it) }
         together?.invoke()
     }
-    Column(Modifier.width(if (compact) 160.dp else SIDEBAR_WIDTH_DP.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
+    Column(Modifier.width(railWidth).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 12.dp).testTag("sidebar")) {
         DesktopAccountMenu(account, onSettings, onAccounts, onSignOut, Modifier.padding(horizontal = 12.dp))
         Spacer(Modifier.height(8.dp))
         val scroll = rememberScrollState()

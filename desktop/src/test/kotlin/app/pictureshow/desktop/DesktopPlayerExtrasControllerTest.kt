@@ -121,6 +121,20 @@ class DesktopPlayerExtrasControllerTest {
     }
     private fun directory() = Files.createTempDirectory("pictureshow-desktop-extras-").toFile()
 
+    @Test fun chapterStartAndExplicitTracksOverrideSavedPositionAndDefaults(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }).use { c ->
+                c.login(f)
+                c.play(movie, selection = DesktopSelection("source", 1, 2, 125_000_000L))
+                val playback = c.await { it.playback?.ready == true }.playback!!
+                assertEquals(12.5, engine.openedAt)
+                assertEquals(2, playback.subtitleIndex)
+                assertEquals(1, playback.audioIndex)
+            }
+        }
+    }
+
     @Test fun chaptersLoadAndChoosingOneSeeksOnce(): Unit = runBlocking {
         Fixture().use { f ->
             val engine = Engine()

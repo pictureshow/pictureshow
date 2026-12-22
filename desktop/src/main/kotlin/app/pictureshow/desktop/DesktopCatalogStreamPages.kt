@@ -350,7 +350,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
             CatalogHeading("Trailers", section = true)
             state.catalog.trailerMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.probe("trailer-message")) }
             CatalogLane("trailers", state.catalog.trailers.firstOrNull()?.key) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DesktopShelf() {
                     items(state.catalog.trailers, key = { it.key }) { t ->
                         val local = t.item
                         if (local != null) CatalogCard(local, account, true, { c.openTrailer(t) }, Modifier.width(232.dp).catalogLaneItem(t.key).focusOutline().probe("trailer:${t.key}"),
@@ -369,7 +369,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
         if (state.catalog.extras.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CatalogHeading("Extras", section = true)
             CatalogLane("extras", state.catalog.extras.firstOrNull()?.id) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DesktopShelf() {
                     items(state.catalog.extras, key = { it.id }) { extra ->
                         CatalogCard(extra, account, true, { c.playExtra(extra) }, Modifier.width(232.dp).catalogLaneItem(extra.id).focusOutline().probe("extra:${extra.id}"),
                             announcement = "${extra.name}, ${extraLine(extra)}", tag = "extra:${extra.id}", subtitle = extraLine(extra))
@@ -380,7 +380,7 @@ internal fun DetailDiscoveryRows(state: DesktopState, c: DesktopController) {
         if (state.catalog.similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CatalogHeading("More like this", section = true)
             CatalogLane("similar", state.catalog.similar.firstOrNull()?.id) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DesktopShelf() {
                     items(state.catalog.similar, key = { it.id }) { other ->
                         CatalogCard(other, account, false, { c.open(other) }, Modifier.width(156.dp).catalogLaneItem(other.id).focusOutline().probe("similar:${other.id}"),
                             announcement = catalogAnnouncement(other), tag = "similar:${other.id}")

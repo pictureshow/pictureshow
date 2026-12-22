@@ -550,7 +550,7 @@ class DesktopController(
     fun nowPlaying() { if (mutable.value.route != DesktopRoute.MusicNow) page(DesktopRoute.MusicNow, remember = true) { _ -> } }
     internal suspend fun loadDetail(g: Long, item: MediaItem, selected: MediaItem? = null) {
         val a = mutable.value.account ?: return
-        publish(g) { it.copy(detail = item, detailLibrary = null, seasons = emptyList(), episodes = emptyList(), selectedSeason = null) }
+        publish(g) { it.copy(detail = item, seriesNext = null, detailLibrary = null, seasons = emptyList(), episodes = emptyList(), selectedSeason = null) }
         val fresh = attempt(g, a) { client.item(a, item.id) } ?: return
         publish(g) { it.copy(detail = fresh) }
         loadDetailDiscovery(g, a, fresh)
@@ -559,8 +559,9 @@ class DesktopController(
         publish(g) { it.copy(detailLibrary = libraryName) }
         if (fresh.type == "Series") {
             val seasons = attempt(g, a) { client.seasons(a, fresh.id) }?.items.orEmpty()
-            publish(g) { it.copy(seasons = seasons) }
-            (seasons.firstOrNull { it.id == selected?.id } ?: seasons.firstOrNull())?.let { loadSeason(g, a, fresh.id, it) }
+            val next = (client.nextUp(a, fresh.id) as? ClientResult.Success)?.value?.items.orEmpty()
+            publish(g) { it.copy(seasons = seasons, seriesNext = detailPlayItem(fresh, next, emptyList())) }
+            (seasons.firstOrNull { it.id == (selected?.id ?: mutable.value.seriesNext?.seasonId) } ?: seasons.firstOrNull())?.let { loadSeason(g, a, fresh.id, it) }
         } else if (fresh.type == "Season") {
             fresh.seriesId?.let { loadSeason(g, a, it, fresh) }
         }
@@ -599,17 +600,21 @@ class DesktopController(
             playLocal(g, a, entry, fromStart = false, server = null)
         }
     }
-    private suspend fun playLocal(g: Long, a: Account, entry: app.pictureshow.core.offline.OfflineEntry, fromStart: Boolean, server: ItemUserData?) {
+    private suspend fun playLocal(g: Long, a: Account, entry: app.pictureshow.core.offline.OfflineEntry, fromStart: Boolean, server: ItemUserData?, selection: DesktopSelection = DesktopSelection()) {
         val local = offline.prepareLocal(a, entry, fromStart, server)
         if (local == null) { publish(g) { it.copy(error = "This download is no longer on this computer. Download it again from its title.") }; return }
         events.log("playback local item=${entry.itemId}")
-        prepareViewing(g, a, local.item, local.startSeconds, local = local)
+        prepareViewing(g, a, local.item, selection.startTicks?.div(10_000_000.0) ?: local.startSeconds,
+            selection.audio, selection.subtitle, local = local)
     }
     /** A title's own Play uses its ready download unless the server is the only way (offlineDetailPlaySource). Returns true when it did. */
-    private suspend fun playLocalCopy(g: Long, a: Account, item: MediaItem, fromStart: Boolean): Boolean {
+    private suspend fun playLocalCopy(g: Long, a: Account, item: MediaItem, fromStart: Boolean, selection: DesktopSelection = DesktopSelection()): Boolean {
         val entry = offline.state.value.readyFor(item.id) ?: return false
         if (offline.detailSource(a, item.id) != app.pictureshow.core.offline.OfflineDetailSource.local) return false
-        playLocal(g, a, entry, fromStart, item.userData.takeIf { !offline.state.value.serverUnreachable })
+        if (selection.source != null && selection.source != (entry.sourceId ?: entry.itemId)) return false
+        if (selection.audio != null && entry.tracks.none { it.available && it.type == "audio" && it.serverIndex == selection.audio }) return false
+        if (selection.subtitle != null && selection.subtitle >= 0 && entry.tracks.none { it.available && it.type == "subtitle" && it.serverIndex == selection.subtitle }) return false
+        playLocal(g, a, entry, fromStart, item.userData.takeIf { !offline.state.value.serverUnreachable }, selection)
         return true
     }
     fun saveSettings(settings: DesktopSettings) = page(DesktopRoute.Settings) { g -> settingsStore.write(settings); publish(g) { it.copy(settings = settings) }; engine?.volume(settings.volume) }
@@ -708,24 +713,29 @@ class DesktopController(
     }
 
     /** [queue] (BROWSE-06) advances like episodes; [returnToOpener] makes Stop return to the page that started it. */
-    fun play(item: MediaItem, fromStart: Boolean = false, queue: List<MediaItem> = emptyList(), returnToOpener: Boolean = false) {
+    fun play(item: MediaItem, fromStart: Boolean = false, queue: List<MediaItem> = emptyList(), returnToOpener: Boolean = false, selection: DesktopSelection = DesktopSelection(), allEpisodes: Boolean = false) {
         if (mutable.value.busy || !pins.admits(mutable.value.account?.key) || pins.gated()) return
         catalogSession.queue = queue; catalogSession.returnToOpener = returnToOpener
         page(DesktopRoute.Player, remember = true) { g ->
             finishViewing()
             val a = mutable.value.account ?: return@page
-            if (playLocalCopy(g, a, item, fromStart)) return@page
+            if (playLocalCopy(g, a, item, fromStart, selection)) return@page
             val fresh = attempt(g, a) { client.item(a, item.id) } ?: return@page
             val playable = if (fresh.type in setOf("Series", "Season")) {
-                val next = if (fresh.type == "Series") attempt(g, a) { client.nextUp(a, fresh.id) }?.items.orEmpty() else emptyList()
+                val next = if (!allEpisodes && fresh.type == "Series") attempt(g, a) { client.nextUp(a, fresh.id) }?.items.orEmpty() else emptyList()
                 val seasons = if (fresh.type == "Series") attempt(g, a) { client.seasons(a, fresh.id) }?.items.orEmpty() else listOf(fresh)
                 val episodes = mutableListOf<MediaItem>()
                 for (season in seasons) {
                     val seriesId = if (fresh.type == "Series") fresh.id else fresh.seriesId ?: break
-                    episodes += attempt(g, a) { client.episodes(a, seriesId, season.id) }?.items.orEmpty()
-                    if (episodes.any { !it.isWatched }) break
+                    episodes += (attempt(g, a) { client.episodes(a, seriesId, season.id) } ?: return@page).items
+                    if (!allEpisodes && episodes.any { !it.isWatched }) break
                 }
-                detailPlayItem(fresh, next, episodes)
+                if (allEpisodes) {
+                    val ordered = desktopSeriesQueue(episodes)
+                    if (generation.get() != g) return@page
+                    catalogSession.queue = ordered
+                    ordered.firstOrNull()
+                } else detailPlayItem(fresh, next, episodes)
             } else if (fresh.type == "Trailer") fresh else detailPlayItem(fresh, emptyList(), emptyList())
             if (playable == null || playable.isFolder || playable.type !in setOf("Movie", "Episode", "Video", "MusicVideo", "Recording", "Trailer")) {
                 publish(g) { it.copy(error = "There is no playable video in this item.") }; return@page
@@ -733,8 +743,8 @@ class DesktopController(
             // SET-18: rewind applies once, to a fresh resume only.
             val saved = playable.userData.playbackPositionTicks.coerceAtLeast(0)
             val tuning = mutable.value.settings.preferences().tuning.normalized()
-            val start = when { fromStart -> 0.0; tuning.rewindSeconds == 0 -> saved / 10_000_000.0; else -> tuning.resumedPositionMs(saved / 10_000) / 1000.0 }
-            prepareViewing(g, a, playable, start)
+            val start = when { selection.startTicks != null -> selection.startTicks / 10_000_000.0; fromStart -> 0.0; tuning.rewindSeconds == 0 -> saved / 10_000_000.0; else -> tuning.resumedPositionMs(saved / 10_000) / 1000.0 }
+            prepareViewing(g, a, playable, start, selection.audio, selection.subtitle, selection.source)
         }
     }
     fun tuneChannel(channel: LiveChannel) {
