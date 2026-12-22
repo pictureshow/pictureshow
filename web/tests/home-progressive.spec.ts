@@ -46,7 +46,11 @@ test("Continue watching shares a show date across copies, reuses it on reload, a
                 items = [episode];
             } else if (url.searchParams.get("ids") === episode.Id) {
                 items = [{ ...episode, UserData: { Played: played } }];
-            } else if (url.searchParams.get("sortBy") === "DatePlayed") {
+            } else if (
+                url.searchParams.get("sortBy") === "DatePlayed" &&
+                // An episode's page reads the show's last ten for the tracks they were watched with.
+                url.searchParams.get("fields") !== "MediaSources"
+            ) {
                 expect(Object.fromEntries(url.searchParams)).toMatchObject({
                     parentId: episode.SeriesId,
                     includeItemTypes: "Episode",

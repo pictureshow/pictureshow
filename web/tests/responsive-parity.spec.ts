@@ -186,9 +186,7 @@ test("wide keyboard-focused license rows keep their secondary text readable", as
     await fixture(page);
     await signIn(page);
     await openSettings(page, "Help & about");
-    await page
-        .getByRole("button", { name: "About Pictureshow", exact: true })
-        .click();
+    await page.getByRole("button", { name: /^About Pictureshow/ }).click();
     await page
         .getByRole("button", { name: "Open-source licenses", exact: true })
         .click();
