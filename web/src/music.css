@@ -73,6 +73,56 @@ html:not([data-input="keyboard"]) .music-grid button:hover {
 html:not([data-input="keyboard"]) .music-grid button:hover .music-art {
     filter: brightness(1.12);
 }
+/* ---- For you: covers in a line each, and the mix's first songs in columns */
+.music-shelf {
+    margin-block: 1.25rem 1.75rem;
+}
+.music-shelf h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+.music-shelf-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+.music-shelf-head h2 {
+    margin: 0;
+    min-width: 0;
+}
+.music-library .music-shelf .music-grid {
+    display: flex;
+    gap: 16px;
+    margin: 0 calc(-1 * var(--page-inset));
+    padding: 8px var(--page-inset);
+    scroll-padding-inline: var(--page-inset);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+.music-library .music-shelf .music-grid button {
+    flex: 0 0 clamp(8.25rem, 11vw, 10.5rem);
+}
+.music-mix {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+    gap: 2px 1.5rem;
+}
+.music-mix .music-track {
+    min-width: 0;
+}
+.music-mix .music-track .music-art {
+    flex: none;
+    width: 44px;
+    margin: 0;
+    border-radius: 8px;
+}
+/* An artist's name stands under the middle of a round picture. */
+.music-grid button:has(.music-art.round) {
+    align-items: center;
+    text-align: center;
+}
 .music-status {
     margin: 2rem 0;
     color: var(--muted);

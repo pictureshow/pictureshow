@@ -36,6 +36,7 @@ import {
     type MusicSort,
 } from "../core/src/music-browse";
 import {
+    musicForYou,
     musicPage,
     musicTracks,
     musicMix,
@@ -47,6 +48,7 @@ import {
     movePlaylist,
     removePlaylist,
     playlistCanEdit,
+    type MusicForYou,
     type PlaylistTrack,
 } from "./music-data";
 import { musicCardKey, useMusicEngine, type MusicEngine } from "./music-engine";
@@ -935,14 +937,141 @@ function Covers({ items, open }: { items: Song[]; open: Open }) {
                 >
                     <Art song={s} />
                     <strong>{s.Name}</strong>
-                    <small>{albumArtistLine(s) || s.ProductionYear}</small>
+                    {s.Type !== "MusicArtist" && (
+                        <small>{albumArtistLine(s) || s.ProductionYear}</small>
+                    )}
                 </button>
             ))}
         </div>
     );
 }
+const forYou = new WeakMap<Jellyfin, Map<string, MusicForYou>>();
+/** Shelves of what was played, added and released, and a mix made from it. */
+function ForYou({ library, open }: { library: Song; open: Open }) {
+    const { m, client, expand, options } = useContext(context);
+    // Coming back finds the page as it was left, while it is read again.
+    const [page, P] = useState(() => forYou.get(client)?.get(library.Id)),
+        [error, E] = useState(false),
+        [attempt, again] = useState(0);
+    useEffect(() => {
+        let live = true;
+        E(false);
+        musicForYou(client, library.Id, (next, whole) => {
+            if (!forYou.has(client)) forYou.set(client, new Map());
+            const kept = forYou.get(client)!;
+            if (!live || (!whole && kept.has(library.Id))) return;
+            kept.set(library.Id, next);
+            P(next);
+        }).catch(() => {
+            if (live) E(true);
+        });
+        return () => {
+            live = false;
+        };
+    }, [client, library.Id, attempt]);
+    const shelf = (title: string, items: Song[] = []) =>
+        items.length > 0 && (
+            <section
+                className="music-shelf"
+                aria-label={title}
+                onKeyDown={(e) => {
+                    // A row ends where it ends, as every other row does.
+                    const button = e.target as HTMLElement;
+                    if (
+                        (e.key === "ArrowRight" &&
+                            !button.nextElementSibling) ||
+                        (e.key === "ArrowLeft" &&
+                            !button.previousElementSibling)
+                    ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                }}
+            >
+                <h2>{title}</h2>
+                <Covers items={items} open={open} />
+            </section>
+        );
+    const mix = page?.mix ?? [];
+    const play = (index = 0) => {
+        m.play(mix, index);
+        expand();
+    };
+    if (!page)
+        return error ? (
+            <button className="music-status" onClick={() => again(attempt + 1)}>
+                Could not load music. Retry
+            </button>
+        ) : (
+            <p role="status" className="music-status">
+                Loading music…
+            </p>
+        );
+    if (
+        ![page.played, page.added, mix, page.artists, page.albums].some(
+            (items) => items.length,
+        ) &&
+        !page.released.length
+    )
+        return (
+            <p className="music-status">
+                Play some music and it will show up here.
+            </p>
+        );
+    return (
+        <div className="music-for-you">
+            {shelf("Recently played", page.played)}
+            {shelf("Recently added", page.added)}
+            {mix.length > 0 && (
+                <section className="music-shelf" aria-label={page.mixTitle}>
+                    <div className="music-shelf-head">
+                        <h2>{page.mixTitle}</h2>
+                        <button
+                            className="tool-button"
+                            aria-label={`Play ${page.mixTitle}`}
+                            title="Play"
+                            onClick={() => play()}
+                        >
+                            <Icon name="play" />
+                        </button>
+                    </div>
+                    <div className="music-mix">
+                        {mix.slice(0, 6).map((s, i) => (
+                            <div className="music-track" key={s.Id}>
+                                <button
+                                    aria-current={m.track?.Id === s.Id}
+                                    onClick={() => play(i)}
+                                >
+                                    <Art song={s} />
+                                    <strong>
+                                        {s.Name}
+                                        <small>{artist(s)}</small>
+                                    </strong>
+                                    <span>
+                                        {clockLabel(
+                                            (s.RunTimeTicks ?? 0) / 1e7,
+                                        )}
+                                    </span>
+                                </button>
+                                <button
+                                    aria-label={"Options for " + s.Name}
+                                    onClick={() => options(s)}
+                                >
+                                    <Icon name="more" />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
+            {shelf("Most played artists", page.artists)}
+            {shelf("Most played albums", page.albums)}
+            {shelf("New releases", page.released)}
+        </div>
+    );
+}
 type Browse = {
-    section: MusicSection;
+    section: MusicSection | "FOR_YOU";
     sort: MusicSort;
     filter: MusicFilter;
     term: string;
@@ -951,6 +1080,7 @@ type Browse = {
     count: number;
 };
 const memo = new WeakMap<Jellyfin, Map<string, Browse>>();
+const MUSIC_TABS = { FOR_YOU: "For you", ...MUSIC_SECTION_TITLES };
 function Library({ item, open }: { item: Song; open: Open }) {
     const { m, client, expand } = useContext(context);
     const [state, S] = useState<Browse>(
@@ -964,7 +1094,9 @@ function Library({ item, open }: { item: Song; open: Open }) {
                 count: MUSIC_PAGE,
             },
     );
-    const { section, sort, filter, term, offset, count } = state;
+    const { sort, filter, term, offset, count } = state,
+        personal = state.section === "FOR_YOU",
+        section = state.section === "FOR_YOU" ? "ALBUMS" : state.section;
     const input = useLastInput();
     const [items, I] = useState<Song[]>([]),
         [total, T] = useState(0),
@@ -979,6 +1111,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
     useEffect(() => {
         if (!memo.has(client)) memo.set(client, new Map());
         memo.get(client)!.set(item.Id, state);
+        if (personal) return;
         let live = true;
         // The same list, longer: keep the covers and add the next ones after them.
         const list = JSON.stringify([section, sort, filter, term, offset]),
@@ -1069,21 +1202,22 @@ function Library({ item, open }: { item: Song; open: Open }) {
             <div className="music-library-head">
                 <h1>{item.Name}</h1>
                 <div className="catalog-tabs" aria-label="Library views">
-                    {(Object.keys(MUSIC_SECTION_TITLES) as MusicSection[]).map(
+                    {(Object.keys(MUSIC_TABS) as Browse["section"][]).map(
                         (s) => (
                             <button
                                 key={s}
-                                aria-pressed={section === s}
+                                aria-pressed={state.section === s}
                                 onClick={() =>
                                     patch({
                                         section: s,
                                         sort: "TITLE",
                                         filter: {},
-                                        term: "",
+                                        // A search goes along to the next list.
+                                        term: s === "FOR_YOU" ? "" : term,
                                     })
                                 }
                             >
-                                {MUSIC_SECTION_TITLES[s]}
+                                {MUSIC_TABS[s]}
                             </button>
                         ),
                     )}
@@ -1091,7 +1225,9 @@ function Library({ item, open }: { item: Song; open: Open }) {
             </div>
             <div className="catalog-browse-heading">
                 <p className="catalog-count">
-                    {total > 0 && `${total.toLocaleString()} ${words}`}
+                    {!personal &&
+                        total > 0 &&
+                        `${total.toLocaleString()} ${words}`}
                 </p>
                 <span className="sort-field music-search">
                     <Icon name="search" />
@@ -1100,53 +1236,57 @@ function Library({ item, open }: { item: Song; open: Open }) {
                         aria-label="Search music"
                         placeholder="Search music"
                         value={term}
-                        onChange={(e) => patch({ term: e.target.value })}
+                        onChange={(e) =>
+                            patch({ section, term: e.target.value })
+                        }
                     />
                 </span>
-                <div className="catalog-sort">
-                    <span className="sort-field">
-                        <Icon name="sort" />
-                        <select
-                            aria-label="Sort music"
-                            title="Sort music"
-                            value={sort}
-                            onChange={(e) =>
-                                patch({ sort: e.target.value as MusicSort })
+                {!personal && (
+                    <div className="catalog-sort">
+                        <span className="sort-field">
+                            <Icon name="sort" />
+                            <select
+                                aria-label="Sort music"
+                                title="Sort music"
+                                value={sort}
+                                onChange={(e) =>
+                                    patch({ sort: e.target.value as MusicSort })
+                                }
+                            >
+                                {musicSorts(section).map((s) => (
+                                    <option key={s} value={s}>
+                                        {MUSIC_SORT_META[s].title}
+                                    </option>
+                                ))}
+                            </select>
+                        </span>
+                        <button
+                            className={`tool-button${musicFilterCount(filter) ? " catalog-filter-on" : ""}`}
+                            title="Filter"
+                            aria-label={
+                                "Filter" +
+                                (musicFilterCount(filter)
+                                    ? ", " + musicFilterCount(filter) + " on"
+                                    : "")
                             }
+                            onClick={() => {
+                                F(true);
+                                musicPage(
+                                    client,
+                                    musicSectionRequest("GENRES", item.Id),
+                                ).then(
+                                    (p) => G(p.Items),
+                                    () => E("Could not load genres."),
+                                );
+                            }}
                         >
-                            {musicSorts(section).map((s) => (
-                                <option key={s} value={s}>
-                                    {MUSIC_SORT_META[s].title}
-                                </option>
-                            ))}
-                        </select>
-                    </span>
-                    <button
-                        className={`tool-button${musicFilterCount(filter) ? " catalog-filter-on" : ""}`}
-                        title="Filter"
-                        aria-label={
-                            "Filter" +
-                            (musicFilterCount(filter)
-                                ? ", " + musicFilterCount(filter) + " on"
-                                : "")
-                        }
-                        onClick={() => {
-                            F(true);
-                            musicPage(
-                                client,
-                                musicSectionRequest("GENRES", item.Id),
-                            ).then(
-                                (p) => G(p.Items),
-                                () => E("Could not load genres."),
-                            );
-                        }}
-                    >
-                        <Icon name="filter" />
-                        {musicFilterCount(filter) > 0 && (
-                            <span>{musicFilterCount(filter)}</span>
-                        )}
-                    </button>
-                </div>
+                            <Icon name="filter" />
+                            {musicFilterCount(filter) > 0 && (
+                                <span>{musicFilterCount(filter)}</span>
+                            )}
+                        </button>
+                    </div>
+                )}
                 <div className="catalog-queue-actions">
                     <button
                         onClick={() =>
@@ -1249,8 +1389,10 @@ function Library({ item, open }: { item: Song; open: Open }) {
                     Show earlier {words}
                 </button>
             )}
-            <Covers items={items} open={open} />
-            {busy ? (
+            {!personal && <Covers items={items} open={open} />}
+            {personal ? (
+                <ForYou library={item} open={open} />
+            ) : busy ? (
                 <p role="status" className="music-status">
                     Loading music…
                 </p>
@@ -1265,8 +1407,8 @@ function Library({ item, open }: { item: Song; open: Open }) {
                     </p>
                 )
             )}
-            {more && <div ref={end} aria-hidden="true" />}
-            {Object.keys(letters).length > 0 && (
+            {!personal && more && <div ref={end} aria-hidden="true" />}
+            {!personal && Object.keys(letters).length > 0 && (
                 <nav
                     className="catalog-letter-rail"
                     aria-label="Jump to letter"
@@ -1290,7 +1432,7 @@ function Library({ item, open }: { item: Song; open: Open }) {
 
 const scopes = new WeakMap<
     Jellyfin,
-    Map<string, { library: string; section?: MusicSection }>
+    Map<string, { library: string; section?: Browse["section"] }>
 >();
 export function MusicPage({
     item,
