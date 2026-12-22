@@ -146,7 +146,7 @@ export const BROWSER_DEVICE = "this browser";
 export const BROWSER_NOTICE_ACTIONS = {
     mouse: "Click this note for details and fixes.",
     touch: "Tap this note for details and fixes.",
-    keyboard: "Press Down, then choose Playback info.",
+    keyboard: "Press Down, then Options for Playback info.",
 } as const;
 export type NoticeInput = keyof typeof BROWSER_NOTICE_ACTIONS;
 

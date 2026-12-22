@@ -15,7 +15,7 @@ const REASON =
 const ACTION = {
     mouse: "Click this note for details and fixes.",
     touch: "Tap this note for details and fixes.",
-    keyboard: "Press Down, then choose Playback info.",
+    keyboard: "Press Down, then Options for Playback info.",
 };
 const LINE = `${REASON} ${ACTION.mouse}`;
 const SUMMARY =
@@ -1118,7 +1118,7 @@ test("the conversion notice switch applies the next time the player opens, both 
     await page.waitForTimeout(3000);
     await expect(notice(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Stop and go back" }).click();
-    await page.getByRole("button", { name: "← Back" }).click();
+    await page.getByRole("button", { name: "Back" }).click();
     await settings(true);
     await open();
     await expect(notice(page)).toBeVisible({ timeout: 10000 });

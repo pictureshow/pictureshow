@@ -51,6 +51,8 @@ type Props = {
     source?: Source;
     selectedAudio?: number;
     onAdded?: (tracks: Adopted, language: string) => void;
+    /** Draws the button that opens the search; its name stays "Find subtitles". */
+    face?: { className: string; children: React.ReactNode };
 };
 export function FindSubtitles(props: Props) {
     const [open, setOpen] = useState(false);
@@ -72,10 +74,12 @@ export function FindSubtitles(props: Props) {
             <button
                 type="button"
                 ref={opener}
+                className={props.face?.className}
+                aria-label="Find subtitles"
                 data-focus="find-subtitles"
                 onClick={() => setOpen(true)}
             >
-                Find subtitles
+                {props.face?.children ?? "Find subtitles"}
             </button>
             {open && (
                 <SubtitleSearch

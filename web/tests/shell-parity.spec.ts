@@ -328,7 +328,7 @@ test("About, all bundled license text, device JSON and unavailable support are r
     await page
         .getByRole("button", { name: "Open-source licenses", exact: true })
         .click();
-    await expect(page.getByText("4 bundled dependencies")).toBeVisible();
+    await expect(page.getByText("5 bundled dependencies")).toBeVisible();
     const hls = page.locator('[data-focus="license:3"]');
     await hls.click();
     await expect(

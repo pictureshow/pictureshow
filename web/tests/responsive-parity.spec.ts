@@ -193,7 +193,7 @@ test("wide keyboard-focused license rows keep their secondary text readable", as
     await page
         .getByRole("button", { name: "Open-source licenses", exact: true })
         .click();
-    await expect(page.getByText("4 bundled dependencies")).toBeVisible();
+    await expect(page.getByText("5 bundled dependencies")).toBeVisible();
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.keyboard.press("Shift");
     const colors = await focusedColors(

@@ -1,7 +1,28 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 /* Responsive shell built from the Android TV and touch design tokens. */
+/* Android's letters on every computer, served by the app itself (27 KB for Latin; the rest loads only when used). */
+@font-face {
+    font-family: Roboto;
+    src: url("./fonts/roboto-latin.woff2") format("woff2");
+    font-weight: 400 700;
+    font-display: swap;
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+        U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193,
+        U+2212, U+2215, U+2605, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: Roboto;
+    src: url("./fonts/roboto-more.woff2") format("woff2");
+    font-weight: 400 700;
+    font-display: swap;
+    unicode-range:
+        U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC,
+        U+02CE-02D7, U+02DD-02FF, U+0370-03FF, U+0400-052F, U+1E00-1FFF,
+        U+2070-209F, U+20A0-20AB, U+20AD-20CF, U+2100-2121, U+2123-214F;
+}
 :root {
-    font-family: Roboto, Arial, sans-serif;
+    font-family: Roboto, system-ui, sans-serif;
     font-synthesis: none;
 }
 header {
@@ -996,4 +1017,28 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         background: var(--surface);
         border-color: var(--border);
     }
+}
+
+/* The marks in icons.tsx: filled shapes take the text's colour, drawn ones its stroke. */
+.icon {
+    display: block;
+    flex: none;
+    width: 1.5em;
+    height: 1.5em;
+    fill: currentColor;
+}
+.icon-drawn {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.icon-number {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+[dir="rtl"] .icon-mirrored {
+    transform: scaleX(-1);
 }

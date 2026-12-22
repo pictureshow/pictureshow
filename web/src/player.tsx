@@ -44,7 +44,13 @@ import {
     type ViewerConfiguration,
 } from "../core/src/track-carry";
 import { audioTrackIndex } from "../core/src/audio-track-selection";
-import { nextCardOverview, nextTrigger } from "../core/src/parity";
+import {
+    nextAdvanceCompletes,
+    nextCardOverview,
+    nextTrigger,
+} from "../core/src/parity";
+import { episodeMarker, episodeTitle } from "../core/src/detail-family";
+import { Icon } from "./icons";
 import {
     frameDisplayAspect,
     pictureOrientation,
@@ -277,8 +283,7 @@ type Panel =
     | "Quality"
     | "Dialogue boost"
     | "Sleep timer"
-    | "Audio"
-    | "Subtitles"
+    | "Tracks"
     | "Chapters"
     | "Seek"
     | "Speed"
@@ -291,9 +296,21 @@ const panelTitle = (panel: Panel) =>
         ? "Playback info"
         : panel === "Shortcuts"
           ? "Keyboard shortcuts"
-          : panel === "More"
-            ? "Options"
-            : panel;
+          : panel === "Tracks"
+            ? "Audio & subtitles"
+            : panel === "More"
+              ? "Options"
+              : panel;
+/** The panels Options leads to: Back and their arrow return to it. */
+const OPTIONS_PAGES = new Set<Panel>([
+    "Quality",
+    "Dialogue boost",
+    "Sleep timer",
+    "Chapters",
+    "Speed",
+    "Info",
+    "Shortcuts",
+]);
 const clock = (s: number) =>
     `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 const plausibleDuration = (n: number) =>
@@ -478,7 +495,8 @@ export function Player({
                 ? !!queueNext
                 : item.Type === "Episode" && !!item.SeriesId,
         nextNoun = queueNext ? "title" : "episode",
-        nextHeading = queueNext ? "Next title" : "Next episode";
+        nextHeading = queueNext ? "Next title" : "Next episode",
+        earlyNext = preferences.postCredits === "NextEpisode";
     async function findNext(): Promise<Item | null> {
         if (queueNext) {
             const page = await client.catalog<{ Items: Item[] }>(
@@ -506,7 +524,8 @@ export function Player({
         root = useRef<HTMLElement>(null),
         playButton = useRef<HTMLButtonElement>(null),
         positionButton = useRef<HTMLButtonElement>(null),
-        panelElement = useRef<HTMLDialogElement>(null);
+        panelElement = useRef<HTMLDialogElement>(null),
+        optionsRow = useRef<Panel | undefined>(undefined);
     const alive = useRef(true),
         leaving = useRef(false),
         replacing = useRef(true),
@@ -581,6 +600,9 @@ export function Player({
         [muted, setMuted] = useState(false),
         [controls, setControls] = useState(true),
         [panel, setPanel] = useState<Panel>(),
+        [panelParent, setPanelParent] = useState(false),
+        [hoverAt, setHoverAt] = useState<number>(),
+        [mouseSeen, setMouseSeen] = useState(false),
         [seekPreview, setSeekPreview] = useState<number>(),
         [subtitleDelay, setSubtitleDelay] = useState(0),
         [extras, setExtras] = useState<Extras>({}),
@@ -741,11 +763,14 @@ export function Player({
         ),
         [announcement, setAnnouncement] = useState(""),
         [topCue, setTopCue] = useState(false),
+        [panelAnchor, setPanelAnchor] = useState<{ x: number; y: number }>(),
         [noticeTop, setNoticeTop] = useState<number>();
     // The notice's action line follows the viewer's last input, tracked app-wide
     // from the first interaction (so the press that opened the player counts).
-    const noticeInput = useLastInput();
-    const lastInput = useRef(noticeInput);
+    const viewerInput = useLastInput();
+    const noticeInput =
+        viewerInput === "keyboard" && mouseSeen ? "mouse" : viewerInput;
+    const lastInput = useRef(viewerInput);
     lastInput.current = noticeInput;
     const keyboardHints = useRef(0);
     const speedRef = useRef(1),
@@ -1096,7 +1121,8 @@ export function Player({
             return;
         }
         if (panel) {
-            closePanel();
+            if (panelParent) backToOptions();
+            else closePanel();
             return;
         }
         const action = playerBack(controls);
@@ -1107,18 +1133,47 @@ export function Player({
         void leave(!!error);
     }
     function openPanel(value: Panel, opener?: HTMLElement) {
+        setPanelParent(panel === "More" && OPTIONS_PAGES.has(value));
         if (panel !== "More") {
             panelOpener.current =
                 opener ?? (document.activeElement as HTMLElement);
         }
         panelInput.current = currentInput();
-        if (value === "Audio" || value === "Subtitles") {
+        if (panel !== "More") {
+            // On a computer a panel opens just above the button that asked for it; a phone, a
+            // tablet and a TV get the sheet.
+            const bar = root.current?.querySelector<HTMLElement>(
+                    `.track-controls [data-opens="${value === "Tracks" ? "Tracks" : "More"}"]`,
+                ),
+                edges = bar?.getBoundingClientRect(),
+                computer =
+                    typeof matchMedia === "function" &&
+                    matchMedia("(pointer: fine) and (min-width: 600px)")
+                        .matches &&
+                    panelInput.current !== "touch" &&
+                    !(
+                        panelInput.current === "keyboard" &&
+                        window.innerWidth >= 1800
+                    );
+            setPanelAnchor(
+                computer && edges?.width && value !== "Shortcuts"
+                    ? {
+                          x:
+                              getComputedStyle(bar!).direction === "rtl"
+                                  ? window.innerWidth - edges.right
+                                  : edges.left,
+                          y: window.innerHeight - edges.top,
+                      }
+                    : undefined,
+            );
+        }
+        if (value === "Tracks") {
             pendingPanel.current = {
                 value,
                 source: menuSource.current ?? null,
             };
             if (!decision || !menus || menus.source !== menuSource.current) {
-                setNotice(`Preparing ${value.toLowerCase()} choices…`);
+                setNotice("Preparing audio and subtitle choices…");
                 return;
             }
             pendingPanel.current = undefined;
@@ -1128,6 +1183,11 @@ export function Player({
         setControls(true);
         lastActivity.current = Date.now();
         if (value === "Seek") setSeekPreview(viewing.current.position);
+    }
+    function backToOptions() {
+        optionsRow.current = panel;
+        setPanelParent(false);
+        setPanel("More");
     }
     function closePanel() {
         pendingPanel.current = undefined;
@@ -1495,12 +1555,48 @@ export function Player({
                 ),
             );
     }
+    const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+        undefined,
+    );
+    useEffect(() => () => clearTimeout(flashTimer.current), []);
+    /** Says what a key just changed, for a moment. */
+    function flash(text: string) {
+        setNotice(text);
+        clearTimeout(flashTimer.current);
+        flashTimer.current = setTimeout(() => {
+            if (alive.current)
+                setNotice((value) => (value === text ? "" : value));
+        }, 2000);
+    }
+    function changeVolume(level: number) {
+        const el = video.current;
+        if (!el) return;
+        const next = Math.round(Math.min(1, Math.max(0, level)) * 100) / 100;
+        lastActivity.current = Date.now();
+        setVolume(next);
+        el.volume = next;
+        if (next && el.muted) el.muted = false;
+    }
+    function stepSpeed(by: number) {
+        if (together.host.participating) return;
+        const rate = SPEEDS[SPEEDS.indexOf(speedRef.current as never) + by];
+        if (!rate) return;
+        const el = video.current;
+        if (!el || !speedSupported(rate, false)) return;
+        if (applyRate(el, rate)) {
+            speedRef.current = rate;
+            setSpeed(rate);
+            setSpeedMessage("");
+            setSpeedNote("");
+            flash(`Speed ${rateLabel(rate)}`);
+        } else applyRate(el, speedRef.current);
+    }
     function toggleMute() {
         const el = video.current;
         if (!el) return;
         lastActivity.current = Date.now();
         el.muted = !el.muted;
-        setNotice(el.muted ? "Muted" : "Sound on");
+        flash(el.muted ? "Muted" : "Sound on");
         if (!replacing.current) report("progress");
     }
     // Focus the picture when the player opens, so the keyboard works at once.
@@ -1537,7 +1633,11 @@ export function Player({
         });
         if (!action) return;
         e.preventDefault();
-        if (e.repeat && action !== "back" && action !== "forward") return;
+        if (
+            e.repeat &&
+            !["back", "forward", "louder", "quieter"].includes(action)
+        )
+            return;
         lastActivity.current = Date.now();
         const live = !error && !!(decision || viewing.current.decision);
         if (action === "toggle") {
@@ -1546,7 +1646,19 @@ export function Player({
             if (live) keySeek(e.key, e.repeat, action === "back" ? -1 : 1);
         } else if (action === "fullscreen") toggleFullscreen();
         else if (action === "mute") toggleMute();
-        else openPanel("Shortcuts", node ?? video.current ?? undefined);
+        else if (action === "louder" || action === "quieter") {
+            const from = video.current?.muted
+                ? 0
+                : (video.current?.volume ?? 1);
+            const level = Math.min(
+                1,
+                Math.max(0, from + (action === "louder" ? 0.05 : -0.05)),
+            );
+            changeVolume(level);
+            flash(`Volume ${Math.round(level * 100)}%`);
+        } else if (action === "faster" || action === "slower") {
+            if (live) stepSpeed(action === "faster" ? 1 : -1);
+        } else openPanel("Shortcuts", node ?? video.current ?? undefined);
     };
     useEffect(() => {
         const key = (e: KeyboardEvent) => shortcutKey.current(e);
@@ -1873,6 +1985,35 @@ export function Player({
             handoffs.set(client, { id: nextItem.Id, chain });
             onNext(nextItem);
         } else onBack(stopError.current || undefined);
+    }
+    /**
+     * PLAY-18: Next. Past the card's trigger it completes this title; before it, it is an ordinary
+     * stop at the real position and the server's own rules decide what that means.
+     */
+    async function skipToNext() {
+        if (!next || !onNext || completing.current || leaving.current) return;
+        const trigger =
+            duration > 0
+                ? nextTrigger(Math.round(duration * 1000), segments, earlyNext)
+                : null;
+        if (nextAdvanceCompletes(position * 1000, trigger, ended.current)) {
+            await complete(next);
+            return;
+        }
+        completing.current = true;
+        pauseIntent.current = true;
+        sample();
+        pauseDecoder();
+        setNotice(`Opening next ${nextNoun}…`);
+        await stop();
+        if (!alive.current || leaving.current) return;
+        if (stopError.current) {
+            onBack(stopError.current);
+            return;
+        }
+        userInput();
+        handoffs.set(client, { id: next.Id, chain });
+        onNext(next);
     }
     async function physicalEnd() {
         const nativeEnded = video.current?.ended ?? false;
@@ -2980,11 +3121,17 @@ export function Player({
             if (!panelElement.current?.open) panelElement.current?.showModal();
             // The committed dialog already exists. Choose initial selection now;
             // a later animation frame must not override the viewer's next move.
-            const selected = panelElement.current?.querySelector<HTMLElement>(
+            const find = (selector: string) =>
+                panelElement.current?.querySelector<HTMLElement>(selector);
+            const row = optionsRow.current;
+            optionsRow.current = undefined;
+            const selected =
                 panel === "More"
-                    ? ".more-tools button:not([disabled])"
-                    : '[aria-checked="true"], [aria-current="true"], [data-panel-first]',
-            );
+                    ? ((row && find(`[data-opens="${row}"]`)) ??
+                      find(".more-tools button:not([disabled])"))
+                    : (find('[aria-checked="true"], [aria-current="true"]') ??
+                      find(".player-panel-body [data-panel-first]") ??
+                      find("[data-panel-first]"));
             selected?.focus();
             selected?.scrollIntoView({ block: "nearest" });
         } else if (!panel && panelElement.current?.open)
@@ -3028,7 +3175,6 @@ export function Player({
     }, [segmentKey]);
     // The card waits for the credits only under post-credits "Next episode"
     // (Android's creditsCountdown); KeepScenes shows it for the end instead.
-    const earlyNext = preferences.postCredits === "NextEpisode";
     const credits = earlyNext
         ? segments
               .filter(
@@ -3213,11 +3359,10 @@ export function Player({
         !topCue;
     useLayoutEffect(() => {
         // Keep the notice clear of the visible controls' heading at the top.
-        const heading =
-            root.current?.querySelector<HTMLElement>(".player-heading");
+        const heading = root.current?.querySelector<HTMLElement>(".player-top");
         const top = root.current?.getBoundingClientRect().top ?? 0;
         setNoticeTop(
-            controls && heading
+            controls && heading?.getClientRects().length
                 ? heading.getBoundingClientRect().bottom - top + 8
                 : undefined,
         );
@@ -3304,10 +3449,6 @@ export function Player({
     }, [orientationLockable, fullscreen, pictureTurn]);
     const audio = menus?.audio.streams ?? [],
         subtitles = menus?.subtitles.streams ?? [];
-    const labels =
-        panel === "Audio"
-            ? (menus?.audio.labels ?? [])
-            : (menus?.subtitles.labels ?? []);
     const sourceSignature = activeSource
         ? `${activeSource.Id}:${JSON.stringify(activeSource.MediaStreams ?? [])}`
         : undefined;
@@ -3319,7 +3460,7 @@ export function Player({
         setMenus(undefined);
         if (previous && previous !== sourceSignature) {
             pendingPanel.current = undefined;
-            if (panel === "Audio" || panel === "Subtitles") closePanel();
+            if (panel === "Tracks") closePanel();
         }
         const worker = new Worker(
             new URL("./player-track-worker.ts", import.meta.url),
@@ -3402,11 +3543,12 @@ export function Player({
         .sort((a, b) => a.Width - b.Width);
     const tp =
         validTrickplay.find((t) => t.Width >= 160) ?? validTrickplay.at(-1);
+    const previewAt = seekPreview ?? (panel ? undefined : hoverAt);
     const frame =
-        tp && seekPreview !== undefined
+        tp && previewAt !== undefined
             ? Math.min(
                   tp.ThumbnailCount - 1,
-                  Math.floor((Math.max(0, seekPreview) * 1000) / tp.Interval),
+                  Math.floor((Math.max(0, previewAt) * 1000) / tp.Interval),
               )
             : undefined;
     const size = {
@@ -3436,34 +3578,25 @@ export function Player({
         let frame: number | undefined;
         const overlays = Array.from(
             player.querySelectorAll<HTMLElement>(
-                ".player-controls > .transport, .player-timeline, .track-controls, .player-messages, .trickplay-preview",
+                ".player-bar, .player-messages, .trickplay-preview",
             ),
         );
         const measure = () => {
             const bounds = media.getBoundingClientRect();
-            const transport = player.querySelector<HTMLElement>(
-                ".player-controls > .transport",
-            );
+            const bar = player.querySelector<HTMLElement>(".player-bar");
             const controlsTop =
-                transport && transport.getClientRects().length && bounds.height
+                bar && bar.getClientRects().length && bounds.height
                     ? Math.max(
                           0,
                           Math.min(
                               100,
-                              ((transport.getBoundingClientRect().top -
-                                  bounds.top) /
+                              ((bar.getBoundingClientRect().top - bounds.top) /
                                   bounds.height) *
                                   100,
                           ),
                       )
                     : 100;
             player.style.setProperty("--controls-top", `${controlsTop}%`);
-            const heading =
-                player.querySelector<HTMLElement>(".player-heading");
-            player.style.setProperty(
-                "--heading-bottom",
-                `${heading ? heading.getBoundingClientRect().bottom - bounds.top : 0}px`,
-            );
             const occupied = overlays
                 .filter(
                     (element) =>
@@ -3480,26 +3613,30 @@ export function Player({
                 );
             // PLAY-63: zoomed, the frame runs past the screen; captions keep to the band on screen.
             const band = pictureZoom.visibleBand();
-            const zoomFont =
-                band && Math.max(16, (band.bottom - band.top) * 0.05);
-            if (zoomFont)
-                player.style.setProperty("--zoom-cue-font", `${zoomFont}px`);
-            if ((!occupied.length && !band) || !bounds.height)
+            // The size Android's subtitles have: a share of the picture's height, never too small to read.
+            const picture = Math.min(
+                    bounds.height,
+                    media.videoWidth
+                        ? (bounds.width * media.videoHeight) / media.videoWidth
+                        : bounds.height,
+                ),
+                pictureBottom = bounds.top + (bounds.height + picture) / 2,
+                tall = bounds.height - picture > bounds.height * 0.25;
+            const baseFont = Math.max(
+                16,
+                (band ? band.bottom - band.top : picture) * 0.0533,
+            );
+            player.style.setProperty("--cue-font", `${baseFont}px`);
+            if ((!occupied.length && !band && !tall) || !bounds.height)
                 safeCaptionLine.current = null;
             else {
                 const edge = Math.min(
                     ...occupied.map((rect) => rect.top),
                     band ? band.bottom : Infinity,
+                    // An upright phone: on the picture, not at the foot of the screen.
+                    tall ? pictureBottom : Infinity,
                 );
-                const rootFont =
-                    parseFloat(
-                        getComputedStyle(document.documentElement).fontSize,
-                    ) || 16;
-                const font =
-                    preferences.subtitleSize &&
-                    preferences.subtitleSize !== "System"
-                        ? rootFont * 1.3 * size
-                        : (zoomFont ?? Math.max(16, bounds.height * 0.05));
+                const font = baseFont * size;
                 const rows = Math.max(
                     1,
                     ...Array.from(
@@ -3792,41 +3929,24 @@ export function Player({
             </div>
         );
     }
-    const playingMethod =
-        decision && playbackReady
-            ? explainedMethod(
-                  conversionKind(
-                      decision.method,
-                      decision.url,
-                      transcodeReasons(decision.url),
-                      burned,
-                  ),
-                  decision.method,
-                  decision.url,
-              ).method
-            : null;
-    const chapter =
-        seekPreview === undefined
-            ? undefined
-            : chapters
-                  .filter(
-                      (c) => (c.StartPositionTicks ?? 0) / 1e7 <= seekPreview,
-                  )
-                  .at(-1)?.Name;
-    const preview = seekPreview !== undefined && (
+    const chapterAt = (at: number) =>
+        chapters.filter((c) => (c.StartPositionTicks ?? 0) / 1e7 <= at).at(-1)
+            ?.Name;
+    const chapter = previewAt === undefined ? undefined : chapterAt(previewAt);
+    const preview = previewAt !== undefined && (
         <aside
             className="trickplay-preview"
             style={
                 panel || !duration
                     ? undefined
-                    : {
-                          left:
-                              "clamp(24%, " +
-                              (seekPreview / duration) * 100 +
-                              "%, 76%)",
-                      }
+                    : ({
+                          "--at": previewAt / duration,
+                          "--wide":
+                              (tp && frame !== undefined ? tp.Width : 120) +
+                              "px",
+                      } as React.CSSProperties)
             }
-            aria-label={`Seek preview ${clock(seekPreview)}`}
+            aria-label={`Seek preview ${clock(previewAt)}`}
         >
             {tp && frame !== undefined && (
                 <div
@@ -3856,7 +3976,7 @@ export function Player({
                 </div>
             )}
             <p>
-                {clock(seekPreview)}
+                {clock(previewAt)}
                 {chapter ? " · " + chapter : ""}
             </p>
         </aside>
@@ -4019,174 +4139,225 @@ export function Player({
             }),
         [together, item.Id],
     );
-    const dialogueControls = useDialogue(video, playbackReady && !error);
+    const dialogue = useDialogue(video, playbackReady && !error);
+    const trackList = (type: "Audio" | "Subtitles") => {
+        const list = type === "Audio" ? audio : subtitles;
+        const labels =
+            (type === "Audio"
+                ? menus?.audio.labels
+                : menus?.subtitles.labels) ?? [];
+        const chosen = type === "Audio" ? audioIndex : subtitleIndex;
+        return (
+            <>
+                <div role="radiogroup" aria-label={`${type} tracks`}>
+                    {type === "Subtitles" && (
+                        <button
+                            role="radio"
+                            aria-label="Off"
+                            aria-checked={subtitleIndex === -1}
+                            onClick={() => pickTrack("Subtitles", -1)}
+                        >
+                            Off
+                        </button>
+                    )}
+                    {list.map((s, i) => (
+                        <button
+                            key={s.Index}
+                            role="radio"
+                            aria-label={labels[i]}
+                            aria-checked={chosen === s.Index}
+                            onClick={() => pickTrack(type, s.Index)}
+                        >
+                            {labels[i]}
+                        </button>
+                    ))}
+                </div>
+                {!list.length && (
+                    <p className="muted">{emptyTrackMessage(type, 0)}</p>
+                )}
+            </>
+        );
+    };
+    const row = (
+        opens: Panel,
+        value?: string,
+        state: { name?: string; disabled?: boolean; label?: string } = {},
+    ) => (
+        <button
+            className="option-row"
+            data-opens={opens}
+            aria-label={state.name ?? state.label ?? opens}
+            aria-description={value}
+            disabled={state.disabled}
+            onClick={(e) => openPanel(opens, e.currentTarget)}
+        >
+            <span>{state.label ?? opens}</span>
+            {value && <span className="option-value">{value}</span>}
+            <Icon name="chevron-right" />
+        </button>
+    );
+    const sleepCaption = chain.timer.caption(now, item.Type !== "Episode");
+    const noStream = (!decision && !viewing.current.decision) || !!error;
     const secondaryTools = (
         <>
+            {row("Speed", rateLabel(speed), {
+                name: `Speed, ${rateLabel(speed)}`,
+                disabled: together.host.participating || noStream,
+            })}
+            {row("Quality", qualityLabel(quality.current.overrideMbps))}
+            {row(
+                "Sleep timer",
+                chain.timer.choice === "Off"
+                    ? "Off"
+                    : (sleepCaption?.replace(/^Sleep /, "") ??
+                          sleepLabel(
+                              chain.timer.choice,
+                              item.Type !== "Episode",
+                          )),
+                { disabled: together.host.participating },
+            )}
+            {row("Dialogue boost", dialogue.label)}
+            {!!chapters.length &&
+                row("Chapters", chapters[currentChapter]?.Name || undefined)}
             {pictureZoom.offered && (
                 <button
+                    className="option-row"
                     data-picture-zoom
                     onClick={() => {
                         pictureZoom.toggle();
-                        if (panel === "More") closePanel();
+                        closePanel();
                     }}
                 >
-                    {pictureZoom.zoomed ? "Whole frame" : "Zoom to picture"}
-                </button>
-            )}
-            <button onClick={(e) => openPanel("Quality", e.currentTarget)}>
-                Quality
-            </button>
-            <button
-                onClick={(e) => openPanel("Dialogue boost", e.currentTarget)}
-            >
-                Dialogue boost
-            </button>
-            <button
-                disabled={together.host.participating}
-                onClick={(e) => openPanel("Sleep timer", e.currentTarget)}
-            >
-                Sleep timer
-            </button>
-            <button
-                onClick={(e) => openPanel("Chapters", e.currentTarget)}
-                disabled={!chapters.length}
-            >
-                Chapters
-            </button>
-            <button
-                aria-label={`Speed, ${rateLabel(speed)}`}
-                onClick={(e) => openPanel("Speed", e.currentTarget)}
-                disabled={
-                    together.host.participating ||
-                    (!decision && !viewing.current.decision) ||
-                    !!error
-                }
-            >
-                Speed {rateLabel(speed)}
-            </button>
-            <button
-                onClick={(e) => openPanel("Info", e.currentTarget)}
-                // Like Audio and Speed: after a failure there is no stream to describe.
-                disabled={(!decision && !viewing.current.decision) || !!error}
-            >
-                Playback info
-            </button>
-            <Devices id={item.Id} start={position} player />
-            <div className="volume-control tool-row">
-                <button
-                    className="icon-control"
-                    aria-label={muted ? "Unmute" : "Mute"}
-                    aria-keyshortcuts="M"
-                    title={`${muted ? "Unmute" : "Mute"} (M)`}
-                    onClick={toggleMute}
-                >
-                    <svg
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                        width="24"
-                        height="24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    >
-                        <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
-                        {muted ? (
-                            <path d="M16.5 9.5l5 5M21.5 9.5l-5 5" />
-                        ) : (
-                            <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
-                        )}
-                    </svg>
-                </button>
-                <span className="tool-label">Volume</span>
-                <input
-                    aria-label="Volume"
-                    type="range"
-                    min="0"
-                    max="1"
-                    step=".1"
-                    value={volume}
-                    onChange={(e) => {
-                        setVolume(+e.target.value);
-                        video.current!.volume = +e.target.value;
-                    }}
-                />
-            </div>
-            {fullscreenAvailable && (
-                <button
-                    className="icon-control tool-row"
-                    aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-                    title={fullscreen ? "Exit full screen" : "Full screen"}
-                    aria-keyshortcuts="F"
-                    onClick={toggleFullscreen}
-                >
-                    <svg
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                        width="24"
-                        height="24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                    >
-                        <path
-                            d={
-                                fullscreen
-                                    ? "M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"
-                                    : "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"
-                            }
-                        />
-                    </svg>
-                    <span className="tool-label">
-                        {fullscreen ? "Exit full screen" : "Full screen"}
+                    <span>
+                        {pictureZoom.zoomed ? "Whole frame" : "Zoom to picture"}
                     </span>
                 </button>
             )}
-            <button
-                className="shortcuts-control icon-control tool-row"
-                aria-label="Keyboard shortcuts (?)"
-                aria-keyshortcuts="?"
-                title="Keyboard shortcuts (?)"
-                onClick={(e) => openPanel("Shortcuts", e.currentTarget)}
-            >
-                <span aria-hidden="true">?</span>
-                <span className="tool-label">Keyboard shortcuts</span>
-            </button>
-            {orientationLockable && (
-                <button
-                    className="orientation-control"
-                    onClick={async () => {
-                        const target = orientation ? "portrait" : "landscape";
-                        const screenOrientation =
-                            screen.orientation as ScreenOrientation & {
-                                lock?: (value: string) => Promise<void>;
-                            };
-                        if (!screenOrientation?.lock) {
-                            setNotice(
-                                "Rotate your device to change orientation.",
-                            );
-                            return;
-                        }
-                        try {
-                            if (
-                                !document.fullscreenElement &&
-                                root.current?.requestFullscreen
-                            )
-                                await root.current.requestFullscreen();
-                            if (!(await orientationLock.choose(target)))
-                                throw new Error("not fullscreen");
-                            setOrientation(target === "landscape");
-                        } catch {
-                            setNotice(
-                                "Rotate your device to change orientation.",
-                            );
-                        }
-                    }}
-                >
-                    {orientation ? "Portrait" : "Landscape"}
-                </button>
+            <Devices
+                id={item.Id}
+                start={position}
+                player
+                face={{
+                    className: "option-row",
+                    children: (
+                        <>
+                            <span>Watch together and devices</span>
+                            {together.host.membership.group?.name && (
+                                <span className="option-value">
+                                    {together.host.membership.group.name}
+                                </span>
+                            )}
+                            <Icon name="chevron-right" />
+                        </>
+                    ),
+                }}
+            />
+            {row(
+                "Info",
+                decision?.method === "Transcode"
+                    ? "Converting"
+                    : decision
+                      ? "Original"
+                      : undefined,
+                { label: "Playback info", disabled: noStream },
             )}
+            {row("Shortcuts", undefined, {
+                label: "Keyboard shortcuts",
+                name: "Keyboard shortcuts (?)",
+            })}
+        </>
+    );
+    const volumeControl = (
+        <div className="volume-control">
+            <button
+                className="icon-control"
+                aria-label={muted ? "Unmute" : "Mute"}
+                aria-keyshortcuts="M"
+                title={`${muted ? "Unmute" : "Mute"} (M)`}
+                onClick={toggleMute}
+            >
+                <Icon name={muted || !volume ? "volume-off" : "audio"} />
+            </button>
+            <input
+                aria-label="Volume"
+                type="range"
+                min="0"
+                max="1"
+                step=".05"
+                value={muted ? 0 : volume}
+                style={{ "--fill": muted ? 0 : volume } as React.CSSProperties}
+                onChange={(e) => changeVolume(+e.target.value)}
+            />
+        </div>
+    );
+    const rotate = async () => {
+        const target = orientation ? "portrait" : "landscape";
+        const screenOrientation = screen.orientation as ScreenOrientation & {
+            lock?: (value: string) => Promise<void>;
+        };
+        if (!screenOrientation?.lock) {
+            setNotice("Rotate your device to change orientation.");
+            return;
+        }
+        try {
+            if (!document.fullscreenElement && root.current?.requestFullscreen)
+                await root.current.requestFullscreen();
+            if (!(await orientationLock.choose(target)))
+                throw new Error("not fullscreen");
+            setOrientation(target === "landscape");
+        } catch {
+            setNotice("Rotate your device to change orientation.");
+        }
+    };
+    const clockTime = (at: number) =>
+        new Date(at).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+        });
+    const endsAt = plausibleDuration(duration)
+        ? `Ends at ${clockTime(
+              Date.now() +
+                  (Math.max(0, duration - (seekPreview ?? position)) * 1000) /
+                      speed,
+          )}`
+        : undefined;
+    // An episode wears its show's logo, as on TV.
+    const art = item as Item & {
+        ParentLogoItemId?: string;
+        ParentLogoImageTag?: string;
+    };
+    const logo = item.ImageTags?.Logo
+        ? { id: item.Id, tag: item.ImageTags.Logo }
+        : art.ParentLogoItemId && art.ParentLogoImageTag
+          ? { id: art.ParentLogoItemId, tag: art.ParentLogoImageTag }
+          : undefined;
+    const series = item.Type === "Episode" ? item.SeriesName : undefined;
+    const shownAt = Math.min(seekPreview ?? position, duration || 1);
+    const track = (
+        <>
+            <span
+                className="track-fill"
+                style={
+                    {
+                        "--fill": duration ? shownAt / duration : 0,
+                    } as React.CSSProperties
+                }
+            />
+            {duration > 0 &&
+                chapters.slice(1).map((c, i) => (
+                    <span
+                        key={i}
+                        className="track-tick"
+                        style={
+                            {
+                                "--fill":
+                                    (c.StartPositionTicks ?? 0) /
+                                    1e7 /
+                                    duration,
+                            } as React.CSSProperties
+                        }
+                    />
+                ))}
         </>
     );
     return (
@@ -4204,8 +4375,11 @@ export function Player({
                 }
                 userInput();
             }}
-            onPointerMove={() => {
+            onPointerMove={(e) => {
+                // A finger's tap decides for itself whether the controls show.
+                if (e.pointerType === "touch") return;
                 lastActivity.current = Date.now();
+                if (!mouseSeen) setMouseSeen(true);
                 if (!controls) setControls(true);
             }}
             onKeyDownCapture={(e) => {
@@ -4254,7 +4428,23 @@ export function Player({
                 tabIndex={0}
                 aria-label={`${item.Name} video. Enter shows controls. Left and right seek.`}
                 onKeyDown={surfaceKey}
-                onClick={() => (controls ? hide() : reveal(false))}
+                // A mouse plays and pauses the picture and a double click fills the screen, as
+                // on any video site; a finger shows and hides the controls.
+                onClick={(e) => {
+                    if (
+                        (e.nativeEvent as PointerEvent).pointerType ===
+                            "mouse" &&
+                        !error &&
+                        (decision || viewing.current.decision)
+                    )
+                        toggle();
+                    else if (controls) hide();
+                    else reveal(false);
+                }}
+                onDoubleClick={(e) => {
+                    if ((e.nativeEvent as PointerEvent).pointerType !== "touch")
+                        toggleFullscreen();
+                }}
             >
                 {subtitleBlob && (
                     <track
@@ -4451,201 +4641,256 @@ export function Player({
                     }}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    <div className="player-heading">
-                        <div>
-                            <p className="eyebrow">
-                                {item.SeriesName ?? "NOW PLAYING"}
-                            </p>
-                            {item.ImageTags?.Logo && (
-                                <MediaImage
-                                    client={client}
-                                    className="playing-logo"
-                                    path={
-                                        "Items/" +
-                                        encode(item.Id) +
-                                        "/Images/Logo?maxWidth=260&tag=" +
-                                        encode(item.ImageTags.Logo)
-                                    }
-                                />
-                            )}
-                            <h1>{item.Name}</h1>
-                            <span className="viewing-clock">
-                                {playingMethod && (
-                                    <span>{playingMethod} · </span>
-                                )}
-                                <time>
-                                    {new Date().toLocaleTimeString([], {
-                                        hour: "numeric",
-                                        minute: "2-digit",
-                                    })}
-                                </time>
-                                {plausibleDuration(duration) && (
-                                    <span>
-                                        {" "}
-                                        · Ends at{" "}
-                                        {new Date(
-                                            Date.now() +
-                                                (Math.max(
-                                                    0,
-                                                    duration -
-                                                        (seekPreview ??
-                                                            position),
-                                                ) *
-                                                    1000) /
-                                                    speed,
-                                        ).toLocaleTimeString([], {
-                                            hour: "numeric",
-                                            minute: "2-digit",
-                                        })}
-                                    </span>
-                                )}
-                                {chain.timer.caption(
-                                    now,
-                                    item.Type !== "Episode",
-                                ) &&
-                                    " · " +
-                                        chain.timer.caption(
-                                            now,
-                                            item.Type !== "Episode",
-                                        )}
-                            </span>
-                        </div>
-
-                        <button onClick={() => leave()}>
-                            Stop and go back
-                        </button>
+                    <div className="player-top">
+                        {logo ? (
+                            <MediaImage
+                                client={client}
+                                className="playing-logo"
+                                path={`Items/${encode(logo.id)}/Images/Logo?maxWidth=480&tag=${encode(logo.tag)}`}
+                            />
+                        ) : (
+                            <span />
+                        )}
+                        <time>{clockTime(Date.now())}</time>
                     </div>
                     <div className="transport">
                         <button
-                            disabled={
-                                (!decision && !viewing.current.decision) ||
-                                !!error
-                            }
+                            className="skip-button"
+                            disabled={noStream}
                             {...skipButton(-1)}
                             aria-label="Back 10 seconds"
                             aria-keyshortcuts="J ArrowLeft"
                             title="Back 10 seconds (J)"
                         >
-                            <span className="seek-long" aria-hidden="true">
-                                Back 10 seconds
-                            </span>
-                            <span className="seek-short" aria-hidden="true">
-                                −10 s
-                            </span>
+                            <Icon name="back10" />
                         </button>
                         <button
                             ref={playButton}
-                            className="primary"
-                            disabled={
-                                (!decision && !viewing.current.decision) ||
-                                !!error
-                            }
+                            className="primary play-button"
+                            disabled={noStream}
                             onClick={toggle}
+                            aria-label={paused ? "Play" : "Pause"}
                             aria-keyshortcuts="K Space"
                             title={`${paused ? "Play" : "Pause"} (K)`}
                         >
-                            {paused ? "Play" : "Pause"}
+                            <Icon name={paused ? "play" : "pause"} />
                         </button>
                         <button
-                            disabled={
-                                (!decision && !viewing.current.decision) ||
-                                !!error
-                            }
+                            className="skip-button"
+                            disabled={noStream}
                             {...skipButton(1)}
                             aria-label="Forward 10 seconds"
                             aria-keyshortcuts="L ArrowRight"
                             title="Forward 10 seconds (L)"
                         >
-                            <span className="seek-long" aria-hidden="true">
-                                Forward 10 seconds
-                            </span>
-                            <span className="seek-short" aria-hidden="true">
-                                +10 s
-                            </span>
+                            <Icon name="forward10" />
                         </button>
+                        {next && !together.host.participating && (
+                            <button
+                                className="skip-button next-button"
+                                aria-label={nextHeading}
+                                title={
+                                    next.Name
+                                        ? `${nextHeading}: ${next.Name}`
+                                        : nextHeading
+                                }
+                                onClick={() => void skipToNext()}
+                            >
+                                <Icon name="next" />
+                            </button>
+                        )}
                     </div>
-                    <div className="player-timeline">
-                        <button
-                            ref={positionButton}
-                            className="current-position"
-                            onClick={(e) => openPanel("Seek", e.currentTarget)}
-                            aria-label={`Current position ${clock(position)}${duration ? ` of ${clock(duration)}` : ""}. Seek`}
-                        >
-                            {clock(position)}
-                            {duration ? ` / ${clock(duration)}` : ""}
-                        </button>
-                        <input
-                            id="seek"
-                            aria-label="Position"
-                            type="range"
-                            min="0"
-                            max={duration || 1}
-                            step="any"
-                            value={Math.min(
-                                seekPreview ?? position,
-                                duration || 1,
+                    <div className="player-bar">
+                        {sleepCaption && (
+                            <p className="sleep-caption">{sleepCaption}</p>
+                        )}
+                        <div className="player-heading">
+                            <button
+                                className="icon-control leave-button"
+                                aria-label="Stop and go back"
+                                title="Stop and go back"
+                                onClick={() => leave()}
+                            >
+                                <Icon name="back" />
+                            </button>
+                            <div className="player-title">
+                                {series && (
+                                    <p className="player-series">{series}</p>
+                                )}
+                                <h1>
+                                    {series && episodeMarker(item) && (
+                                        <span className="player-code">
+                                            {episodeMarker(item)}{" "}
+                                            <span aria-hidden="true">· </span>
+                                        </span>
+                                    )}
+                                    {episodeTitle(item)}
+                                </h1>
+                            </div>
+                            {endsAt && (
+                                <span className="ends-at">{endsAt}</span>
                             )}
-                            onChange={(e) => setSeekPreview(+e.target.value)}
-                            onPointerUp={(e) =>
-                                seek(+(e.target as HTMLInputElement).value)
-                            }
-                            onKeyUp={(e) => {
-                                if (
-                                    [
-                                        "ArrowLeft",
-                                        "ArrowRight",
-                                        "Home",
-                                        "End",
-                                        "PageUp",
-                                        "PageDown",
-                                    ].includes(e.key)
-                                )
-                                    seek(
-                                        e.key === "End"
-                                            ? duration
-                                            : e.key === "Home"
-                                              ? 0
-                                              : +(e.target as HTMLInputElement)
-                                                    .value,
-                                    );
-                            }}
-                            aria-valuetext={`${clock(seekPreview ?? position)}${duration ? ` of ${clock(duration)}` : ""}`}
-                            disabled={!decision || !duration}
-                        />
-                    </div>
-                    <div className="track-controls">
-                        <div
-                            className="track-entry"
-                            role="group"
-                            aria-label="Audio & subtitles"
-                        >
-                            <button
-                                aria-label="Audio"
-                                onClick={(e) =>
-                                    openPanel("Audio", e.currentTarget)
-                                }
-                                disabled={!!error}
-                            >
-                                Audio <span aria-hidden="true">&amp;</span>
-                            </button>
-                            <button
-                                aria-label="Subtitles"
-                                onClick={(e) =>
-                                    openPanel("Subtitles", e.currentTarget)
-                                }
-                                disabled={!!error}
-                            >
-                                Subtitles
-                            </button>
                         </div>
-                        <button
-                            className="more-control"
-                            aria-haspopup="dialog"
-                            onClick={(e) => openPanel("More", e.currentTarget)}
-                        >
-                            Options
-                        </button>
+                        <div className="player-timeline">
+                            <button
+                                ref={positionButton}
+                                className="current-position"
+                                onClick={(e) =>
+                                    openPanel("Seek", e.currentTarget)
+                                }
+                                aria-label={`Current position ${clock(position)}${duration ? ` of ${clock(duration)}` : ""}. Seek`}
+                            >
+                                {clock(shownAt)}
+                            </button>
+                            <div
+                                className="player-track"
+                                onPointerMove={(e) => {
+                                    if (e.pointerType !== "mouse" || !duration)
+                                        return;
+                                    const box =
+                                        e.currentTarget.getBoundingClientRect();
+                                    const across =
+                                        (e.clientX - box.left) / box.width;
+                                    const rtl =
+                                        getComputedStyle(e.currentTarget)
+                                            .direction === "rtl";
+                                    setHoverAt(
+                                        Math.min(
+                                            1,
+                                            Math.max(
+                                                0,
+                                                rtl ? 1 - across : across,
+                                            ),
+                                        ) * duration,
+                                    );
+                                }}
+                                onPointerLeave={() => setHoverAt(undefined)}
+                            >
+                                {track}
+                                <input
+                                    id="seek"
+                                    aria-label="Position"
+                                    type="range"
+                                    min="0"
+                                    max={duration || 1}
+                                    step="any"
+                                    value={shownAt}
+                                    onChange={(e) =>
+                                        setSeekPreview(+e.target.value)
+                                    }
+                                    onPointerUp={(e) =>
+                                        seek(
+                                            +(e.target as HTMLInputElement)
+                                                .value,
+                                        )
+                                    }
+                                    onKeyUp={(e) => {
+                                        if (
+                                            [
+                                                "ArrowLeft",
+                                                "ArrowRight",
+                                                "Home",
+                                                "End",
+                                                "PageUp",
+                                                "PageDown",
+                                            ].includes(e.key)
+                                        )
+                                            seek(
+                                                e.key === "End"
+                                                    ? duration
+                                                    : e.key === "Home"
+                                                      ? 0
+                                                      : +(
+                                                            e.target as HTMLInputElement
+                                                        ).value,
+                                            );
+                                    }}
+                                    aria-valuetext={`${clock(seekPreview ?? position)}${duration ? ` of ${clock(duration)}` : ""}`}
+                                    disabled={!decision || !duration}
+                                />
+                                {!panel && preview}
+                            </div>
+                            <span className="total-time" aria-hidden="true">
+                                {duration ? clock(duration) : ""}
+                            </span>
+                        </div>
+                        <div className="track-controls">
+                            <button
+                                className="bar-button"
+                                aria-label="Audio & subtitles"
+                                aria-haspopup="dialog"
+                                data-opens="Tracks"
+                                onClick={(e) =>
+                                    openPanel("Tracks", e.currentTarget)
+                                }
+                                disabled={!!error}
+                            >
+                                <Icon name="cc" />
+                                <span>Audio &amp; subtitles</span>
+                            </button>
+                            <button
+                                className="bar-button more-control"
+                                aria-haspopup="dialog"
+                                data-opens="More"
+                                onClick={(e) =>
+                                    openPanel("More", e.currentTarget)
+                                }
+                            >
+                                <Icon name="quality" />
+                                <span>Options</span>
+                            </button>
+                            <span className="bar-space" />
+                            {volumeControl}
+                            {orientationLockable && (
+                                <button
+                                    className="icon-control orientation-control"
+                                    aria-label={
+                                        orientation ? "Portrait" : "Landscape"
+                                    }
+                                    title={
+                                        orientation
+                                            ? "Turn upright"
+                                            : "Turn sideways"
+                                    }
+                                    onClick={() => void rotate()}
+                                >
+                                    <Icon name="rotate" />
+                                </button>
+                            )}
+                            {fullscreenAvailable && (
+                                <button
+                                    className="icon-control fullscreen-control"
+                                    aria-label={
+                                        fullscreen
+                                            ? "Exit full screen"
+                                            : "Full screen"
+                                    }
+                                    title={`${fullscreen ? "Exit full screen" : "Full screen"} (F)`}
+                                    aria-keyshortcuts="F"
+                                    onClick={toggleFullscreen}
+                                >
+                                    <Icon
+                                        name={
+                                            fullscreen
+                                                ? "portrait"
+                                                : "fullscreen"
+                                        }
+                                    />
+                                </button>
+                            )}
+                        </div>
                     </div>
+                </div>
+            )}
+            {!controls && !panel && seekPreview !== undefined && (
+                // Seeking with the controls away still shows where in the film it lands.
+                <div className="seek-strip" aria-hidden="true">
+                    <span>{clock(seekPreview)}</span>
+                    <div className="player-track">
+                        {track}
+                        {preview}
+                    </div>
+                    <span>{duration ? clock(duration) : ""}</span>
                 </div>
             )}
             {chain.timer.asleep && (
@@ -4665,10 +4910,16 @@ export function Player({
                     {qualityMessage}
                 </p>
             )}
-            {!panel && preview}
             <dialog
                 ref={panelElement}
-                className="player-panel"
+                className={`player-panel${panelAnchor ? " player-popover" : ""}`}
+                style={
+                    panelAnchor &&
+                    ({
+                        "--from-start": `${panelAnchor.x}px`,
+                        "--from-foot": `${panelAnchor.y}px`,
+                    } as React.CSSProperties)
+                }
                 aria-label={panel ? panelTitle(panel) : "Player controls"}
                 onCancel={(e) => {
                     e.preventDefault();
@@ -4755,6 +5006,30 @@ export function Player({
                         const current = nodes.indexOf(
                             document.activeElement as HTMLElement,
                         );
+                        // Audio and subtitles side by side: Left and Right cross between them.
+                        const column = document.activeElement?.closest(
+                                ".track-lists > section",
+                            ),
+                            other = [
+                                ...(column?.parentElement?.children ?? []),
+                            ].find((n) => n !== column);
+                        if (
+                            column &&
+                            other &&
+                            (e.key === "ArrowLeft" || e.key === "ArrowRight")
+                        ) {
+                            const from = column.getBoundingClientRect().left,
+                                to = other.getBoundingClientRect().left;
+                            if (from !== to) {
+                                if (to > from === (e.key === "ArrowRight"))
+                                    other
+                                        .querySelector<HTMLElement>(
+                                            '[role="radio"][aria-checked="true"], button:not([disabled])',
+                                        )
+                                        ?.focus();
+                                return;
+                            }
+                        }
                         const offset =
                             e.key === "ArrowUp" || e.key === "ArrowLeft"
                                 ? -1
@@ -4774,28 +5049,25 @@ export function Player({
                     }
                 }}
             >
-                <h2>
-                    {panel === "Audio" || panel === "Subtitles"
-                        ? "Audio & subtitles"
-                        : panel && panelTitle(panel)}
-                </h2>
-                {(panel === "Audio" || panel === "Subtitles") && (
-                    <div
-                        role="group"
-                        aria-label="Track type"
-                        className="track-tabs"
+                <div className="player-panel-top">
+                    {panelParent && (
+                        <button
+                            className="icon-control"
+                            aria-label="Back to Options"
+                            onClick={backToOptions}
+                        >
+                            <Icon name="back" />
+                        </button>
+                    )}
+                    <h2>{panel && panelTitle(panel)}</h2>
+                    <button
+                        className="player-panel-done"
+                        data-panel-first
+                        onClick={closePanel}
                     >
-                        {(["Audio", "Subtitles"] as const).map((type) => (
-                            <button
-                                key={type}
-                                aria-pressed={panel === type}
-                                onClick={() => setPanel(type)}
-                            >
-                                {type}
-                            </button>
-                        ))}
-                    </div>
-                )}
+                        Done
+                    </button>
+                </div>
                 {/* PLAY-25: the reset explanation sits under the title, outside the
                     scrolling body, so it is never below the fold. */}
                 {panel === "Speed" && (
@@ -4851,7 +5123,7 @@ export function Player({
                             </div>
                         </section>
                     )}
-                    {panel === "Dialogue boost" && dialogueControls}
+                    {panel === "Dialogue boost" && dialogue.view}
                     {panel === "Sleep timer" && (
                         <div role="radiogroup" aria-label="Sleep timer">
                             {sleepOptions.map((choice) => (
@@ -4986,148 +5258,141 @@ export function Player({
                             </div>
                         </div>
                     ) : null}
-                    {(panel === "Audio" || panel === "Subtitles") && (
-                        <div role="radiogroup" aria-label={`${panel} tracks`}>
-                            {panel === "Subtitles" && (
-                                <button
-                                    role="radio"
-                                    aria-label="Off"
-                                    aria-checked={subtitleIndex === -1}
-                                    onClick={() => pickTrack("Subtitles", -1)}
-                                >
-                                    Off
-                                </button>
-                            )}
-                            {(panel === "Audio" ? audio : subtitles).map(
-                                (s, i) => (
-                                    <button
-                                        key={s.Index}
-                                        role="radio"
-                                        aria-label={labels[i]}
-                                        aria-checked={
-                                            panel === "Audio"
-                                                ? audioIndex === s.Index
-                                                : subtitleIndex === s.Index
-                                        }
-                                        onClick={() =>
-                                            pickTrack(
-                                                panel as "Audio" | "Subtitles",
-                                                s.Index,
-                                            )
-                                        }
+                    {panel === "Tracks" && (
+                        <div className="track-lists">
+                            <section>
+                                <h3>Audio</h3>
+                                {trackList("Audio")}
+                            </section>
+                            <section>
+                                <h3>Subtitles</h3>
+                                {trackList("Subtitles")}
+                                {/* PLAY-11: timing is offered only for a text track the player renders;
+                                burned-in subtitles get one line, and Off gets nothing. */}
+                                {timingSection(subtitleIndex >= 0, burned) !==
+                                    "Hidden" && (
+                                    <section
+                                        className="subtitle-timing"
+                                        aria-label="Subtitle timing"
                                     >
-                                        {labels[i]}
-                                    </button>
-                                ),
-                            )}
+                                        {burned ? (
+                                            <p className="muted">
+                                                {burnedTiming}
+                                            </p>
+                                        ) : (
+                                            <>
+                                                <p
+                                                    className="subtitle-delay-value"
+                                                    aria-live="polite"
+                                                >
+                                                    {subtitleDelayLabel(
+                                                        subtitleDelay,
+                                                    )}
+                                                </p>
+                                                <div className="subtitle-delay">
+                                                    <button
+                                                        disabled={
+                                                            !canStepDelay(
+                                                                subtitleDelay,
+                                                                -1,
+                                                            )
+                                                        }
+                                                        onClick={() =>
+                                                            setSubtitleDelay(
+                                                                (v) =>
+                                                                    stepDelay(
+                                                                        v,
+                                                                        -1,
+                                                                    ),
+                                                            )
+                                                        }
+                                                    >
+                                                        Earlier
+                                                    </button>
+                                                    <button
+                                                        onClick={() =>
+                                                            setSubtitleDelay(0)
+                                                        }
+                                                    >
+                                                        Reset
+                                                    </button>
+                                                    <button
+                                                        disabled={
+                                                            !canStepDelay(
+                                                                subtitleDelay,
+                                                                1,
+                                                            )
+                                                        }
+                                                        onClick={() =>
+                                                            setSubtitleDelay(
+                                                                (v) =>
+                                                                    stepDelay(
+                                                                        v,
+                                                                        1,
+                                                                    ),
+                                                            )
+                                                        }
+                                                    >
+                                                        Later
+                                                    </button>
+                                                </div>
+                                                <p className="subtitle-delay-help">
+                                                    {timingHelp}
+                                                </p>
+                                            </>
+                                        )}
+                                    </section>
+                                )}
+                                <button
+                                    className="option-row"
+                                    onClick={() =>
+                                        setPanel("Subtitle appearance")
+                                    }
+                                >
+                                    <span>Subtitle appearance</span>
+                                    <Icon name="chevron-right" />
+                                </button>
+                                <FindSubtitles
+                                    face={{
+                                        className: "option-row",
+                                        children: (
+                                            <>
+                                                <span>Find subtitles</span>
+                                                <Icon name="chevron-right" />
+                                            </>
+                                        ),
+                                    }}
+                                    client={client}
+                                    item={item}
+                                    source={activeSource}
+                                    selectedAudio={audioIndex}
+                                    onAdded={(added, language) => {
+                                        if (
+                                            leaving.current ||
+                                            !activeSource ||
+                                            activeSource.Id !==
+                                                viewing.current.decision?.source
+                                                    .Id
+                                        )
+                                            return;
+                                        closePanel();
+                                        trackOrigins.current.subtitle = true;
+                                        change(
+                                            added.audioIndex < 0
+                                                ? undefined
+                                                : added.audioIndex,
+                                            added.subtitleIndex,
+                                        );
+                                        setAnnouncement(
+                                            "Added. Subtitles switched to " +
+                                                language +
+                                                ".",
+                                        );
+                                    }}
+                                />
+                            </section>
                         </div>
                     )}
-                    {((panel === "Audio" && !audio.length) ||
-                        (panel === "Subtitles" && !subtitles.length)) && (
-                        <p>{emptyTrackMessage(panel, 0)}</p>
-                    )}
-                    {panel === "Subtitles" && (
-                        <>
-                            <button
-                                onClick={() => setPanel("Subtitle appearance")}
-                            >
-                                Subtitle appearance
-                            </button>
-                        </>
-                    )}
-                    {panel === "Subtitles" && (
-                        <FindSubtitles
-                            client={client}
-                            item={item}
-                            source={activeSource}
-                            selectedAudio={audioIndex}
-                            onAdded={(added, language) => {
-                                if (
-                                    leaving.current ||
-                                    !activeSource ||
-                                    activeSource.Id !==
-                                        viewing.current.decision?.source.Id
-                                )
-                                    return;
-                                closePanel();
-                                trackOrigins.current.subtitle = true;
-                                change(
-                                    added.audioIndex < 0
-                                        ? undefined
-                                        : added.audioIndex,
-                                    added.subtitleIndex,
-                                );
-                                setAnnouncement(
-                                    "Added. Subtitles switched to " +
-                                        language +
-                                        ".",
-                                );
-                            }}
-                        />
-                    )}
-                    {/* PLAY-11: timing is offered only for a text track the player renders;
-                        burned-in subtitles get one line, and Off gets nothing. */}
-                    {panel === "Subtitles" &&
-                        timingSection(subtitleIndex >= 0, burned) !==
-                            "Hidden" && (
-                            <section aria-label="Subtitle timing">
-                                <h3>Subtitle timing</h3>
-                                {burned ? (
-                                    <p>{burnedTiming}</p>
-                                ) : (
-                                    <>
-                                        <p
-                                            className="subtitle-delay-value"
-                                            aria-live="polite"
-                                        >
-                                            {subtitleDelayLabel(subtitleDelay)}
-                                        </p>
-                                        <p className="subtitle-delay-help">
-                                            {timingHelp}
-                                        </p>
-                                        <div className="subtitle-delay">
-                                            <button
-                                                disabled={
-                                                    !canStepDelay(
-                                                        subtitleDelay,
-                                                        -1,
-                                                    )
-                                                }
-                                                onClick={() =>
-                                                    setSubtitleDelay((v) =>
-                                                        stepDelay(v, -1),
-                                                    )
-                                                }
-                                            >
-                                                Earlier
-                                            </button>
-                                            <button
-                                                onClick={() =>
-                                                    setSubtitleDelay(0)
-                                                }
-                                            >
-                                                Reset
-                                            </button>
-                                            <button
-                                                disabled={
-                                                    !canStepDelay(
-                                                        subtitleDelay,
-                                                        1,
-                                                    )
-                                                }
-                                                onClick={() =>
-                                                    setSubtitleDelay((v) =>
-                                                        stepDelay(v, 1),
-                                                    )
-                                                }
-                                            >
-                                                Later
-                                            </button>
-                                        </div>
-                                    </>
-                                )}
-                            </section>
-                        )}
                     {panel === "Chapters" && (
                         <div className="chapter-list">
                             {chapters.map((c, i) => (
@@ -5166,13 +5431,6 @@ export function Player({
                         </div>
                     )}
                 </div>
-                <button
-                    className="primary player-panel-done"
-                    data-panel-first
-                    onClick={closePanel}
-                >
-                    Done
-                </button>
             </dialog>
             {nextState === "failed" && ended.current && (
                 <p role="status">

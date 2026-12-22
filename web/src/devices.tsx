@@ -31,7 +31,10 @@ export function Devices({
     start = 0,
     settings = false,
     player = false,
+    face,
 }: {
+    /** Draws the button that opens the sheet; its name stays "Devices". */
+    face?: { className: string; children: React.ReactNode };
     id?: string;
     start?: number;
     settings?: boolean;
@@ -76,13 +79,17 @@ export function Devices({
             )}
             {!settings && (
                 <button
-                    className={id ? undefined : "devices-icon"}
+                    className={
+                        face?.className ?? (id ? undefined : "devices-icon")
+                    }
                     aria-label="Devices"
                     title="Watch together or control another device"
                     data-focus="devices"
                     onClick={() => setOpened(true)}
                 >
-                    {id ? (
+                    {face ? (
+                        face.children
+                    ) : id ? (
                         "Devices"
                     ) : (
                         <svg
