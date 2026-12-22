@@ -16,10 +16,13 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var version: String?
     /// How many openings the server still refuses.
     nonisolated(unsafe) static var refusals = 0
+    /// How long the server takes over a start report, and the reports it has answered, in order.
+    nonisolated(unsafe) static var startDelay = 0.0
+    nonisolated(unsafe) private(set) static var answered: [String] = []
     nonisolated(unsafe) private static var seen: [Request] = []
     private static let lock = NSLock()
 
-    static func reset(item: String, version: String?) { lock.lock(); self.item = item; self.version = version; refusals = 0; seen = []; lock.unlock() }
+    static func reset(item: String, version: String?) { lock.lock(); self.item = item; self.version = version; refusals = 0; startDelay = 0; answered = []; seen = []; lock.unlock() }
     static func bodies(_ line: String) -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return seen.filter { $0.line == line }.map(\.body) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -50,7 +53,15 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         case "POST /Items/film/PlaybackInfo":
             let file = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["MediaSourceId"] as? String ?? "film"
             answer(200, #"{"PlaySessionId":"play","MediaSources":[\#(ViewerPicksTests.file(file, ready: true))]}"#)
+        case "POST /Sessions/Playing": reported(line, after: Self.startDelay)
+        case "POST /Sessions/Playing/Stopped": reported(line, after: 0)
         default: line.hasPrefix("GET /MediaSegments/") ? answer(200, #"{"Items":[]}"#) : answer(204, "")
+        }
+    }
+    private func reported(_ line: String, after delay: Double) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+            Self.lock.lock(); Self.answered.append(line); Self.lock.unlock()
+            answer(204, "")
         }
     }
     private func answer(_ status: Int, _ body: String) {
@@ -183,6 +194,27 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         await wait { FilmServer.bodies("POST /Sessions/Playing/Stopped").contains { $0["Failed"] as? Bool != true } }
         let stop = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing/Stopped").first { $0["Failed"] as? Bool != true })
         XCTAssertEqual((stop["PositionTicks"] as? NSNumber)?.int64Value, 12 * Self.minute)
+    }
+
+    /// A stop that overtakes a slow start would leave the server thinking the film still plays.
+    func testTheStopWaitsForTheStart() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        FilmServer.startDelay = 0.6
+        let controller = await open(try app(), page: 12 * Self.minute)
+        controller.opened()
+        controller.close()
+        await wait { FilmServer.answered.count == 2 }
+        XCTAssertEqual(FilmServer.answered, ["POST /Sessions/Playing", "POST /Sessions/Playing/Stopped"])
+    }
+
+    /// The system player's own bar can take over the seek to a resume's place. The film plays, so it is reported.
+    func testAFilmTheViewerScrubsWhileItOpensIsReported() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app(), page: 12 * Self.minute)
+        defer { controller.close() }
+        controller.arrived(at: 12 * 60, landed: false)
+        await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
+        XCTAssertEqual(FilmServer.bodies("POST /Sessions/Playing").count, 1)
     }
 
     /// A file cut off before the place a resume asks for ends at once. That isn't a film watched to its end.

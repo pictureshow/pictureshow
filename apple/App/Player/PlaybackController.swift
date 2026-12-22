@@ -99,6 +99,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// The open stream got to its place, and what the server has been told of that.
     private enum Told { case nothing, starting, started }
     private var told = Told.nothing
+    /// The start report on its way; the stop that ends the viewing waits for it, so the two arrive in order.
+    private var startReport: Task<Void, Never>?
     private var pendingSeek: Double?
     /// The title that follows, from when it is asked for; what "Try again" opens if it couldn't.
     private var coming: (id: String, previous: MediaSource?)?
@@ -521,7 +523,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         told = .starting
         let mine = generation, paused = !isUnpaused, account = self.account, client = self.client
         let report = reportable(decision), ticks = decision.serverPositionTicks(playerSeconds: place), silent = decision.audioIndex == -1
-        Task {
+        startReport = Task {
             try? await client.reportStart(account: account, decision: report, positionTicks: ticks, paused: paused, isMuted: silent)
             guard !finished, mine == generation else { return }
             told = .started
@@ -533,9 +535,12 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     }
 
     /// The seek to a resume's place is over. A file that is cut off before that place has nothing to play from there.
-    private func arrived(at target: Double) {
+    /// One that didn't land gave way to a seek of the viewer's: `nativeSeek` sees ours land, and one made on the system
+    /// player's own bar is over for us here.
+    func arrived(at target: Double, landed: Bool) {
         pendingSeek = nil
-        if target - currentSeconds > 1, endedEarly(at: target) { cutOff(at: target) }
+        if !landed { if ownSeeks == 0 { opened() } }
+        else if target - currentSeconds > 1, endedEarly(at: target) { cutOff(at: target) }
     }
 
     private func endedEarly(at target: Double) -> Bool {
@@ -641,8 +646,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                                positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
                                runtimeTicks: runtimeTicks, naturalEnd: naturalEnd, next: nextEpisode)
             : nil
-        let reports = PlaybackStops.reports(started: viewingBegan, failed: false, live: isLive)
+        let reports = PlaybackStops.reports(started: viewingBegan, failed: false, live: isLive), starting = startReport
         Task {
+            await starting?.value
             var acknowledged = false
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
@@ -916,8 +922,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let marksPlayed = completes && viewingBegan, reports = PlaybackStops.reports(started: viewingBegan, failed: false, live: isLive)
         reachedNaturalEnd = false
         viewingBegan = false
-        let app = self.app
+        let app = self.app, starting = startReport
         Task {
+            await starting?.value
             var acknowledged = false
             if let decision {
                 let ms = PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs)
@@ -1106,10 +1113,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             if duration == 0, let ticks = item.runTimeTicks { duration = Ticks.seconds(ticks) }
             if let seek = pendingSeek {
                 // The start position lands before the group sees this renderer as prepared.
-                nativeSeek(seek) { [weak self] landed in
-                    // A seek of the viewer's own takes this one's place, and the viewing begins where that lands.
-                    if landed { self?.arrived(at: seek) } else { self?.pendingSeek = nil }
-                }
+                nativeSeek(seek) { [weak self] landed in self?.arrived(at: seek, landed: landed) }
             } else {
                 opened()
             }
