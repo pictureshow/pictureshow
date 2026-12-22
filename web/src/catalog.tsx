@@ -118,6 +118,8 @@ import {
     withoutConstraint,
     type LibraryFilters,
 } from "./library-browse";
+import { useReach } from "./reach";
+import { homeNotice } from "../core/src/home";
 import { FilterDialog } from "./library-filters";
 
 export type CatalogRoute =
@@ -615,7 +617,7 @@ export function Cards({
                                 }}
                             >
                                 <span
-                                    className={`catalog-art ${item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
+                                    className={`catalog-art ${item.Type === "Person" ? "catalog-face" : item.Type === "Episode" ? "catalog-wide" : view ? "catalog-library-art" : ""}`}
                                 >
                                     {item.Type === "Playlist" ? (
                                         <PlaylistArt
@@ -755,23 +757,48 @@ export function Libraries({ client, navigate, onError }: Props) {
     const [items, setItems] = useState<CatalogItem[]>(),
         [error, setError] = useState(""),
         [attempt, setAttempt] = useState(0);
+    const [offline, setOffline] = useState(false),
+        [loading, load] = useState(true);
+    useReach(client, offline, loading, false, () => setAttempt((a) => a + 1));
     useEffect(() => {
         let live = true;
-        setError("");
-        catalog<ItemPage>(client, `UserViews?fields=${encode(CARD_FIELDS)}`)
+        load(true);
+        catalog<ItemPage>(
+            client,
+            `UserViews?includeHidden=true&fields=${encode(CARD_FIELDS)}`,
+        )
             .then((page) => {
-                if (live) setItems(page.Items);
-            })
-            .catch((error) => {
                 if (live) {
-                    setError(errorText(error));
-                    notifyExpired(client, error, onError);
+                    setItems(page.Items);
+                    setOffline(false);
+                    setError("");
                 }
+            })
+            .catch((e) => {
+                if (live) {
+                    const network =
+                        e instanceof ClientError && e.kind === "NETWORK";
+                    setOffline(network);
+                    if (!network) setItems(undefined);
+                    setError(
+                        homeNotice(
+                            network,
+                            errorText(e),
+                            !!items?.length,
+                            false,
+                            client.server.name,
+                        ).text ?? "",
+                    );
+                    notifyExpired(client, e, onError);
+                }
+            })
+            .finally(() => {
+                if (live) load(false);
             });
         return () => {
             live = false;
         };
-    }, [accountKey(client), client.account!.accessToken, attempt]);
+    }, [client, attempt]);
     const ref = useScrollMemory(`libraries:${accountKey(client)}`, !!items);
     return (
         <div className="catalog-page" ref={ref}>

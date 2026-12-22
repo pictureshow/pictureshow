@@ -20,7 +20,14 @@ import {
 } from "./catalog";
 import { cachedHome, streamHome, rowDestination } from "./home-data";
 import { HeroBackdrop } from "./home-art";
+import { EditHome } from "./edit-home";
+import { useHomePreferences } from "./home-store";
+import { useReach } from "./reach";
+import { viewerLibraries } from "./home-data";
+import { watchingPlace } from "../core/src/catalog-return";
+import { homeLanding } from "../core/src/home-editor";
 import "./home.css";
+const landed = new WeakSet<Jellyfin>();
 
 // The wide layout, whose hero stays on screen; the same query as in home.css.
 const walks = () =>
@@ -214,18 +221,70 @@ export function Home({
             window.removeEventListener("resize", resize);
         };
     }, [ref]);
-    const [prefs] = useState<HomePrefs>(() => {
-        try {
-            return (
-                JSON.parse(
-                    localStorage.getItem("pictureshow.home.v1:" + key) ?? "{}",
-                ) ?? {}
-            );
-        } catch {
-            return {};
-        }
-    });
+    const { prefs, ready } = useHomePreferences(client, onError);
+    const [editing, edit] = useState(false);
+    useReach(client, !!data?.unreachable, busy, editing, () =>
+        setAttempt((a) => a + 1),
+    );
     useEffect(() => {
+        if (!ready || landed.has(client)) return;
+        let live = true;
+        const apply = (libs: HomeItem[]) => {
+            if (!live || landed.has(client)) return;
+            landed.add(client);
+            const target = homeLanding(
+                true,
+                false,
+                prefs.landing,
+                libs.map((i) => i.Id),
+            );
+            if (target === "libraries") navigate({ kind: "libraries" });
+            else if (target?.startsWith("library:"))
+                navigate({ kind: "detail", id: target.slice(8) });
+        };
+        if (prefs.landing.startsWith("library:"))
+            viewerLibraries(client).then(apply, () => apply([]));
+        else apply([]);
+        return () => {
+            live = false;
+        };
+    }, [client, ready]);
+    const along = useRef(false),
+        waiting = useRef<typeof data>(undefined);
+    const watching = () =>
+        ref.current?.querySelector<HTMLElement>(
+            '[data-shelf="watching"],[data-shelf="resume"]',
+        );
+    const previous = useRef(data);
+    useLayoutEffect(() => {
+        const shelf = watching(),
+            old = previous.current;
+        previous.current = data;
+        if (!shelf || !old || !data) return;
+        const first = old.rows.find((r) => r.key === shelf.dataset.shelf)
+            ?.items[0]?.Id;
+        const ids =
+            data.rows
+                .find((r) => r.key === shelf.dataset.shelf)
+                ?.items.map((i) => i.Id) ?? [];
+        const place = watchingPlace(first, ids, focused, 0, false);
+        if (place.fromStart) {
+            shelf.scrollLeft = 0;
+            if (
+                shelf.contains(document.activeElement) ||
+                old.rows
+                    .find((r) => r.key === shelf.dataset.shelf)
+                    ?.items.some((i) => i.Id === focused)
+            ) {
+                setFocused(ids[0]);
+                setSettledFocus(ids[0]);
+                if (document.documentElement.dataset.input === "keyboard")
+                    shelf.querySelector<HTMLElement>(".catalog-card")?.focus();
+            }
+        }
+    }, [data]);
+    useEffect(() => {
+        if (!ready) return;
         let live = true;
         setBusy(true);
         void streamHome(
@@ -235,7 +294,21 @@ export function Home({
             () => live,
             (d) => {
                 if (live) {
-                    setData(d);
+                    if (
+                        along.current &&
+                        d.rows.find((r) => r.key === watching()?.dataset.shelf)
+                            ?.items[0]?.Id !==
+                            previous.current?.rows.find(
+                                (r) => r.key === watching()?.dataset.shelf,
+                            )?.items[0]?.Id &&
+                        watching()?.contains(document.activeElement) &&
+                        !d.errors.length
+                    )
+                        waiting.current = d;
+                    else {
+                        waiting.current = undefined;
+                        setData(d);
+                    }
                     setBusy(!d.settled);
                 }
             },
@@ -248,10 +321,13 @@ export function Home({
         return () => {
             live = false;
         };
-    }, [client, prefs, attempt]);
+    }, [client, prefs, attempt, ready]);
     const hero =
-        data?.rows.flatMap((r) => r.items).find((i) => i.Id === settledFocus) ??
-        data?.rows[0]?.items[0];
+        (settledFocus && data?.heroTitles?.[settledFocus]) ||
+        (data?.rows
+            .flatMap((r) => r.items)
+            .find((i) => i.Id === settledFocus) ??
+            data?.rows[0]?.items[0]);
     const heldIndex = data?.rows.findIndex((r) => r.key === heldRow) ?? -1;
     return (
         <div
@@ -259,6 +335,15 @@ export function Home({
             className="catalog-page home-page"
             data-held={heldIndex >= 0 || undefined}
             onFocus={(e) => {
+                const w = watching();
+                along.current =
+                    !!w?.contains(e.target) &&
+                    w.querySelector(".catalog-card") !== e.target;
+                if (!along.current && waiting.current) {
+                    setData(waiting.current);
+                    waiting.current = undefined;
+                }
+
                 const shelf = e.target.closest<HTMLElement>(".catalog-shelf");
                 if (
                     shelf &&
@@ -270,6 +355,30 @@ export function Home({
                     hold(shelf);
             }}
         >
+            {!!data?.errors.length && (
+                <RetryNotice
+                    error={
+                        homeNotice(
+                            data.unreachable,
+                            "Some rows could not load. " +
+                                data.errors.join(" "),
+                            !!data.rows.length,
+                            false,
+                            label,
+                        ).text ?? ""
+                    }
+                    retry={() => setAttempt((a) => a + 1)}
+                    busy={busy}
+                />
+            )}
+            <button
+                className="edit-home"
+                disabled={!ready}
+                onClick={() => edit(true)}
+            >
+                Edit Home
+            </button>
+            {editing && <EditHome client={client} close={() => edit(false)} />}
             <HomeHero client={client} item={hero} />
             {!data?.rows.length && busy && (
                 <p role="status">Loading your library…</p>
@@ -316,22 +425,6 @@ export function Home({
                         Refresh
                     </button>
                 </div>
-            )}
-            {!!data?.errors.length && (
-                <RetryNotice
-                    error={
-                        homeNotice(
-                            data.earlier,
-                            "Some rows could not load. " +
-                                data.errors.join(" "),
-                            !!data.rows.length,
-                            false,
-                            label,
-                        ).text ?? ""
-                    }
-                    retry={() => setAttempt((a) => a + 1)}
-                    busy={busy}
-                />
             )}
             <div className="catalog-account-actions">
                 {onSwitchUser && (

@@ -392,3 +392,33 @@
         transition: none;
     }
 }
+.edit-home {
+    position: absolute;
+    z-index: 4;
+    inset-inline-end: var(--home-inset);
+    top: 5rem;
+    font-size: 0.94rem;
+    background: #14131acc;
+}
+.catalog-card .catalog-art.catalog-face {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+}
+@media (max-width: 999px) {
+    .edit-home {
+        top: 1rem;
+    }
+}
+.home-hero-copy {
+    text-shadow:
+        0 1px 3px #000,
+        0 2px 14px #000;
+}
+.home-clock {
+    right: auto;
+    inset-inline-end: var(--home-inset);
+}
+[dir="rtl"] .home-hero::after {
+    transform: scaleX(-1);
+}

@@ -47,14 +47,33 @@ export function spatialKey(e: KeyboardEvent, back: () => void) {
         active?.matches(".catalog-card, .home-row-link") &&
         e.key.startsWith("Arrow")
     ) {
-        const step = homeStep(e.key, active, shelf);
+        const dir = getComputedStyle(shelf).direction;
+        const key =
+            dir !== "rtl"
+                ? e.key
+                : e.key === "ArrowRight"
+                  ? "ArrowLeft"
+                  : e.key === "ArrowLeft"
+                    ? "ArrowRight"
+                    : e.key;
+        const step = homeStep(key, active, shelf);
+        if (step === null && key === "ArrowRight") {
+            const edit = document.querySelector<HTMLElement>(".edit-home");
+            if (edit) {
+                e.preventDefault();
+                edit.focus();
+                return;
+            }
+        }
         const root =
             step === "start" ? "home" : step === "top" ? "search" : null;
         const target = root
             ? sideRail
                 ? rail.querySelector<HTMLElement>(`[data-root="${root}"]`)
                 : null
-            : (step as HTMLElement | null);
+            : step === "bottom"
+              ? null
+              : (step as HTMLElement | null);
         if (target && root) railOpener = active;
         // The first row's Up and the last row's Down have the rest of the page beyond them.
         if (target || (step !== "top" && step !== "bottom")) {

@@ -1,0 +1,441 @@
+/* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import React, { useState, useEffect } from "react";
+import { Jellyfin } from "@pictureshow/core";
+import {
+    homePinKey,
+    homeEditorPinLabel,
+    editableHomeKeys,
+    moveHomeRow,
+    resetHomeLayout,
+    retryHomeSaveOnOpen,
+    homePinPickerSupport,
+    nextUpSeriesHint,
+    type HomePin,
+    type HomePinKind,
+} from "../core/src/home-editor";
+import {
+    OPTIONAL_HOME_ROWS,
+    isHomeRowVisible,
+    toggleHomeRowVisibility,
+} from "../core/src/personal-discovery";
+import type { HomeItem } from "../core/src/home";
+import { cachedHome, viewerLibraries } from "./home-data";
+import { useHomePreferences } from "./home-store";
+import { Sheet } from "./sheet";
+
+const kinds = {
+    COLLECTION: "Collection",
+    PLAYLIST: "Playlist",
+    FAVORITES: "Favorites",
+    GENRE: "Genre",
+    STUDIO: "Studio",
+};
+function PinPicker({
+    client,
+    kind,
+    pins,
+    add,
+}: {
+    client: Jellyfin;
+    kind: HomePinKind;
+    pins: HomePin[];
+    add: (p: HomePin) => void;
+}) {
+    const [term, search] = useState(""),
+        [offset, page] = useState(0),
+        [choices, set] = useState<HomeItem[] | null>(),
+        [attempt, retry] = useState(0);
+    const named = kind === "GENRE" || kind === "STUDIO";
+    useEffect(() => {
+        let live = true;
+        const timer = setTimeout(() => {
+            const query = new URLSearchParams({
+                recursive: "true",
+                includeItemTypes: named
+                    ? "Movie,Series"
+                    : kind === "PLAYLIST"
+                      ? "Playlist"
+                      : "BoxSet",
+                sortBy: "SortName",
+                limit: "30",
+                startIndex: String(offset),
+                searchTerm: term.trim(),
+            });
+            client
+                .catalog<{ Items: HomeItem[] }>(
+                    (kind === "GENRE"
+                        ? "Genres"
+                        : kind === "STUDIO"
+                          ? "Studios"
+                          : "Items") +
+                        "?" +
+                        query,
+                )
+                .then(
+                    (r) => {
+                        if (live) set(r.Items ?? null);
+                    },
+                    () => {
+                        if (live) set(null);
+                    },
+                );
+        }, 250);
+        return () => {
+            live = false;
+            clearTimeout(timer);
+        };
+    }, [client, kind, offset, term, attempt]);
+    return (
+        <>
+            <input
+                aria-label="Search"
+                placeholder="Search"
+                value={term}
+                onChange={(e) => {
+                    set(undefined);
+                    page(0);
+                    search(e.target.value);
+                }}
+            />
+            {choices === undefined ? (
+                <p role="status">Searching…</p>
+            ) : choices === null ? (
+                <button
+                    onClick={() => {
+                        set(undefined);
+                        retry(attempt + 1);
+                    }}
+                >
+                    Try again
+                </button>
+            ) : !choices.length ? (
+                <p>No matches</p>
+            ) : (
+                choices.map((i) => {
+                    const pin = { kind, value: named ? i.Name : i.Id },
+                        pinned = pins.some(
+                            (p) => homePinKey(p) === homePinKey(pin),
+                        );
+                    return (
+                        <button
+                            key={i.Id}
+                            className="ps-choice"
+                            disabled={pinned}
+                            onClick={() => add(pin)}
+                        >
+                            {i.Name}
+                            <span>
+                                {homePinPickerSupport(pinned, i.ChildCount) ??
+                                    "Pin"}
+                            </span>
+                        </button>
+                    );
+                })
+            )}
+            <div className="ps-options">
+                {offset > 0 && (
+                    <button
+                        onClick={() => {
+                            set(undefined);
+                            page(offset - 30);
+                        }}
+                    >
+                        Previous
+                    </button>
+                )}
+                {choices?.length === 30 && (
+                    <button
+                        onClick={() => {
+                            set(undefined);
+                            page(offset + 30);
+                        }}
+                    >
+                        Next
+                    </button>
+                )}
+            </div>
+        </>
+    );
+}
+
+export function EditHome({
+    client,
+    close,
+}: {
+    client: Jellyfin;
+    close: () => void;
+}) {
+    const {
+        prefs: p,
+        change,
+        saving,
+        retry,
+        retrySave,
+        status,
+        ready,
+    } = useHomePreferences(client);
+    const [picker, pick] = useState<HomePinKind>(),
+        [reset, confirm] = useState(false),
+        [libs, setLibs] = useState<HomeItem[]>([]);
+    const [moving, move] = useState<string>(),
+        [draft, order] = useState<string[]>();
+    const raw = cachedHome(client)?.raw ?? [];
+    useEffect(() => {
+        viewerLibraries(client).then(setLibs, () => {});
+    }, [client]);
+    useEffect(() => {
+        if (retryHomeSaveOnOpen(ready, retrySave, saving)) retry();
+    }, [ready]);
+    const titles = new Map<string, string>([
+        ["watching", "Continue watching"],
+        ["resume", "Continue watching"],
+        ["nextup", "Next up"],
+    ]);
+    for (const row of raw)
+        if (row.key.startsWith("latest:")) titles.set(row.key, row.title);
+    titles.set("libraries", "Libraries");
+    for (const pin of p.pins)
+        titles.set(homePinKey(pin), homeEditorPinLabel(pin, raw));
+    for (const [id, name] of OPTIONAL_HOME_ROWS) titles.set(id, name);
+    const keys = editableHomeKeys([...titles.keys()], {
+        ...p,
+        order: draft ?? p.order,
+    });
+    const add = (pin: HomePin) => {
+        change((prev) => ({ ...prev, pins: [...prev.pins, pin] }));
+        pick(undefined);
+    };
+    const series = new Map(
+        raw
+            .find((r) => r.key === "nextup")
+            ?.items.flatMap((i) =>
+                i.SeriesId ? [[i.SeriesId, i.SeriesName] as const] : [],
+            ),
+    );
+    const drop = () => {
+        if (draft) change((prev) => ({ ...prev, order: draft }));
+        move(undefined);
+        order(undefined);
+    };
+    return (
+        <Sheet
+            title={
+                picker ? "Pin a " + kinds[picker].toLowerCase() : "Edit Home"
+            }
+            close={() => (picker ? pick(undefined) : moving ? drop() : close())}
+        >
+            {picker ? (
+                <PinPicker {...{ client, kind: picker, pins: p.pins, add }} />
+            ) : (
+                <>
+                    {status && (
+                        <p role="status">
+                            {status}{" "}
+                            {retrySave && !saving && (
+                                <button onClick={retry}>Retry</button>
+                            )}
+                        </p>
+                    )}
+                    <h3>Rows</h3>
+                    {keys.map((id) => {
+                        const visible = isHomeRowVisible(id, p),
+                            active = moving === id;
+                        const step = (delta: number) =>
+                            order(
+                                moveHomeRow(draft ?? p.order, keys, id, delta),
+                            );
+                        return (
+                            <div className="ps-line" key={id}>
+                                <button
+                                    disabled={!!moving}
+                                    aria-pressed={visible}
+                                    onClick={() =>
+                                        change((prev) =>
+                                            toggleHomeRowVisibility(prev, id),
+                                        )
+                                    }
+                                >
+                                    {titles.get(id)}
+                                    <small>
+                                        {visible ? "Shown" : "Hidden"}
+                                    </small>
+                                </button>
+                                {id.startsWith("pin:") && !moving && (
+                                    <button
+                                        onClick={() =>
+                                            change((prev) => ({
+                                                ...prev,
+                                                pins: prev.pins.filter(
+                                                    (pin) =>
+                                                        homePinKey(pin) !== id,
+                                                ),
+                                                hidden: prev.hidden.filter(
+                                                    (x) => x !== id,
+                                                ),
+                                                order: prev.order.filter(
+                                                    (x) => x !== id,
+                                                ),
+                                            }))
+                                        }
+                                    >
+                                        Unpin
+                                    </button>
+                                )}
+                                <button
+                                    disabled={!!moving && !active}
+                                    aria-label={
+                                        (active ? "Drop " : "Move ") +
+                                        titles.get(id)
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (
+                                            active &&
+                                            ["ArrowUp", "ArrowDown"].includes(
+                                                e.key,
+                                            )
+                                        ) {
+                                            e.preventDefault();
+                                            step(e.key === "ArrowUp" ? -1 : 1);
+                                        }
+                                    }}
+                                    onClick={() => (active ? drop() : move(id))}
+                                >
+                                    {active ? "Drop" : "Move"}
+                                </button>
+                                {active && (
+                                    <>
+                                        <button
+                                            aria-label="Move up"
+                                            onClick={() => step(-1)}
+                                        >
+                                            ↑
+                                        </button>
+                                        <button
+                                            aria-label="Move down"
+                                            onClick={() => step(1)}
+                                        >
+                                            ↓
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })}
+                    <h3>Pin a row</h3>
+                    <div className="ps-options">
+                        {(Object.keys(kinds) as HomePinKind[]).map((kind) => (
+                            <button
+                                key={kind}
+                                disabled={
+                                    kind === "FAVORITES" &&
+                                    p.pins.some((pin) => pin.kind === kind)
+                                }
+                                onClick={() =>
+                                    kind === "FAVORITES"
+                                        ? add({ kind })
+                                        : pick(kind)
+                                }
+                            >
+                                {kinds[kind]}
+                            </button>
+                        ))}
+                    </div>
+                    <label className="ps-line">
+                        Start on
+                        <select
+                            value={p.landing}
+                            onChange={(e) => {
+                                const landing = e.target.value;
+                                change((prev) => ({ ...prev, landing }));
+                            }}
+                        >
+                            <option value="home">Home</option>
+                            <option value="libraries">Libraries</option>
+                            {libs.map((l) => (
+                                <option key={l.Id} value={"library:" + l.Id}>
+                                    {l.Name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <button
+                        className="ps-choice"
+                        aria-pressed={p.mergeWatching}
+                        onClick={() =>
+                            change((prev) => ({
+                                ...prev,
+                                mergeWatching: !prev.mergeWatching,
+                            }))
+                        }
+                    >
+                        Combine Continue watching and Next up
+                        <span>{p.mergeWatching ? "On" : "Off"}</span>
+                    </button>
+                    {!!(series.size || p.hiddenSeries.length) && (
+                        <h3>Next up</h3>
+                    )}
+                    {[...series].map(([id, name]) => (
+                        <button
+                            key={id}
+                            className="ps-choice"
+                            onClick={() =>
+                                change((prev) => ({
+                                    ...prev,
+                                    hiddenSeries: prev.hiddenSeries.includes(id)
+                                        ? prev.hiddenSeries.filter(
+                                              (x) => x !== id,
+                                          )
+                                        : [...prev.hiddenSeries, id],
+                                }))
+                            }
+                        >
+                            {name}
+                            <span>
+                                {nextUpSeriesHint(!p.hiddenSeries.includes(id))}
+                            </span>
+                        </button>
+                    ))}
+                    {!!p.hiddenSeries.length && (
+                        <button
+                            onClick={() =>
+                                change((prev) => ({
+                                    ...prev,
+                                    hiddenSeries: [],
+                                }))
+                            }
+                        >
+                            Restore all series
+                        </button>
+                    )}
+                    <div className="ps-options">
+                        {reset ? (
+                            <>
+                                <p>
+                                    Restore the default rows, Next up and start
+                                    page?
+                                </p>
+                                <button
+                                    onClick={() => {
+                                        change((prev) =>
+                                            resetHomeLayout(prev, true),
+                                        );
+                                        confirm(false);
+                                    }}
+                                >
+                                    Restore defaults
+                                </button>
+                                <button onClick={() => confirm(false)}>
+                                    Cancel
+                                </button>
+                            </>
+                        ) : (
+                            <button onClick={() => confirm(true)}>
+                                Reset Home
+                            </button>
+                        )}
+                    </div>
+                </>
+            )}
+        </Sheet>
+    );
+}

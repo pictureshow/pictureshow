@@ -11,6 +11,7 @@ import {
 } from "@pictureshow/core";
 import { serverLabel } from "@pictureshow/core/parity";
 import { spatialKey } from "./navigation";
+import { forgetHomePreferences } from "./home-store";
 import { RailLibraries } from "./home-rail";
 import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
@@ -577,6 +578,7 @@ function App() {
                 ),
                 current: undefined,
             });
+            forgetHomePreferences(account!);
             setAccount(undefined);
             setVerified(false);
             setUsername("");
@@ -668,6 +670,7 @@ function App() {
                 setStack([{ route: { kind: "home" } }]);
             }
             for (const a of doomed) {
+                forgetHomePreferences(a);
                 try {
                     sessionStorage.removeItem(
                         "pictureshow.routes." + accountKey(a),
@@ -1126,7 +1129,10 @@ function App() {
                     {rootKinds.map((kind) => (
                         <React.Fragment key={kind}>
                             {kind === "settings" && verified && (
-                                <RailLibraries onLiveTv={()=>navigate({kind:"live-tv"})}
+                                <RailLibraries
+                                    onLiveTv={() =>
+                                        navigate({ kind: "live-tv" })
+                                    }
                                     key={accountKey(account)}
                                     client={client}
                                     open={(id) =>
