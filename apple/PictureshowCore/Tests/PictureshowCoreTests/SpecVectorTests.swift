@@ -48,6 +48,28 @@ final class SpecVectorTests:XCTestCase {
         try XCTSkipUnless(FileManager.default.fileExists(atPath: spec.appendingPathComponent("vectors/track-labels.json").path), "track-labels vectors are not on this branch's spec yet")
         try await runVectors(operations: ["track-label", "track-labels"])
     }
+    func testEpisodeHistoryReadsUserDefaultsForTheRightSeries() async throws {
+        let host = UUID().uuidString.lowercased()
+        let server = try Server(url: XCTUnwrap(URL(string: "https://" + host)))
+        let account = Account(server: server, userId: "viewer", username: "Viewer", accessToken: "fake", deviceID: "install")
+        let client = mockClient(["responses": [["status": 200, "body": ["Items": [["Id": "first"]]]]]], identity: [:])
+        let episodes = try await client.recentlyPlayedEpisodes(account: account, seriesID: "series")
+        XCTAssertEqual(episodes.map(\.id), ["first"])
+        let request = try XCTUnwrap(VectorProtocol.requests.first)
+        XCTAssertEqual(request["path"] as? String, "/Items")
+        XCTAssertEqual(request["query"] as? [String: [String]], [
+            "userId": ["viewer"], "parentId": ["series"], "recursive": ["true"], "includeItemTypes": ["Episode"],
+            "sortBy": ["DatePlayed"], "sortOrder": ["Descending"], "limit": ["10"], "fields": ["MediaSources"],
+            "enableUserData": ["true"], "enableImages": ["false"]
+        ])
+        var item = MediaItem(id: "next", type: "Episode")
+        item.seriesId = "series"
+        XCTAssertNil(client.seriesTrackCarry(account: account, item: item, handoff: true))
+        item.type = "Movie"
+        XCTAssertNil(client.seriesTrackCarry(account: account, item: item, handoff: false))
+        XCTAssertEqual(VectorProtocol.requests.count, 1)
+    }
+
     func testAllSharedVectors() async throws { try await runVectors() }
     func testRC28PolicyVectors() async throws {
         try await runVectors(operations: ["caption-index", "detail-ready-feedback", "detail-request-cue-active", "detail-pending-presentation-visible", "detail-pending-presentation-label", "detail-held-label-presentation", "detail-feedback-source", "detail-quiet-departing-change", "detail-quiet-request-rediscovery", "detail-reader-focus-clear", "detail-retry-description", "detail-retry-failure-cue", "detail-retry-attempt-succeeded", "detail-retry-cue-can-wait", "detail-completion-presented-played", "detail-completion-intent-retained", "detail-raw-read-acknowledgement", "detail-played-request-notice", "detail-request-once-feedback", "visibility-play"])

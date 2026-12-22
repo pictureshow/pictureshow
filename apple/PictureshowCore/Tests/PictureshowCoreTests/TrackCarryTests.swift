@@ -56,3 +56,36 @@ final class TrackCarryTests: XCTestCase {
         XCTAssertNil(TrackSelectionReporting.index(selectedIndex: result.subtitleIndex, chosenByViewer: !result.subtitleComputed))
     }
 }
+
+extension TrackCarryTests {
+    func testEpisodeLookupAppliesRememberSettingsAndUnconfiguredFallback() async throws {
+        let history = Data(#"""
+        [{"Id":"one","Type":"Episode","UserData":{"LastPlayedDate":"2026-12-01"},
+        "MediaSources":[{"DefaultAudioStreamIndex":9,"DefaultSubtitleStreamIndex":-1,
+        "MediaStreams":[{"Type":"Audio","Index":1,"Language":"spa"},{"Type":"Audio","Index":9,"Language":"it"},
+        {"Type":"Subtitle","Index":5,"Language":"en"}]}]}]
+        """#.utf8)
+        let recent = try JSONDecoder().decode([MediaItem].self, from: history)
+        let target = try source(#"""
+        {"MediaStreams":[{"Type":"Audio","Index":77,"Language":"es"},{"Type":"Audio","Index":10,"Language":"ita"},
+        {"Type":"Subtitle","Index":42,"Language":"eng"}]}
+        """#)
+        let configured = SeriesTrackCarry(targetID: "two", recent: { recent }, configuration: {
+            UserConfiguration(fields: ["RememberAudioSelections": .bool(true), "RememberSubtitleSelections": .string("false"),
+                                       "SubtitleMode": .string("Always"), "SubtitleLanguagePreference": .string("en")])
+        })
+        let selection = try await configured.resolve(target: target, audio: 77, subtitle: 42)
+        XCTAssertEqual(selection?.audioIndex, 10)
+        XCTAssertNil(selection?.subtitleIndex)
+        let unavailable = SeriesTrackCarry(targetID: "two", recent: { recent }, configuration: { throw ClientError.invalidResponse })
+        let fallback = try await unavailable.resolve(target: target, audio: 77, subtitle: 42)
+        XCTAssertEqual(fallback?.audioIndex, 10)
+        XCTAssertEqual(fallback?.subtitleIndex, -1)
+        let timeout = SeriesTrackCarry(targetID: "two", recent: {
+            try await Task.sleep(for: .seconds(30))
+            return recent
+        }, configuration: { UserConfiguration() })
+        let noChange = try await timeout.resolve(target: target, audio: 77, subtitle: 42, waitMs: 10)
+        XCTAssertNil(noChange)
+    }
+}
