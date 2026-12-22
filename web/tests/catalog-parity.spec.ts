@@ -337,7 +337,7 @@ test("desired-state favorite retry never inverts intent and authoritative metada
     ).toHaveAttribute("aria-pressed", "true");
     expect(writes).toEqual(["POST", "POST"]);
     await expect(
-        page.getByText("2026 · PG · 2 hr 30 min · ★ 8.1", { exact: true }),
+        page.getByText("2026 · PG · ★ 8.1 · 2 hr 30 min", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Drama", { exact: true })).toBeVisible();
     await scan(page);
@@ -1096,7 +1096,7 @@ test("leaving the item while a save is in flight drops its queued presses", asyn
     await expect(page.locator(".catalog-detail-status")).toContainText(
         "Watched change requested",
     );
-    await page.getByRole("button", { name: "← Back" }).click();
+    await page.getByRole("button", { name: "Back" }).click();
     await expect(
         page.getByRole("heading", { name: "A picture", exact: true }),
     ).toHaveCount(0);
@@ -1220,7 +1220,7 @@ test("W-20: an unstarted film offers Play without Play from start", async ({
     await expect(
         page.getByRole("heading", { name: "Unstarted" }),
     ).toBeVisible();
-    await expect(page.locator('[data-focus="watched"]')).toHaveText(
+    await expect(page.locator('[data-focus="watched"]')).toHaveAccessibleName(
         "Mark watched",
     );
     await expect(page.locator('[data-focus="restart"]')).toHaveCount(0);
@@ -1376,7 +1376,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     ).toBeDisabled();
     await expect(rail.locator('button[tabindex="0"]')).toHaveCount(1);
     await rail.getByRole("button", { name: "Jump to A" }).focus();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
     await expect(rail.getByRole("button", { name: "Jump to Z" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator('[data-focus="grid:library:i65"]')).toBeFocused();
@@ -1389,7 +1389,7 @@ test("BROWSE-01/04/05/06: Movies lists titles by type, filters intersect and cle
     await page.getByLabel("Sort by", { exact: true }).selectOption("SortName");
 
     // BROWSE-06: Play queues this library's movies in its order, up to 300.
-    await page.getByRole("button", { name: "▶ Play" }).click();
+    await page.locator('[data-focus="queue-play"]').click();
     await expect
         .poll(() =>
             queries.find((q) => q.get("limit") === "300")?.get("sortBy"),
@@ -1461,7 +1461,7 @@ test("BROWSE-06: a box set lands on Play, Shuffle asks for random order, and not
     // The page did not move to the player.
     await expect(page.locator('[data-focus="queue-play"]')).toBeVisible();
     playable = true;
-    await page.getByRole("button", { name: "▶ Play" }).click();
+    await page.locator('[data-focus="queue-play"]').click();
     await expect.poll(() => queues.length).toBe(2);
     expect(queues[1].get("sortBy")).toBe("SortName");
     await expect(page.locator('[data-focus="queue-play"]')).toHaveCount(0);

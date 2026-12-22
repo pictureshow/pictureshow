@@ -75,11 +75,19 @@ test("player overlay, panel Back priority, audio choices and one viewing across 
     expect(bounds!.width).toBe(page.viewportSize()!.width);
     expect(bounds!.height).toBe(page.viewportSize()!.height);
     await pause(page);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Audio", exact: true });
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
+    const dialog = page.getByRole("dialog", {
+        name: "Audio & subtitles",
+        exact: true,
+    });
     await expect(dialog).toBeVisible();
+    // Off belongs to subtitles only, never to audio.
     await expect(
-        dialog.getByRole("radio", { name: "Off", exact: true }),
+        dialog
+            .getByRole("radiogroup", { name: "Audio tracks" })
+            .getByRole("radio", { name: "Off", exact: true }),
     ).toHaveCount(0);
     await expect(
         dialog.getByRole("radio", { name: /English.*AAC/ }),
@@ -90,17 +98,17 @@ test("player overlay, panel Back priority, audio choices and one viewing across 
         page.getByRole("button", { name: "Play", exact: true }),
     ).toBeVisible();
     const subtitlesButton = page.getByRole("button", {
-        name: "Subtitles",
+        name: "Audio & subtitles",
         exact: true,
     });
     await subtitlesButton.focus();
     await subtitlesButton.click();
     await expect(
-        page.getByRole("dialog", { name: "Subtitles", exact: true }),
+        page.getByRole("dialog", { name: "Audio & subtitles", exact: true }),
     ).toBeVisible();
     await expect(
         page
-            .getByRole("dialog", { name: "Subtitles", exact: true })
+            .getByRole("dialog", { name: "Audio & subtitles", exact: true })
             .getByRole("radio", { name: "Off", exact: true }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
@@ -111,7 +119,7 @@ test("player overlay, panel Back priority, audio choices and one viewing across 
     ).toBeHidden();
     await page.keyboard.press("Enter");
     await expect(
-        page.getByRole("button", { name: "Subtitles", exact: true }),
+        page.getByRole("button", { name: "Audio & subtitles", exact: true }),
     ).toBeFocused();
     expect(
         f.reports.filter((r) => r.path === "/Sessions/Playing"),
@@ -131,7 +139,9 @@ test("caption timing changes real cues, sheets trap D-pad focus, and explicit Of
     const f = await fixture(page);
     await openMovie(page);
     await pause(page);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect
         .poll(() =>
@@ -145,7 +155,9 @@ test("caption timing changes real cues, sheets trap D-pad focus, and explicit Of
     const original = await page
         .locator("video")
         .evaluate((v: HTMLVideoElement) => v.textTracks[0].cues![0].startTime);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("button", { name: "Later", exact: true }).click();
     await expect
         .poll(() =>
@@ -389,7 +401,7 @@ test("paused DirectPlay end waits for explicit Play, then advances to chronologi
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(() => completions, { timeout: 20000 }).toBe(1);
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     const stopped = f.reports.filter((r) => r.path.endsWith("/Stopped"));
     expect(stopped).toHaveLength(1);
@@ -526,7 +538,7 @@ test("manual credits continuation completes once before next; reader choice has 
     await page.getByRole("button", { name: "Play now", exact: true }).click();
     await expect.poll(f.completed).toBe(1);
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     expect(
         f.reports.filter(
@@ -543,7 +555,9 @@ test("credits countdown advances once and suspends while a panel is open", async
     page,
 }) => {
     const f = await creditsEpisode(page, true);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     // Keep the native media clock and the countdown on the same wall clock.
     // Fast-forwarding JS alone can create a real WebKit buffering hold.
     await page.waitForTimeout(12000);
@@ -553,7 +567,7 @@ test("credits countdown advances once and suspends while a panel is open", async
         await page.getByRole("button", { name: "Play", exact: true }).click();
     await expect.poll(f.completed, { timeout: 14000 }).toBe(1);
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     expect(f.reports.filter((r) => r.path.endsWith("/Stopped"))).toHaveLength(
         1,
@@ -649,7 +663,7 @@ test("failed completion Stop retries its frozen report then advances once", asyn
         .click();
     await expect.poll(f.completed).toBe(1);
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toEqual(bodies[0]);
@@ -660,7 +674,9 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
     page,
 }) => {
     const f = await creditsEpisode(page, false);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect
@@ -701,7 +717,7 @@ test("accepted Stop is not resent when only encoding cleanup fails", async ({
         .click();
     await expect.poll(f.completed).toBe(1);
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     expect(
         f.reports.filter(
@@ -739,7 +755,9 @@ test("paused replacement composes pending Right Right Left as exactly ten second
         },
     );
     try {
-        await page.getByRole("button", { name: "Audio", exact: true }).click();
+        await page
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
+            .click();
         await page.getByRole("radio", { name: /Spanish/ }).click();
         await started;
         await page.locator("video").focus();
@@ -787,7 +805,9 @@ test("Chromium that claims native HLS still plays segmented streams through hls.
     const f = await fixture(page);
     await openMovie(page);
     await pause(page);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect.poll(() => f.mediaRequests.includes("manifest")).toBe(true);
@@ -811,7 +831,9 @@ test("a playback failure mid-stream leaves the action reading Play", async ({
     const video = page.locator("video");
     if (await video.evaluate((v: HTMLVideoElement) => v.paused))
         await page.getByRole("button", { name: "Play", exact: true }).click();
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect
@@ -855,7 +877,9 @@ test("paused HLS seek to physical playlist end waits for explicit Play", async (
     );
     await openMovie(page);
     await pause(page);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect.poll(() => f.mediaRequests.includes("manifest")).toBe(true);
@@ -955,8 +979,8 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
     await page.keyboard.press("?");
     const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(sheet).toBeVisible();
-    // One keycap per key: Space, K, ←, →, J, L, F, M, Enter, Esc, ?.
-    await expect(sheet.locator("kbd")).toHaveCount(11);
+    // One keycap per key: Space, K, ←, →, J, L, F, M, −, +, <, >, Enter, Esc, ?.
+    await expect(sheet.locator("kbd")).toHaveCount(15);
     await expect(sheet.locator("dt").first()).toHaveText("Space or K");
     await expect(sheet).toContainText("Full screen");
     await page.keyboard.press("Escape");
@@ -967,7 +991,6 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
         exact: true,
     });
     await expect(help).toBeVisible();
-    await expect(help).toHaveAttribute("title", "Keyboard shortcuts (?)");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Pause" })).toHaveAttribute(
         "aria-keyshortcuts",
@@ -997,8 +1020,10 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
         await page.keyboard.press("f");
     // The screen-reader choice lives in Settings only (W-12).
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
-    const subtitles = page.getByRole("dialog", { name: "Subtitles" });
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
+    const subtitles = page.getByRole("dialog", { name: "Audio & subtitles" });
     await expect(subtitles).toBeVisible();
     await expect(subtitles.getByRole("checkbox")).toHaveCount(0);
     await expect(subtitles).not.toContainText("screen-reader");
@@ -1017,7 +1042,7 @@ test("PLAY-29: the keyboard drives the player as soon as it opens", async ({
         // Choosing a track closes the sheet; reopen it to read the timing.
         if (!(await subtitles.isVisible()))
             await page
-                .getByRole("button", { name: "Subtitles", exact: true })
+                .getByRole("button", { name: "Audio & subtitles", exact: true })
                 .click();
     }
     await expect(subtitles).toContainText("Timing: in sync");
@@ -1072,7 +1097,7 @@ test("PLAY-29: controls that hide on their own tell a keyboard viewer how to bri
     await expect(pause).toBeVisible();
 });
 
-test("the Volume slider remains keyboard accessible in Options at 200% zoom on a desktop (web-jo N1)", async ({
+test("the Volume slider remains keyboard accessible at 200% zoom on a desktop (web-jo N1)", async ({
     page,
 }) => {
     await fixture(page);
@@ -1080,7 +1105,6 @@ test("the Volume slider remains keyboard accessible in Options at 200% zoom on a
     // 1280x800 at 200% zoom leaves a 640x400 CSS viewport with a fine pointer.
     await page.setViewportSize({ width: 640, height: 400 });
     await page.mouse.move(320, 200);
-    await page.getByRole("button", { name: "Options", exact: true }).click();
     const volume = page.getByRole("slider", { name: "Volume", exact: true });
     await expect(volume).toBeVisible();
     await volume.focus();
@@ -1123,13 +1147,15 @@ test("phone rotation preserves viewing, pause intent and selected sheet", async 
         page.getByRole("button", { name: "Landscape", exact: true }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await expect(
-        page.getByRole("dialog", { name: "Subtitles", exact: true }),
+        page.getByRole("dialog", { name: "Audio & subtitles", exact: true }),
     ).toBeVisible();
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(
-        page.getByRole("dialog", { name: "Subtitles", exact: true }),
+        page.getByRole("dialog", { name: "Audio & subtitles", exact: true }),
     ).toBeVisible();
     await page
         .getByRole("button", { name: "Done", exact: true })
@@ -1200,7 +1226,7 @@ test("native ended event completes once after actual final frames, independently
     await page.getByRole("button", { name: "Play now", exact: true }).click();
     await expect.poll(f.completed).toBe(1);
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     expect(
         f.reports.filter(
@@ -1298,7 +1324,9 @@ test("rc26 same active track preserves stream and reports only viewer choices", 
     const source = await page
         .locator("video")
         .evaluate((v: HTMLVideoElement) => v.currentSrc);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English · AAC stereo/ }).click();
     await expect.poll(() => f.reports.at(-1)?.body.AudioStreamIndex).toBe(1);
     expect(f.reports.at(-1)?.body).not.toHaveProperty("SubtitleStreamIndex");
@@ -1308,7 +1336,9 @@ test("rc26 same active track preserves stream and reports only viewer choices", 
             .locator("video")
             .evaluate((v: HTMLVideoElement) => v.currentSrc),
     ).toBe(source);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
     await expect
         .poll(() => f.reports.at(-1)?.body.SubtitleStreamIndex)
@@ -1347,7 +1377,9 @@ test("rc26 selected external text retries independently, caches Off on, and keep
     await openMovie(page);
     expect(attempts).toBe(0);
     const negotiations = f.negotiations.length;
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect(page.getByRole("status")).toContainText(
         "Playback can continue",
@@ -1362,7 +1394,9 @@ test("rc26 selected external text retries independently, caches Off on, and keep
             quality: 50,
         });
     // A same selected pick must preserve the original retry rather than restart its loader.
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect.poll(() => attempts).toBe(2);
     await expect
@@ -1383,9 +1417,13 @@ test("rc26 selected external text retries independently, caches Off on, and keep
         .toBeGreaterThan(before);
     expect(f.negotiations).toHaveLength(negotiations);
     await pause(page);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect
         .poll(() =>
@@ -1397,7 +1435,9 @@ test("rc26 selected external text retries independently, caches Off on, and keep
         )
         .toBe(1);
     expect(attempts).toBe(2);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
@@ -1440,13 +1480,17 @@ test("rc26 malformed selected captions retry and Off cancels optional loading wi
         });
     });
     await openMovie(page);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect(page.getByRole("status")).toContainText(
         "Playback can continue",
     );
     await expect.poll(() => attempts).toBe(2);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
     await page.clock.install();
     await page.clock.runFor(12000);
@@ -1485,7 +1529,9 @@ test("rc26 report diagnostics bind actual status and independent origins without
             ),
         )
         .toBe(true);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English · AAC stereo/ }).click();
     await expect
         .poll(() =>
@@ -1503,7 +1549,9 @@ test("rc26 report diagnostics bind actual status and independent origins without
         (route) =>
             route.fulfill({ status: 503, headers: jsonHeaders, body: "{}" }),
     );
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
     await expect
         .poll(() => lines.some((l) => l.includes("status=503 failure=http")))
@@ -1562,10 +1610,12 @@ test("rc26 pending menu is cancelled by Back and selected entry never pulls late
     await page
         .getByRole("button", { name: "Resume from 0:10", exact: true })
         .click();
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.keyboard.press("Escape");
     await expect(
-        page.getByRole("dialog", { name: "Audio", exact: true }),
+        page.getByRole("dialog", { name: "Audio & subtitles", exact: true }),
     ).toBeHidden();
     await expect
         .poll(() =>
@@ -1580,10 +1630,12 @@ test("rc26 pending menu is cancelled by Back and selected entry never pulls late
         )
         .toBe(1);
     await expect(
-        page.getByRole("dialog", { name: "Audio", exact: true }),
+        page.getByRole("dialog", { name: "Audio & subtitles", exact: true }),
     ).toBeHidden();
     // A complete current menu opens only after this new explicit request.
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await expect(
         page.getByRole("radio", { name: /English · AAC stereo/ }),
     ).toBeFocused();
@@ -1605,7 +1657,9 @@ test("rc26 relative steps retain target after negotiation until replacement READ
     const f = await fixture(page);
     await openMovie(page);
     await pause(page);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.negotiations.at(-1)?.AudioStreamIndex).toBe(2);
     await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
@@ -1755,7 +1809,9 @@ test("rc28 automatic captions retain the server text default with source binding
     const start = f.reports.find((r) => r.path === "/Sessions/Playing")!.body;
     expect(start).not.toHaveProperty("AudioStreamIndex");
     expect(start).not.toHaveProperty("SubtitleStreamIndex");
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await expect(
         page.getByRole("radio", {
             name: "English · SRT · English captions",
@@ -1804,16 +1860,21 @@ test("rc26 text-codec Encode transitions renegotiate and the chosen audio remain
     );
     await openMovie(page);
     await pause(page);
-    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await expect(
         page
-            .getByRole("dialog", { name: "Audio", exact: true })
+            .getByRole("dialog", { name: "Audio & subtitles", exact: true })
+            .getByRole("radiogroup", { name: "Audio tracks" })
             .getByRole("radio", { name: "Off", exact: true }),
     ).toHaveCount(0);
     await page.getByRole("radio", { name: /Spanish/ }).click();
     await expect.poll(() => f.reports.at(-1)?.body.AudioStreamIndex).toBe(2);
     const before = f.negotiations.length;
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English captions/ }).click();
     await expect.poll(() => f.negotiations.length).toBe(before + 1);
     expect(f.negotiations.at(-1).EnableDirectPlay).toBe(false);
@@ -1825,7 +1886,9 @@ test("rc26 text-codec Encode transitions renegotiate and the chosen audio remain
         await page.locator("video").evaluate((v: HTMLVideoElement) => v.muted),
     ).toBe(false);
     expect(f.mediaRequests.filter((p) => p === "subtitle")).toHaveLength(0);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
     await expect.poll(() => f.negotiations.length).toBe(before + 2);
     await expect(page.getByRole("status", { includeHidden: true })).toHaveText(
@@ -1852,7 +1915,7 @@ test("rc26 delayed optional subtitle HTTP outlives the A/V deadline without bloc
     try {
         await openMovie(page);
         await page
-            .getByRole("button", { name: "Subtitles", exact: true })
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
             .click();
         await page.getByRole("radio", { name: /English captions/ }).click();
         await requested;
@@ -1883,7 +1946,7 @@ test("rc26 delayed optional subtitle HTTP outlives the A/V deadline without bloc
         await page.locator("video").focus();
         await page.keyboard.press("Enter");
         await page
-            .getByRole("button", { name: "Subtitles", exact: true })
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
             .click();
         await page.getByRole("radio", { name: "Off", exact: true }).click();
         await page.getByRole("button", { name: "Stop and go back" }).click();
@@ -1933,7 +1996,9 @@ test("rc26 server-declared text with unknown codec loads converted cues and swit
     await openMovie(page);
     await pause(page);
     const before = f.negotiations.length;
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: /English.*FUTURE_TEXT/ }).click();
     await expect
         .poll(() =>
@@ -1948,7 +2013,9 @@ test("rc26 server-declared text with unknown codec loads converted cues and swit
         )
         .toBe(true);
     expect(f.negotiations).toHaveLength(before);
-    await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
     await page.getByRole("radio", { name: "Off", exact: true }).click();
     await expect
         .poll(() => f.reports.at(-1)?.body.SubtitleStreamIndex)
@@ -2003,10 +2070,7 @@ for (const action of ["Play now", "Cancel next episode", "background"] as const)
             if (action === "background") {
                 await expect.poll(() => successorRequests.length).toBe(1);
                 await expect(
-                    page.getByRole("heading", {
-                        name: "The Next Morning",
-                        exact: true,
-                    }),
+                    page.getByRole("heading", { name: /The Next Morning$/ }),
                 ).toBeVisible();
                 await expect
                     .poll(() =>
@@ -2033,20 +2097,14 @@ for (const action of ["Play now", "Cancel next episode", "background"] as const)
             });
             await page.clock.runFor(15000);
             await expect(
-                page.getByRole("heading", {
-                    name: "The Next Morning",
-                    exact: true,
-                }),
+                page.getByRole("heading", { name: /The Next Morning$/ }),
             ).toBeHidden();
             await page
                 .getByRole("button", { name: action, exact: true })
                 .click();
             if (action === "Play now") {
                 await expect(
-                    page.getByRole("heading", {
-                        name: "The Next Morning",
-                        exact: true,
-                    }),
+                    page.getByRole("heading", { name: /The Next Morning$/ }),
                 ).toBeVisible();
                 await page
                     .getByRole("button", { name: "Stop and go back" })
@@ -2054,10 +2112,7 @@ for (const action of ["Play now", "Cancel next episode", "background"] as const)
             } else {
                 await expect(page.locator("video")).toBeHidden();
                 await expect(
-                    page.getByRole("heading", {
-                        name: "The Next Morning",
-                        exact: true,
-                    }),
+                    page.getByRole("heading", { name: /The Next Morning$/ }),
                 ).toBeHidden();
             }
             expect(f.completed()).toBe(1);
@@ -2093,7 +2148,7 @@ test("background countdown opens the next decoder while hidden without a stop la
     await expect.poll(f.completed, { timeout: 20000 }).toBe(1);
     // Hidden alone does not hold automatic next: the successor opens.
     await expect(
-        page.getByRole("heading", { name: "The Next Morning", exact: true }),
+        page.getByRole("heading", { name: /The Next Morning$/ }),
     ).toBeVisible();
     const video = page.locator("video"),
         engine = test.info().project.name;

@@ -89,8 +89,10 @@ test("keyboard path: password, resume, real video, reports, tracks, Back restore
         .toBe(1);
     expect(f.reports.at(-1)!.body.PositionTicks).toBeGreaterThanOrEqual(10e7);
     await page.keyboard.press("Enter");
-    await expect(page.getByLabel("Audio", { exact: true })).toBeEnabled();
-    await page.getByLabel("Audio", { exact: true }).focus();
+    await expect(
+        page.getByLabel("Audio & subtitles", { exact: true }),
+    ).toBeEnabled();
+    await page.getByLabel("Audio & subtitles", { exact: true }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("radio", { name: /Spanish · AAC stereo/ }).focus();
     await page.keyboard.press("Enter");
@@ -108,7 +110,7 @@ test("keyboard path: password, resume, real video, reports, tracks, Back restore
         )
         .toBeGreaterThanOrEqual(2);
     const beforeLocalCaptions = f.negotiations.length;
-    await page.getByLabel("Subtitles", { exact: true }).focus();
+    await page.getByLabel("Audio & subtitles", { exact: true }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("radio", { name: /English captions/ }).focus();
     await page.keyboard.press("Enter");
@@ -165,7 +167,7 @@ test("Quick Connect and D-pad series → season → episode with focus return", 
     await ep.focus();
     await page.keyboard.press("Enter");
     await expect(
-        page.getByRole("heading", { name: "A Quiet Morning", exact: true }),
+        page.getByRole("heading", { name: /A Quiet Morning$/ }),
     ).toBeVisible();
     await expect(
         page.getByRole("region", { name: "Playing A Quiet Morning" }),

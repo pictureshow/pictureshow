@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { expect, test } from "@playwright/test";
-import { fixture, signIn } from "./fixtures";
+import { fixture, signIn, openSettings } from "./fixtures";
 
 test("request credentials stay on their server and selected seasons post as the linked viewer", async ({
     page,
@@ -72,7 +72,7 @@ test("request credentials stay on their server and selected seasons post as the 
         });
     });
     await signIn(page);
-    await page.locator('[data-root="settings"]:visible').first().click();
+    await openSettings(page, "Devices & services");
     await page.getByRole("button", { name: /Requests \(Seerr\)/ }).click();
     const dialog = page.locator("dialog[open]");
     await dialog.getByLabel("Seerr address").fill(origin);

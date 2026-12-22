@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { isHomeLatest } from "./fixtures";
+import { isHomeLatest, openSettings } from "./fixtures";
 import { test as base, expect, chromium, type Page } from "@playwright/test";
 import { fixture, signIn, movie } from "./fixtures";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -231,12 +231,9 @@ test("R3-1: saving a server language keeps the focused select after failure", as
         await route.fulfill({ status: 503, headers });
     });
     await signIn(page);
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Subtitles & languages");
     const select = page.getByRole("combobox", {
-        name: "Audio language",
+        name: "Spoken language",
         exact: true,
     });
     await select.focus();
@@ -435,7 +432,9 @@ for (const [size, width, height] of [
                 )
                 .toBeVisible();
         }
-        await page.getByRole("button", { name: "Audio", exact: true }).click();
+        await page
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
+            .click();
         await page.getByRole("button", { name: "Done", exact: true }).click();
         await expect(page.locator("video")).toBeFocused();
         await page.keyboard.press("Space");

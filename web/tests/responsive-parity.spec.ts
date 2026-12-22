@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { test, expect, type Locator } from "@playwright/test";
-import { fixture, signIn, signedInAs } from "./fixtures";
+import { fixture, signIn, signedInAs, openSettings } from "./fixtures";
 
 async function focusedColors(target: Locator) {
     return target.evaluate((element: HTMLElement) => {
@@ -165,7 +165,9 @@ test("focused TV card metadata and selected track rows keep WCAG text contrast",
         await page.setViewportSize({ width, height });
         await page.locator("video").focus();
         await page.keyboard.press("Enter");
-        await page.getByRole("button", { name: "Audio", exact: true }).click();
+        await page
+            .getByRole("button", { name: "Audio & subtitles", exact: true })
+            .click();
         const selected = page
             .getByRole("dialog")
             .locator('[aria-checked="true"]');
@@ -183,10 +185,7 @@ test("wide keyboard-focused license rows keep their secondary text readable", as
 }) => {
     await fixture(page);
     await signIn(page);
-    await page
-        .getByRole("navigation", { name: "Main navigation" })
-        .getByRole("button", { name: "Settings", exact: true })
-        .click();
+    await openSettings(page, "Help & about");
     await page
         .getByRole("button", { name: "About Pictureshow", exact: true })
         .click();
