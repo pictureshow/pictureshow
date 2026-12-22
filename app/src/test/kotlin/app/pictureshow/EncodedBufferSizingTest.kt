@@ -20,8 +20,8 @@ import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.PassthroughEncoding
@@ -66,7 +66,11 @@ class EncodedBufferSizingTest {
     private fun configured(sink: AudioSink, format: Format): AudioOutputProvider.OutputConfig {
         sink.configure(AudioSink.AudioSinkConfig.Builder(format).build())
         // The audio delay wraps the sink that does the sizing.
-        val inner = ForwardingAudioSink::class.java.getDeclaredField("sink").apply { isAccessible = true }.get(sink)
+        val inner = if (sink is DelayedAudioSink) {
+            ForwardingAudioSink::class.java.getDeclaredField("sink").apply { isAccessible = true }.get(sink)
+        } else {
+            sink
+        }
         val configuration = DefaultAudioSink::class.java.getDeclaredField("configuration").apply { isAccessible = true }.get(inner)
         return configuration.javaClass.getDeclaredField("outputConfig").apply {
             isAccessible = true
