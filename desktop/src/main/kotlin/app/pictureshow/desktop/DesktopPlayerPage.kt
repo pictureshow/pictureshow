@@ -171,8 +171,10 @@ fun PlayerPage(
     LaunchedEffect(p.ready) { if (p.ready) opened = true }
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSerial by remember { mutableStateOf(0) }
-    fun say(text: String?) { flash = text; flashSerial++ }
-    LaunchedEffect(flashSerial) { if (flash != null) { delay(1500); flash = null } }
+    var flashFor by remember { mutableStateOf(0L) }
+    fun say(text: String?, forMs: Long = 1500) { flash = text; flashFor = forMs; flashSerial++ }
+    LaunchedEffect(p.note) { p.note?.let { say(it.text, 6000) } }
+    LaunchedEffect(flashSerial) { if (flash != null) { delay(flashFor); flash = null } }
 
     val hold = p.paused || menu != null || overControls || !p.ready || p.end != null || state.error != null
     LaunchedEffect(chrome.stirred, hold) {
@@ -310,7 +312,7 @@ fun PlayerPage(
                 Fade(flash != null, Modifier.align(Alignment.TopCenter).padding(top = 56.dp)) {
                     var words by remember { mutableStateOf("") }
                     SideEffect { flash?.let { words = it } }
-                    Text(flash ?: words, Modifier.background(Color.Black.copy(alpha = .66f), CircleShape).padding(horizontal = 20.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    Text(flash ?: words, Modifier.widthIn(max = 560.dp).background(Color.Black.copy(alpha = .66f), RoundedCornerShape(24.dp)).padding(horizontal = 20.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.titleMedium)
                 }
             }

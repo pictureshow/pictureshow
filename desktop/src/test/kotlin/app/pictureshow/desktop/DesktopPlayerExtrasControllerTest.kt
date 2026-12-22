@@ -28,8 +28,8 @@ class DesktopPlayerExtrasControllerTest {
         var prefs: PlaybackPreferences? = null
         override fun attach(window: java.awt.Window) {}
         override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { clock.open(); openedAt = position; this.position = position }
-        private val clock = TestClock(); @Volatile var paused = false
-        override fun snapshot() = EngineSnapshot(if (pictured) clock.at(position, !closed && !paused) else 0.0, 60.0, paused, pictured && !closed, ended = ended, error = error)
+        private val clock = TestClock(); @Volatile var paused = false; @Volatile var subtitleArrived = true
+        override fun snapshot() = EngineSnapshot(if (pictured) clock.at(position, !closed && !paused) else 0.0, 60.0, paused, pictured && !closed, ended = ended, error = error, subtitleArrived = subtitleArrived)
         override fun mute(muted: Boolean) {}
         override fun togglePause() {}
         override fun seek(seconds: Double) { seeks += seconds; position = seconds }
@@ -355,6 +355,25 @@ class DesktopPlayerExtrasControllerTest {
                 c.await { it.error == "This track can't be played." }
                 c.stopPlayback(); c.await { it.playback == null && !it.busy }
                 assertEquals(-1, c.saved("e1")?.subtitleIndex)
+            }
+        }
+    }
+
+    /** The film plays on without a subtitle whose file never comes, which looked like a pick that worked. */
+    @Test fun aSubtitleThatNeverArrivesIsSaidAndNotRemembered(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }).use { c ->
+                c.login(f)
+                c.picks("e1", PlayChoice("source", 1, -1, subtitlePicked = true)); c.play(e1, fromStart = true)
+                c.await { it.playback?.ready == true }; poll { f.starts.size == 1 }
+                engine.subtitleArrived = false; c.selectSubtitle(2)
+                val s = c.await { it.playback?.note != null }
+                assertNull(s.error, "the film isn't covered")
+                engine.position += 5; delay(1200)
+                assertEquals(-1, c.saved("e1")?.subtitleIndex)
+                engine.subtitleArrived = true
+                poll { c.saved("e1")?.subtitleIndex == 2 }
             }
         }
     }
