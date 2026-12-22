@@ -70,8 +70,11 @@ internal class OfflineNext(
         return ClientResult.Success(next?.playerItem())
     }
 
-    fun advance(item: MediaItem) {
-        offlineReadyEntry(entries(), item.id, current.preset)?.let(open) ?: stop()
+    /** True when it opened the next download; false when the viewing ends here. */
+    fun advance(item: MediaItem): Boolean {
+        val next = offlineReadyEntry(entries(), item.id, current.preset)
+        if (next != null) open(next) else stop()
+        return next != null
     }
 }
 

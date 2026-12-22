@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -356,6 +357,25 @@ internal class PlaybackHostState(
     var tiles by mutableStateOf<TrickplayCache?>(null)
     var preferredSubtitleLanguage by mutableStateOf<String?>(null)
     var preferredAudioLanguage by mutableStateOf<String?>(null)
+
+    /** Keeps a change for the next viewing on this device; set by the effects, which own the store. */
+    var keepPreferences: ((PlaybackPreferences) -> PlaybackPreferences) -> Unit = {}
+
+    /** PLAY-35: applies at once to this player and is kept for the next viewing on this device. */
+    fun chooseDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
+        val change = { it: PlaybackPreferences -> it.copy(tuning = it.tuning.copy(dialogueBoost = mode)) }
+        localPreferences = change(localPreferences)
+        output.setDialogueBoost(mode)
+        PlaybackDiagnostics.write("dialogue-boost mode=$mode encoded=${output.speed.value.encodedAudio}")
+        keepPreferences(change)
+    }
+
+    /** PLAY-06: when this title ends at [speed], from where it is now; null when live, over or of unknown length. */
+    fun endsAtEpochMs(speed: Float): Long? = if (isLive || ended) {
+        null
+    } else {
+        app.pictureshow.core.playback.SeekSteps.endsAtEpochMs(System.currentTimeMillis(), position, duration, speed.toDouble())
+    }
 
     /** PLAY-34: the sleep timer fired; the screen may sleep even at an end where the player still wants to play. */
     var asleep by mutableStateOf(false)
@@ -704,6 +724,8 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
     val http: HttpClient = koinInject()
     val identity: DeviceIdentityStore = koinInject()
     val preferences: PlaybackPreferencesStore = koinInject()
+    // Outlives the sheet it is picked in: closing the player right after a choice must not lose it.
+    SideEffect { host.keepPreferences = { change -> host.reportScope.launch { preferences.update(change) } } }
     val offline = LocalOfflinePlayback.current
     val handoff = LocalOfflineHandoff.current?.takeIf { it.itemId == host.item.id }
     val output = host.output
