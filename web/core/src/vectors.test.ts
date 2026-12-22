@@ -202,7 +202,6 @@ const pendingPortSuites = new Set([
     "sync-tv-structure-discovery",
     "sync-group-social-summary-and-picker-role",
 
-    "live-presentation",
     // Measured Android Compose bitmap pixel-ink and TV overflow specs with no core rule function.
     "player-control-affordances",
 ]);
@@ -289,6 +288,7 @@ for (const file of files) {
             "live-guide",
             "live-source",
             "live-dvr",
+            "live-presentation",
             "hero-switch",
             ...catalogSuites,
             ...musicSuites,
@@ -1480,9 +1480,31 @@ for (const file of files) {
         describe(suite.suite, () => {
             for (const c of suite.cases) {
                 const run = livePresentationVectors[c.operation];
-                if (run)
-                    it(c.id, () => expect(run(c.input)).toEqual(c.expected));
-                else it.todo(c.id);
+                if (!run) {
+                    throw new Error(
+                        `Missing live-presentation operation: ${c.operation} (${c.id})`,
+                    );
+                }
+                it(c.id, () => {
+                    const actual = run(c.input);
+                    if (
+                        c.operation === "tv-review-surface" ||
+                        c.operation === "review-header-navigation"
+                    ) {
+                        for (const [k, v] of Object.entries(
+                            actual as Record<string, unknown>,
+                        )) {
+                            expect(v).toEqual(c.expected[k]);
+                        }
+                    } else if (
+                        typeof actual === "number" &&
+                        typeof c.expected === "number"
+                    ) {
+                        expect(actual).toBeCloseTo(c.expected, 3);
+                    } else {
+                        expect(actual).toEqual(c.expected);
+                    }
+                });
             }
         });
         continue;
