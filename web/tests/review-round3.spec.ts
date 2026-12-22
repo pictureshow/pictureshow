@@ -120,6 +120,14 @@ async function play(page: Page) {
     await page.locator("video").evaluate((v: HTMLVideoElement) => v.pause());
 }
 async function library(page: Page, box = false) {
+    // These look at the grid; a library opens on Recommended unless the viewer says otherwise.
+    if (!box)
+        await page.addInitScript(() =>
+            localStorage.setItem(
+                "pictureshow.preferences",
+                JSON.stringify({ libraryOpens: "All" }),
+            ),
+        );
     await fixture(page);
     const parent = {
         Id: box ? "boxset" : "library",
@@ -339,6 +347,7 @@ test("R3-6/7/9/10/11: aligned shelves, distinct symbols, quiet headings and play
             "find-subtitles",
             "watched",
             "devices",
+            "more",
         ]);
 });
 for (const [size, width, height] of [
@@ -495,6 +504,43 @@ for (const [size, width, height] of [
             .toBeLessThanOrEqual(transportBox.y);
         for (const button of await page.locator(".next-episode button").all())
             await expect.soft(button).toBeInViewport({ ratio: 1 });
+        // The card and the round buttons never share a place, on any window.
+        for (const window of [
+            { width: 568, height: 320 },
+            { width: 600, height: 800 },
+            { width: 800, height: 370 },
+            { width: 1024, height: 576 },
+            { width: 1440, height: 900 },
+            { width: 1920, height: 1080 },
+            { width, height },
+        ]) {
+            await page.setViewportSize(window);
+            await page.mouse.move(300, 200);
+            await page.mouse.move(310, 210);
+            const names = ["back", "play", "forward"],
+                buttons = page.locator(".player-controls > .transport button");
+            const boxes = await settledBoxes(page, [
+                ".next-episode",
+                ...names.map(
+                    (_, n) =>
+                        `.player-controls > .transport button:nth-of-type(${n + 1})`,
+                ),
+            ]);
+            await expect(buttons.first()).toBeVisible();
+            const card = boxes[0];
+            boxes
+                .slice(1)
+                .forEach((b, n) =>
+                    expect
+                        .soft(
+                            b.x >= 0 &&
+                                (b.x + b.width <= card.x ||
+                                    b.y + b.height <= card.y),
+                            `${names[n]} at ${window.width}x${window.height}`,
+                        )
+                        .toBe(true),
+                );
+        }
         await expect
             .soft(
                 page.locator(".next-episode").getByRole("button", {

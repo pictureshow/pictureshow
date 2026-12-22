@@ -1274,6 +1274,30 @@ html[data-input="keyboard"]
         top: 38%;
     }
 }
+/* Up next where the card would reach the middle: the round buttons stand in the space beside it. */
+@media (min-width: 600px) and (max-width: 1499px),
+    (max-height: 480px),
+    (min-width: 1800px) {
+    .player.player-overlay {
+        --next-card: clamp(264px, 44vw, 440px);
+    }
+    .player-overlay .player-messages:has(.next-episode) {
+        width: var(--next-card);
+    }
+    .player-overlay:has(.next-episode) .player-controls > .transport {
+        left: calc((100% - var(--next-card) - var(--edge)) / 2);
+    }
+    .player-overlay:has(.next-episode)
+        .player-controls
+        > .transport:has(.next-button)::before {
+        display: none;
+    }
+}
+@media (min-width: 1800px) {
+    .player.player-overlay {
+        --next-card: 800px;
+    }
+}
 /* While a picture of the landing place is up on a small window, the round buttons make room for it. */
 @media (max-width: 650px), (max-height: 480px) {
     .player-overlay
