@@ -720,6 +720,12 @@ html[data-input="keyboard"]
     .title-page .chapter-strip :is(button, a) {
         width: 10.5rem;
     }
+    .catalog-person-page .catalog-detail-copy {
+        flex: none;
+    }
+    .catalog-person-page .catalog-detail-art {
+        order: -1;
+    }
     .catalog-person-page .catalog-detail-hero {
         flex-direction: column;
         align-items: flex-start;
