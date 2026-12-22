@@ -15,7 +15,7 @@ public struct LibraryFilters: Codable, Sendable {
             }
         }
     }
-    public var genre, officialRating, personId, studio: String?
+    public var genre, officialRating, personId, personName, studio: String?
     public var year: Int?
     public var unwatched, favorite: Bool?
     public var resolution: Resolution?

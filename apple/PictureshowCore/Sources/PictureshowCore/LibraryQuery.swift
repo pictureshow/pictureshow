@@ -46,12 +46,9 @@ public struct LibraryQuery: Equatable, Sendable {
     /// Anything else browses its direct children.
     public var itemTypes: String? {
         switch collectionType {
-        case "movies": return "Movie"
-        case "tvshows": return "Series"
-        case "boxsets": return "BoxSet"
         case "musicvideos": return "MusicVideo"
         case "homevideos": return "Video,Photo"
-        default: return nil
+        default: return Catalog.libraryBrowseScope(collectionType).includeItemTypes
         }
     }
 

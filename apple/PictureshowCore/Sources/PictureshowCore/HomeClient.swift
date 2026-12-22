@@ -192,21 +192,23 @@ extension JellyfinClient {
         case .libraries: items = try await views(account: account)
         case .latest(let library, let config): items = try await config.homeLatest(latest(account: account, parentID: library.id))
         case .pin(let pin):
-            let container = ["COLLECTION", "PLAYLIST"].contains(pin.kind)
-            var query = [URLQueryItem(name: "limit", value: "24"), URLQueryItem(name: "fields", value: "Overview,Genres,Settings,Trickplay")]
-            if container {
-                let parent = try await item(account: account, id: pin.value)
+            let scope = pin.query
+            var query = [URLQueryItem(name: "limit", value: String(scope.limit)),
+                         URLQueryItem(name: "fields", value: "Overview,Genres,Settings,Trickplay")]
+            if !scope.recursive {
+                let parent = try await item(account: account, id: scope.parentID)
                 guard parent.type == (pin.kind == "COLLECTION" ? "BoxSet" : "Playlist") else { return base }
                 title = parent.name
-                query.append(URLQueryItem(name: "parentId", value: pin.value))
+                query.append(URLQueryItem(name: "parentId", value: scope.parentID))
             } else {
-                query += [URLQueryItem(name: "recursive", value: "true"), URLQueryItem(name: "includeItemTypes", value: "Movie,Series")]
                 switch pin.kind {
-                case "FAVORITES": title = "Favorites"; query.append(URLQueryItem(name: "isFavorite", value: "true"))
-                case "GENRE": title = pin.value; query.append(URLQueryItem(name: "genres", value: pin.value))
-                case "STUDIO": title = pin.value; query.append(URLQueryItem(name: "studios", value: pin.value))
+                case "FAVORITES": title = "Favorites"
+                case "GENRE", "STUDIO": title = pin.value
                 default: return base
                 }
+                query += [URLQueryItem(name: "recursive", value: "true"),
+                          URLQueryItem(name: "includeItemTypes", value: scope.itemTypes)]
+                query += scope.filters.query
             }
             items = try JSONDecoder().decode(ItemPage.self, from: await request(account: account, path: "Items", query: query)).items
         }

@@ -108,48 +108,50 @@ public enum HomeVectorRunner {
             for delta in i["deltas"] as! [Int] { p.order = Catalog.moveHomeRow(order: p.order, visible: Catalog.editableHomeKeys(keys: strings("visible"), preferences: p), key: text("key"), delta: delta) }
             return p.order
         case "editor-row-hint":
-            var parts: [String] = []; if !bool("shown") { parts.append("Hidden") }; if bool("moving") { parts.append(bool("tv") ? "Moving · Up/Down · OK to drop" : "Moving · Release to drop") }; return parts.joined(separator: " · ").nilIfEmpty as Any? ?? NSNull()
+            return HomeEditor.rowHint(shown: bool("shown"), moving: bool("moving"), tv: bool("tv")) as Any? ?? NSNull()
         case "named-picker-choices":
-            let page = i["page"] as! [[String: Any]], current = i["current"] as! [[String: Any]]
-            return unique(((text("term").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && i["offset"] as? Int == 0 ? current : []) + page).map { $0["id"] as! String })
-        case "named-picker-focus-target": return bool("editing") ? "search-field" : (!bool("hasChoices") && !bool("hasAny") ? "search" : (bool("hasAny") && (!bool("hasSelection") || !bool("hasChoices")) ? "any" : "choice"))
+            func items(_ key: String) -> [MediaItem] {
+                (i[key] as! [[String: Any]]).map { MediaItem(id: $0["id"] as! String, name: $0["name"] as? String ?? "") }
+            }
+            return HomeEditor.choices(current: items("current"), page: items("page"), term: text("term"), offset: i["offset"] as! Int).map(\.id)
+        case "named-picker-focus-target":
+            return HomeEditor.focusTarget(hasChoices: bool("hasChoices"), hasAny: bool("hasAny"), hasSelection: bool("hasSelection"), editing: bool("editing"))
         case "restore-all-series": return Catalog.offersRestoreAllSeries(hidden: strings("hidden"), available: strings("available"))
-        case "next-up-series-hint": return bool("shown") ? "Shown in Next up" : "Removed from Next up"
-        case "home-pin-picker-support":
-            let parts = [bool("pinned") ? "On your home" : nil, (i["count"] as? Int).map { titleCount($0, exact: true) }].compactMap { $0 }; return parts.joined(separator: " · ").nilIfEmpty as Any? ?? NSNull()
-        case "reset-home-layout":
-            var p = try prefs(); if bool("confirmed") { var reset = HomePreferences(); reset.libraries = p.libraries; p = reset }
-            return try object(p)
-        case "title-count-label": return titleCount(i["count"] as! Int, exact: i["exact"] as? Bool ?? true)
-        case "resolution-summary": return resolutionSummary(text("resolution"))
-        case "sort-direction-label": return bool("descending") ? "Descending" : "Ascending"
-        case "home-editor-entry": return bool("preferencesReady")
-        case "control-selection": return i["selected"] is Bool
-        case "home-save-presentation": return bool("saving") ? (bool("tv") ? "progress" : "none") : (bool("retryable") && bool("hasMessage") ? "failure" : "none")
-        case "home-retry-on-open": return bool("ready") && bool("retryable") && !bool("saving")
-        case "library-filter-parameters": return filterParameters(i)
-        case "library-filter-remove": return removing(i["filters"] as! [String: Any], key: text("key"))
-        case "filter-constraint-label": return constraintLabel(i["filters"] as! [String: Any], key: text("key"))
+        case "next-up-series-hint": return HomeEditor.nextUpHint(shown: bool("shown"))
+        case "home-pin-picker-support": return HomeEditor.pinSupport(pinned: bool("pinned"), count: i["count"] as? Int) as Any? ?? NSNull()
+        case "reset-home-layout": return try object(HomeEditor.reset(prefs(), confirmed: bool("confirmed")))
+        case "title-count-label": return HomeEditor.titleCount(i["count"] as! Int, exact: i["exact"] as? Bool ?? true)
+        case "resolution-summary": return (LibraryFilters.Resolution(rawValue: text("resolution")) ?? .any).summary
+        case "sort-direction-label": return HomeEditor.sortDirection(descending: bool("descending"))
+        case "home-editor-entry": return HomeEditor.canOpen(preferencesReady: bool("preferencesReady"))
+        case "control-selection": return HomeEditor.hasSelection(i["selected"] as? Bool)
+        case "home-save-presentation":
+            return HomeEditor.savePresentation(tv: bool("tv"), saving: bool("saving"), retryable: bool("retryable"), hasMessage: bool("hasMessage"))
+        case "home-retry-on-open": return HomeEditor.retryOnOpen(ready: bool("ready"), retryable: bool("retryable"), saving: bool("saving"))
+        case "library-filter-parameters": return try decode(LibraryFilters.self, i).parameters
+        case "library-filter-remove": return try object(decode(LibraryFilters.self, i["filters"]!).withoutConstraint(text("key")))
+        case "filter-constraint-label": return try decode(LibraryFilters.self, i["filters"]!).constraintLabel(text("key"))
         case "filter-presentation":
-            let f = i["filters"] as! [String: Any], keys = constraintKeys(f), kind = ["movies": "movies", "tvshows": "shows", "music": "music"][text("collectionType")] ?? "titles"
-            var result: [String: Any] = ["keys": keys, "active": !keys.isEmpty, "empty": "No \(kind) match these filters"]
-            if let remove = i["remove"] as? String { result["remaining"] = constraintKeys(removing(f, key: remove)) }; return result
+            let filters = try decode(LibraryFilters.self, i["filters"]!)
+            var result: [String: Any] = ["keys": filters.constraintKeys, "active": !filters.constraintKeys.isEmpty,
+                                         "empty": LibraryFilters.emptyLabel(collectionType: text("collectionType"))]
+            if let remove = i["remove"] as? String { result["remaining"] = filters.withoutConstraint(remove).constraintKeys }
+            return result
         case "home-pin-query":
-            let kind = text("kind"), container = ["COLLECTION", "PLAYLIST"].contains(kind)
-            var filters: [String: Any] = [:]
-            if kind == "FAVORITES" { filters["favorite"] = true }; if kind == "GENRE" { filters["genre"] = text("value") }; if kind == "STUDIO" { filters["studio"] = text("value") }
-            return ["parentId": container ? text("value") : "", "recursive": !container, "filters": filterParameters(filters)]
+            let pin = HomePin(kind: text("kind"), value: text("value")).query
+            return ["parentId": pin.parentID, "recursive": pin.recursive, "filters": pin.filters.parameters] as [String: Any]
         case "library-browse-scope":
-            if let type = ["movies": "Movie", "tvshows": "Series", "boxsets": "BoxSet"][text("collectionType")] { return ["recursive": true, "includeItemTypes": type] as [String: Any] }; return ["recursive": false]
+            let scope = Catalog.libraryBrowseScope(text("collectionType"))
+            var result: [String: Any] = ["recursive": scope.recursive]
+            result["includeItemTypes"] = scope.includeItemTypes
+            return result
         case "letter-jump":
-            let letters = strings("sortNames").map(jumpLetter), all = ["#"] + (65...90).map { String(UnicodeScalar($0)!) }
-            return ["index": letters.firstIndex(of: text("letter")) ?? -1, "available": all.filter(letters.contains)]
+            let jump = Catalog.letterJump(sortNames: strings("sortNames"), letter: text("letter"))
+            return ["index": jump.index, "available": jump.available] as [String: Any]
         case "collection-play-scope":
-            if text("type") == "BoxSet" { return ["includeItemTypes": "Movie,Episode,Video", "recursive": true, "filtered": false] as [String: Any] }
-            if ["CollectionFolder", "UserView"].contains(text("type")), text("collectionType") == "movies" { return ["includeItemTypes": "Movie", "recursive": true, "filtered": true] as [String: Any] }
-            if ["CollectionFolder", "UserView"].contains(text("type")), text("collectionType") == "tvshows" { return ["includeItemTypes": "Episode", "recursive": true, "filtered": true] as [String: Any] }
-            return NSNull()
-        case "queue-limit": return 300
+            guard let scope = Catalog.collectionPlayScope(type: text("type"), collectionType: text("collectionType")) else { return NSNull() }
+            return ["includeItemTypes": scope.includeItemTypes, "recursive": scope.recursive, "filtered": scope.filtered] as [String: Any]
+        case "queue-limit": return Catalog.queueLimit
         case "home-notice":
             let notice = HomeNotice(unreachable: bool("unreachable"), error: i["error"] as? String, hasContent: bool("hasContent"),
                                     hasDownloads: bool("hasDownloads"), serverName: i["serverName"] as? String)
@@ -157,55 +159,8 @@ public enum HomeVectorRunner {
         case "server-display-name":
             let server = try decode(Server.self, i["server"]!)
             return try server.displayName(among: decode([Server].self, i["all"]!)) as Any? ?? NSNull()
-        case "home-row-destination":
-            let key = text("key"); return (key == "libraries" ? "libraries" : (key.hasPrefix("latest:") && key.count > 7 ? "library:" + key.dropFirst(7) : nil)) as Any? ?? NSNull()
+        case "home-row-destination": return Catalog.homeRowDestination(text("key")) as Any? ?? NSNull()
         default: throw ClientError.invalidResponse
         }
-    }
-    static func titleCount(_ count: Int, exact: Bool) -> String { count == 1 && exact ? "1 title" : "\(count)\(exact ? "" : "+") titles" }
-    static func resolutionSummary(_ value: String) -> String { ["ANY": "Any", "SD": "SD", "HD": "HD", "FULL_HD": "Full HD", "UHD": "4K and above"][value] ?? "Any" }
-    static func jumpLetter(_ name: String) -> String {
-        guard let first = name.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().first else { return "#" }
-        if let base = CatalogRules.titleLetterGroups.first(where: { $0.value.contains(first) })?.key { return base }
-        return first >= "A" && first <= "Z" ? String(first) : "#"
-    }
-    static func constraintKeys(_ f: [String: Any]) -> [String] {
-        var keys: [String] = []
-        func nonblank(_ key: String) -> Bool { !(f[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        if nonblank("genre") { keys.append("genre") }; if f["year"] is Int { keys.append("year") }; if nonblank("officialRating") { keys.append("rating") }
-        if f["unwatched"] as? Bool == true { keys.append("unwatched") }; if f["favorite"] as? Bool == true { keys.append("favorite") }; if let r = f["resolution"] as? String, r != "ANY" { keys.append("resolution") }
-        if nonblank("personId") { keys.append("person") }; if nonblank("studio") { keys.append("studio") }; return keys
-    }
-    static func removing(_ f: [String: Any], key: String) -> [String: Any] {
-        var result = f
-        let field = ["rating": "officialRating", "person": "personId"][key] ?? key
-        result[field] = nil; if key == "person" { result["personName"] = nil }; return result
-    }
-    static func constraintLabel(_ f: [String: Any], key: String) -> String {
-        switch key {
-        case "genre": return f["genre"] as? String ?? "Genre"
-        case "year": return (f["year"] as? Int).map(String.init) ?? "Year"
-        case "rating": return (f["officialRating"] as? String).map { "Rated \($0)" } ?? "Rating"
-        case "unwatched": return "Unwatched"
-        case "favorite": return "Favorites"
-        case "resolution": return resolutionSummary(f["resolution"] as? String ?? "ANY")
-        case "person": return constraintKeys(f).contains("person") ? ((f["personName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Selected person") : "Selected person"
-        case "studio": return f["studio"] as? String ?? "Studio"
-        default: return "Filter"
-        }
-    }
-    static func filterParameters(_ f: [String: Any]) -> [String: String] {
-        var result: [String: String] = [:]
-        for (field, query) in [("genre", "genres"), ("officialRating", "officialRatings"), ("personId", "personIds"), ("studio", "studios")] {
-            if let value = f[field] as? String, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result[query] = value }
-        }
-        if let year = f["year"] as? Int { result["years"] = String(year) }; if f["unwatched"] as? Bool == true { result["isPlayed"] = "false" }; if f["favorite"] as? Bool == true { result["isFavorite"] = "true" }
-        switch f["resolution"] as? String {
-        case "SD": result["maxWidth"] = "719"
-        case "HD": result["minWidth"] = "720"; result["maxWidth"] = "1919"
-        case "FULL_HD": result["minWidth"] = "1920"; result["maxWidth"] = "3839"
-        case "UHD": result["minWidth"] = "3840"
-        default: break
-        }; return result
     }
 }
