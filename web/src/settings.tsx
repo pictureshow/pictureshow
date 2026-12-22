@@ -1,3 +1,6 @@
+import { EditHome } from "./edit-home";
+import { useHomePreferences } from "./home-store";
+import { MusicQuality } from "./music";
 import { ProfileSettings } from "./profile";
 import { Devices } from "./devices";
 import { Requests } from "./requests";
@@ -14,6 +17,8 @@ import {
     type SubtitleStyle,
 } from "../core/src/playback-settings";
 export type Preferences = {
+    showClock: boolean;
+    showLogo: boolean;
     subtitleStyle: SubtitleStyle;
     bitrateMbps: number | null;
     passthrough: boolean;
@@ -36,6 +41,8 @@ export type Preferences = {
     stillWatchingEpisodes: number;
 };
 export const defaultPreferences: Preferences = {
+    showClock: true,
+    showLogo: true,
     subtitleStyle: normalizeSubtitleStyle(),
     bitrateMbps: null,
     passthrough: true,
@@ -68,6 +75,8 @@ export function readPreferences(): Preferences {
             v = parsed;
     } catch {}
     return {
+        showClock: v.showClock !== false,
+        showLogo: v.showLogo !== false,
         bitrateMbps: [4, 10, 20, 40, 80, 120].includes(v.bitrateMbps)
             ? v.bitrateMbps
             : null,
@@ -153,6 +162,8 @@ export function Settings({
     navigate: (r: any) => void;
     onError: (e: unknown) => void;
 }) {
+    const { ready, prefs } = useHomePreferences(client, onError);
+    const [editing, edit] = useState(false);
     const [config, setConfig] = useState<Record<string, unknown>>(),
         [error, setError] = useState(""),
         // A failed read of the server preferences, shown where they would be.
@@ -241,6 +252,21 @@ export function Settings({
                 Settings
             </h1>
             <nav className="settings-jump" aria-label="Settings sections">
+                <select
+                    className="settings-picker"
+                    aria-label="Go to a section"
+                    value=""
+                    onChange={(e) => jump(e.currentTarget.value)}
+                >
+                    <option value="" disabled>
+                        Go to a section
+                    </option>
+                    {sections.map(([id, label]) => (
+                        <option key={id} value={id}>
+                            {label}
+                        </option>
+                    ))}
+                </select>
                 <ul>
                     {sections.map(([id, label]) => (
                         <li key={id}>
@@ -272,144 +298,53 @@ export function Settings({
                 </div>
             )}
             <div className="setting-list">
-                <Heading id="playback">Playback</Heading>
-                <label>
-                    Max streaming bitrate
-                    <select
-                        data-focus="setting:bitrate"
-                        value={value.bitrateMbps ?? "auto"}
-                        onChange={(e) =>
-                            patch(
-                                "bitrateMbps",
-                                e.target.value === "auto"
-                                    ? null
-                                    : Number(e.target.value),
-                            )
-                        }
-                    >
-                        <option value="auto">Auto · up to 200 Mbps</option>
-                        {[120, 80, 40, 20, 10, 4].map((v) => (
-                            <option key={v} value={v}>
-                                {v} Mbps
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                {/* SET-02: a browser always decodes the sound itself, so there is
-                    no passthrough to switch on or off; say so instead. */}
-                <div className="setting-readonly" id="passthrough-row">
-                    <span className="switch-text">Audio passthrough</span>
-                    <span className="muted">
-                        Not available in browsers. The browser decodes the sound
-                        itself.
+                <Heading id="account">Account</Heading>
+                <button
+                    className="ps-choice"
+                    data-focus="settings:accounts"
+                    onClick={() => navigate({ kind: "accounts" })}
+                >
+                    Accounts and sign out
+                    <span>{client.account!.user.Name}</span>
+                </button>
+                <ProfileSettings client={client} forgot={forgot} />
+                <Heading id="home">Home</Heading>
+                <button
+                    className="ps-choice"
+                    disabled={!ready}
+                    onClick={() => edit(true)}
+                >
+                    Edit Home
+                    <span>
+                        {!ready
+                            ? "Loading…"
+                            : prefs.pins.length || prefs.hidden.length
+                              ? prefs.pins.length +
+                                " pinned · " +
+                                prefs.hidden.length +
+                                " hidden"
+                              : "Arrange rows"}
                     </span>
-                </div>
+                </button>
+                {editing && (
+                    <EditHome client={client} close={() => edit(false)} />
+                )}
+                <Heading id="appearance">Appearance</Heading>
                 <SwitchRow
-                    label="Conversion notice"
-                    focus="setting:conversion-notice"
-                    captionId="conversion-notice-caption"
-                    caption="Shows a short note when the server has to convert a video for this browser."
-                    checked={value.conversionNotice}
-                    onChange={(v) => patch("conversionNotice", v)}
+                    label="Show the clock"
+                    captionId="appearance-clock"
+                    caption="Show the time beside the featured title on Home."
+                    checked={value.showClock}
+                    onChange={(v) => patch("showClock", v)}
                 />
-                <Heading id="subtitles">Subtitles</Heading>
-                <CaptionEditor
-                    value={value}
-                    change={(v) => {
-                        try {
-                            const next = { ...value, ...v };
-                            localStorage.setItem(
-                                "pictureshow.preferences",
-                                JSON.stringify(next),
-                            );
-                            onChange(next);
-                        } catch {
-                            setError("Could not save subtitle settings.");
-                        }
-                    }}
-                />
-                <p className="muted">
-                    System follows your browser's caption settings. Subtitles
-                    the server draws into the video keep their original look.
-                </p>
-                <Heading id="segments">Skip segments</Heading>
-                <p className="muted">
-                    What happens when a video reaches an intro, recap, preview,
-                    ad break or credits.
-                </p>
-                {Object.entries(value.segments).map(([kind, mode]) => (
-                    <label key={kind}>
-                        {kind === "Outro"
-                            ? "Credits"
-                            : kind === "Commercial"
-                              ? "Ad breaks"
-                              : kind}
-                        <select
-                            value={mode}
-                            onChange={(e) =>
-                                patch("segments", {
-                                    ...value.segments,
-                                    [kind]: e.target.value as
-                                        "Ask" | "Auto" | "Off",
-                                })
-                            }
-                        >
-                            <option value="Ask">Ask</option>
-                            <option value="Auto">Skip automatically</option>
-                            <option value="Off">Off</option>
-                        </select>
-                    </label>
-                ))}
-                {(
-                    [
-                        ["remoteBitrateMbps", "Away from home"],
-                        ["meteredBitrateMbps", "Metered connection"],
-                    ] as const
-                ).map(([key, label]) => (
-                    <label key={key}>
-                        {label}
-                        <select
-                            value={value[key] ?? "auto"}
-                            onChange={(e) =>
-                                patch(
-                                    key,
-                                    e.target.value === "auto"
-                                        ? null
-                                        : +e.target.value,
-                                )
-                            }
-                        >
-                            {qualityChoices.map((n) => (
-                                <option key={n ?? "auto"} value={n ?? "auto"}>
-                                    {qualityLabel(n)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                ))}
                 <SwitchRow
-                    label="Adjust quality when the connection slows"
-                    captionId="quality-adjust-help"
-                    caption="Auto lowers the bitrate when buffering persists."
-                    checked={value.autoAdjustQuality}
-                    onChange={(v) => patch("autoAdjustQuality", v)}
+                    label="Use title logos"
+                    captionId="appearance-logo"
+                    caption="Use original title artwork on Home when available."
+                    checked={value.showLogo}
+                    onChange={(v) => patch("showLogo", v)}
                 />
-                <label>
-                    Burn subtitles into video{" "}
-                    <select
-                        value={value.subtitleBurnIn}
-                        onChange={(e) =>
-                            patch(
-                                "subtitleBurnIn",
-                                e.target.value as Preferences["subtitleBurnIn"],
-                            )
-                        }
-                    >
-                        <option value="Automatic">Automatic</option>
-                        <option value="ImageOnly">Image subtitles</option>
-                        <option value="Always">Always</option>
-                    </select>
-                </label>
+                <Heading id="playback">Playback</Heading>
                 <label>
                     Rewind when resuming{" "}
                     <select
@@ -480,7 +415,6 @@ export function Settings({
                         ))}
                     </select>
                 </label>
-                <Heading id="accessibility">Accessibility</Heading>
                 <SwitchRow
                     label="Ask before playing the next episode"
                     focus="setting:next-episode-ask"
@@ -489,7 +423,78 @@ export function Settings({
                     checked={value.screenReader}
                     onChange={(v) => patch("screenReader", v)}
                 />
-                <Heading id="languages">Languages</Heading>
+                <SwitchRow
+                    label="Conversion notice"
+                    focus="setting:conversion-notice"
+                    captionId="conversion-notice-caption"
+                    caption="Shows a short note when the server has to convert a video for this browser."
+                    checked={value.conversionNotice}
+                    onChange={(v) => patch("conversionNotice", v)}
+                />
+                <h3>Skip segments</h3>{" "}
+                <p className="muted">
+                    What happens when a video reaches an intro, recap, preview,
+                    ad break or credits.
+                </p>
+                {Object.entries(value.segments).map(([kind, mode]) => (
+                    <label key={kind}>
+                        {kind === "Outro"
+                            ? "Credits"
+                            : kind === "Commercial"
+                              ? "Ad breaks"
+                              : kind}
+                        <select
+                            value={mode}
+                            onChange={(e) =>
+                                patch("segments", {
+                                    ...value.segments,
+                                    [kind]: e.target.value as
+                                        "Ask" | "Auto" | "Off",
+                                })
+                            }
+                        >
+                            <option value="Ask">Ask</option>
+                            <option value="Auto">Skip automatically</option>
+                            <option value="Off">Off</option>
+                        </select>
+                    </label>
+                ))}
+                <Heading id="subtitles">Subtitles &amp; languages</Heading>
+                <CaptionEditor
+                    value={value}
+                    change={(v) => {
+                        try {
+                            const next = { ...value, ...v };
+                            localStorage.setItem(
+                                "pictureshow.preferences",
+                                JSON.stringify(next),
+                            );
+                            onChange(next);
+                        } catch {
+                            setError("Could not save subtitle settings.");
+                        }
+                    }}
+                />
+                <p className="muted">
+                    System follows your browser's caption settings. Subtitles
+                    the server draws into the video keep their original look.
+                </p>
+                <label>
+                    Burn subtitles into video{" "}
+                    <select
+                        value={value.subtitleBurnIn}
+                        onChange={(e) =>
+                            patch(
+                                "subtitleBurnIn",
+                                e.target.value as Preferences["subtitleBurnIn"],
+                            )
+                        }
+                    >
+                        <option value="Automatic">Automatic</option>
+                        <option value="ImageOnly">Image subtitles</option>
+                        <option value="Always">Always</option>
+                    </select>
+                </label>
                 <p className="muted">
                     Saved on your server, so they apply in every Jellyfin app
                     you use.
@@ -561,36 +566,102 @@ export function Settings({
                     </fieldset>
                 )}
                 {busy && <p role="status">Saving…</p>}
-            </div>
-            <Heading id="account">Account and help</Heading>
-            <ProfileSettings client={client} forgot={forgot} />
-            <Devices settings />
-            <Requests client={client} settings />
-            <div className="settings-links">
-                <button
-                    data-focus="settings:accounts"
-                    onClick={() => navigate({ kind: "accounts" })}
-                >
-                    Accounts and sign out
-                </button>
-                <button
-                    data-focus="settings:support"
-                    onClick={() => navigate({ kind: "support" })}
-                >
-                    Support Pictureshow
-                </button>
-                <button
-                    data-focus="settings:about"
-                    onClick={() => navigate({ kind: "about" })}
-                >
-                    About Pictureshow
-                </button>
-                <button
-                    data-focus="settings:device"
-                    onClick={() => navigate({ kind: "device" })}
-                >
-                    Troubleshooting
-                </button>
+                <Heading id="sound">Sound &amp; picture</Heading>
+                <h3>Streaming quality</h3>
+                <label>
+                    At home · Max streaming bitrate
+                    <select
+                        aria-label="Max streaming bitrate"
+                        data-focus="setting:bitrate"
+                        value={value.bitrateMbps ?? "auto"}
+                        onChange={(e) =>
+                            patch(
+                                "bitrateMbps",
+                                e.target.value === "auto"
+                                    ? null
+                                    : Number(e.target.value),
+                            )
+                        }
+                    >
+                        <option value="auto">Auto · up to 200 Mbps</option>
+                        {[120, 80, 40, 20, 10, 4].map((v) => (
+                            <option key={v} value={v}>
+                                {v} Mbps
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                {(
+                    [
+                        ["remoteBitrateMbps", "Away from home"],
+                        ["meteredBitrateMbps", "Metered connection"],
+                    ] as const
+                ).map(([key, label]) => (
+                    <label key={key}>
+                        {label}
+                        <select
+                            value={value[key] ?? "auto"}
+                            onChange={(e) =>
+                                patch(
+                                    key,
+                                    e.target.value === "auto"
+                                        ? null
+                                        : +e.target.value,
+                                )
+                            }
+                        >
+                            {qualityChoices.map((n) => (
+                                <option key={n ?? "auto"} value={n ?? "auto"}>
+                                    {qualityLabel(n)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                ))}
+                <SwitchRow
+                    label="Adjust quality when the connection slows"
+                    captionId="quality-adjust-help"
+                    caption="Auto lowers the bitrate when buffering persists."
+                    checked={value.autoAdjustQuality}
+                    onChange={(v) => patch("autoAdjustQuality", v)}
+                />
+                <label>
+                    Music quality
+                    <MusicQuality />
+                </label>{" "}
+                {/* SET-02: a browser always decodes the sound itself, so there is
+                    no passthrough to switch on or off; say so instead. */}
+                <div className="setting-readonly" id="passthrough-row">
+                    <span className="switch-text">Audio passthrough</span>
+                    <span className="muted">
+                        Not available in browsers. The browser decodes the sound
+                        itself.
+                    </span>
+                </div>
+                <Heading id="devices">Devices &amp; services</Heading>
+                <Devices settings />
+                <Requests client={client} settings />
+                <Heading id="help">Help &amp; about</Heading>
+                <div className="settings-links">
+                    <button
+                        data-focus="settings:support"
+                        onClick={() => navigate({ kind: "support" })}
+                    >
+                        Support Pictureshow
+                    </button>
+                    <button
+                        data-focus="settings:about"
+                        onClick={() => navigate({ kind: "about" })}
+                    >
+                        About Pictureshow
+                    </button>
+                    <button
+                        data-focus="settings:device"
+                        onClick={() => navigate({ kind: "device" })}
+                    >
+                        Troubleshooting
+                    </button>
+                </div>
             </div>
         </section>
     );
@@ -598,12 +669,14 @@ export function Settings({
 
 /** W-17: the sections the jump list at the top of Settings opens. */
 const sections = [
+    ["account", "Account"],
+    ["home", "Home"],
+    ["appearance", "Appearance"],
     ["playback", "Playback"],
-    ["subtitles", "Subtitles"],
-    ["segments", "Skip segments"],
-    ["accessibility", "Accessibility"],
-    ["languages", "Languages"],
-    ["account", "Account and help"],
+    ["subtitles", "Subtitles & languages"],
+    ["sound", "Sound & picture"],
+    ["devices", "Devices & services"],
+    ["help", "Help & about"],
 ] as const;
 function jump(id: string) {
     const h = document.getElementById("settings-" + id);

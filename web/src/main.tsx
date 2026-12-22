@@ -1000,6 +1000,8 @@ function App() {
                         </section>
                     ) : route.kind === "home" ? (
                         <Home
+                            showClock={preferences.showClock}
+                            showLogo={preferences.showLogo}
                             key={generation}
                             client={client}
                             label={shortServer ?? ""}

@@ -893,3 +893,107 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         transition: none;
     }
 }
+.settings-page .setting-list {
+    gap: 12px;
+    max-width: 48rem;
+    grid-template-columns: minmax(0, 1fr);
+}
+.settings-page .settings-heading {
+    margin-block: 1.7rem 0.35rem;
+    color: var(--accent);
+    font-size: 1.32rem;
+}
+.settings-page .settings-heading:first-child {
+    margin-top: 0;
+}
+.setting-list h3 {
+    margin: 1rem 0 0;
+    font-size: 1.05rem;
+}
+.setting-list .ps-choice {
+    gap: 1.1rem;
+    padding-inline: 0.15rem;
+}
+.setting-list .ps-choice span {
+    text-align: end;
+    overflow-wrap: anywhere;
+}
+.setting-list .switch-row {
+    padding-block: 0.6rem;
+}
+.setting-list label.ps-line {
+    display: flex;
+}
+.setting-list fieldset,
+.setting-list select,
+.setting-list label {
+    min-width: 0;
+    max-width: 100%;
+}
+.setting-list fieldset {
+    display: grid;
+    gap: 1rem;
+}
+@media (min-width: 760px) {
+    .setting-list > label:not(.switch-row),
+    .setting-list fieldset label {
+        display: grid;
+        grid-template-columns: 1fr minmax(14rem, 55%);
+        align-items: center;
+    }
+    .setting-list select {
+        width: 100%;
+    }
+}
+
+.settings-picker {
+    display: none;
+}
+@media (max-width: 600px) {
+    .settings-jump ul {
+        display: none;
+    }
+    .settings-picker {
+        display: block;
+        width: 100%;
+        margin-bottom: 1.2rem;
+    }
+}
+@media (min-width: 1160px) {
+    .settings-page {
+        display: grid;
+        grid-template-columns: 14rem minmax(0, 1fr);
+        gap: 1.5rem 3rem;
+        max-width: 65rem;
+    }
+    .settings-page > h1,
+    .settings-page > [role="alert"] {
+        grid-column: 1/-1;
+        margin: 0;
+    }
+    .settings-page .setting-list {
+        grid-column: 2;
+    }
+    .settings-jump {
+        position: sticky;
+        top: 2rem;
+        align-self: start;
+        grid-column: 1;
+        grid-row: 2 / span 2;
+    }
+    .settings-jump ul {
+        display: grid;
+        gap: 0.4rem;
+    }
+    .settings-jump button {
+        width: 100%;
+        text-align: start;
+        background: transparent;
+        border-color: transparent;
+    }
+    .settings-jump button:hover,
+    .settings-jump button:focus-visible {
+        background: var(--surface);
+        border-color: var(--border);
+    }
+}

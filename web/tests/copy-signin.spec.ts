@@ -206,11 +206,11 @@ test("Settings: jump list, read-only passthrough, Accessibility switch writes sc
     await expect(
         page.getByText(/Browsers do not report|screen reader is enabled/),
     ).toHaveCount(0);
-    // W-17: the jump list reaches Account and help in a few presses.
+    // W-17: the jump list reaches Account in a few presses.
     const jump = page.getByRole("navigation", { name: "Settings sections" });
-    await jump.getByRole("button", { name: "Account and help" }).click();
+    await jump.getByRole("button", { name: "Account", exact: true }).click();
     await expect(
-        page.getByRole("heading", { name: "Account and help" }),
+        page.getByRole("heading", { name: "Account", exact: true }),
     ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(

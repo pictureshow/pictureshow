@@ -274,16 +274,7 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                 <button aria-pressed={words} onClick={() => W(!words)}>
                     Lyrics
                 </button>
-                <select
-                    aria-label="Music quality"
-                    value={m.quality}
-                    onChange={(e) => m.setQuality(e.target.value)}
-                >
-                    <option value="auto">Auto</option>
-                    <option value="original">Original</option>
-                    <option value="256">256 kbps</option>
-                    <option value="128">128 kbps</option>
-                </select>
+                <MusicQuality />
             </div>
             {words && <Words key={song.Id} song={song} />}
             <div className="music-bottom">
@@ -1068,5 +1059,21 @@ export function MusicPage({
                     (!error && <p>Loading songs…</p>)}
             </div>
         </div>
+    );
+}
+
+export function MusicQuality() {
+    const { m } = useContext(context);
+    return (
+        <select
+            aria-label="Music quality"
+            value={m.quality}
+            onChange={(e) => m.setQuality(e.target.value)}
+        >
+            <option value="auto">Auto</option>
+            <option value="original">Original</option>
+            <option value="256">256 kbps</option>
+            <option value="128">128 kbps</option>
+        </select>
     );
 }

@@ -448,7 +448,7 @@ test("conversion notice switch: settings row defaults On, Off is stored and supp
     await expect(toggle).toHaveAccessibleDescription(
         "Shows a short note when the server has to convert a video for this browser.",
     );
-    // Its own row, directly after audio passthrough and before Subtitle size.
+    // Its own row, between playback choices and segment controls.
     const order = await page
         .locator(
             ".setting-list > label, .setting-list > .switch-row, .setting-list > .setting-readonly",
@@ -459,8 +459,8 @@ test("conversion notice switch: settings row defaults On, Off is stored and supp
             ),
         );
     const at = order.findIndex((t) => t.startsWith("Conversion notice"));
-    expect(order[at - 1]).toContain("Audio passthrough");
-    expect(order[at + 1]).toContain("Subtitle size");
+    expect(order[at - 1]).toContain("Ask before playing the next episode");
+    expect(order[at + 1]).toContain("Intro");
     await capture(page, "settings-row-on");
     await toggle.click();
     await expect(toggle).toHaveAccessibleName("Conversion notice");

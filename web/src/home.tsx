@@ -47,7 +47,17 @@ const artPath = (a: ArtRef, width: number) =>
     "&maxWidth=" +
     width +
     "&quality=85";
-function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
+function HomeHero({
+    client,
+    item,
+    showClock,
+    showLogo,
+}: {
+    showClock: boolean;
+    showLogo: boolean;
+    client: Jellyfin;
+    item?: HomeItem;
+}) {
     const [clock, setClock] = useState(Date.now);
     useEffect(() => {
         const timer = setInterval(() => setClock(Date.now()), 30000);
@@ -58,7 +68,7 @@ function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
         summary = item && homeSummary(item);
     const [logoKey, setLogoKey] = useState<string>();
     const backdrop = art?.backdrop,
-        logo = art?.logo,
+        logo = showLogo ? art?.logo : undefined,
         key = logo && artPath(logo, 480);
     const series = item?.Type === "Episode" ? item.SeriesName : null;
     return (
@@ -120,16 +130,20 @@ function HomeHero({ client, item }: { client: Jellyfin; item?: HomeItem }) {
                 )}
                 {summary && <p className="home-summary">{summary}</p>}
             </div>
-            <time
-                className="home-clock"
-                dateTime={new Date(clock).toISOString()}
-            >
-                {time(clock)}
-            </time>
+            {showClock && (
+                <time
+                    className="home-clock"
+                    dateTime={new Date(clock).toISOString()}
+                >
+                    {time(clock)}
+                </time>
+            )}
         </div>
     );
 }
 export function Home({
+    showClock = true,
+    showLogo = true,
     client,
     label = client.server.name,
     navigate,
@@ -139,6 +153,8 @@ export function Home({
 }: {
     client: Jellyfin;
     label?: string;
+    showClock?: boolean;
+    showLogo?: boolean;
     navigate: (route: CatalogDestination) => void;
     onError: (err: unknown) => void;
     onSwitchUser?: () => void;
@@ -379,7 +395,12 @@ export function Home({
                 Edit Home
             </button>
             {editing && <EditHome client={client} close={() => edit(false)} />}
-            <HomeHero client={client} item={hero} />
+            <HomeHero
+                showClock={showClock}
+                showLogo={showLogo}
+                client={client}
+                item={hero}
+            />
             {!data?.rows.length && busy && (
                 <p role="status">Loading your library…</p>
             )}
