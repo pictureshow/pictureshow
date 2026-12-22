@@ -81,6 +81,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public var premiereDate: String?
     public var isMissing: Bool { locationType?.lowercased() == "virtual" }
     public var isResumable: Bool { userData.playbackPositionTicks > 0 }
+    public var sortName, albumId, albumPrimaryImageTag: String?
     public var collectionType: String?
     public var isFolder: Bool
     public var childCount: Int?
@@ -144,6 +145,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         isFolder = false; genres = []; imageTags = [:]; backdropImageTags = []; parentBackdropImageTags = []; mediaSources = []; people = []; chapters = []; trickplay = [:]
     }
     enum CodingKeys: String, CodingKey {
+        case sortName = "SortName", albumId = "AlbumId", albumPrimaryImageTag = "AlbumPrimaryImageTag"
         case parentLogoItemId = "ParentLogoItemId", parentLogoImageTag = "ParentLogoImageTag", lockData = "LockData", imageBlurHashes = "ImageBlurHashes"
         case providerIds = "ProviderIds", indexNumberEnd = "IndexNumberEnd"
         case locationType = "LocationType", premiereDate = "PremiereDate"
@@ -156,6 +158,9 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         locationType = try c.decodeIfPresent(String.self, forKey: .locationType)
         premiereDate = try c.decodeIfPresent(String.self, forKey: .premiereDate)
+        sortName = try c.decodeIfPresent(String.self, forKey: .sortName)
+        albumId = try c.decodeIfPresent(String.self, forKey: .albumId)
+        albumPrimaryImageTag = try c.decodeIfPresent(String.self, forKey: .albumPrimaryImageTag)
         collectionType = try c.decodeIfPresent(String.self, forKey: .collectionType)
         isFolder = try c.decodeIfPresent(Bool.self, forKey: .isFolder) ?? false
         childCount = try c.decodeIfPresent(Int.self, forKey: .childCount)
