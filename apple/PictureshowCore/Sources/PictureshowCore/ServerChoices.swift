@@ -11,12 +11,12 @@ public actor ServerChoices {
 
     /// Waits for a change under way, so a page never opens with what is about to be replaced.
     public func read(_ client: JellyfinClient, account: Account) async throws -> UserConfiguration {
-        try await alone(account.key) { try await client.configuration(account: account) }
+        try await alone(account) { try await client.configuration(account: account) }
     }
 
     /// Answers with the settings as saved. Leaving the page doesn't take back what was picked on it.
     public func change(_ client: JellyfinClient, account: Account, _ change: @escaping @Sendable (UserConfiguration) -> UserConfiguration?) async throws -> UserConfiguration {
-        try await alone(account.key) {
+        try await alone(account) {
             let now = try await client.configuration(account: account)
             guard let next = change(now), next != now else { return now }
             try await client.saveConfiguration(account: account, configuration: next)
@@ -24,8 +24,8 @@ public actor ServerChoices {
         }
     }
 
-    private func alone<Value: Sendable>(_ key: String, _ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
-        let before = last[key]
+    private func alone<Value: Sendable>(_ account: Account, _ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        let key = "\(account.server.url.absoluteString)|\(account.userId)", before = last[key]
         let turn = Task { await before?.value; return try await work() }
         last[key] = Task { _ = try? await turn.value }
         return try await turn.value
