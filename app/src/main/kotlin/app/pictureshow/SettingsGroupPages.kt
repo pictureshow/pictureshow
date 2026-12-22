@@ -749,10 +749,9 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
         SettingsNote(OFFLINE_RECOVERABLE_TEXT, touch)
         return
     }
-    val place by engine.place.collectAsState()
+    val storage by engine.storage.collectAsState()
     val scope = rememberCoroutineScope()
     var placeFailed by remember { mutableStateOf(false) }
-    val cards = remember(view.network) { engine.files.mountedCards() }
     SettingsToggle(
         if (touch) "Download over Wi-Fi only" else "Download over Wi-Fi or Ethernet only",
         manifest.wifiOnly,
@@ -760,11 +759,11 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
         "settings:downloads-wifi",
         supporting = if (touch) "Off also uses mobile data." else "Off also uses a phone's hotspot."
     ) { view.controller.setWifiOnly(it) }
-    if (cards.isNotEmpty()) {
+    if (storage.cards.isNotEmpty()) {
         SettingsChoice(
             "Save new downloads on",
-            place,
-            listOf<java.io.File?>(null) + cards,
+            storage.place,
+            listOf<java.io.File?>(null) + storage.cards,
             touch,
             {
                 when {
@@ -778,7 +777,7 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
         ) { chosen -> scope.launch { placeFailed = !engine.savePlace(chosen) } }
         if (placeFailed) SettingsNote("That couldn't be saved. Free up some space and try again.", touch)
     }
-    val room = offlineCapSteps(android.os.StatFs((place ?: requireNotNull(engine.files.root.parentFile)).path).totalBytes)
+    val room = offlineCapSteps(storage.totalBytes)
     SettingsChoice(
         "Most space downloads may use",
         manifest.budget.capBytes,

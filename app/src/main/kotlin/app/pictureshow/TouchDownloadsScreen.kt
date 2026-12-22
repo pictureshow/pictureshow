@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -261,7 +262,8 @@ internal fun OfflineStorageTouchScreen(account: Account, onBack: () -> Unit) {
                 ::offlineBytes
             ) ?: "not set. Choose one to download."}. Used: ${offlineBytes(manifest.budget.usedBytes)}."
         )
-        val steps = offlineCapSteps(android.os.StatFs((engine.files.chosenCard() ?: engine.files.root.parentFile!!).path).totalBytes)
+        val storage by engine.storage.collectAsState()
+        val steps = offlineCapSteps(storage.totalBytes)
         offlineCapChoices(steps, manifest.budget.capBytes).forEach { step ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 RadioButton(selected = manifest.budget.capBytes == step, onClick = {

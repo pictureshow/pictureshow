@@ -237,6 +237,9 @@ class OfflineEngineTest {
     /** The memory cards in the device now. */
     private var cardsIn: List<java.io.File> = emptyList()
 
+    @Volatile
+    private var cardsAsked: () -> Unit = {}
+
     @Test
     fun `a download on a card that is taken out stays ready and plays again when the card is back`() = runBlocking<Unit> {
         signIn(viewerA)
@@ -311,7 +314,10 @@ class OfflineEngineTest {
                 check(!networkThrows) { "network" }
                 network
             },
-            cards = { cardsIn },
+            cards = {
+                cardsAsked()
+                cardsIn
+            },
             freeBytes = {
                 check(!freeThrows) { "free" }
                 free
@@ -1702,7 +1708,7 @@ class OfflineEngineTest {
         assertFalse(engine.enqueue(viewerA, item("1"), choice("1")))
         assertNull(engine.entry(viewerA, "1"))
         assertFalse(engine.savePlace(null))
-        assertEquals(card, engine.place.value)
+        assertEquals(card, engine.storage.value.place)
         blocked.delete()
         assertTrue(engine.enqueue(viewerA, item("1"), choice("1")))
         engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
@@ -1801,5 +1807,48 @@ class OfflineEngineTest {
         third.refresh()
         assertEquals(0L, used(third))
         assertEquals(0, java.io.File(card, "offline").walkTopDown().count { it.isFile })
+    }
+
+    /** Settings asks what a place holds; a card that was pulled must be gone from the answer, not asked (it throws). */
+    @Test
+    fun `a card that is taken out leaves the choices and new downloads go to the device`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        assertEquals(OfflineStorage(listOf(card), card, 1000L * 1024 * 1024 * 1024), engine.storage.value)
+        assertTrue(card.deleteRecursively())
+        cardsIn = emptyList()
+        engine.cardsChanged()
+        assertEquals(OfflineStorage(emptyList(), null, 1000L * 1024 * 1024 * 1024), engine.storage.value)
+        // Its own way back: the choice was kept.
+        cardsIn = listOf(card)
+        engine.cardsChanged()
+        assertEquals(card, engine.storage.value.place)
+    }
+
+    /** A slow card would freeze the screen that asked, and a choice made just before leaving would be lost. */
+    @Test
+    fun `looking at the cards and saving a choice happen off the caller's thread and finish without it`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        val caller = Thread.currentThread()
+        val askedHere = java.util.concurrent.atomic.AtomicBoolean()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        cardsAsked = {
+            if (Thread.currentThread() === caller) askedHere.set(true)
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val leaving = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.savePlace(card) }
+        leaving.cancel()
+        gate.countDown()
+        leaving.join()
+        withTimeoutOrNull(10_000) { engine.storage.first { it.place == card } } ?: error("the choice was lost")
+        engine.refresh()
+        engine.cardsChanged()
+        assertFalse(askedHere.get())
     }
 }

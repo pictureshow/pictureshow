@@ -57,6 +57,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +117,9 @@ private const val OFFLINE_STORAGE_MARGIN = 16L * 1024 * 1024
 /** Long enough for a server on the LAN or a VPN to read, write and read back; short enough that its notice still belongs to the exit. */
 private const val OFFLINE_SETTLE_MILLIS = 10_000L
 
+/** The memory cards that are in, the one new downloads go to (null for the device itself), and how much that place holds. */
+internal data class OfflineStorage(val cards: List<File> = emptyList(), val place: File? = null, val totalBytes: Long? = null)
+
 private val RESTARTED = OfflineJobEvent("process-restart")
 
 internal class OfflineEngine(
@@ -162,10 +166,15 @@ internal class OfflineEngine(
 
     /** What the limit counts for a download whose card was out when the app started, until its card can be measured. */
     private val countedAway = mutableMapOf<String, Long>()
-    private val mutablePlace by lazy { MutableStateFlow(files.chosenCard()) }
+    private val mutableStorage = MutableStateFlow(OfflineStorage())
 
-    /** The card new downloads go to; null for the device itself. */
-    val place: StateFlow<File?> get() = mutablePlace.asStateFlow()
+    /** Read off the main thread, and again whenever a card goes in or out, so a screen never asks a card that isn't there. */
+    val storage: StateFlow<OfflineStorage> = mutableStorage.asStateFlow()
+
+    private fun readStorage() {
+        val place = files.chosenCard()
+        mutableStorage.value = OfflineStorage(files.mountedCards(), place, quotaBytes(place ?: files.root))
+    }
 
     /** The attempt in charge of each download. [liveAttempts] also has the ones that were told to stop and haven't yet. */
     private val runners = mutableMapOf<String, Job>()
@@ -224,6 +233,7 @@ internal class OfflineEngine(
             emptyTrashSoon()
             val snapshot = accounts.load()
             mutex.withLock {
+                readStorage()
                 val keys = snapshot.downloadOwners()
                 purgeOrphansLocked(keys)
                 keys.forEach { loadLocked(it) }
@@ -378,12 +388,14 @@ internal class OfflineEngine(
 
     /** Looks again when a card goes in or out while a screen is watching. */
     suspend fun cardsChanged() {
-        if (files.mountedCards().map(File::getPath) != seenCards) refresh()
+        contained(Unit) {
+            mutex.withLock { if (files.mountedCards().map(File::getPath) != seenCards) refreshLocked() }
+        }
     }
 
     /** False when the choice couldn't be written; new downloads then keep going where they went. */
     suspend fun savePlace(card: File?): Boolean = contained(false) {
-        mutex.withLock { files.choosePlace(card).also { mutablePlace.value = files.chosenCard() } }
+        mutex.withLock { files.choosePlace(card).also { readStorage() } }
     }
 
     private fun retryPendingCleanupLocked(key: String, manifest: OfflineManifest): OfflineManifest {
@@ -434,15 +446,20 @@ internal class OfflineEngine(
         }
     }
 
-    /** Called from screens, whose scopes end the app on an exception: whatever goes wrong here stays here. */
-    private suspend fun <T> contained(otherwise: T, block: suspend () -> T): T = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        android.util.Log.w(OFFLINE_LOG, "Offline action ended: ${e.javaClass.simpleName}")
-        otherwise
-    }
+    /**
+     * Called from screens, whose scopes end the app on an exception: whatever goes wrong here stays here. It runs in the
+     * engine's scope, off the main thread, and to its end even when the viewer has left the screen that asked.
+     */
+    private suspend fun <T> contained(otherwise: T, block: suspend () -> T): T = scope.async {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w(OFFLINE_LOG, "Offline action ended: ${e.javaClass.simpleName}")
+            otherwise
+        }
+    }.await()
 
     /** In memory only: reconcile recounts bytes from disk, so a kill can't strand them. */
     private fun setBudgetLocked(key: String, budget: OfflineBudget) {
@@ -601,6 +618,7 @@ internal class OfflineEngine(
         val cards = files.mountedCards().map(File::getPath)
         val cardIn = (cards - seenCards.orEmpty().toSet()).isNotEmpty()
         seenCards = cards
+        readStorage()
         lastAccountKeys.forEach { key ->
             // Whatever kept the list from being read may have passed.
             if (library(key)?.recoverable == true) loadLocked(key)

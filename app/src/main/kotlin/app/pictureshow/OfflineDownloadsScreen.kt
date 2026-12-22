@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -465,8 +466,8 @@ internal fun OfflineStorageTvScreen(account: Account, onBack: () -> Unit) {
     val engine: OfflineEngine = koinInject()
     val manifest = view.library.manifest
     val first = remember { FocusRequester() }
-    val deviceBytes = android.os.StatFs(engine.files.root.parentFile!!.path).totalBytes
-    val steps = offlineCapChoices(offlineCapSteps(deviceBytes), manifest.budget.capBytes)
+    val storage by engine.storage.collectAsState()
+    val steps = offlineCapChoices(offlineCapSteps(storage.totalBytes), manifest.budget.capBytes)
     var confirmAll by remember { mutableStateOf(false) }
     val played = rememberOfflineWatched(account, manifest.entries)
     val preview = manifest.watchedPreview(played)
