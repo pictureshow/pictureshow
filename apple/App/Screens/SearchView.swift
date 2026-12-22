@@ -87,7 +87,7 @@ struct SearchView: View {
     }
 
     @ViewBuilder private func recents(_ words: [String]) -> some View {
-        let clear = { if let key = request.viewer { app.clearRecentSearches(for: key) } }
+        let clear: () -> Void = { if let key = request.viewer { app.clearRecentSearches(for: key) } }
         VStack(alignment: .leading, spacing: 6) {
             #if os(tvOS)
             SectionHeader(title: "Recent searches").padding(.horizontal, Theme.gutter)
