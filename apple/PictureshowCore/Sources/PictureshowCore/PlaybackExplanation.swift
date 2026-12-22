@@ -21,7 +21,7 @@ public extension PlaybackInformation {
         (["videorotationnotsupported"], "rotation")
     ]
 
-    private static func parameter(_ key: String, url: String) -> String? {
+    internal static func parameter(_ key: String, url: String) -> String? {
         let items = URLComponents(string: url)?.queryItems?.filter { $0.name.caseInsensitiveCompare(key) == .orderedSame } ?? []
         return items.count == 1 ? items[0].value?.lowercased() : nil
     }
@@ -128,7 +128,7 @@ public extension PlaybackInformation {
             }
             if (activeBitrate ?? 0) <= 0, let qualityMbps, qualityMbps > 0,
                ["videobitratenotsupported", "containerbitrateexceedslimit"].contains(key) {
-                return reason("ContainerBitrateExceedsLimit", qualityMbps: qualityMbps)
+                return reason(code, qualityMbps: qualityMbps)
             }
             return reason(code, tuning: tuning, activeBitrate: activeBitrate)
         }

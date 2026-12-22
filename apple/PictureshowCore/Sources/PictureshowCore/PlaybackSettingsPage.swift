@@ -18,7 +18,9 @@ public struct PlaybackSettingsPage: Sendable {
         public let title: String
         public let caption: String?
         public let rows: [Row]
-        init(_ title: String, caption: String? = nil, rows: [Row] = []) {
+        public let presentation: String
+        init(_ title: String, caption: String? = nil, rows: [Row] = [], presentation: String = "settings") {
+            self.presentation = presentation
             self.title = title
             self.caption = caption
             self.rows = rows
@@ -33,7 +35,7 @@ public struct PlaybackSettingsPage: Sendable {
 
     public init(television: Bool, device: String = "this device", homeMbps: Int? = nil, tuning: PlaybackTuning = .init(),
                 subtitleSize: String = "System", subtitleBackground: String = "System",
-                passthrough: Bool = true, supported: Set<String> = [], checking: Bool = false) {
+                passthrough: Bool = true, supported: Set<String> = [], checking: Bool = false, seerrUser: String? = nil) {
         let audio = PlaybackLabels.passthroughSummary(enabled: passthrough, supported: supported,
                                                        checking: checking, downmix: tuning.downmix)
         func group(_ title: String, _ summary: String? = nil) -> Row {
@@ -41,6 +43,19 @@ public struct PlaybackSettingsPage: Sendable {
         }
         let conversion = Row("conversion-notice", "Conversion notice")
         let music = Row("music-quality", "Music quality")
+        var navigation = [Row]()
+        if television {
+            navigation.append(Row("syncplay", "Watch together"))
+            if let seerrUser {
+                let status = seerrUser.isEmpty ?
+                    "Ask for movies and series that aren't in your library yet, with Jellyseerr or Overseerr." :
+                    "Connected as \(seerrUser)"
+                navigation.append(Row("seerr", "Requests (Seerr)", supporting: status))
+            }
+        }
+        navigation.append(Row("supporter", "Support Pictureshow"))
+        navigation.append(Row("about", "About Pictureshow"))
+        let secondary = Section("Pictureshow", rows: navigation, presentation: "secondary-navigation")
         if television {
             let rate = PlaybackQuality.choiceLabel
             let network = "Home \(rate(homeMbps)) · Away \(rate(tuning.remoteBitrateMbps)) · Metered \(rate(tuning.meteredBitrateMbps))"
@@ -55,7 +70,7 @@ public struct PlaybackSettingsPage: Sendable {
                     group("Video output"), Row("this-tv", "This TV")]),
                 Section("Skip segments"),
                 Section("Your server preferences"),
-                Section("Pictureshow")
+                secondary
             ]
         } else {
             let title = "Playback on " + device.prefix(1).lowercased() + device.dropFirst()
@@ -75,7 +90,7 @@ public struct PlaybackSettingsPage: Sendable {
                 Section("Skip segments", caption: Self.segmentCaption),
                 Section("Your server preferences", caption: "These follow your account to other Jellyfin apps."),
                 Section("Troubleshooting", rows: [Row("device", device)]),
-                Section("Pictureshow")
+                secondary
             ]
         }
     }

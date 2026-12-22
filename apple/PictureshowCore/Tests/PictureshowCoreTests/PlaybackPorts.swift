@@ -74,9 +74,8 @@ enum PlaybackPorts {
             }
         case "quality-auto-floor":
             if op == "stream-bitrate" {
-                let source = input["source"] as! Object
-                let video = (source["MediaStreams"] as? [Object])?.first { $0["Type"] as? String == "Video" }
-                return nullable(PlaybackQuality.streamBitrate(method: text("method"), url: text("url"), total: source["Bitrate"] as? Int, video: video?["BitRate"] as? Int))
+                let source = try decode(MediaSource.self, input["source"])
+                return nullable(PlaybackQuality.streamBitrate(method: text("method"), url: text("url"), source: source))
             }
             let decision = PlaybackQuality.adjustment(ceiling: int("ceiling"), estimate: int("estimate"), stream: input["streamBitrate"] as? Int)
             return ["cap": decision.cap, "reroute": decision.reroute, "notice": nullable(decision.notice)] as Object

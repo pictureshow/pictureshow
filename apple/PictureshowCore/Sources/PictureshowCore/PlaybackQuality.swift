@@ -53,8 +53,8 @@ public struct ActiveReadBandwidth {
 }
 
 public struct PlaybackQuality: Sendable {
-    public static let rates = [120, 80, 40, 20, 10, 4]
-    public static var choices: [Int?] { [nil] + rates.map(Optional.some) }
+    public static let choices = PlaybackPreferences.bitrates
+    public static let rates = choices.compactMap { $0 }
     public private(set) var overrideMbps: Int?
     public private(set) var estimatedBandwidth: Int?
     public init(overrideMbps: Int? = nil, estimatedBandwidth: Int? = nil) {
@@ -62,7 +62,7 @@ public struct PlaybackQuality: Sendable {
         self.estimatedBandwidth = estimatedBandwidth
     }
     public mutating func choose(_ mbps: Int?) throws {
-        guard Self.choices.contains(mbps) else { throw CocoaError(.coderInvalidValue) }
+        try PlaybackPreferences.validateBitrate(mbps)
         overrideMbps = mbps
         estimatedBandwidth = nil
     }
@@ -87,10 +87,10 @@ public struct PlaybackQuality: Sendable {
         return (cap, reroute, reroute ? Self().notice(active: cap, configured: ceiling, stream: stream) : nil)
     }
     /// A transcode URL only states limits. In a remux even the original total may include omitted audio tracks.
-    public static func streamBitrate(method: String, url: String, total: Int?, video: Int?) -> Int? {
-        if method != "Transcode" { return total.flatMap { $0 > 0 ? $0 : nil } }
-        let values = URLComponents(string: url)?.queryItems?.filter { $0.name.lowercased() == "videocodec" } ?? []
-        guard values.count == 1, values[0].value?.lowercased() == "copy", let video, video > 0 else { return nil }
-        return video
+    public static func streamBitrate(method: String, url: String, source: MediaSource) -> Int? {
+        if method != "Transcode" { return source.bitrate.flatMap { $0 > 0 ? Int(exactly: $0) : nil } }
+        guard PlaybackInformation.parameter("VideoCodec", url: url) == "copy",
+              let rate = source.mediaStreams.first(where: { $0.type == "Video" })?.bitRate, rate > 0 else { return nil }
+        return rate
     }
 }

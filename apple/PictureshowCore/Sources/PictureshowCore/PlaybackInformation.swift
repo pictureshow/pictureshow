@@ -36,7 +36,7 @@ public enum PlaybackInformation {
 
     public static func reason(_ value: String, qualityMbps: Int? = nil) -> String {
         let key = value.lowercased()
-        if key == "containerbitrateexceedslimit", let qualityMbps, qualityMbps > 0 {
+        if key == "containerbitrateexceedslimit" || key == "videobitratenotsupported", let qualityMbps, qualityMbps > 0 {
             return "Quality is capped at \(qualityMbps) Mbps in Settings. The server lowers the bitrate."
         }
         if key == "containerbitrateexceedslimit" || key == "videobitratenotsupported" {
@@ -77,13 +77,7 @@ public enum PlaybackInformation {
         case "DirectPlay": return "Direct play"
         case "DirectStream": return "Direct stream (remux)"
         case "Transcode":
-            let query = URLComponents(string: url)?.queryItems ?? []
-            func singleParameter(_ name: String) -> String? {
-                let matches = query.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-                guard matches.count == 1 else { return nil }
-                return matches[0].value?.lowercased()
-            }
-            return singleParameter("videocodec") == "copy" && singleParameter("audiocodec") == "copy" ? "Direct stream (remux)" : "Transcode"
+            return parameter("VideoCodec", url: url) == "copy" && parameter("AudioCodec", url: url) == "copy" ? "Direct stream (remux)" : "Transcode"
         default: return "Not reported"
         }
     }
