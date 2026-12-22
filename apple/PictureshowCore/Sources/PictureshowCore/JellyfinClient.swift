@@ -306,7 +306,7 @@ public final class JellyfinClient: @unchecked Sendable {
     public func episodes(account: Account, seriesID: String, seasonID: String) async throws -> [MediaItem] {
         try await page(account: account, path: "Shows/\(ServerURLs.encode(seriesID))/Episodes", query: [URLQueryItem(name: "seasonId", value: seasonID)], fieldList: fields + ",Trickplay").items
     }
-    private func page(account: Account, path: String, query: [URLQueryItem] = [], fieldList: String? = nil) async throws -> ItemPage {
+    func page(account: Account, path: String, query: [URLQueryItem] = [], fieldList: String? = nil) async throws -> ItemPage {
         try decoder.decode(ItemPage.self, from: await request(account: account, path: path, query: query + [URLQueryItem(name: "fields", value: fieldList ?? fields)]))
     }
     public func imageURL(account: Account, item: MediaItem, maxWidth: Int = 600, maxHeight: Int? = nil, wide: Bool = false) -> URL? {

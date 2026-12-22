@@ -36,6 +36,12 @@ import PictureshowCore
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var home = Loader<HomeContent>()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var retry = HomeReachRetry()
+    @State private var unreachable = false
+    @State private var seenFirst: String?
+    @State private var watchingReset = 0
+    @State private var returning = false
     @State private var focusedTitle: MediaItem?
     @State private var generation = UUID()
     @State private var focusedShelf: String?
@@ -81,6 +87,20 @@ struct HomeView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
         #endif
         .task(id: app.catalogRevision) { await reload() }
+        .onChange(of: app.player?.id) { _, id in
+            if id != nil { returning = true }
+            else { Task { await reload(refresh: true) } }
+        }
+        .task(id: [scenePhase == .active, unreachable, app.player == nil]) {
+            guard let account = app.account, let client = app.client else { return }
+            try? await retry.run(inFront: scenePhase == .active && app.player == nil, unreachable: unreachable) {
+                do { _ = try await client.publicUsers(server: account.server); return true }
+                catch ClientError.network { return false }
+                catch { return true }
+            } retry: {
+                Task { await reload(refresh: true) }
+            }
+        }
         .refreshable { await reload(refresh: true) }
         #if os(iOS)
         .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
@@ -113,6 +133,7 @@ struct HomeView: View {
                 }
             } catch ClientError.network {
                 guard generation == request else { throw CancellationError() }
+                unreachable = true
                 guard let prior, firstLoadSettled else { throw ClientError.network }
                 let notice = HomeNotice(unreachable: true, error: ClientError.network.localizedDescription, hasContent: !prior.rows.isEmpty,
                                         hasDownloads: app.downloads.hasReady(account), serverName: account.server.displayName(among: app.servers))
@@ -122,6 +143,7 @@ struct HomeView: View {
                 throw error
             }
             guard generation == request, app.account == account else { throw CancellationError() }
+            unreachable = false
             content = content.restoringUnavailable(from: prior)
             home.publish(content)
             firstLoadSettled = true
@@ -131,6 +153,25 @@ struct HomeView: View {
             }
             guard generation == request, app.account == account else { throw CancellationError() }
             home.publish(content)
+            let watching = content.visibleRows(preferences: layout).first { ["watching", "resume"].contains($0.id) }
+            if let watching, app.player == nil {
+                let ids = watching.items.map(\.id)
+                let place = Catalog.watchingPlace(seenFirst: seenFirst, ids: ids, savedID: focusedTitle?.id,
+                                                  savedIndex: 0, along: !returning && focusedShelf == watching.id && focusedTitle?.id != seenFirst)
+                if place.fromStart {
+                    watchingReset += 1
+                    if focusedShelf == watching.id || focusedShelf == nil {
+                        focusedTitle = watching.items.first
+                        initialFocusSent = false
+                    }
+                }
+                if returning || focusedShelf != watching.id || place.index == 0 { seenFirst = ids.first }
+                returning = false
+            }
+            let suggestions = await client.recommendations(account: account, preferences: layout,
+                resume: content.rows.first { $0.id == "resume" }?.items ?? [],
+                next: content.rows.first { $0.id == "nextup" }?.items ?? [])
+            guard generation == request, app.account == account else { throw CancellationError() }
             let duplicates = Catalog.homeDuplicateIds(rows: content.rows)
             let libraries = content.rows.filter(\.library).flatMap(\.items)
             var names: [String: String] = [:]
@@ -145,7 +186,7 @@ struct HomeView: View {
                         captions: row.captions, libraryNames: names.filter { id, _ in row.items.contains { $0.id == id } })
             }
             guard generation == request else { throw CancellationError() }
-            return HomeContent(rows: rows, warnings: content.warnings, evidence: content.evidence)
+            return HomeContent(rows: rows + suggestions, warnings: content.warnings, evidence: content.evidence)
         }
     }
 
@@ -203,8 +244,10 @@ struct HomeView: View {
         } else {
             let library = row.id.hasPrefix("latest:") ? content.rows.first(where: { $0.library })?.items.first(where: { "latest:" + $0.id == row.id }) : nil
             Shelf(title: row.title, items: row.items, wide: row.wide, captions: row.captions, libraryNames: row.libraryNames,
-                  isHome: true, headingRoute: library?.route, initialFocus: first && !initialFocusSent,
+                  isHome: true, square: row.id.hasPrefix("music:"), headingRoute: library?.route,
+                  initialFocus: (first || row.id == focusedShelf) && !initialFocusSent,
                   onFocusItem: { item in focusedTitle = item; focusedShelf = row.id; initialFocusSent = true })
+                .id(["watching", "resume"].contains(row.id) ? watchingReset : 0)
         }
     }
 

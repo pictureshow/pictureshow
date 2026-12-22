@@ -236,14 +236,22 @@ struct ItemCard: View {
     var body: some View {
         #if os(tvOS)
         CardLink(route: route ?? item.route, spokenTitle: [item.name, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }.joined(separator: ", ")) {
-            if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
+            if item.type == "Person" {
+                PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
+            } else if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
         } below: {
             CardCaption(item: item, wide: wide, width: width ?? (wide ? Theme.wideWidth : Theme.posterWidth), compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome)
         }
         .contextMenu { ItemActions(item: item) }
         #else
         NavigationLink(value: route ?? item.route) {
-            if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
+            if item.type == "Person" {
+                VStack(alignment: .leading, spacing: 8) {
+                    PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
+                    Text(item.name).font(.headline).lineLimit(2)
+                    if let homeSubtitle { Text(homeSubtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                }.frame(width: width ?? Theme.posterWidth)
+            } else if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
         }
         .buttonStyle(.plain)
         .contextMenu { ItemActions(item: item) }
