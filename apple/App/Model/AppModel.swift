@@ -42,6 +42,7 @@ import PictureshowCore
     @Published var homeLayoutPending: Set<String> = HomeLayoutCache.pending()
     @Published var savingLayouts: Set<String> = []
     @Published var layoutErrors: [String: String] = [:]
+    @Published var editingHome = false
     var homeLayoutSaving: Bool { account.map { savingLayouts.contains($0.key) } ?? false }
     var homeLayoutError: String? { account.flatMap { layoutErrors[$0.key] } }
 

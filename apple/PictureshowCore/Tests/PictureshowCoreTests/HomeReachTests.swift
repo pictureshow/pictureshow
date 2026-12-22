@@ -35,6 +35,31 @@ extension HomeReachTests {
         XCTAssertEqual(reads, 2)
     }
 
+    @MainActor func testOneBrokenShelfStopsAfterThreeReadsUntilAnotherOutage() async throws {
+        var answers = [true, true, true, true, true]
+        var reads = 0
+        let retry = HomeReachRetry { delay in
+            if answers.isEmpty && delay != 60_000 { throw CancellationError() }
+        }
+        func run() async {
+            try? await retry.run(inFront: true, unreachable: true, serverAnswers: {
+                answers.removeFirst()
+            }, retry: { reads += 1 })
+        }
+        await run()
+        XCTAssertEqual(reads, 3)
+        answers = [true]
+        await run()
+        XCTAssertEqual(reads, 3)
+        answers = [false, true, true, true, true]
+        await run()
+        XCTAssertEqual(reads, 6)
+        try await retry.run(inFront: true, unreachable: false, serverAnswers: { XCTFail(); return false }, retry: { XCTFail() })
+        answers = [true]
+        await run()
+        XCTAssertEqual(reads, 7)
+    }
+
     func testRefreshingPendingArtKeepsClockButInvalidatesOldTag() throws {
         var a = MediaItem(id: "a")
         var b = MediaItem(id: "b")

@@ -101,6 +101,8 @@ struct HomeEditor: View {
                 Button("Restore Home defaults", role: .destructive) { reset = true }
             }
         }
+        .onAppear { app.editingHome = true }
+        .onDisappear { app.editingHome = false }
         .navigationTitle("Customize Home")
         .disabled(app.homeLayoutSaving)
         .task { await load() }

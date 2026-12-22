@@ -20,6 +20,7 @@ public func homeReachRetryMillis(attempt: Int) -> Int64 {
 /// An HTTP refusal counts as an answer. Retry the page read and let it update the notice.
 @MainActor public final class HomeReachRetry {
     private var attempt = 0
+    private var reads = 0
     private let wait: (Int64) async throws -> Void
     public init() {
         wait = { try await Task.sleep(for: .milliseconds($0)) }
@@ -30,12 +31,13 @@ public func homeReachRetryMillis(attempt: Int) -> Int64 {
     }
 
     public func run(inFront: Bool, unreachable: Bool,
-                    serverAnswers: () async -> Bool, retry: () -> Void) async throws {
+                    serverAnswers: () async -> Bool, retry: () async -> Void) async throws {
         guard inFront else { return }
         if !unreachable {
             try await wait(60_000)
             try Task.checkCancellation()
             attempt = 0
+            reads = 0
             return
         }
         while !Task.isCancelled {
@@ -43,8 +45,27 @@ public func homeReachRetryMillis(attempt: Int) -> Int64 {
             attempt = min(4, attempt + 1)
             try await wait(delay)
             try Task.checkCancellation()
-            if await serverAnswers(), !Task.isCancelled { retry() }
+            let answered = await serverAnswers()
+            try Task.checkCancellation()
+            // An answering server with a broken shelf shouldn't trigger full page reads forever.
+            // Keep probing so a new outage can start a fresh recovery window.
+            if !answered {
+                reads = 0
+            } else if reads < 3 {
+                reads += 1
+                await retry()
+            }
         }
+    }
+}
+
+extension JellyfinClient {
+    public func homeServerAnswers(_ server: Server) async -> Bool {
+        do {
+            _ = try await request(server: server, path: "System/Info/Public", timeout: 5)
+            return true
+        } catch ClientError.network { return false }
+        catch { return true }
     }
 }
 

@@ -371,6 +371,7 @@ struct Shelf: View {
 
     var headingRoute: Route?
     var initialFocus = false
+    var restoredFocus: String?
     var onFocusItem: ((MediaItem) -> Void)?
     private var cardWidth: CGFloat? {
         #if os(iOS)
@@ -412,7 +413,11 @@ struct Shelf: View {
             .scrollClipDisabled()
             #if os(tvOS)
             .focusSection()
-            .task { if initialFocus { focusedID = items.first?.id } }
+            .task(id: initialFocus) {
+                if initialFocus {
+                    focusedID = items.first(where: { $0.id == restoredFocus })?.id ?? items.first?.id
+                }
+            }
             .onChange(of: focusedID) { _, id in
                 if let item = items.first(where: { $0.id == id }) { onFocusItem?(item) }
             }

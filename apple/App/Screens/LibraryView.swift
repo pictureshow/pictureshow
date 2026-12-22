@@ -8,30 +8,25 @@ import PictureshowCore
 struct LibrariesView: View {
     @EnvironmentObject private var app: AppModel
     @State private var reachNotice: HomeNotice?
+    @State private var retry = HomeReachRetry()
+    @Environment(\.scenePhase) private var scenePhase
+    #if os(tvOS)
+    @FocusState private var focusedLibrary: String?
+    @State private var savedLibrary: String?
+    #endif
     @StateObject private var libraries = Loader<[MediaItem]>()
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if let message = problem {
+                PageRetryNotice(message: message, downloads: reachNotice?.watchDownloads == true,
+                                reading: libraries.reading) { Task { await reload(retrying: true) } }
+            }
             switch libraries.phase {
             case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .failed(let message):
-                if let notice = reachNotice, notice.watchDownloads {
-                    VStack {
-                        MessageView(symbol: "wifi.exclamationmark", title: notice.text ?? message, actionTitle: "Watch downloads") { app.showingDownloads = true }
-                        Button("Try again") { Task { await reload() } }
-                    }
-                } else {
-                    MessageView(symbol: "wifi.exclamationmark", title: "Couldn't load your libraries", message: message, actionTitle: "Try again") { Task { await reload() } }
-                }
+            case .failed: EmptyView()
             case .loaded(let items):
                 ScrollView {
-                    if let notice = reachNotice, let text = notice.text {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(text)
-                            if notice.watchDownloads { Button("Watch downloads") { app.showingDownloads = true } }
-                            Button("Try again") { Task { await reload() } }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter)
-                    }
                     #if os(tvOS)
                     // tvOS pins a navigation title while the page scrolls under it, so the TV title is content.
                     Text("Libraries").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
@@ -41,25 +36,56 @@ struct LibrariesView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 420, touch: 300)), spacing: Theme.cardSpacing)], spacing: platformValue(tv: 56, touch: 16)) {
                         // LIVE-01: Live TV is its own card; a server view typed livetv isn't repeated as a library.
                         if app.liveTVOffered { LiveTVTile(width: nil) }
-                        ForEach(items.filter { !$0.isLiveTvLibrary }) { library in LibraryTile(library: library, width: nil) }
+                        ForEach(items.filter { !$0.isLiveTvLibrary }) { library in
+                            LibraryTile(library: library, width: nil)
+                                #if os(tvOS)
+                                .focused($focusedLibrary, equals: library.id)
+                                #endif
+                        }
                     }
                     .padding(Theme.gutter)
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .pageBackground()
+        #if os(tvOS)
+        .onChange(of: focusedLibrary) { _, id in if let id { savedLibrary = id } }
+        .onChange(of: problem) { old, new in
+            if old != nil, new == nil, let items = libraries.value {
+                focusedLibrary = items.first(where: { $0.id == savedLibrary })?.id ?? items.first(where: { !$0.isLiveTvLibrary })?.id
+            }
+        }
+        #endif
         #if os(iOS)
         .navigationTitle("Libraries")
         #endif
         .task(id: app.catalogRevision) { await reload() }
+        .task(id: [scenePhase == .active, reachNotice != nil, app.player == nil, app.editingHome]) {
+            guard let account = app.account, let client = app.client else { return }
+            try? await retry.run(inFront: scenePhase == .active && app.player == nil && !app.editingHome,
+                                 unreachable: reachNotice != nil) {
+                await client.homeServerAnswers(account.server)
+            } retry: {
+                guard !libraries.reading, !app.editingHome, app.account == account else { return }
+                await Task { await reload(retrying: true) }.value
+            }
+        }
         .refreshable { await reload() }
         #if os(iOS)
         .onReceive(app.downloads.networkChanges.debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { Task { await reload() } }
         #endif
     }
 
-    private func reload() async {
-        await libraries.load(app: app, discardFailedValue: true) { account, client in
+    private var problem: String? {
+        if let text = reachNotice?.text { return text }
+        if case .failed(let message) = libraries.phase { return message }
+        return nil
+    }
+
+    private func reload(retrying: Bool = false) async {
+        guard !app.editingHome, !retrying || !libraries.reading else { return }
+        await libraries.load(app: app, discardFailedValue: true, preserveError: problem != nil) { account, client in
             do {
                 let fresh = try await client.views(account: account)
                 try Task.checkCancellation()
@@ -70,7 +96,7 @@ struct LibrariesView: View {
                 guard app.account == account, !Task.isCancelled else { throw CancellationError() }
                 let previous = libraries.value ?? []
                 reachNotice = HomeNotice(unreachable: true, error: ClientError.network.localizedDescription, hasContent: !previous.isEmpty,
-                                         hasDownloads: app.downloads.hasReady(account), serverName: account.server.displayName(among: app.servers))
+                                         hasDownloads: app.downloads.hasReady(account), serverName: account.server.name)
                 if previous.isEmpty { throw ClientError.network }
                 return previous
             } catch {
