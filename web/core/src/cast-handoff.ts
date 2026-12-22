@@ -539,9 +539,39 @@ const OBSERVING_PHASES = new Set([
     "active",
 ]);
 
+/** Still loading at zero: the receiver has no position yet, which is not a position of zero. */
+const unplayed = (o: CastObservation) =>
+    BigInt(o.ticks) <= 0n &&
+    !["playing", "paused", "idle"].includes(o.playerState);
+
+/**
+ * CAST-04b: a status as this viewing should hold it. While the receiver loads (another audio track, a rejoin) it says
+ * zero, and a Stop or a report then would save that: the last place on the same item stands until it plays. A seek to
+ * the start is meant.
+ */
+export function castHeldPlace(
+    s: CastState,
+    o: CastObservation,
+): CastObservation {
+    const on = s.observed?.entry ?? s.owner.intent.entry;
+    const place = s.observed?.ticks ?? s.owner.intent.ticks;
+    if (
+        !unplayed(o) ||
+        BigInt(place) <= 0n ||
+        (o.entry !== null && o.entry !== on)
+    )
+        return o;
+    const pending = s.commands?.pending;
+    const seek = pending?.result === "sent" ? pending.ticks : null;
+    return seek !== null && seek !== undefined && BigInt(seek) <=
+            CAST_SEEK_TOLERANCE_TICKS
+        ? o
+        : { ...o, ticks: place };
+}
+
 function observe(state: CastState, event: CastEvent): CastState {
     if (!event.observation) return { ...state, reason: "invalid-observation" };
-    const o = normalizeObservation(event.observation);
+    const o = castHeldPlace(state, normalizeObservation(event.observation));
     const oSession = BigInt(o.mediaSession);
     const s: CastState = oSession < 0n ? state : { ...state, emptyStatus: false };
     const target = s.owner.candidate ?? s.owner.owner;
@@ -852,6 +882,13 @@ export function reduceCast(
                 (s.link !== "connected" || s.observed === null)
             ) {
                 return { ...s, reason: "not-attached" };
+            }
+            if (
+                s.owner.owner.kind === "cast" &&
+                s.observed &&
+                unplayed(s.observed)
+            ) {
+                return { ...s, reason: "not-started" };
             }
             return viaOwner(
                 s,

@@ -60,6 +60,7 @@ import {
     frameDisplayAspect,
     pictureOrientation,
 } from "../core/src/picture-band";
+import { endedEarly, stopReports } from "../core/src/playback-start";
 import {
     SERVER_NEVER_SENT,
     SERVER_SILENT,
@@ -88,6 +89,7 @@ import {
     fetchMedia,
     localAddressSpace,
     encode,
+    clockLabel,
     ticks,
     type Item,
     type Decision,
@@ -331,8 +333,6 @@ const OPTIONS_PAGES = new Set<Panel>([
     "Info",
     "Shortcuts",
 ]);
-const clock = (s: number) =>
-    `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 const plausibleDuration = (n: number) =>
     Number.isFinite(n) && n > 0 && n <= 86400;
 const arrivedAt = (el: HTMLVideoElement, target: number, askedAt: number) =>
@@ -1008,7 +1008,8 @@ export function Player({
             keepPick();
         s.stopped = true;
         const d = s.decision;
-        stopStages.current = { reported: !s.started, encodingStopped: !d };
+        const tells = stopReports(s.started, failed, false);
+        stopStages.current = { reported: !tells, encodingStopped: !d };
         if (d)
             stopSnapshot.current = {
                 decision: d,
@@ -1024,7 +1025,7 @@ export function Player({
             .catch(() => {})
             .then(async () => {
                 try {
-                    if (s.started && snapshot) {
+                    if (tells && snapshot) {
                         await sendReport(
                             snapshot.decision,
                             "stop",
@@ -1036,7 +1037,10 @@ export function Player({
                             snapshot.failed,
                             keepalive,
                             snapshot.muted,
-                        );
+                        ).catch((e) => {
+                            // A title that never opened has no place to lose.
+                            if (s.started) throw e;
+                        });
                         stopStages.current.reported = true;
                         invalidateCatalogAccount(client);
                     }
@@ -1301,7 +1305,7 @@ export function Player({
                 document.activeElement === opener &&
                 opener === positionButton.current
             )
-                setNotice(`Position ${clock(viewing.current.position)}`);
+                setNotice(`Position ${clockLabel(viewing.current.position)}`);
         });
     }
     function change(
@@ -1602,6 +1606,8 @@ export function Player({
                 !preferences.keepControls &&
                 !watchingPrompt &&
                 !buffering &&
+                // The message stands on the controls: hidden, they would push Retry away as the pointer comes for it.
+                !error &&
                 Date.now() - lastActivity.current >=
                     controlsTimeout(preferences.controlsSeconds ?? null, 10000)
             ) {
@@ -1628,7 +1634,7 @@ export function Player({
             }
         }, 500);
         return () => clearInterval(t);
-    }, [controls, panel, watchingPrompt, buffering]);
+    }, [controls, panel, watchingPrompt, buffering, error]);
     const [fullscreen, setFullscreen] = useState(
         () => !!document.fullscreenElement,
     );
@@ -2458,6 +2464,22 @@ export function Player({
                 finalFragmentBuffered || !!hls?.bufferedToEnd || !hls,
             );
         };
+        /** The file stops before the place it was asked for: tried once more as a conversion, never "watched". */
+        function cutOff() {
+            if (
+                !replacing.current ||
+                desired.current.revision !== request.revision ||
+                !(el.ended || atLogicalEnd()) ||
+                !endedEarly(
+                    !replacing.current,
+                    ticks(request.position),
+                    current?.source.RunTimeTicks ?? item.RunTimeTicks,
+                )
+            )
+                return false;
+            fail();
+            return true;
+        }
         function settleEndpoint() {
             if (
                 disposed ||
@@ -2487,6 +2509,7 @@ export function Player({
                 !arrivedAt(el, decoderStart(), seekAskedAt.current)
             )
                 return false;
+            if (cutOff()) return false;
             if (!backgroundPlayAllowed()) pauseIntent.current = true;
             replacing.current = false;
             decoderReady(el);
@@ -2532,7 +2555,8 @@ export function Player({
             return true;
         }
         function playing() {
-            if (!current || disposed) return;
+            // A stream that was given up can still say it plays: nothing started.
+            if (!current || disposed || playbackFailed.current) return;
             // A latch without a following pause event must not swallow a later one.
             if (latchPauseReported.current === el)
                 latchPauseReported.current = undefined;
@@ -2670,7 +2694,7 @@ export function Player({
             received = true;
         };
         const onEnd = () => {
-            if (!disposed) void physicalEndRef.current();
+            if (!disposed && !cutOff()) void physicalEndRef.current();
         };
         const seeking = () => {
             lastPlaybackClock = Number.NaN;
@@ -4145,7 +4169,7 @@ export function Player({
                               "px",
                       } as React.CSSProperties)
             }
-            aria-label={`Seek preview ${clock(previewAt)}`}
+            aria-label={`Seek preview ${clockLabel(previewAt)}`}
         >
             {tp && frame !== undefined && (
                 <div
@@ -4175,7 +4199,7 @@ export function Player({
                 </div>
             )}
             <p>
-                {clock(previewAt)}
+                {clockLabel(previewAt)}
                 {chapter ? " · " + chapter : ""}
             </p>
         </aside>
@@ -4636,7 +4660,7 @@ export function Player({
                         (decision || viewing.current.decision)
                     )
                         toggle();
-                    else if (controls) hide();
+                    else if (controls && !error) hide();
                     else reveal(false);
                 }}
                 onDoubleClick={(e) => {
@@ -4943,9 +4967,9 @@ export function Player({
                                 onClick={(e) =>
                                     openPanel("Seek", e.currentTarget)
                                 }
-                                aria-label={`Current position ${clock(position)}${duration ? ` of ${clock(duration)}` : ""}. Seek`}
+                                aria-label={`Current position ${clockLabel(position)}${duration ? ` of ${clockLabel(duration)}` : ""}. Seek`}
                             >
-                                {clock(shownAt)}
+                                {clockLabel(shownAt)}
                             </button>
                             <div
                                 className="player-track"
@@ -5010,13 +5034,13 @@ export function Player({
                                                         ).value,
                                             );
                                     }}
-                                    aria-valuetext={`${clock(seekPreview ?? position)}${duration ? ` of ${clock(duration)}` : ""}`}
+                                    aria-valuetext={`${clockLabel(seekPreview ?? position)}${duration ? ` of ${clockLabel(duration)}` : ""}`}
                                     disabled={!decision || !duration}
                                 />
                                 {!panel && preview}
                             </div>
                             <span className="total-time" aria-hidden="true">
-                                {duration ? clock(duration) : ""}
+                                {duration ? clockLabel(duration) : ""}
                             </span>
                         </div>
                         <div className="track-controls">
@@ -5090,12 +5114,12 @@ export function Player({
             {!controls && !panel && seekPreview !== undefined && (
                 // Seeking with the controls away still shows where in the film it lands.
                 <div className="seek-strip" aria-hidden="true">
-                    <span>{clock(seekPreview)}</span>
+                    <span>{clockLabel(seekPreview)}</span>
                     <div className="player-track">
                         {track}
                         {preview}
                     </div>
-                    <span>{duration ? clock(duration) : ""}</span>
+                    <span>{duration ? clockLabel(duration) : ""}</span>
                 </div>
             )}
             {chain.timer.asleep && (
@@ -5460,8 +5484,8 @@ export function Player({
                         <div>
                             {preview}
                             <p>
-                                Position {clock(position)}
-                                {duration ? ` of ${clock(duration)}` : ""}
+                                Position {clockLabel(position)}
+                                {duration ? ` of ${clockLabel(duration)}` : ""}
                             </p>
                             <div className="transport">
                                 <button
@@ -5642,7 +5666,7 @@ export function Player({
                                     )}
                                     <span>
                                         {c.Name || `Chapter ${i + 1}`} ·{" "}
-                                        {clock(
+                                        {clockLabel(
                                             (c.StartPositionTicks ?? 0) / 1e7,
                                         )}
                                     </span>

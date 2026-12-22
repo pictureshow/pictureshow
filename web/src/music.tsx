@@ -6,7 +6,13 @@ import React, {
     useState,
     useRef,
 } from "react";
-import { encode, Jellyfin, lyricLineAt, type Lyrics } from "@pictureshow/core";
+import {
+    clockLabel,
+    encode,
+    Jellyfin,
+    lyricLineAt,
+    type Lyrics,
+} from "@pictureshow/core";
 import {
     MUSIC_PAGE,
     MUSIC_SECTION_TITLES,
@@ -52,8 +58,6 @@ import { spatialKey } from "./navigation";
 import { useLastInput } from "./last-input";
 import "./music.css";
 
-const clock = (s: number) =>
-    Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 const artist = (s: Song) =>
     trackArtistLine(s, s.AlbumArtist) ?? albumArtistLine(s);
 const playTime = (songs: Song[]) => {
@@ -252,7 +256,7 @@ function Queue({ close }: { close: () => void }) {
                             <small>{artist(s)}</small>
                         </button>
                         <span className="queue-time">
-                            {clock((s.RunTimeTicks ?? 0) / 1e7)}
+                            {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
                         </span>
                         <button
                             disabled={!i}
@@ -394,7 +398,7 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                 <input
                     type="range"
                     aria-label="Song position"
-                    aria-valuetext={`${clock(at)} of ${clock(m.duration)}`}
+                    aria-valuetext={`${clockLabel(at)} of ${clockLabel(m.duration)}`}
                     max={length}
                     value={at}
                     step=".1"
@@ -406,9 +410,11 @@ function Now({ song, close }: { song: Song; close: () => void }) {
                     onChange={(e) => m.seek(+e.target.value)}
                 />
                 <div className="music-times">
-                    <span>{clock(m.position)}</span>
+                    <span>{clockLabel(m.position)}</span>
                     <span>{m.output?.label}</span>
-                    <span>-{clock(Math.max(0, m.duration - m.position))}</span>
+                    <span>
+                        -{clockLabel(Math.max(0, m.duration - m.position))}
+                    </span>
                 </div>
                 <div className="music-transport">
                     <span className="music-side">
@@ -636,7 +642,8 @@ export function ListeningHero() {
                 <h2 className="home-title">{m.track.Name}</h2>
                 <div className="home-episode">{artist(m.track)}</div>
                 <p className="home-facts">
-                    {m.playing ? "Playing" : "Paused"} at {clock(m.position)}
+                    {m.playing ? "Playing" : "Paused"} at{" "}
+                    {clockLabel(m.position)}
                     {m.track.Album && " on " + m.track.Album}
                 </p>
                 <p className="home-summary">Hold OK to put away</p>
@@ -1493,7 +1500,9 @@ export function MusicPage({
                                         <small>{artist(s)}</small>
                                     )}
                             </strong>
-                            <span>{clock((s.RunTimeTicks ?? 0) / 1e7)}</span>
+                            <span>
+                                {clockLabel((s.RunTimeTicks ?? 0) / 1e7)}
+                            </span>
                         </button>
                         {editable && s.PlaylistItemId && (
                             <>

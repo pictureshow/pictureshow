@@ -2561,6 +2561,20 @@ for (const file of files) {
                                 i.cardTicks,
                             );
                             break;
+                        case "stop-report":
+                            actual = playbackStart.stopReports(
+                                i.started,
+                                i.failed,
+                                i.live,
+                            );
+                            break;
+                        case "ended-early":
+                            actual = playbackStart.endedEarly(
+                                i.played,
+                                i.requestedTicks,
+                                i.runtimeTicks,
+                            );
+                            break;
                         default:
                             throw new Error(
                                 "Unknown playback-start operation: " +

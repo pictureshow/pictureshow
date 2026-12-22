@@ -262,6 +262,11 @@ for (const failure of [
         else await page.waitForTimeout(1500);
         broken = false;
         const asked = f.negotiations.length;
+        // The button stays where it is as the pointer comes for it.
+        const at = (await retry.boundingBox())!;
+        await page.mouse.move(at.x + 20, at.y + 20);
+        await page.waitForTimeout(100);
+        expect(await retry.boundingBox()).toEqual(at);
         await retry.click();
         await expect.poll(() => f.negotiations.length).toBeGreaterThan(asked);
         expect(f.negotiations.at(-1).StartTimeTicks).toBeGreaterThanOrEqual(
@@ -269,6 +274,58 @@ for (const failure of [
         );
         kept(f);
     });
+
+test("a file cut off before the viewer's place is tried once more and never counts as watched", async ({
+    page,
+}) => {
+    const f = await fixture(page);
+    const place = 100e7,
+        watched: string[] = [];
+    // The film is 400 seconds long; the file the server has stops after 40.
+    const film = {
+        ...movie,
+        RunTimeTicks: 400e7,
+        UserData: { PlaybackPositionTicks: place },
+    };
+    await page.route(
+        (url) =>
+            url.pathname === "/Items/movie" ||
+            (url.pathname === "/Items" &&
+                url.searchParams.get("ids") === "movie"),
+        (route) =>
+            route.fulfill({
+                headers,
+                json: route.request().url().includes("ids=")
+                    ? { Items: [film] }
+                    : film,
+            }),
+    );
+    await page.route("https://jellyfin.example/UserPlayedItems/**", (route) => {
+        watched.push(route.request().method());
+        return route.fulfill({ headers, json: {} });
+    });
+    await signIn(page);
+    await page.locator('[data-focus="resume:movie"]').click();
+    await page.getByRole("button", { name: "Resume from 1:40" }).click();
+    await expect(
+        page.getByRole("button", { name: "Retry playback" }),
+    ).toBeVisible();
+    expect(
+        f.negotiations.map((n) => [n.EnableDirectPlay, n.StartTimeTicks]),
+    ).toEqual([
+        [true, place],
+        [false, place],
+    ]);
+    await page.getByRole("button", { name: "Back to details" }).click();
+    await expect
+        .poll(() => reports(f, "/Sessions/Playing/Stopped").length)
+        .toBe(1);
+    // Failed: the server ends the session and changes nothing about the title.
+    expect(f.reports.map((r) => [r.path, r.body.Failed])).toEqual([
+        ["/Sessions/Playing/Stopped", true],
+    ]);
+    expect(watched).toEqual([]);
+});
 
 test("Next while an episode is still opening leaves that episode's place alone", async ({
     page,

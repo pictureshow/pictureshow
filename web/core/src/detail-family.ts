@@ -1,5 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import { episodeLabel, resumeLabel, progress, type Item } from "./index";
+import {
+    clockLabel,
+    episodeLabel,
+    resumeLabel,
+    progress,
+    type Item,
+} from "./index";
 import { emptyContainer, type PresentationItem } from "./catalog-presentation";
 import { missing, type DiscoveryItem } from "./discovery";
 export type Chapter = {
@@ -299,18 +305,11 @@ export function resumeProgress(item: FamilyItem) {
 export function chapterCards(chapters: Chapter[]) {
     if (chapters.length < 2) return [];
     return chapters.map((c, index) => {
-        const ticks = Math.max(0, c.StartPositionTicks),
-            secs = Math.floor(ticks / 1e7),
-            h = Math.floor(secs / 3600),
-            m = Math.floor(secs / 60) % 60,
-            s = String(secs % 60).padStart(2, "0");
+        const ticks = Math.max(0, c.StartPositionTicks);
         return {
             index,
             name: c.Name?.trim() || "Chapter " + (index + 1),
-            start:
-                (h ? h + ":" + String(m).padStart(2, "0") : String(m)) +
-                ":" +
-                s,
+            start: clockLabel(ticks / 1e7),
             startTicks: ticks,
         };
     });

@@ -47,6 +47,8 @@ export type Stream = {
     Channels?: number;
 };
 export type Source = {
+    /** This file's own length; the title's is not always the same. */
+    RunTimeTicks?: number | null;
     Id: string;
     Container?: string;
     Bitrate?: number;
@@ -349,16 +351,16 @@ export async function fetchMedia(
 // Normalize the browser clock to integral nanoseconds before protocol truncation.
 export const ticks = (seconds: number) =>
     Math.trunc(Math.round(seconds * 1_000_000_000) / 100);
+/** A place in a title, or its length on the clock: "0:00", "2:58", "2:08:52". */
+export function clockLabel(seconds: number): string {
+    const s = Math.floor(Math.max(0, seconds)),
+        two = (n: number) => String(n).padStart(2, "0");
+    return s >= 3600
+        ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`
+        : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
 export function resumeLabel(t: number) {
-    const s = Math.floor(Math.max(0, t) / 1e7);
-    return (
-        "Resume from " +
-        (s >= 3600
-            ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}`
-            : Math.floor(s / 60)) +
-        ":" +
-        String(s % 60).padStart(2, "0")
-    );
+    return "Resume from " + clockLabel(t / 1e7);
 }
 export function episodeCode(item: Item) {
     const s = item.ParentIndexNumber,

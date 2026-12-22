@@ -30,3 +30,28 @@ export function pressResumes(
 ): boolean {
     return !playsAgain && (!played || cardTicks > 0);
 }
+
+/** A resume that lands this near the end can honestly finish without playing first. */
+const END_TICKS = 100_000_000;
+
+/**
+ * PLAY-20: whether a viewing that is over tells the server where it stopped. One that never played has no
+ * place to tell; a failed stop changes none there, and a live one lets go of its tuner.
+ */
+export const stopReports = (
+    started: boolean,
+    failed: boolean,
+    live: boolean,
+): boolean => started || failed || live;
+
+/** PLAY-20: the stream ended before any of it played, short of the title's end: a cut-off file, not a finished viewing. */
+export const endedEarly = (
+    played: boolean,
+    requestedTicks: number,
+    runtimeTicks?: number | null,
+): boolean =>
+    !played &&
+    requestedTicks > 0 &&
+    (!runtimeTicks ||
+        runtimeTicks <= 0 ||
+        requestedTicks < runtimeTicks - END_TICKS);
