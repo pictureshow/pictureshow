@@ -90,6 +90,8 @@ class PlaybackSessionTest {
         var locallySwitchable = true
         var released = false
         var openThrows = false
+        var subtitleArrived = true
+        override fun subtitleLoaded(index: Int) = index < 0 || subtitleArrived
         override fun position() = snapshot
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
             snapshot = PlaybackPosition(positionMs, paused)
@@ -830,6 +832,49 @@ class PlaybackSessionTest {
         session.close()
         runCurrent()
         assertEquals(1, picked.size, "A pick that never played would fail again next time")
+    }
+
+    /** The film plays on without a subtitle whose file never comes, which used to look like a pick that worked. */
+    @Test
+    fun aSubtitleThatNeverArrivesIsNotRemembered() = runTest {
+        for (leave in listOf(false, true)) {
+            val picked = mutableListOf<PlayChoice>()
+            val gateway = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision())) }
+            val output = Output().apply { subtitleArrived = false }
+            val session = PlaybackSession(gateway, output, backgroundScope, "en", onPicked = { picked += it })
+            session.start(0, PlaybackStartTracks("source-one", 2, -1, audioChosen = false, subtitleChosen = false))
+            runCurrent()
+            session.plays()
+            session.select(MediaStreamType.Subtitle, 3)
+            runCurrent()
+            output.snapshot = PlaybackPosition(30_000, false)
+            session.progress()
+            runCurrent()
+            assertTrue(picked.isEmpty(), "Its file hasn't come")
+            if (leave) {
+                session.close()
+                runCurrent()
+                assertTrue(picked.isEmpty(), "Nor did it by the end")
+                continue
+            }
+            session.select(MediaStreamType.Audio, 1)
+            runCurrent()
+            output.snapshot = PlaybackPosition(60_000, false)
+            session.progress()
+            runCurrent()
+            assertEquals(1, picked.single().audioIndex, "The sound picked meanwhile did play")
+            assertTrue(picked.single().audioPicked)
+            assertEquals(-1, picked.single().subtitleIndex, "Beside the subtitles from before")
+            assertFalse(picked.single().subtitlePicked)
+            output.subtitleArrived = true
+            session.progress()
+            runCurrent()
+            assertEquals(3, picked.last().subtitleIndex, "Late, but it came")
+            assertTrue(picked.last().subtitlePicked)
+            session.close()
+            runCurrent()
+            assertEquals(2, picked.size)
+        }
     }
 
     @Test

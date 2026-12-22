@@ -180,7 +180,8 @@ device. A pick holds for that title and viewer on this device; picking the usual
 picked counts as the viewer's: the others play as the page shows them, are not reported as chosen (PLAY-20) and are left
 to a Cast receiver (CAST-01). A choice saved before rows were marked plays and counts as nobody's. A track picked in the
 player for such a title, or a subtitle downloaded there, replaces the saved pick once it has played, never when it was
-tapped: one that can't play would fail again next time. A version without an ID is not listed. Another version keeps the
+tapped: one that can't play would fail again next time. A subtitle file that never arrives hasn't played either, though the
+film goes on; an audio track picked with it is kept, beside the subtitles from before. A version without an ID is not listed. Another version keeps the
 languages picked where it has them. A version starts from its own place where the server keeps one, whether it was
 picked or is the one this device gets; if that place can't be read at the press, the one the page showed stands. A pick
 whose file or track is gone plays as usual. Play stays one press. `play-choice` vectors freeze the rule; what is told
