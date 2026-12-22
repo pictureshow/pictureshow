@@ -188,10 +188,11 @@ struct DetailPage: View {
     @ViewBuilder private var header: some View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 12) {
-            ArtworkImage(url: backdrop, placeholderSymbol: item.symbol)
-                .frame(maxWidth: .infinity)
+            // Cap the height without constraining the artwork to a narrower 16:9 box on iPad.
+            Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .frame(maxHeight: 520, alignment: .center)
+                .frame(maxWidth: .infinity, maxHeight: 520)
+                .overlay { ArtworkImage(url: backdrop, placeholderSymbol: item.symbol) }
                 .clipped()
                 .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
                 .accessibilityHidden(true)
