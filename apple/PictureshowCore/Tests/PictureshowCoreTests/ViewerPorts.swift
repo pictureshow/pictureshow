@@ -57,6 +57,9 @@ enum ViewerPorts {
             return ["groupRequests": requests, "nativeRate": speed.nativeRate, "viewerSpeed": speed.viewerSpeed,
                     "pcmObserved": speed.pcmObserved] as [String: Any]
         }
+        if suite.hasPrefix("sync-") {
+            return try SyncPanelVectors.run(suite, profile: vector["profile"] as? String, input: input)
+        }
         switch op {
         case "track-carry":
             let choice = try TrackCarry.choose(sources: read("sources"), target: read("target"),

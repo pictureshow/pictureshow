@@ -95,7 +95,7 @@ final class SpecVectorTests:XCTestCase {
         let remoteSuites:Set<String>=["remote-wire","remote-targets","remote-receive","remote-reconnect","remote-queue"]
         let offlineSuites = Set(OfflineVectorRunner.operations.keys)
         func usesStandardAdapter(_ suite: String) -> Bool {
-            suite == "reference" || offlineSuites.contains(suite) || castSuites.contains(suite) || LiveVectorRunner.suites.contains(suite)
+            suite == "reference" || offlineSuites.contains(suite) || castSuites.contains(suite) || LiveVectorRunner.suites.contains(suite) || SyncVectorRunner.suites.contains(suite)
         }
         let traceSuites = controlSuites.union(musicSuites).union(castSuites).union(remoteSuites).union(offlineSuites)
         let pendingSuites = Set(PendingSpecCaseManifest.suites.keys)
@@ -201,6 +201,21 @@ final class SpecVectorTests:XCTestCase {
                         // The rate suite asserts invariants after each callback, without an expected object.
                         if suite == "sync-rate-presentation" {
                             guard result is NSNull else { throw ClientError.invalidResponse }
+                        } else if vector["profile"] as? String == "joined-setting-scope" {
+                            let fields = try XCTUnwrap(result as? [String: Any])
+                            let expected = try XCTUnwrap(vector["expected"] as? [String: Any])
+                            XCTAssertEqual(Set(fields.keys), Set(expected.keys))
+                            for (key, value) in expected {
+                                if key.hasSuffix("Contains") {
+                                    XCTAssertTrue(try XCTUnwrap(fields[key] as? String).contains(XCTUnwrap(value as? String)), id)
+                                } else if key == "readingOrder" {
+                                    let order = try XCTUnwrap(fields[key] as? [String])
+                                    let required = try XCTUnwrap(value as? [String])
+                                    XCTAssertEqual(order.filter(required.contains), required, id)
+                                } else {
+                                    XCTAssertEqual(try json(XCTUnwrap(fields[key])), try json(value), id)
+                                }
+                            }
                         } else {
                             let value = try XCTUnwrap(vector["expected"])
                             let expected = try json(value)

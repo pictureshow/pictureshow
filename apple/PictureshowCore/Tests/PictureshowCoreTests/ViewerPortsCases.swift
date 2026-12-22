@@ -13,6 +13,10 @@ extension SharedPorts {
         audio-track-viewer-choice|application/audio-track-index
         audio-track-zero-is-valid|application/audio-track-index
         audio.server-minus-one-falls-back|application/default-stream
+        cold-empty-access-resolves-after-dpad|sync-tv-attention/case
+        cold-empty-access-resolves-before-input|sync-tv-attention/case
+        empty-transport-phone|sync-tv-structure-discovery/case
+        empty-transport-tv|sync-tv-structure-discovery/case
         genuine-adjustment-after-group|sync-rate-presentation/case
         grouped-audio-output-maintenance|sync-speed-intent-origin/case
         grouped-viewer|sync-speed-intent-origin/case
@@ -44,12 +48,14 @@ extension SharedPorts {
         home-notice-short-number-is-a-name|home-browse/home-notice
         home-notice-uuid-is-your-server|home-browse/home-notice
         home-notice-word-of-hex-letters-is-a-name|home-browse/home-notice
+        joined-personal-and-group-sections|sync-tv-structure-discovery/case
         language-option-fre|track-lists/language-preference-option
         language-option-fr|track-lists/language-preference-option
         language-option-ger|track-lists/language-preference-option
         language-option-jpn|track-lists/language-preference-option
         language-option-pt-br|track-lists/language-preference-option
         language-option-und|track-lists/language-preference-option
+        native-direction-none-middle|sync-group-social-summary-and-picker-role/case
         next-episode-countdown-progress-clamped-high|application/next-episode-countdown-progress
         next-episode-countdown-progress-half|application/next-episode-countdown-progress
         next-episode-countdown-progress-zero-total|application/next-episode-countdown-progress
@@ -58,11 +64,15 @@ extension SharedPorts {
         next-episode-will-auto-advance-default|application/next-episode-will-auto-advance
         next-episode-will-auto-advance-paused-off|application/next-episode-will-auto-advance
         next-episode-will-auto-advance-sync-off|application/next-episode-will-auto-advance
+        remote-device-identity-and-account|sync-phone-remote-chrome/case
+        remote-search-ime-send-uses-guarded-submit|sync-phone-remote-search/case
+        remote-search-reservation-stable-across-send-lifecycle|sync-phone-remote-search/case
         restore-viewer-choice|sync-rate-presentation/case
         runtime-label-short-clip-keeps-seconds|application/runtime-label
         server-label.a-container-hostname-is-its-address|application/server-label
         server-label.a-guid-name-is-its-address|application/server-label
         server-label.a-word-of-hex-letters-stays-a-name|application/server-label
+        settings-secondary-watch-together-order|sync-tv-structure-discovery/case
         source-layouts-before-transcoded-count|track-lists/track-menu-rows
         standalone-audio-output-maintenance|sync-speed-intent-origin/case
         standalone-viewer|sync-speed-intent-origin/case
