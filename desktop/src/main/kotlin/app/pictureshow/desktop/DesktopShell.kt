@@ -213,7 +213,7 @@ internal fun DesktopAccountMenu(
     val initialFocus = remember { FocusRequester() }
     val spoken = listOfNotNull(account.user.name, serverName).joinToString(" on ")
     Box(modifier) {
-        SidebarTooltip(spoken, compact) {
+        DesktopTooltip(spoken, side = TipSide.Beside, delayMillis = 350, enabled = compact) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 52.dp).focusRequester(opener).controlFocus(SidebarShape, enabled = !open, insetRing = true).probe("nav:account").clip(SidebarShape)
                     .clickable(role = Role.DropdownList) { open = true }
