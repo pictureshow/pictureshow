@@ -800,8 +800,8 @@ private fun DeviceSettings(env: SettingsEnv, touch: Boolean) {
             touch,
             {
                 when (it) {
-                    LauncherTitles.WatchingAndNext -> "What you're watching and next episodes"
-                    LauncherTitles.Watching -> "What you're watching"
+                    LauncherTitles.WatchingAndNext -> "Continue and Next up"
+                    LauncherTitles.Watching -> "Continue watching"
                     LauncherTitles.Nothing -> "Nothing"
                 }
             },

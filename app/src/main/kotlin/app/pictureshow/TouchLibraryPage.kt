@@ -231,7 +231,7 @@ private fun TouchRecommended(
 @Composable
 private fun TouchGenres(state: CatalogGridState, artwork: Map<String, String>, onRetry: () -> Unit, onOpen: (MediaItem) -> Unit) {
     LazyVerticalGrid(
-        GridCells.Adaptive(148.dp),
+        GridCells.Adaptive(cardMinimum(148.dp)),
         Modifier.fillMaxSize().testTag("touch:genres"),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

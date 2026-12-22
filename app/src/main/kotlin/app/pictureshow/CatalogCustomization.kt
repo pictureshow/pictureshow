@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -1228,7 +1229,8 @@ internal fun LibraryFilterEditor(
     }
     val shows = state.parent.collectionType == "tvshows"
     CatalogEditor("Filter", close, first, footer = {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Large type puts Clear all under the answer instead of squeezing it to nothing.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             CatalogCommand(filterResultLabel(matching, state.parent.collectionType, draft.active), {
                 apply(draft.copy(personName = personLabel.takeIf { draft.personId != null }))
                 close()

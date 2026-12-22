@@ -98,7 +98,13 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
             modifier = Modifier.padding(start = 28.dp).semantics { heading() }
         )
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            TvSettingsList(Modifier.width(272.dp).testTag("settings:groups"), fill = AppBackground) {
+            TvSettingsList(
+                Modifier.width(272.dp).testTag("settings:groups"),
+                // Tight enough that every group is on screen at once.
+                contentTopPadding = 4.dp,
+                fill = AppBackground,
+                spacing = 0.dp
+            ) {
                 groups.forEach { group ->
                     TvSettingsRow(
                         group.title,

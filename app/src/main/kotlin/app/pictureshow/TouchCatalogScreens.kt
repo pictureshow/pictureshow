@@ -267,7 +267,7 @@ private fun TouchLibrariesGrid(
     val notice = homeNotice(state.unreachable, state.error, libraries.isNotEmpty(), onWatchDownloads != null, account.server.name)
     LazyVerticalGrid(
         // Two across on every phone, down to the 320 dp ones, so Movies isn't a screen down.
-        columns = GridCells.Adaptive(if (narrowPhone) 128.dp else 148.dp),
+        columns = GridCells.Adaptive(cardMinimum(if (narrowPhone) 128.dp else 148.dp)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize().testTag("touch:home"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (shortWindow) 12.dp else 20.dp),
@@ -305,6 +305,10 @@ private fun TouchLibrariesGrid(
         }
     }
 }
+
+/** Large type gets wider cards, one across on a phone, so a name like Collections isn't broken in the middle. */
+@Composable
+internal fun cardMinimum(usual: Dp): Dp = if (LocalDensity.current.fontScale > 1.3f) usual * 1.6f else usual
 
 /** Preserve the existing catalog call surface for screens and regression harnesses. */
 @Composable
