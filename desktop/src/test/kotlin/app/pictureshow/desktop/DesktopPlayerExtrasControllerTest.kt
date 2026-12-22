@@ -58,6 +58,7 @@ class DesktopPlayerExtrasControllerTest {
         val executor = Executors.newCachedThreadPool()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val url get() = "http://127.0.0.1:${server.address.port}"
+        @Volatile var recent = ""
         @Volatile var segments = """{"Items":[]}"""
         private fun episode(id: String, index: Int, extra: String = "") =
             """{"Id":"$id","Name":"Episode $index","Type":"Episode","SeriesId":"show","SeasonId":"season","ParentIndexNumber":1,"IndexNumber":$index,"RunTimeTicks":600000000,"UserData":{}$extra}"""
@@ -77,6 +78,7 @@ class DesktopPlayerExtrasControllerTest {
                     path == "/Users/Me" -> """{"Id":"viewer","Name":"Viewer"}"""
                     path == "/UserViews" -> """{"Items":[],"TotalRecordCount":0}"""
                     path == "/UserItems/Resume" || path == "/Shows/NextUp" -> """{"Items":[],"TotalRecordCount":0}"""
+                    path == "/Items" && "sortBy=DatePlayed" in query && recent.isNotEmpty() -> recent
                     path == "/Items" && query.any { it.startsWith("ids=") } -> {
                         val id = query.first { it.startsWith("ids=") }.removePrefix("ids=")
                         """{"Items":[${if (id == "movie") movie else episode(id, if (id == "e1") 1 else 2)}],"TotalRecordCount":1}"""
@@ -131,6 +133,38 @@ class DesktopPlayerExtrasControllerTest {
                 assertEquals(12.5, engine.openedAt)
                 assertEquals(2, playback.subtitleIndex)
                 assertEquals(1, playback.audioIndex)
+            }
+        }
+    }
+
+    @Test fun newerEpisodeCarriesSubtitleLanguageAcrossDifferentIndices(): Unit = runBlocking {
+        Fixture().use { f ->
+            DesktopController(directory(), playbackFactory = { Engine() }).use { c ->
+                c.login(f)
+                f.recent = """{"Items":[{"Id":"old","Name":"Old","Type":"Episode","UserData":{"LastPlayedDate":"2026-01-01T00:00:00Z"},
+                    "MediaSources":[{"DefaultAudioStreamIndex":7,"DefaultSubtitleStreamIndex":9,"MediaStreams":[
+                    {"Type":"Audio","Index":7,"Language":"eng"},{"Type":"Subtitle","Index":9,"Language":"eng"}]}]}]}"""
+                c.play(e1)
+                val p = c.await { it.playback?.ready == true }.playback!!
+                assertEquals(2, p.subtitleIndex)
+            }
+        }
+    }
+
+    @Test fun qualityReopenKeepsChosenSubtitleSpeedAndPosition(): Unit = runBlocking {
+        Fixture().use { f ->
+            val players = CopyOnWriteArrayList<Engine>()
+            DesktopController(directory(), playbackFactory = { Engine().also(players::add) }).use { c ->
+                c.login(f)
+                c.play(movie, selection = DesktopSelection("source", 1, 2))
+                c.await { it.playback?.ready == true && !it.busy }
+                c.setSpeed(1.5f)
+                players.first().position = 17.25
+                c.quality(4)
+                val p = c.await { it.playback?.ready == true && it.playback.extras.qualityMbps == 4 }.playback!!
+                assertEquals(2, p.subtitleIndex)
+                assertEquals(17.25, players.last().openedAt)
+                assertEquals(1.5f, players.last().speeds.last())
             }
         }
     }

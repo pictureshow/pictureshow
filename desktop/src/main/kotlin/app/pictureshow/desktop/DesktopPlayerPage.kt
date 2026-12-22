@@ -60,7 +60,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 
 /** PLAY-29 on desktop: what a key press in the player means. Pure, so the rules are unit-tested. */
-internal enum class PlayerKey { Toggle, Back, Forward, Fullscreen, Mute, VolumeUp, VolumeDown, Help, Info }
+internal enum class PlayerKey { Toggle, Back, Forward, Fullscreen, Mute, VolumeUp, VolumeDown, Help, Info, Slower, Faster }
 
 /**
  * Space/K play or pause, Left/Right and J/L seek 10 s, Up/Down change volume, F full screen, M mute, ? the
@@ -71,6 +71,8 @@ internal fun playerKeyAction(key: Key, codePoint: Int, shift: Boolean, ctrl: Boo
     if (ctrl || alt || meta) return null
     if (codePoint == '?'.code || (key == Key.Slash && shift)) return PlayerKey.Help
     fun surface(action: PlayerKey) = action.takeUnless { controlFocused }
+    if (codePoint == 91 || key == Key.LeftBracket) return PlayerKey.Slower
+    if (codePoint == 93 || key == Key.RightBracket) return PlayerKey.Faster
     return when (key) {
         Key.Spacebar -> surface(PlayerKey.Toggle)
         Key.DirectionLeft -> surface(PlayerKey.Back)
@@ -93,8 +95,9 @@ internal val PLAYER_SHORTCUT_ROWS: List<Pair<String, String>> = listOf(
     "← → / J L" to "Back or forward 10 seconds",
     "↑ ↓" to "Volume up or down",
     "M" to "Mute or unmute",
+    "[ / ]" to "Slower or faster",
     "I" to "Playback info",
-    "F" to "Full screen",
+    "F" to "Fullscreen",
     "Esc" to "Close a menu, leave full screen, then leave the player",
     "?" to "Keyboard shortcuts"
 )
@@ -109,7 +112,7 @@ internal object PlayerKeyboard {
 }
 
 @Composable
-fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit) {
+fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit, mini: Boolean = false, onMini: () -> Unit = {}, full: Boolean = false) {
     val p = state.playback ?: return
     var playerBottom by remember(p.decision) { mutableStateOf(0.0) }
     var videoTop by remember(p.decision) { mutableStateOf(0.0) }
@@ -132,7 +135,7 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
             restoreInfoFocus = false
         }
     }
-    var seekTop by remember { mutableStateOf(0) }
+
     var flash by remember { mutableStateOf<String?>(null) }
     var flashSerial by remember { mutableStateOf(0) }
     LaunchedEffect(flashSerial) { if (flash != null) { delay(1500); flash = null } }
@@ -148,7 +151,7 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
         PlayerKeyboard.handler = handler@{ e, openHelp ->
             val open = currentMenu
             if (e.key == Key.Escape) {
-                if (open != "info" && open != "subtitle-download") return@handler false
+                if (open == null) return@handler false
                 closeInfo()
                 return@handler true
             }
@@ -159,9 +162,22 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
             // After the end only the window-level keys apply; the card's buttons own the rest.
             if (current.end != null && action != PlayerKey.Fullscreen && action != PlayerKey.Help) return@handler false
             when (action) {
+                PlayerKey.Slower, PlayerKey.Faster -> {
+                    if (!current.isLiveChannel) {
+                        c.stepSpeed(if (action == PlayerKey.Slower) -1 else 1)
+                        val applied = c.state.value.playback?.extras
+                        flash = applied?.speedMessage ?: PlaybackSpeeds.label(applied?.speed ?: 1f)
+                        flashSerial++
+                    }
+                }
                 PlayerKey.Toggle -> c.playerToggle()
-                PlayerKey.Back -> c.seekBy(-10.0)
-                PlayerKey.Forward -> c.seekBy(10.0)
+                PlayerKey.Back, PlayerKey.Forward -> {
+                    val delta = if (action == PlayerKey.Back) -10.0 else 10.0
+                    c.seekBy(delta)
+                    val target = (current.positionSeconds + delta).coerceAtLeast(0.0)
+                    flash = chapterAt(current.extras.chapters, (target * 1000).toLong())?.name?.takeIf(String::isNotBlank)
+                    flashSerial++
+                }
                 PlayerKey.Fullscreen -> currentFullscreen()
                 PlayerKey.Help -> openHelp()
                 PlayerKey.Info -> {
@@ -179,7 +195,16 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
         }
         onDispose { PlayerKeyboard.handler = null }
     }
-    if (menu == "info") DesktopPlaybackInfoDialog(playbackInfoSections(p, state.settings.bitrateMbps), ::closeInfo)
+    LaunchedEffect(state.sleep.asleep) { if (state.sleep.asleep) menu = null }
+    if (state.sleep.asleep) androidx.compose.ui.window.Dialog(onDismissRequest = c::wakePlayer) {
+        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown) c.wakePlayer()
+            true
+        }.clickable { c.wakePlayer() }) { Text("Sleep timer · Wake", Modifier.padding(28.dp)) }
+    }
+    if (menu == "tracks" || menu == "options") PlayerOptions(menu == "tracks", p, c, state.sleep, ::closeInfo,
+        { menu = it }, if (full) null else onMini)
+    if (menu == "info") DesktopPlaybackInfoDialog(playbackInfoSections(p, p.extras.qualityMbps ?: state.settings.bitrateMbps), ::closeInfo)
     if (menu == "subtitle-download") DesktopSubtitleDownloadDialog(c, ::closeInfo)
     CompositionLocalProvider(LocalModalOpen provides (LocalModalOpen.current || menu == "info" || menu == "subtitle-download")) {
     Column(Modifier.fillMaxSize().onGloballyPositioned { playerBottom = (it.positionInWindow().y + it.size.height).toDouble() }) {
@@ -190,7 +215,13 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
             .semantics { contentDescription = "Video: ${p.item.name}" })
         Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f)) {
             val end = p.end
-            if (end != null) EndCard(p, end, c) else Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(if (p.notice != null) 12.dp else 10.dp)) {
+            if (end != null) EndCard(p, end, c) else if (mini) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = c::playerToggle) { Icon(if (p.paused) DesktopGlyph.Play else DesktopGlyph.Pause, "Play or pause") }
+                    Text(p.item.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = onMini) { Text("Restore") }
+                }
+            } else Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(if (p.notice != null) 12.dp else 10.dp)) {
                 CreditsCard(p, c)
                 p.notice?.takeIf { menu != "info" }?.let { notice ->
                     Column(
@@ -203,6 +234,9 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (p.isLiveChannel) livePlayerProgram(p.liveChannel, System.currentTimeMillis())?.name ?: p.item.name else p.item.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!p.isLiveChannel) endsAtText((p.positionSeconds * 1000).toLong(), (p.durationSeconds * 1000).toLong(),
+                        p.extras.speed.toDouble())?.let { Text(it, Modifier.padding(start = 14.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    state.sleep.caption(System.nanoTime() / 1_000_000, p.item.type == "Movie")?.let { Text(" · $it") }
                     DesktopSyncChip(c) // Stream E: SYN-08, shown only while in a group.
                     val video = p.decision.mediaSource.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }
                     val sourceRange = PlaybackFormatInformation.range(video?.videoRangeType, video?.dvProfile)
@@ -218,10 +252,10 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
                 if (p.isLiveChannel) {
                     p.liveChannel?.let { channel -> Text(listOfNotNull(channel.number, channel.name, livePlayerProgram(channel, System.currentTimeMillis())?.let { liveRange(it.startDate, it.endDate) }).joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
                     DesktopLiveTimeline(p, c)
-                } else Row(Modifier.onGloballyPositioned { seekTop = it.positionInWindow().y.toInt() }, verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text(clock(p.positionSeconds),Modifier.width(72.dp),textAlign=TextAlign.End,style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"))
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(clock(p.positionSeconds),Modifier.widthIn(min = 60.dp),textAlign=TextAlign.End,style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"))
                     SeekBar(p, c, Modifier.weight(1f))
-                    Text(clock(p.durationSeconds),Modifier.width(72.dp),textAlign=TextAlign.Start,style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"))
+                    Text(clock(p.durationSeconds),Modifier.widthIn(min = 60.dp),textAlign=TextAlign.Start,style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"))
                 }
 
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,22 +267,10 @@ fun PlayerPage(state: DesktopState, c: DesktopController, fullscreen: () -> Unit
                     // The track and action controls wrap one by one, so a narrow window (800 x 600 at the smallest) keeps
                     // every control whole when chapters, the picture zoom and a next episode all show.
                     FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
-                        TrackMenu("Audio", "audio", DesktopGlyph.Audio,
-                            desktopAudioChoices(p.audioTracks), p.audioIndex,
-                            chipValue = p.audioTracks.firstOrNull { it.index == p.audioIndex }?.let { trackLabel(it, showDefault = false) } ?: "No audio", note = null,
-                            open = menu == "audio", onOpen = { menu = "audio" }, onDismiss = { menu = null }, ceiling = seekTop, chipWidth = 240.dp, onChoose = c::selectAudio)
-                        TrackMenu("Subtitles", "subtitles", DesktopGlyph.Subtitles,
-                            listOf(-1 to "Off") + p.subtitleTracks.zip(trackLabels(p.subtitleTracks)).map { (track, label) -> track.index to label }, p.subtitleIndex,
-                            chipValue = if (p.subtitleIndex == -1) "Off" else p.subtitleTracks.firstOrNull { it.index == p.subtitleIndex }?.let(::shortTrackLabel) ?: "Off",
-                            note = if (p.subtitleTracks.isEmpty()) "No subtitles in this file" else null,
-                            open = menu == "subtitles", onOpen = { menu = "subtitles" }, onDismiss = { menu = null }, ceiling = seekTop, onChoose = c::selectSubtitle,
-                            footer = { SubtitleMenuFooter(p, c) { infoOpener = "subtitles"; menu = "subtitle-download" } })
-                        SpeedMenu(p, c, menu == "speed", { menu = "speed" }, { menu = null }, seekTop)
-                        ChaptersMenu(p, c, menu == "chapters", { menu = "chapters" }, { menu = null }, seekTop)
-                        if (p.zoom.offered) OutlinedButton(onClick = c::togglePictureZoom, shape = RoundedCornerShape(50),
-                            modifier = Modifier.heightIn(min = 40.dp).controlFocus().probe("picture-zoom")) { Text(p.zoom.label) }
-                        OutlinedButton(onClick = { infoOpener = "playback-info"; menu = "info" }, enabled = p.ready,
-                            shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 40.dp).controlFocus().probe("playback-info")) { Text("Playback info") }
+                        OutlinedButton(onClick = { infoOpener = "tracks"; menu = "tracks" },
+                            modifier = Modifier.controlFocus().probe("tracks")) { Text("Audio & subtitles") }
+                        OutlinedButton(onClick = { infoOpener = "options"; menu = "options" },
+                            modifier = Modifier.controlFocus().probe("options")) { Text("Options") }
                         DesktopTooltip("Fullscreen", above = true) { IconButton(onClick=fullscreen,modifier = Modifier.controlFocus().probe("player-fullscreen")) { Icon(DesktopGlyph.Fullscreen,contentDescription="Fullscreen") } }
                         if(p.nextEpisode!=null) OutlinedButton(onClick=c::nextEpisode,modifier = Modifier.controlFocus().heightIn(min=40.dp).probe("next-episode")) { Text(if (c.catalogSession.queue.isNotEmpty()) "Next title" else "Next episode") }
                         DesktopTooltip("Stop playback", above = true) { IconButton(onClick=c::stopPlayback,modifier = Modifier.controlFocus().probe("stop")) { Icon(DesktopGlyph.Stop,contentDescription="Stop playback") } }
@@ -334,7 +356,9 @@ private fun SeekBar(p: DesktopPlaybackState, c: DesktopController, modifier: Mod
             Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(4.dp),
                 modifier = Modifier.onSizeChanged { labelWidth = it.width }
                     .offset { IntOffset((x - labelWidth / 2f).roundToInt().coerceIn(0, (width - labelWidth).coerceAtLeast(0)), -with(density) { 22.dp.roundToPx() }) }) {
-                Text(clock(fraction * p.durationSeconds), Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                val time = clock(fraction * p.durationSeconds)
+                val chapter = chapterAt(p.extras.chapters, (fraction * p.durationSeconds * 1000).toLong())
+                Text(listOfNotNull(time, chapter?.name?.takeIf(String::isNotBlank)).joinToString(" · "), Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.inverseOnSurface)
             }
         }
@@ -405,3 +429,69 @@ private class AboveSeekRow(private val ceiling: Int, private val gap: Int) : Pop
     }
 }
 internal fun clock(seconds:Double):String { val s=seconds.toLong().coerceAtLeast(0); return if(s>=3600) "%d:%02d:%02d".format(s/3600,s/60%60,s%60) else "%d:%02d".format(s/60,s%60) }
+
+@Composable
+private fun PlayerOptions(tracks: Boolean, p: DesktopPlaybackState, c: DesktopController, sleep: SleepTimer,
+    close: () -> Unit, show: (String) -> Unit, mini: (() -> Unit)?) {
+    val movie = p.item.type == "Movie"
+    AlertDialog(onDismissRequest = close,
+        title = { Text(if (tracks) "Audio & subtitles" else "Options") },
+        confirmButton = { TextButton(onClick = close) { Text("Done") } },
+        text = {
+            val scroll = rememberScrollState()
+            Box {
+                Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tracks) {
+                        Text("Audio", style = MaterialTheme.typography.titleMedium)
+                        desktopAudioChoices(p.audioTracks).forEach { (index, label) ->
+                            DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(index == p.audioIndex, null) },
+                                modifier = Modifier.probe("audio:$index"), onClick = { close(); c.selectAudio(index) })
+                        }
+                        if (p.audioTracks.isNotEmpty()) {
+                            val delay = p.extras.audioDelayMs
+                            Text("Audio delay · ${SubtitleTiming.label(delay).substringAfter(": ")}")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("Earlier", "Reset", "Later").forEachIndexed { i, label ->
+                                    OutlinedButton({ c.stepAudioDelay(i - 1) }, enabled = if (i == 1) delay != 0 else SubtitleTiming.canStep(delay, i - 1)) { Text(label) }
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                        Text("Subtitles", style = MaterialTheme.typography.titleMedium)
+                        SubtitleMenuFooter(p, c) { show("subtitle-download") }
+                        val subtitles = listOf(-1 to "Off") + p.subtitleTracks.zip(trackLabels(p.subtitleTracks)).map { (t, label) -> t.index to label }
+                        subtitles.forEach { (index, label) ->
+                            DropdownMenuItem(text = { Text(label) }, leadingIcon = { RadioButton(index == p.subtitleIndex, null) },
+                                modifier = Modifier.probe("subtitles:$index"), onClick = { close(); c.selectSubtitle(index) })
+                        }
+                    } else {
+                        if (!p.isLiveChannel) {
+                            val speeds = PlaybackSpeeds.choices
+                            ChoiceButton("Speed", speeds.map(PlaybackSpeeds::label), speeds.indexOf(p.extras.speed)) { c.setSpeed(speeds[it]) }
+                            p.extras.speedMessage?.let { Text(it) }
+                            if (!p.decision.url.startsWith("file:")) {
+                                val rates = PlaybackPreferences.BITRATES
+                                ChoiceButton("Quality", rates.map { it?.let { rate -> "$rate Mbps" } ?: "Use settings" },
+                                    rates.indexOf(p.extras.qualityMbps)) { close(); c.quality(rates[it]) }
+                            }
+                            val timers = SleepTimerChoice.entries
+                            ChoiceButton("Sleep timer", timers.map { sleepTimerLabel(it, movie) }, timers.indexOf(sleep.choice)) { c.sleepAfter(timers[it]) }
+                        }
+                        if (p.zoom.offered) OutlinedButton({ close(); c.togglePictureZoom() }, Modifier.probe("picture-zoom")) { Text(p.zoom.label) }
+                        if (mini != null) OutlinedButton({ close(); mini() }, Modifier.probe("mini")) { Text("Mini player") }
+                        OutlinedButton({ show("info") }, Modifier.probe("playback-info")) { Text("Playback info") }
+                        if (p.extras.chapters.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("Chapters", style = MaterialTheme.typography.titleMedium)
+                            p.extras.chapters.forEachIndexed { i, chapter ->
+                                DropdownMenuItem(text = { Text(desktopChapterLabel(chapter, i)) },
+                                    onClick = { close(); c.seekChapter(i) }, modifier = Modifier.probe("chapters:$i"))
+                            }
+                        }
+                    }
+                }
+                VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            }
+        })
+}

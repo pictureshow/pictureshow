@@ -485,7 +485,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
             }.toString()+"\n") }
         }
         val audio = c.state.value.playback!!.audioTracks.last()
-        click("audio")
+        click("tracks")
         click("audio:${audio.index}")
         waitFor("audio choice") { c.state.value.playback?.audioIndex == audio.index }
         val nativeAudioId = c.state.value.playback!!.audioTracks.filterNot { it.isExternal }.indexOf(audio) + 1
@@ -502,7 +502,7 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         checks["audio"] = true
         screenshot("07-audio-selected")
         val sub=c.state.value.playback!!.subtitleTracks.first()
-        click("subtitles");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
+        click("tracks");screenshot("08-subtitle-menu");screenshot("08b-subtitle-menu-minimum",listOf(800 to 600));click("subtitles:${sub.index}");waitFor("subtitle choice"){c.state.value.playback?.subtitleIndex==sub.index && c.state.value.playback?.ready==true && !c.state.value.busy}
         val deliveredSub=c.state.value.playback!!.subtitleTracks.first { it.index==sub.index }
         val deliveryUrl=requireNotNull(deliveredSub.deliveryUrl) { "Fixture subtitle has no negotiated full-text delivery URL" }
         check(deliveredSub.deliveryMethod==app.pictureshow.core.playback.SubtitleDeliveryMethod.External) { "Fixture subtitle was not negotiated as external delivery" }
@@ -534,10 +534,10 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
                 it.positionSeconds?.let { position -> position>=deliveredCueStart && position<deliveredCueEnd }==true &&
                 it.initialSubtitleIndex in setOf(-1, sub.index) }==true }
         val firstSubtitleId=requireNotNull(trackReceipt("subtitle-selection")?.subtitleId)
-        screenshot("08c-subtitles-on");screenshot("08d-subtitles-on-minimum",listOf(800 to 600));click("subtitles");click("subtitles:-1");waitFor("subtitle Off"){c.state.value.playback?.subtitleIndex== -1};waitFor("native subtitle Off") { trackReceipt("subtitle-off")?.let { it.subtitleId==null }==true }
-        click("subtitles");click("subtitles:${sub.index}")
+        screenshot("08c-subtitles-on");screenshot("08d-subtitles-on-minimum",listOf(800 to 600));click("tracks");click("subtitles:-1");waitFor("subtitle Off"){c.state.value.playback?.subtitleIndex== -1};waitFor("native subtitle Off") { trackReceipt("subtitle-off")?.let { it.subtitleId==null }==true }
+        click("tracks");click("subtitles:${sub.index}")
         waitFor("cached subtitle reselect without duplicate native track") { trackReceipt("subtitle-reselected")?.let { it.subtitleId==firstSubtitleId && it.subtitleExternal==true && it.subtitleText.contains("Pictureshow original CC0 subtitle") }==true }
-        click("subtitles");click("subtitles:-1");waitFor("native subtitle Off after reselect") { trackReceipt("subtitle-off-final")?.let { it.subtitleId==null }==true };checks["subtitles"]=true
+        click("tracks");click("subtitles:-1");waitFor("native subtitle Off after reselect") { trackReceipt("subtitle-off-final")?.let { it.subtitleId==null }==true };checks["subtitles"]=true
         click("pause");waitFor("paused"){c.state.value.playback?.paused==true};click("pause");waitFor("unpaused"){c.state.value.playback?.paused==false}
         click("stop");ready(DesktopRoute.Detail)
         click("nav:library:${library.id}");ready(DesktopRoute.Library)

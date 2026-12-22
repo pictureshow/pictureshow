@@ -145,6 +145,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
     windowFallbackKeys: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean) -> Unit = {},
     /** macOS keeps ⌘, for the app menu's Settings item; elsewhere Ctrl+, is the window shortcut. */
     macShortcuts: Boolean = macChrome,
+    mini: Boolean = false, onMini: () -> Unit = {},
     chrome: @Composable (@Composable () -> Unit) -> Unit = { it() },
     windowControls: @Composable RowScope.() -> Unit = {}) {
     val state by controller.state.collectAsState()
@@ -249,11 +250,11 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
             Column(Modifier.fillMaxSize().background(if (state.route == DesktopRoute.Player) Color.Transparent else MaterialTheme.colorScheme.background)) {
                 chrome {
                 Row(Modifier.fillMaxWidth().height(52.dp).background(MaterialTheme.colorScheme.surface).padding(start = if(macChrome) 80.dp else 28.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PICTURESHOW", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    if (!mini) Text("PICTURESHOW", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(20.dp))
                     if (state.route in setOf(DesktopRoute.SignIn, DesktopRoute.QuickConnect, DesktopRoute.Detail, DesktopRoute.Player, DesktopRoute.Library, DesktopRoute.LiveTv, DesktopRoute.Settings, DesktopRoute.Search, DesktopRoute.Person, DesktopRoute.HomeEditor, DesktopRoute.MusicLibrary, DesktopRoute.MusicItem, DesktopRoute.MusicNow, DesktopRoute.Downloads, DesktopRoute.WatchTogether, DesktopRoute.Remote) || state.route in DESKTOP_ACCOUNTS_ROUTES || (state.route == DesktopRoute.Accounts && state.account != null)) TextButton(onClick = controller::back, modifier = Modifier.controlFocus().probe("back")) { Icon(DesktopGlyph.Back, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Back") }
                     Spacer(Modifier.weight(1f))
-                    DesktopUtility("Keyboard shortcuts", DesktopGlyph.Keyboard, "shortcuts") { modalReturnFocus = "shortcuts"; help = true }
+                    if (!mini) DesktopUtility("Keyboard shortcuts", DesktopGlyph.Keyboard, "shortcuts") { modalReturnFocus = "shortcuts"; help = true }
                     DesktopUtility(if(fullscreen) "Exit fullscreen" else "Fullscreen", DesktopGlyph.Fullscreen, "fullscreen", onFullscreen)
                     windowControls()
                 }
@@ -306,7 +307,7 @@ fun DesktopApp(controller: DesktopController, onFullscreen: () -> Unit, fullscre
                                 DesktopRoute.LiveTv -> DesktopLiveTvPage(controller)
                                 DesktopRoute.Library -> LibraryPage(state, controller)
                                 DesktopRoute.Detail -> DetailPage(state, controller)
-                                DesktopRoute.Player -> PlayerPage(state, controller, onFullscreen)
+                                DesktopRoute.Player -> PlayerPage(state, controller, onFullscreen, mini, onMini, fullscreen)
                                 DesktopRoute.Settings -> SettingsPage(state, controller) { modalReturnFocus = "sign-out"; signOut = state.account }
                                 DesktopRoute.Requests, DesktopRoute.SeerrTitle, DesktopRoute.About, DesktopRoute.Licenses, DesktopRoute.License, DesktopRoute.Supporter, DesktopRoute.ThisComputer -> DesktopAccountsPage(state, controller)
                                 DesktopRoute.HomeEditor -> HomeEditorPage(state, controller)
@@ -357,14 +358,7 @@ internal fun desktopShortcutSheet(mac: Boolean, macChrome: Boolean): List<Shortc
         "?" to "This list"
     )),
     ShortcutSection("Browsing", listOf((if (mac) "⌘F" else "Ctrl+F") to "Search your libraries"), note = "Search opens with the field focused. Down enters results; Escape goes back. Unavailable during playback."),
-    ShortcutSection("During playback", listOf(
-        "Space / K" to "Play or pause",
-        "← → / J L" to "Back or forward 10 seconds",
-        "↑ / ↓" to "Volume up or down",
-        "M" to "Mute or unmute",
-        "F" to "Fullscreen",
-        "Esc" to "Close a panel, hide the controls, then leave the player"
-    ), note = "Space and the arrows act on the video when no button has focus. Playback actions are also in the control bar.")
+    ShortcutSection("During playback", PLAYER_SHORTCUT_ROWS.filterNot { it.first == "?" }, note = "Space and the arrows act on the video when no button has focus. Playback actions are also in the control bar.")
 )
 
 /** Arrow keys never leave this group (D-7); Tab and Shift+Tab still do. */

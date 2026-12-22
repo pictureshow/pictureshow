@@ -102,6 +102,7 @@ data class DesktopState(
     val descending: Boolean = false,
     val detail: MediaItem? = null,
     val seriesNext: MediaItem? = null,
+    val sleep: SleepTimer = SleepTimer(),
     val detailLibrary: String? = null,
     val seasons: List<MediaItem> = emptyList(),
     val episodes: List<MediaItem> = emptyList(),

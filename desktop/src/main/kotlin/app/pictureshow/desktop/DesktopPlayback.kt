@@ -60,6 +60,7 @@ interface DesktopPlaybackEngine : AutoCloseable {
     /** PLAY-25: playback rate. False when the engine can't play at it. */
     fun speed(value: Float): Boolean = false
     /** PLAY-11: positive shows captions later. */
+    fun audioDelay(ms: Int) {}
     fun subtitleDelay(ms: Int) {}
     /** PLAY-25: whether encoded audio is going out undecoded right now (speed must stay 1x). */
     fun passthroughActive(): Boolean = false
@@ -175,6 +176,7 @@ internal class DesktopMediaProxy(private val account: Account, private val decis
 }
 
 class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine {
+    internal var linuxShortcut: (Int) -> Unit = {}
     private var window: Window? = null
     private var mpv: Mpv? = null
     private var proxy: DesktopMediaProxy? = null
@@ -249,7 +251,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
             if (hdr) { player.option("target-trc", "pq"); player.option("target-prim", "bt.2020"); player.option("target-peak", "10000"); player.option("fbo-format", "rgba16f"); player.option("dither-depth", "10") }
             player.option("video-timing-offset", "0")
             player.initialize()
-            linux = LinuxPlayerWindow(player, directory, hdr, ::togglePause, { seek(snapshot().positionSeconds + it) }, playerRelease::release, info = {
+            linux = LinuxPlayerWindow(player, directory, hdr, ::togglePause, { seek(snapshot().positionSeconds + it) }, playerRelease::release, shortcut = linuxShortcut, info = {
                 informationSections(decision, receivedFormats(player::get, linux?.hdrOutput() ?: HdrOutput.Unknown))
             }, layout = { w, h, controls -> linuxLayout.set(Triple(w, h, controls)); reapplyPictureZoom() })
             linux!!.start()
@@ -434,6 +436,7 @@ class NativeDesktopPlayback(private val directory: File) : DesktopPlaybackEngine
     @Volatile private var playbackPreferences = PlaybackPreferences.decode(passthrough = false)
     override fun preferences(prefs: PlaybackPreferences) { playbackPreferences = prefs }
     override fun speed(value: Float): Boolean = !stopped.get() && runCatching { mpv?.set("speed", value.toString()) }.isSuccess && mpv != null
+    override fun audioDelay(ms: Int) { if (!stopped.get()) mpv?.set("audio-delay", (ms / 1000.0).toString()) }
     override fun subtitleDelay(ms: Int) { if (!stopped.get()) runCatching { mpv?.set("sub-delay", (ms / 1000.0).toString()) } }
     override fun passthroughActive(): Boolean = runCatching { mpv?.get("audio-out-params/format")?.startsWith("spdif") == true }.getOrDefault(false)
     override fun mute(muted: Boolean) { if (!stopped.get()) mpv?.set("mute", if (muted) "yes" else "no") }
@@ -702,6 +705,7 @@ private interface DesktopWaylandApi : Library {
 private class LinuxPlayerWindow(
     private val mpv: Mpv, private val out: File, private val hdr: Boolean,
     private val pause: () -> Unit, private val skip: (Double) -> Unit, private val releasePlayer: () -> Unit,
+    private val shortcut: (Int) -> Unit,
     private val info: () -> List<PlaybackInfoSection>,
     /** PLAY-63: the window's size and the height of the controls drawn over the video's bottom, in pixels. */
     private val layout: (Int, Int, Int) -> Unit = { _, _, _ -> }
@@ -799,7 +803,11 @@ private class LinuxPlayerWindow(
                         if (event[0] in 1..2) scene!!.sendPointerEvent(if (event[0] == 1) androidx.compose.ui.input.pointer.PointerEventType.Press else androidx.compose.ui.input.pointer.PointerEventType.Release,
                             androidx.compose.ui.geometry.Offset(event[1].toFloat(), event[2].toFloat()))
                         else {
-                            val code = when (event[1]) { 1 -> java.awt.event.KeyEvent.VK_ESCAPE; 15 -> java.awt.event.KeyEvent.VK_TAB; 28 -> java.awt.event.KeyEvent.VK_ENTER; 23 -> java.awt.event.KeyEvent.VK_I; 33 -> java.awt.event.KeyEvent.VK_F; 57 -> java.awt.event.KeyEvent.VK_SPACE; 102 -> java.awt.event.KeyEvent.VK_HOME; 107 -> java.awt.event.KeyEvent.VK_END; 104 -> java.awt.event.KeyEvent.VK_PAGE_UP; 109 -> java.awt.event.KeyEvent.VK_PAGE_DOWN; 103 -> java.awt.event.KeyEvent.VK_UP; 105 -> java.awt.event.KeyEvent.VK_LEFT; 106 -> java.awt.event.KeyEvent.VK_RIGHT; 108 -> java.awt.event.KeyEvent.VK_DOWN; else -> 0 }
+                            val code = when (event[1]) {
+                                50 -> java.awt.event.KeyEvent.VK_M
+                                26 -> java.awt.event.KeyEvent.VK_OPEN_BRACKET
+                                27 -> java.awt.event.KeyEvent.VK_CLOSE_BRACKET
+                                1 -> java.awt.event.KeyEvent.VK_ESCAPE; 15 -> java.awt.event.KeyEvent.VK_TAB; 28 -> java.awt.event.KeyEvent.VK_ENTER; 23 -> java.awt.event.KeyEvent.VK_I; 33 -> java.awt.event.KeyEvent.VK_F; 57 -> java.awt.event.KeyEvent.VK_SPACE; 102 -> java.awt.event.KeyEvent.VK_HOME; 107 -> java.awt.event.KeyEvent.VK_END; 104 -> java.awt.event.KeyEvent.VK_PAGE_UP; 109 -> java.awt.event.KeyEvent.VK_PAGE_DOWN; 103 -> java.awt.event.KeyEvent.VK_UP; 105 -> java.awt.event.KeyEvent.VK_LEFT; 106 -> java.awt.event.KeyEvent.VK_RIGHT; 108 -> java.awt.event.KeyEvent.VK_DOWN; else -> 0 }
                             if (code != 0) {
                                 val pressed = event[0] == 3
                                 val awt = java.awt.event.KeyEvent(fakeComponent, if (pressed) java.awt.event.KeyEvent.KEY_PRESSED else java.awt.event.KeyEvent.KEY_RELEASED, System.currentTimeMillis(), 0, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
@@ -813,6 +821,7 @@ private class LinuxPlayerWindow(
                                     java.awt.event.KeyEvent.VK_F -> fullscreenRequest.set(native.ps_wayland_fullscreen(context) == 0)
                                     java.awt.event.KeyEvent.VK_LEFT -> skip(-10.0)
                                     java.awt.event.KeyEvent.VK_RIGHT -> skip(10.0)
+                                    else -> shortcut(code)
                                 }
                             }
                         }
