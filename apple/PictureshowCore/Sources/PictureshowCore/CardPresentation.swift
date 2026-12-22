@@ -9,25 +9,12 @@ extension MediaItem {
         return [season, indexNumber.map { "E\($0)" }].compactMap { $0 }.joined(separator: " ").nilIfEmpty
     }
 
-    public var airDateLabel: String? {
-        guard let date = premiereDate.map({ String($0.prefix(10)) }), date.count == 10,
-              LiveRules.instant(date + "T00:00:00Z") != nil else { return nil }
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, (1...12).contains(parts[1]) else { return nil }
-        return "\(Self.months[parts[1] - 1]) \(parts[2]), \(parts[0])"
-    }
-    private static let months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
-
     public var episodeMarker: String? { episodeCode ?? airDateLabel }
 
     public var cardCaption: String? {
         switch type {
         case "Episode": return [seriesName, episodeMarker, Catalog.runtimeLabel(runTimeTicks).nilIfEmpty].compactMap { $0 }.joined(separator: " · ")
-        case "Series":
-            guard let start = productionYear ?? premiereDate.flatMap({ Int($0.prefix(4)) }) else { return nil }
-            if recordingStatus == "Continuing" { return "\(start) – present" }
-            if recordingStatus == "Ended", let end = recordingEndDate.flatMap({ Int($0.prefix(4)) }), end > start { return "\(start) – \(end)" }
-            return String(start)
+        case "Series": return seriesYears
         case "Movie","Video","MusicVideo","Trailer": return productionYear.map(String.init)
         default: return nil
         }

@@ -91,6 +91,9 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public var officialRating: String?
     public var communityRating: Double?
     public var runTimeTicks: Int64?
+    public var taglines: [String] = []
+    public var productionLocations: [String] = []
+    public var studios: [MusicItem.Credit] = []
     public var genres: [String]
     public var providerIds: [String: String]?
     public var indexNumberEnd: Int?
@@ -145,6 +148,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         isFolder = false; genres = []; imageTags = [:]; backdropImageTags = []; parentBackdropImageTags = []; mediaSources = []; people = []; chapters = []; trickplay = [:]
     }
     enum CodingKeys: String, CodingKey {
+        case taglines = "Taglines", productionLocations = "ProductionLocations", studios = "Studios"
         case sortName = "SortName", albumId = "AlbumId", albumPrimaryImageTag = "AlbumPrimaryImageTag"
         case parentLogoItemId = "ParentLogoItemId", parentLogoImageTag = "ParentLogoImageTag", lockData = "LockData", imageBlurHashes = "ImageBlurHashes"
         case providerIds = "ProviderIds", indexNumberEnd = "IndexNumberEnd"
@@ -154,7 +158,7 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Untitled"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Untitled"
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         locationType = try c.decodeIfPresent(String.self, forKey: .locationType)
         premiereDate = try c.decodeIfPresent(String.self, forKey: .premiereDate)
@@ -165,15 +169,18 @@ public struct MediaItem: Codable, Equatable, Sendable, Identifiable {
         isFolder = try c.decodeIfPresent(Bool.self, forKey: .isFolder) ?? false
         childCount = try c.decodeIfPresent(Int.self, forKey: .childCount)
         recursiveItemCount = try c.decodeIfPresent(Int.self, forKey: .recursiveItemCount)
-        overview = try c.decodeIfPresent(String.self, forKey: .overview)
+        overview = try c.decodeIfPresent(String.self, forKey: .overview).map(ServerText.clean)
         productionYear = try c.decodeIfPresent(Int.self, forKey: .productionYear)
         officialRating = try c.decodeIfPresent(String.self, forKey: .officialRating)
         communityRating = try c.decodeIfPresent(Double.self, forKey: .communityRating)
         runTimeTicks = try c.decodeIfPresent(Int64.self, forKey: .runTimeTicks)
+        taglines = try c.decodeIfPresent([String].self, forKey: .taglines)?.map(ServerText.clean) ?? []
+        productionLocations = try c.decodeIfPresent([String].self, forKey: .productionLocations) ?? []
+        studios = try c.decodeIfPresent([MusicItem.Credit].self, forKey: .studios) ?? []
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
         providerIds = try c.decodeIfPresent([String:String].self, forKey: .providerIds)
         indexNumberEnd = try c.decodeIfPresent(Int.self, forKey: .indexNumberEnd)
-        seriesName = try c.decodeIfPresent(String.self, forKey: .seriesName)
+        seriesName = try c.decodeIfPresent(String.self, forKey: .seriesName).map(ServerText.clean)
         seriesId = try c.decodeIfPresent(String.self, forKey: .seriesId)
         seasonId = try c.decodeIfPresent(String.self, forKey: .seasonId)
         indexNumber = try c.decodeIfPresent(Int.self, forKey: .indexNumber)

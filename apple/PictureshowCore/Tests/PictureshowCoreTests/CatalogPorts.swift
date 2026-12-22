@@ -9,6 +9,7 @@ enum CatalogPorts {
     static func run(_ suite: String, _ op: String, _ vector: Row, _ document: Row) throws -> Any {
         guard let input = vector["input"] as? Row else { throw failure(op) }
         switch suite {
+        case "detail-family", "detail-facts", "detail-actions": return try detail(op, input)
         case "personal-discovery": return try personal(op, input)
         default: throw failure(op)
         }
@@ -59,6 +60,75 @@ enum CatalogPorts {
         case "music-most-played-artists": return try Catalog.mostPlayed(.artists, tracks: music("tracks"))
         case "music-instant-mix-seed":
             return try nullable(Catalog.instantMixSeed(played: music("played"), favorites: music("favorites"), recentAlbums: music("recentAlbums"))?.id)
+        default: throw failure(op)
+        }
+    }
+}
+
+extension CatalogPorts {
+    static func detail(_ op: String, _ i: Row) throws -> Any {
+        func item() throws -> MediaItem { try decode(MediaItem.self, i["item"]) }
+        func flag(_ key: String) -> Bool { i[key] as? Bool ?? false }
+        switch op {
+        case "detail-action-slots":
+            return CatalogRules.detailActionSlots(itemType: i["itemType"] as! String, isMissing: flag("isMissing"),
+                hasProgress: flag("hasProgress"), playsAgain: flag("playsAgain"), playbackReturn: flag("playbackReturn"),
+                canDownload: flag("canDownload"), canFindSubtitles: flag("canFindSubtitles"), hasTrailer: flag("hasTrailer"),
+                pending: flag("pending"), canShuffle: flag("canShuffle")).map { ["target": $0.target, "presentation": $0.presentation.rawValue] }
+        case "detail-media-facts":
+            let source = try (i["source"] as? Row).map { try decode(MediaSource.self, $0) }
+            let facts = DetailMediaFacts(source: source, preferredLanguage: i["preferredLanguage"] as! String,
+                                         captionLanguage: i["captionLanguage"] as? String)
+            func summary(_ value: DetailMediaFacts.Summary?) -> Any {
+                nullable(value.map { ["label": $0.label, "others": $0.others, "text": $0.text] as Row })
+            }
+            return ["badges": facts.badges, "audio": summary(facts.audio), "subtitle": summary(facts.subtitle), "spoken": facts.spoken] as Row
+        case "detail-credits", "detail-credits-choices":
+            let choices = try CatalogRules.detailCreditsChoices(decode([PersonCredit].self, i["people"]))
+            return op == "detail-credits" ? nullable(choices.first) : choices
+        case "detail-tagline": return nullable(CatalogRules.detailTagline(i["taglines"] as! [String]))
+        case "resume-progress":
+            guard let progress = try CatalogRules.resumeProgress(item()) else { return NSNull() }
+            return ["fraction": Double((progress.fraction * 1000).rounded(.toNearestOrEven)) / 1000,
+                    "remaining": nullable(progress.remaining)] as Row
+        case "series-years": return try nullable(item().seriesYears)
+        case "series-network": return try nullable(item().seriesNetwork)
+        case "person-facts": return try nullable(item().personFacts(today: i["today"] as! String))
+        case "person-credit": return try nullable(decode(PersonCredit.self, i["person"]).credit)
+        case "trailer-thumbnail": return nullable(Catalog.trailerThumbnail(i["url"] as! String))
+        case "episode-marker": return try nullable(item().episodeMarker)
+        case "episode-title": return try item().displayEpisodeTitle
+        case "air-date": return try nullable(item().airDateLabel)
+        case "next-caption": return try item().nextCaption
+        case "card-caption": return try nullable(item().cardCaption)
+        case "catalog-announcement": return try CatalogRules.announcement(item())
+        case "home-card-subtitle": return try nullable(Catalog.homeCardSubtitle(item: item(), caption: i["caption"] as? String, library: i["library"] as? String))
+        case "server-text": return ServerText.clean(i["text"] as! String)
+        case "server-text-item":
+            let decoded = try item()
+            return ["name": decoded.name, "overview": nullable(decoded.overview), "taglines": decoded.taglines,
+                    "people": decoded.people.map { $0.name + " / " + ($0.role ?? "null") }] as Row
+        case "detail-play-label", "detail-primary-label":
+            let play = try (i["playItem"] as? Row).map { try decode(MediaItem.self, $0) }
+            if op == "detail-play-label" { return try CatalogRules.detailPlayLabel(item: item(), playItem: play, finished: flag("finished")) }
+            return try CatalogRules.detailPrimaryLabel(item: item(), playItem: play, finished: flag("finished"))
+        case "chapter-cards":
+            return try Catalog.chapterCards(decode([Chapter].self, i["chapters"])).map {
+                ["index": $0.index, "name": $0.name, "start": $0.start] as Row
+            }
+        case "chapter-art-source": return try item().chapterArtSource(at: i["chapterIndex"] as! Int).rawValue
+        case "chapter-row-times-only": return try item().chapterRowTimesOnly
+        case "chapter-fallback-backdrop":
+            return try nullable(item().chapterFallbackBackdrop.map { ["itemId": $0.itemId, "type": $0.type, "tag": $0.tag] })
+        case "filmography-rows":
+            return try Catalog.filmographyRows(decode([MediaItem].self, i["items"])).map { group in
+                var result = ["title": group.title, "ids": group.items.map(\.id)] as Row
+                if !group.captions.isEmpty { result["captions"] = group.captions }
+                var art: [String: String] = [:]
+                for item in group.items where item.imageTags["Primary"] != nil { art[item.id] = item.imageTags["Primary"] }
+                if !art.isEmpty { result["art"] = art }
+                return result
+            }
         default: throw failure(op)
         }
     }

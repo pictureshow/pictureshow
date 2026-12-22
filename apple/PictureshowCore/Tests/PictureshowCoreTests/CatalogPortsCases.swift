@@ -4,9 +4,84 @@ extension SharedPorts {
     static let catalogPorts = SharedPorts(
         run: CatalogPorts.run,
         rows: """
+        air-date-unknown|detail-family/air-date
+        air-date|detail-family/air-date
         builtin-home-row-visible-by-default|personal-discovery/home-row-visible
+        card-caption-dated-episode-air-date|detail-family/card-caption
+        catalog-announcement-dated-episode|detail-family/catalog-announcement
+        chapter-art-source.chapter-image-wins|detail-family/chapter-art-source
+        chapter-art-source.quiet-tile-when-neither-image-nor-trickplay|detail-family/chapter-art-source
+        chapter-art-source.trickplay-when-no-chapter-image|detail-family/chapter-art-source
+        chapter-cards-named-and-unnamed|detail-family/chapter-cards
+        chapter-cards-one-is-none|detail-family/chapter-cards
+        chapter-fallback-backdrop.falls-back-to-parent-backdrop|detail-family/chapter-fallback-backdrop
+        chapter-fallback-backdrop.null-when-none|detail-family/chapter-fallback-backdrop
+        chapter-fallback-backdrop.uses-own-backdrop-first|detail-family/chapter-fallback-backdrop
+        chapter-row-times-only.no-chapters|detail-family/chapter-row-times-only
+        chapter-row-times-only.not-when-one-chapter-has-a-still|detail-family/chapter-row-times-only
+        chapter-row-times-only.not-when-trickplay-covers-them|detail-family/chapter-row-times-only
+        chapter-row-times-only.when-no-chapter-has-a-picture|detail-family/chapter-row-times-only
         continue-series-ids-skips-active-resume-and-hidden|personal-discovery/continue-series-ids
         continue-series-items-prefers-progress-and-skips-finished|personal-discovery/continue-series-items
+        credits-choices-full-then-directors-alone|detail-facts/detail-credits-choices
+        credits-choices-none|detail-facts/detail-credits-choices
+        credits-choices-writers-only-have-no-shorter-line|detail-facts/detail-credits-choices
+        credits-choices-written-and-directed-falls-back-to-directed|detail-facts/detail-credits-choices
+        credits-director-and-writers|detail-facts/detail-credits
+        credits-many-writers|detail-facts/detail-credits
+        credits-none|detail-facts/detail-credits
+        credits-same-people-both-roles|detail-facts/detail-credits
+        credits-two-directors|detail-facts/detail-credits
+        detail-actions-cold-open-pending-omits-from-start-without-progress|detail-actions/detail-action-slots
+        detail-actions-episode-with-progress-omits-trailer|detail-actions/detail-action-slots
+        detail-actions-missing-episode-hides-playback-and-transfer|detail-actions/detail-action-slots
+        detail-actions-movie-minimal-with-progress|detail-actions/detail-action-slots
+        detail-actions-movie-never-shuffles|detail-actions/detail-action-slots
+        detail-actions-movie-no-progress|detail-actions/detail-action-slots
+        detail-actions-movie-with-progress|detail-actions/detail-action-slots
+        detail-actions-non-playable-container-empty|detail-actions/detail-action-slots
+        detail-actions-playback-return-pending-reserves-from-start|detail-actions/detail-action-slots
+        detail-actions-plays-again-hides-from-start|detail-actions/detail-action-slots
+        detail-actions-season-no-progress|detail-actions/detail-action-slots
+        detail-actions-season-with-progress|detail-actions/detail-action-slots
+        detail-actions-series-no-progress|detail-actions/detail-action-slots
+        detail-actions-series-shuffle-before-mark-watched|detail-actions/detail-action-slots
+        detail-actions-series-with-progress|detail-actions/detail-action-slots
+        detail-actions-video-with-subtitles|detail-actions/detail-action-slots
+        episode-marker-code|detail-family/episode-marker
+        episode-marker-dated|detail-family/episode-marker
+        episode-marker-none|detail-family/episode-marker
+        episode-title-code-alone-kept|detail-family/episode-title
+        episode-title-code-without-numbers-kept|detail-family/episode-title
+        episode-title-drops-own-clip-code|detail-family/episode-title
+        episode-title-drops-own-date|detail-family/episode-title
+        episode-title-drops-own-file-code|detail-family/episode-title
+        episode-title-movie-kept|detail-family/episode-title
+        episode-title-no-premiere-kept|detail-family/episode-title
+        episode-title-other-code-kept|detail-family/episode-title
+        episode-title-other-date-kept|detail-family/episode-title
+        facts-1080p-scope-sdr-tracks|detail-facts/detail-media-facts
+        facts-4k-dv-atmos-no-subtitles|detail-facts/detail-media-facts
+        facts-8k-hlg-unknown-codec|detail-facts/detail-media-facts
+        facts-codec-inside-a-word-of-the-title-stays|detail-facts/detail-media-facts
+        facts-default-badge-that-tells-tracks-apart-is-left-out-without-a-number|detail-facts/detail-media-facts
+        facts-duplicate-tracks-are-numbered-as-in-the-menu|detail-facts/detail-media-facts
+        facts-forced-track-titled-non-forced-keeps-forced|detail-facts/detail-media-facts
+        facts-no-server-default-uses-flag-then-language|detail-facts/detail-media-facts
+        facts-no-size-no-range|detail-facts/detail-media-facts
+        facts-no-source|detail-facts/detail-media-facts
+        facts-older-server-atmos-from-profile|detail-facts/detail-media-facts
+        facts-remembered-audio-off-opens-the-first-track|detail-facts/detail-media-facts
+        facts-sd-unknown-codec-invalid-dv|detail-facts/detail-media-facts
+        facts-server-audio-choice-wins|detail-facts/detail-media-facts
+        facts-subtitles-off-counts-all|detail-facts/detail-media-facts
+        facts-system-captions-fill-a-missing-subtitle|detail-facts/detail-media-facts
+        facts-system-captions-keep-a-remembered-off|detail-facts/detail-media-facts
+        facts-title-repeating-codec-is-said-once|detail-facts/detail-media-facts
+        filmography-rows-by-kind-newest-first|detail-family/filmography-rows
+        filmography-rows-empty|detail-family/filmography-rows
+        filmography-rows-guest-episodes-fold-into-series|detail-family/filmography-rows
+        home-card-subtitle-undated-episode|detail-family/home-card-subtitle
         movie-rec-rows-dedup-and-skip-missing|personal-discovery/movie-recommendation-rows
         movie-rec-title-actor|personal-discovery/movie-recommendation-title
         movie-rec-title-blank-baseline|personal-discovery/movie-recommendation-title
@@ -16,16 +91,63 @@ extension SharedPorts {
         music-instant-mix-seed-priority|personal-discovery/music-instant-mix-seed
         music-most-played-albums-aggregates-song-play-counts|personal-discovery/music-most-played-albums
         music-most-played-artists-aggregates-album-artists-with-fallback|personal-discovery/music-most-played-artists
+        next-caption-dated|detail-family/next-caption
+        next-caption-unnumbered-undated|detail-family/next-caption
         optional-home-row-hidden-beats-enabled|personal-discovery/home-row-visible
         optional-home-row-off-by-default|personal-discovery/home-row-visible
         optional-home-row-on-when-enabled|personal-discovery/home-row-visible
+        person-credit-kind-in-words|detail-family/person-credit
+        person-credit-role-first|detail-family/person-credit
+        person-credit-unknown-role-falls-to-kind|detail-family/person-credit
+        person-credit-unknown-type-shows-nothing|detail-family/person-credit
+        person-facts-birthday-not-yet|detail-family/person-facts
+        person-facts-died|detail-family/person-facts
+        person-facts-living|detail-family/person-facts
+        person-facts-nothing|detail-family/person-facts
+        person-facts-place-only|detail-family/person-facts
+        play-label-dated-episode-drops-code|detail-family/detail-play-label
+        play-label-dated-episode-resume|detail-family/detail-play-label
+        play-label-dated-title-drops-date|detail-family/detail-play-label
+        play-label-long-running-keeps-code|detail-family/detail-play-label
+        primary-label-season-resume-says-time-left|detail-family/detail-primary-label
+        primary-label-season-rounds-time-up-to-minutes|detail-family/detail-primary-label
+        primary-label-season-unstarted-plays|detail-family/detail-primary-label
+        primary-label-series-hours-and-minutes|detail-family/detail-primary-label
+        primary-label-series-resume-adds-time-left|detail-family/detail-primary-label
+        primary-label-series-unstarted-names-episode|detail-family/detail-primary-label
+        resume-progress-movie|detail-facts/resume-progress
+        resume-progress-no-runtime|detail-facts/resume-progress
+        resume-progress-none|detail-facts/resume-progress
+        resume-progress-short-clip|detail-facts/resume-progress
         search-suggestions-falls-back-to-next-up|personal-discovery/search-suggestions
         search-suggestions-merges-unwatched-and-deduplicates|personal-discovery/search-suggestions
+        series-network-first-studio|detail-family/series-network
+        series-network-none|detail-family/series-network
+        series-years-continuing|detail-family/series-years
+        series-years-ended-same-year|detail-family/series-years
+        series-years-ended|detail-family/series-years
+        series-years-from-premiere|detail-family/series-years
+        series-years-movie-keeps-year|detail-family/series-years
+        series-years-none|detail-family/series-years
+        series-years-unknown-status|detail-family/series-years
+        server-text-model-boundary|detail-family/server-text-item
+        server-text-named-and-hex|detail-family/server-text
+        server-text-numeric-entity|detail-family/server-text
+        server-text-plain-unchanged|detail-family/server-text
+        server-text-tags-and-breaks|detail-family/server-text
+        server-text-unknown-entity-kept|detail-family/server-text
+        tagline-first|detail-facts/detail-tagline
+        tagline-none|detail-facts/detail-tagline
+        tagline-skips-blank|detail-facts/detail-tagline
         toggle-enabled-optional-row-off|personal-discovery/toggle-home-row
         toggle-optional-row-on-and-off|personal-discovery/toggle-home-row
         top-cast-keeps-at-most-two-faces-per-single-title|personal-discovery/top-cast
         top-cast-ranks-by-appearances-then-headshot-then-role|personal-discovery/top-cast
         top-genres-ranks-by-distinct-title-frequency|personal-discovery/top-genres
+        trailer-thumbnail-0|detail-family/trailer-thumbnail
+        trailer-thumbnail-1|detail-family/trailer-thumbnail
+        trailer-thumbnail-2|detail-family/trailer-thumbnail
+        trailer-thumbnail-3|detail-family/trailer-thumbnail
         unwatched-genre-picks-excludes-played-resumed-missing-and-excluded|personal-discovery/unwatched-genre-picks
         """)
 }

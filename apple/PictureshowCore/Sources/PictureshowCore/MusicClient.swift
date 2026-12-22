@@ -4,7 +4,7 @@ import Foundation
 
 /// A row on a music screen: an album, artist, genre, playlist or song, with the credits the video model leaves out.
 public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable {
-    public struct Credit: Decodable, Equatable, Sendable, Hashable {
+    public struct Credit: Codable, Equatable, Sendable, Hashable {
         public var id: String
         public var name: String
         enum CodingKeys: String, CodingKey { case id = "Id", name = "Name" }
@@ -48,7 +48,7 @@ public struct MusicItem: Decodable, Equatable, Sendable, Identifiable, Hashable 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Untitled"
+        name = try c.decodeIfPresent(String.self, forKey: .name).map(ServerText.clean) ?? "Untitled"
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         mediaType = try c.decodeIfPresent(String.self, forKey: .mediaType)
         album = try c.decodeIfPresent(String.self, forKey: .album)
