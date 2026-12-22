@@ -16,6 +16,13 @@ struct LibrariesView: View {
     @State private var savedLibrary: String?
     #endif
     @StateObject private var libraries = Loader<[MediaItem]>()
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    /// A tablet has room for big cards.
+    private var roomy: Bool { width == .regular }
+    #else
+    private let roomy = true
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,7 +41,7 @@ struct LibrariesView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.gutter)
                     #endif
                     SyncStayBanner(sync: app.syncPlay).padding(.top, 12)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 420, touch: textSize.isAccessibilitySize ? 300 : 160)), spacing: Theme.cardSpacing)], spacing: platformValue(tv: 56, touch: 16)) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: platformValue(tv: 420, touch: textSize.isAccessibilitySize ? 300 : roomy ? 240 : 160)), spacing: Theme.cardSpacing)], spacing: platformValue(tv: 56, touch: 16)) {
                         // LIVE-01: Live TV is its own card; a server view typed livetv isn't repeated as a library.
                         if app.liveTVOffered { LiveTVTile(width: nil) }
                         ForEach(items.filter { !$0.isLiveTvLibrary }) { library in
@@ -121,7 +128,9 @@ struct LibrariesView: View {
     @Published private(set) var error: String?
     @Published private(set) var genres: [String] = []
     @Published var ratings: [String] = []
-    @Published var studios: [String] = []
+    @Published private(set) var tags: [String] = []
+    @Published private(set) var audio: [FilterLanguage] = []
+    @Published private(set) var subtitles: [FilterLanguage] = []
     @Published var years: [Int] = []
     @Published var names: [String] = []
     @Published var letters: [String] = []
@@ -144,16 +153,12 @@ struct LibrariesView: View {
     /// Every narrowing the viewer chose, as (key, words) for the row that takes them off again.
     var filterLabels: [(String, String)] {
         query.facets.constraintKeys.filter { fixedGenre == nil || $0 != "genre" }.map { ($0, query.facets.constraintLabel($0)) }
-            + LibraryQuery.Filter.allCases.filter(query.filters.contains).map { ("filter:" + $0.rawValue, $0.title) }
     }
     var filterCount: Int { filterLabels.count }
-    func removeFilter(_ key: String) {
-        if key.hasPrefix("filter:") { if let filter = LibraryQuery.Filter(rawValue: String(key.dropFirst(7))) { query.filters.remove(filter) } }
-        else { query.facets = query.facets.withoutConstraint(key) }
-    }
+    func removeFilter(_ key: String) { query.facets = query.facets.withoutConstraint(key) }
     func clearFilters() {
         var clean = query
-        clean.filters = []; clean.genres = []; clean.facets = .init()
+        clean.facets = .init()
         clean.facets.genre = fixedGenre
         if clean != query { query = clean }
     }
@@ -203,7 +208,10 @@ struct LibrariesView: View {
               let facets = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         years = (facets["Years"] as? [Int] ?? []).sorted(by: >)
         ratings = facets["OfficialRatings"] as? [String] ?? []
-        studios = facets["Studios"] as? [String] ?? []
+        tags = (facets["Tags"] as? [String] ?? []).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let spoken = await client.filterLanguages(account: account, parentID: query.parentID, collectionType: query.collectionType)
+        audio = LanguageFacet.languages(spoken.audio, label: PlaybackTrackLabels.language)
+        subtitles = LanguageFacet.languages(spoken.subtitles, label: PlaybackTrackLabels.language)
     }
 }
 
@@ -616,9 +624,14 @@ struct LibraryView: View {
 
     private func loadPicks() async {
         guard !tabs.isEmpty, let account = app.account, let client = app.client else { return }
-        async let rows = client.recommendations(account: account, library: library)
-        let latest = (try? await client.latest(account: account, parentID: library.id)) ?? []
-        picks = (latest.isEmpty ? [] : [HomeRow(id: "latest", title: "Recently added", items: latest)]) + (await rows)
+        // Coming back refreshes in one step; only a first visit fills in row by row.
+        let first = picks?.isEmpty != false
+        var rows: [HomeRow]?
+        for await ready in client.libraryRows(account: account, library: library) {
+            rows = ready
+            if first { picks = ready }
+        }
+        if !Task.isCancelled { picks = rows ?? picks ?? [] }
     }
 
     private func loadCollections() async {
@@ -726,7 +739,7 @@ struct LibraryFilterRows: View {
     @ObservedObject var model: LibraryGridModel
     let library: MediaItem
     let done: () -> Void
-    @State private var choosingPerson = false
+    private var shows: Bool { library.collectionType == "tvshows" }
 
     enum Watched: Hashable { case any, unwatched, inProgress, watched }
 
@@ -739,25 +752,41 @@ struct LibraryFilterRows: View {
     var body: some View {
         SettingsBlock {
             SettingsChoice("Watched or not", selection: watched, options: [(Watched.any, "Any"), (.unwatched, "Unwatched"), (.inProgress, "In progress"), (.watched, "Watched")])
-            SettingsToggle("Favorites", isOn: Binding(get: { model.query.facets.favorite == true }, set: { model.query.facets.favorite = $0 ? true : nil }))
+            has("Favorites", \.favorite)
+            if shows {
+                SettingsChoice("Still being made", selection: $model.query.facets.status,
+                               options: [(nil as LibraryFilters.SeriesStatus?, "Any"), (.continuing, "Still running"), (.ended, "Ended")])
+            }
         }
         SettingsBlock {
             if model.fixedGenre == nil { facet("Genre", model.genres, $model.query.facets.genre) }
-            facet("Studio", model.studios, $model.query.facets.studio)
+            LibraryNameRow(title: "Studio", value: model.query.facets.studio) { [library] client, account, term in
+                try await client.studios(account: account, library: library.id, term: term)
+            } pick: { model.query.facets.studio = $0?.name }
+            if !model.tags.isEmpty {
+                LibraryNameRow(title: "Tag", value: model.query.facets.tag) { [tags = model.tags] _, _, term in
+                    tags.filter { term.isEmpty || $0.localizedStandardContains(term) }.prefix(200).map { MediaItem(id: "tag:" + $0, name: $0, type: "Tag") }
+                } pick: { model.query.facets.tag = $0?.name }
+            }
             if !model.years.isEmpty {
                 SettingsChoice("Year", selection: $model.query.facets.year, options: [(nil as Int?, "Any")] + model.years.map { (Optional($0), String($0)) })
             }
             facet("Age rating", model.ratings, $model.query.facets.officialRating)
-            SettingsChoice("Picture quality", selection: $model.query.facets.resolution,
-                           options: [(nil as LibraryFilters.Resolution?, "Any")] + [LibraryFilters.Resolution.sd, .hd, .fullHD, .uhd].map { (Optional($0), $0.summary) })
-            #if os(tvOS)
-            SettingsButton("Person", value: model.query.facets.personName ?? "Any") { choosingPerson = true }
-                .sheet(isPresented: $choosingPerson) { LibraryPersonPicker(library: library.id, pick: pick) }
-            #else
-            NavigationLink { LibraryPersonPicker(library: library.id, pick: pick) } label: {
-                SettingsRowText(title: "Person", value: model.query.facets.personName ?? "Any")
+            SettingsChoice("Picture quality", selection: $model.query.facets.resolution, options: qualities)
+        }
+        SettingsBlock {
+            language("Audio language", model.audio, $model.query.facets.audio)
+            language("Subtitle language", model.subtitles, $model.query.facets.subtitles)
+            has("Has subtitles", \.hasSubtitles)
+            has("Has a trailer", \.hasTrailer)
+            has("Has extras", \.hasExtras)
+            LibraryNameRow(title: "Person", value: model.query.facets.personId == nil ? nil : model.query.facets.personName) { [library] client, account, term in
+                try await client.people(account: account, library: library.id, term: term)
+            } pick: { person in
+                var facets = model.query.facets
+                facets.personId = person?.id; facets.personName = person?.name
+                model.query.facets = facets
             }
-            #endif
         }
         #if os(tvOS)
         SettingsBlock {
@@ -768,24 +797,34 @@ struct LibraryFilterRows: View {
         #endif
     }
 
-    private func pick(_ person: MediaItem) {
-        model.query.facets.personId = person.id
-        model.query.facets.personName = person.name
+    /// The server knows only two things about a show's picture: whether it has HD episodes, and whether it has 4K ones.
+    private var qualities: [(LibraryFilters.Resolution?, String)] {
+        if shows { return [(nil, "Any"), (.hd, "HD or better"), (.uhd, LibraryFilters.Resolution.uhd.summary)] }
+        return [(nil, "Any")] + [LibraryFilters.Resolution.sd, .hd, .fullHD, .uhd].map { (Optional($0), $0.summary) }
     }
 
     private var watched: Binding<Watched> {
         Binding(get: {
-            if model.query.facets.unwatched == true { return .unwatched }
-            if model.query.filters.contains(.resumable) { return .inProgress }
-            return model.query.filters.contains(.played) ? .watched : .any
+            let facets = model.query.facets
+            return facets.unwatched == true ? .unwatched : facets.inProgress == true ? .inProgress : facets.watched == true ? .watched : .any
         }, set: { value in
-            var query = model.query
-            query.facets.unwatched = value == .unwatched ? true : nil
-            query.filters.subtract([.played, .resumable])
-            if value == .inProgress { query.filters.insert(.resumable) }
-            if value == .watched { query.filters.insert(.played) }
-            model.query = query
+            // A title is one of these at a time.
+            var facets = model.query.facets
+            facets.unwatched = value == .unwatched ? true : nil
+            facets.inProgress = value == .inProgress ? true : nil
+            facets.watched = value == .watched ? true : nil
+            model.query.facets = facets
         })
+    }
+
+    private func has(_ title: String, _ key: WritableKeyPath<LibraryFilters, Bool?>) -> some View {
+        SettingsToggle(title, isOn: Binding(get: { model.query.facets[keyPath: key] == true }, set: { model.query.facets[keyPath: key] = $0 ? true : nil }))
+    }
+
+    @ViewBuilder private func language(_ title: String, _ values: [FilterLanguage], _ value: Binding<FilterLanguage?>) -> some View {
+        if !values.isEmpty {
+            SettingsChoice(title, selection: value, options: [(nil as FilterLanguage?, "Any")] + values.map { (Optional($0), $0.name) })
+        }
     }
 
     @ViewBuilder private func facet(_ title: String, _ values: [String], _ value: Binding<String?>) -> some View {
@@ -934,41 +973,75 @@ struct ShuffleButton: View {
     }
 }
 
-private struct LibraryPersonPicker: View {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let library: String
-    let pick: (MediaItem) -> Void
-    @State private var query = ""
-    @State private var results: [MediaItem] = []
-    @State private var error: String?
+/// A filter with too many names for a list: the row opens a page to search them.
+private struct LibraryNameRow: View {
+    let title: String
+    let value: String?
+    let find: @Sendable (JellyfinClient, Account, String) async throws -> [MediaItem]
+    let pick: (MediaItem?) -> Void
+    #if os(tvOS)
+    @State private var choosing = false
+    #endif
 
     var body: some View {
         #if os(tvOS)
-        NavigationStack { people.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } } }
+        SettingsButton(title, value: value ?? "Any") { choosing = true }
+            .sheet(isPresented: $choosing) { NavigationStack { LibraryNamePicker(title: title, chosen: value, find: find, pick: pick) } }
         #else
-        people
+        NavigationLink { LibraryNamePicker(title: title, chosen: value, find: find, pick: pick) } label: {
+            SettingsRowText(title: title, value: value ?? "Any")
+        }
         #endif
     }
+}
 
-    private var people: some View {
-            List {
-                if let error { Text(error) }
-                ForEach(results) { person in
-                    Button(person.name) { pick(person); dismiss() }
-                }
+private struct LibraryNamePicker: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let chosen: String?
+    let find: @Sendable (JellyfinClient, Account, String) async throws -> [MediaItem]
+    let pick: (MediaItem?) -> Void
+    @State private var query = ""
+    @State private var results: [MediaItem]?
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if chosen != nil { row("Any", nil) }
+            if let error { Text(error).foregroundStyle(Theme.muted) }
+            ForEach(results ?? []) { row($0.name, $0) }
+            if results == nil, error == nil { ProgressView().frame(maxWidth: .infinity) }
+        }
+        #if os(iOS)
+        .scrollContentBackground(.hidden).pageBackground().navigationBarTitleDisplayMode(.inline)
+        #endif
+        .navigationTitle(title)
+        .searchable(text: $query)
+        .task(id: query) {
+            guard let account = app.account, let client = app.client else { return }
+            do {
+                if results != nil { try await Task.sleep(for: .milliseconds(250)) }
+                let found = try await find(client, account, query.trimmingCharacters(in: .whitespaces))
+                try Task.checkCancellation()
+                results = found
+                error = found.isEmpty ? "Nothing found" : nil
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+
+    private func row(_ name: String, _ item: MediaItem?) -> some View {
+        Button { pick(item); dismiss() } label: {
+            HStack {
+                Text(name)
+                Spacer(minLength: 0)
+                if item != nil, name == chosen { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
             }
-            .navigationTitle("Person")
-            .searchable(text: $query)
-            .task(id: query) {
-                guard let account = app.account, let client = app.client else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(250))
-                    let people = try await client.people(account: account, library: library, term: query)
-                    try Task.checkCancellation()
-                    results = people
-                    error = people.isEmpty ? "No people found" : nil
-                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-            }
+            .contentShape(.rect)
+        }
+        #if os(iOS)
+        .buttonStyle(.plain).listRowBackground(Theme.surface)
+        #endif
+        .accessibilityAddTraits(item != nil && name == chosen ? .isSelected : [])
     }
 }
