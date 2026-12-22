@@ -88,9 +88,56 @@ extension SharedPorts {
         movie-rec-title-director|personal-discovery/movie-recommendation-title
         movie-rec-title-liked-item|personal-discovery/movie-recommendation-title
         movie-rec-title-recently-played|personal-discovery/movie-recommendation-title
+        music-browse.a-letter-is-counted-not-listed|music-browse/letter
+        music-browse.album-filters|music-browse/browse
+        music-browse.albums-by-name|music-browse/browse
+        music-browse.artist-favorites-use-their-own-flag|music-browse/browse
+        music-browse.letters-with-no-titles-are-left-out|music-browse/letter-starts
+        music-browse.newest-release-first|music-browse/browse
+        music-browse.no-symbols-no-hash|music-browse/letter-starts
+        music-browse.songs-by-artist-stay-in-album-order|music-browse/browse
+        music-browse.songs-by-name-not-track-number|music-browse/browse
+        music-browse.where-a-title-is-filed|music-browse/letter-at
+        music-catalog.recently-played-album-takes-the-newest-place|music-catalog/recently-played
+        music-catalog.recently-played-one-tile-per-album|music-catalog/recently-played
+        music-catalog.recently-played-played-album-is-its-own-tile|music-catalog/recently-played
+        music-catalog.recently-played-songs-from-different-albums-stay-songs|music-catalog/recently-played
         music-instant-mix-seed-priority|personal-discovery/music-instant-mix-seed
+        music-landing.recently-added-albums|browse-cards/music-landing-request
+        music-landing.recently-played-music|browse-cards/music-landing-request
+        music-landing.recently-released-albums|browse-cards/music-landing-request
+        music-lyrics.a-blank-line-without-a-time-does-not|music-lyrics/lyrics
+        music-lyrics.a-bracketed-part-name-stays|music-lyrics/lyrics
+        music-lyrics.a-file-tag-does-not-spoil-timed-lyrics|music-lyrics/lyrics
+        music-lyrics.a-timed-blank-is-a-pause|music-lyrics/lyrics
+        music-lyrics.an-empty-answer-is-no-lyrics|music-lyrics/lyrics
+        music-lyrics.at.after-the-last-line|music-lyrics/lyric-line-at
+        music-lyrics.at.before-the-first-line|music-lyrics/lyric-line-at
+        music-lyrics.at.between-lines-the-last-one-sung|music-lyrics/lyric-line-at
+        music-lyrics.at.lines-that-share-a-time-lead-with-the-first|music-lyrics/lyric-line-at
+        music-lyrics.at.on-the-first-line|music-lyrics/lyric-line-at
+        music-lyrics.at.plain-lyrics-have-no-line|music-lyrics/lyric-line-at
+        music-lyrics.blank-runs-become-one-and-ends-go|music-lyrics/lyrics
+        music-lyrics.file-tags-alone-are-no-lyrics|music-lyrics/lyrics
+        music-lyrics.missing-text-is-blank|music-lyrics/lyrics
+        music-lyrics.nothing-but-blanks-is-no-lyrics|music-lyrics/lyrics
+        music-lyrics.one-untimed-line-makes-the-song-plain|music-lyrics/lyrics
+        music-lyrics.plain-lines-have-no-times|music-lyrics/lyrics
+        music-lyrics.same-time-keeps-the-order-given|music-lyrics/lyrics
+        music-lyrics.text-is-trimmed|music-lyrics/lyrics
+        music-lyrics.timed-lines-in-ms|music-lyrics/lyrics
+        music-lyrics.timed-lines-sort-by-time|music-lyrics/lyrics
         music-most-played-albums-aggregates-song-play-counts|personal-discovery/music-most-played-albums
         music-most-played-artists-aggregates-album-artists-with-fallback|personal-discovery/music-most-played-artists
+        music-photo.album-uses-its-album-artist|music-photo/photo-artists
+        music-photo.artist-is-its-own|music-photo/photo-artists
+        music-photo.backdrop-is-the-photo|music-photo/artist-photo
+        music-photo.compilation-album-has-no-guest-speak-for-it|music-photo/photo-artists
+        music-photo.only-an-artist-has-one|music-photo/artist-photo
+        music-photo.playlist-has-none|music-photo/photo-artists
+        music-photo.same-artist-is-asked-for-once|music-photo/photo-artists
+        music-photo.song-uses-the-album-artist-then-its-own|music-photo/photo-artists
+        music-photo.thumb-and-portrait-are-not|music-photo/artist-photo
         next-caption-dated|detail-family/next-caption
         next-caption-unnumbered-undated|detail-family/next-caption
         optional-home-row-hidden-beats-enabled|personal-discovery/home-row-visible

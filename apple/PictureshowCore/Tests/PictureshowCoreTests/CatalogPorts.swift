@@ -10,6 +10,10 @@ enum CatalogPorts {
         guard let input = vector["input"] as? Row else { throw failure(op) }
         switch suite {
         case "detail-family", "detail-facts", "detail-actions": return try detail(op, input)
+        case "music-browse", "music-lyrics", "music-photo": return try music(op, input)
+        case "music-catalog":
+            return try MusicVectorRunner.execute(suite: suite, operation: op, input: input, context: document["context"] as? Row ?? [:])
+        case "browse-cards" where op == "music-landing-request": return try music(op, input)
         case "personal-discovery": return try personal(op, input)
         default: throw failure(op)
         }
@@ -129,6 +133,43 @@ extension CatalogPorts {
                 if !art.isEmpty { result["art"] = art }
                 return result
             }
+        default: throw failure(op)
+        }
+    }
+}
+
+extension CatalogPorts {
+    static func music(_ op: String, _ i: Row) throws -> Any {
+        switch op {
+        case "music-landing-request":
+            guard let shelf = MusicCatalog.Shelf(rawValue: i["shelf"] as! String) else { throw failure(op) }
+            let request = MusicCatalog.landing(shelf, library: i["library"] as! String)
+            return ["path": request.path].merging(request.parameters.filter {
+                ["sortBy", "sortOrder", "includeItemTypes"].contains($0.key)
+            }) { a, _ in a }
+        case "browse", "letter":
+            guard let section = MusicSection(rawValue: i["section"] as! String) else { throw failure(op) }
+            let filter = MusicFilter(favorites: i["favorites"] as? Bool ?? false, genreID: i["genre"] as? String, decade: i["decade"] as? Int)
+            if op == "letter" {
+                return MusicCatalog.letterRequest(i["letter"] as! String, section: section, library: "lib", filter: filter).json
+            }
+            guard let sort = MusicSort(rawValue: i["sort"] as! String) else { throw failure(op) }
+            return MusicCatalog.browse(section, library: "lib", sort: sort, filter: filter, start: i["start"] as? Int ?? 0).json
+        case "letter-at", "letter-starts":
+            let starts = MusicCatalog.letterStarts(before: i["before"] as! [Int], total: i["total"] as! Int)
+            if op == "letter-at" { return nullable(MusicCatalog.letter(at: i["index"] as! Int, starts: starts)) }
+            return starts
+        case "photo-artists": return try MusicCatalog.photoArtists(decode(MusicItem.self, i["item"]))
+        case "artist-photo":
+            return try nullable(MusicCatalog.artistPhoto(decode(MediaItem.self, i["item"])).map {
+                ["itemId": $0.itemId, "type": $0.type, "tag": $0.tag]
+            })
+        case "lyrics":
+            guard let lyrics = try MusicLyrics(decode(LyricsResponse.self, i["body"])) else { return NSNull() }
+            let lines = lyrics.lines.map { ["startMs": nullable($0.startMs), "text": $0.text] as Row }
+            return ["synced": lyrics.synced, "lines": lines] as Row
+        case "lyric-line-at":
+            return try MusicLyrics.line(at: (i["positionMs"] as! NSNumber).int64Value, starts: decode([Int64?].self, i["starts"]))
         default: throw failure(op)
         }
     }
