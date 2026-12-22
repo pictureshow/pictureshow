@@ -34,10 +34,10 @@ public enum CastHandoff {
         return d
     }
     static func normalize(_ input:Object) throws -> Object {
-        var d = try CastJSON.normalize(input,defaults:["owner":[String:Any](),"link":"idle","mediaSession":null,"observed":null,"commands":null,"stop":"none","stopPurpose":null,"cleanup":"none","returnPaused":null,"returnTicks":null,"recovery":null,"notice":null,"emptyStatus":false,"effect":"none","reason":null],required:["owner"])
+        var d = try CastJSON.normalize(input,defaults:["owner":[String:Any](),"link":"idle","mediaSession":null,"observed":null,"commands":null,"stop":"none","stopPurpose":null,"cleanup":"none","returnPaused":null,"returnTicks":null,"startTicks":null,"recovery":null,"notice":null,"emptyStatus":false,"effect":"none","reason":null],required:["owner"])
         d["owner"] = try owner(CastJSON.object(d["owner"]))
         if let raw = d["observed"], !(raw is NSNull) { d["observed"] = try observation(CastJSON.object(raw)) }
-        _ = try CastJSON.optionalLong(d["mediaSession"]); _ = try CastJSON.optionalLong(d["returnTicks"])
+        _ = try CastJSON.optionalLong(d["mediaSession"]); _ = try CastJSON.optionalLong(d["returnTicks"]); _ = try CastJSON.optionalLong(d["startTicks"])
         if let raw = d["commands"], !(raw is NSNull) {
             let c = try CastJSON.object(raw)
             _ = try identity(c["owner"])
@@ -80,7 +80,7 @@ public enum CastHandoff {
         if let i = e["intent"] { event["intent"] = i }
         return try viaOwner(s,event) { x in
             var x = x
-            for k in ["mediaSession","observed","commands","stopPurpose","returnPaused","returnTicks","recovery","notice"] { x[k] = null }
+            for k in ["mediaSession","observed","commands","stopPurpose","returnPaused","returnTicks","startTicks","recovery","notice"] { x[k] = null }
             x["stop"] = "none"; x["emptyStatus"] = false; return x
         }
     }
@@ -153,7 +153,7 @@ public enum CastHandoff {
     /// Stop or a report then would save that: the last place on the same item stands until it plays. A seek to the start is meant.
     static func heldPlace(_ s:Object,_ o:Object) -> Object {
         let intent = obj(obj(s,"owner")!,"intent")!, seen = obj(s,"observed")
-        let on = seen.flatMap{str($0,"entry")} ?? str(intent,"entry"), place = num(seen ?? intent,"ticks")
+        let on = seen.flatMap{str($0,"entry")} ?? str(intent,"entry"), place = seen == nil && str(s,"startTicks") != nil ? num(s,"startTicks") : num(seen ?? intent,"ticks")
         guard unplayed(o), place > 0, str(o,"entry") == nil || str(o,"entry") == on else { return o }
         if let p = obj(s,"commands").flatMap({obj($0,"pending")}), str(p,"result") == "sent", str(p,"ticks") != nil, num(p,"ticks") <= CastPolicies.seekToleranceTicks { return o }
         var held = o; held["ticks"] = String(place); return held
@@ -191,8 +191,9 @@ public enum CastHandoff {
                 if o["idleReason"] is NSNull { bound["reason"] = "not-ready"; return bound }
                 return try viaOwner(bound,["op":"fail","identity":candidate]) { x in var x = x; x["recovery"] = str(o,"idleReason") == "error" ? "receiver-load-failed":"receiver-interrupted"; x["observed"] = null; return x }
             case "playing","paused":
-                let intended = obj(obj(s,"owner")!,"intent")!["ticks"]!
+                let intended = str(s,"startTicks") ?? obj(obj(s,"owner")!,"intent")!["ticks"]!
                 if !near(num(o,"ticks"),try CastJSON.long(intended),CastPolicies.readyToleranceTicks) { bound["reason"] = "position-outside-tolerance"; return bound }
+                bound = withOwnerIntent(bound) { $0["ticks"] = intended }; bound["startTicks"] = null
                 return try viaOwner(bound,["op":"ready","identity":candidate,"ticks":intended]) { x in var x = x; x["commands"] = try freshCommands(candidate,o); x["recovery"] = null; x["effect"] = "release-local"; return x }
             default: bound["reason"] = "not-ready"; return bound
             }
@@ -250,6 +251,11 @@ public enum CastHandoff {
             if str(ownerID(s),"kind") == "cast" && phase(s) == "disconnected" { s["link"] = "lost"; s["notice"] = "connect-failed" } else { s["reason"] = "stale-link" }
         case "local-paused":
             return try viaOwner(s,["op":"local-paused","identity":candidate(s) as Any? ?? null]) { x in withOwnerIntent(x) { i in i["ticks"] = event["ticks"] ?? i["ticks"]!; i["paused"] = event["paused"] ?? i["paused"]! } }
+        // Where the receiver really starts, when its own version of the title has another place than the one asked for. The intent
+        // keeps the place asked for until the receiver plays, because that is where a failed handoff goes back to.
+        case "start-moved":
+            guard candidate(s) != nil, phase(s) == "awaiting-ready", let ticks = try CastJSON.optionalLong(event["ticks"]) else { s["reason"] = "stale-start"; return s }
+            s["startTicks"] = String(ticks)
         case "load-failed","load-timeout","cancel":
             let mapped = op == "load-failed" ? "fail" : op == "load-timeout" ? "timeout":"cancel"
             return try viaOwner(s,["op":mapped,"identity":candidate(s) as Any? ?? null]) { x in var x = x; x["recovery"] = event["recovery"] ?? (op == "load-failed" ? "receiver-load-failed":op == "load-timeout" ? "receiver-timeout":"cancelled"); return x }
