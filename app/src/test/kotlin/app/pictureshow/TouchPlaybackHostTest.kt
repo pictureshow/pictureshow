@@ -12,9 +12,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
@@ -28,7 +31,9 @@ import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.TextPersistence
 import app.pictureshow.core.User
+import app.pictureshow.core.playback.DialogueBoostMode
 import app.pictureshow.core.playback.PlayDecision
+import app.pictureshow.core.playback.SleepTimerChoice
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -84,6 +89,8 @@ class TouchPlaybackHostTest {
     private var callbackVersion by androidx.compose.runtime.mutableStateOf(1)
     private lateinit var observedHost: PlaybackHostState
     private var exits = 0
+    private val sleep = PlayerSleepState()
+    private lateinit var preferences: PlaybackPreferencesStore
     private val next = mutableListOf<String>()
     private lateinit var output: Media3PlaybackOutput
     private lateinit var http: HttpClient
@@ -115,6 +122,73 @@ class TouchPlaybackHostTest {
             assertEquals(1, reports.count { it == "/Sessions/Playing" })
             assertEquals(1, reports.count { it == "/Sessions/Playing/Stopped" })
         }
+    }
+
+    // PLAY-34: the episode ends, nothing starts by itself, and the first touch only brings the controls back.
+    @Test fun sleepAtTheEndOfTheEpisodeHoldsTheNextOne() = sleepsAtTheEnd(nextUp = true)
+
+    @Test fun sleepAtTheEndOfTheEpisodeStopsWithNextUpOffToo() = sleepsAtTheEnd(nextUp = false)
+
+    private fun sleepsAtTheEnd(nextUp: Boolean) {
+        launch()
+        releaseLookup.complete(Unit)
+        waitUntil { observedHost.nextEpisode != null }
+        compose.runOnIdle {
+            val tuning = observedHost.localPreferences.tuning
+            observedHost.localPreferences = observedHost.localPreferences.copy(
+                tuning = tuning.copy(nextEpisodeCountdownSeconds = if (nextUp) 10 else 0)
+            )
+            sleep.timer = sleep.timer.choose(SleepTimerChoice.EndOfEpisode, PlayerSleepState.now())
+        }
+        reopenAndEnd()
+        waitUntil { sleep.timer.asleep }
+        compose.mainClock.advanceTimeBy(30_000)
+        compose.onNodeWithTag("touch:asleep").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(30_000)
+        compose.waitForIdle()
+        compose.onNodeWithTag("touch:asleep").assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(next.isEmpty(), "The next episode waits for the viewer: $next")
+            assertEquals(0, exits)
+        }
+    }
+
+    @Test fun aTimedSleepPausesAndTheFirstTouchDoesNotPlay() {
+        launch()
+        compose.runOnIdle {
+            output.player.value!!.play()
+            sleep.timer = sleep.timer.choose(SleepTimerChoice.Minutes30, PlayerSleepState.now() - 30 * 60_000L)
+        }
+        waitUntil { sleep.timer.asleep }
+        compose.runOnIdle { assertEquals(false, output.player.value!!.playWhenReady) }
+        compose.onNodeWithTag("touch:asleep").performTouchInput { click() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("touch:asleep").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(false, output.player.value!!.playWhenReady)
+            assertEquals(0, exits)
+        }
+    }
+
+    @Test fun aTimerGoesOnlyToTheTitleItsPlayerLeavesFor() {
+        val timer = sleep.timer.choose(SleepTimerChoice.Minutes60, 5)
+        val carry = PlayerSleepCarry()
+        carry.leave("next", timer)
+        assertEquals(timer, carry.take("next"))
+        assertEquals(null, carry.take("next"))
+        carry.leave("next", timer)
+        assertEquals(null, carry.take("another"))
+        assertEquals(null, carry.take("next"), "a title opened later starts with no timer")
+    }
+
+    // PLAY-35: the choice is for this device, not this viewing.
+    @Test fun dialogueBoostIsKeptForTheNextViewing() {
+        launch()
+        compose.onNodeWithTag("touch:more").performClick()
+        compose.onNodeWithTag("touch:open:Boost").performClick()
+        compose.onNodeWithTag("touch:boost:Night").performClick()
+        waitUntil { kotlinx.coroutines.runBlocking { preferences.read() }.tuning.dialogueBoost == DialogueBoostMode.Night }
+        compose.runOnIdle { assertEquals(DialogueBoostMode.Night, output.dialogueBoost.mode) }
     }
 
     @Test fun failedInitialLookupIsRetriedAtEndInsteadOfSilentlyLosingNextEpisode() {
@@ -751,13 +825,14 @@ class TouchPlaybackHostTest {
                 }
             }
         }
+        preferences = PlaybackPreferencesStore(store)
         startKoin {
             modules(
                 module {
                     if (providedSync == null) syncPlayFixture() else single { requireNotNull(providedSync) }
                     single { http }
                     single { DeviceIdentityStore(store) }
-                    single { PlaybackPreferencesStore(store) }
+                    single { preferences }
                     offlineEngine?.let { engine -> single { engine } }
                 }
             )
@@ -781,7 +856,8 @@ class TouchPlaybackHostTest {
                 }
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalConfiguration provides configuration,
-                    LocalSyncOpen provides terminalOpening
+                    LocalSyncOpen provides terminalOpening,
+                    LocalPlayerSleep provides sleep
                 ) {
                     val version = callbackVersion
                     val host = rememberPlaybackHost(

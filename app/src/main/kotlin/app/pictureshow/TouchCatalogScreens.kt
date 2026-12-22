@@ -115,6 +115,7 @@ import app.pictureshow.core.MediaPerson
 import app.pictureshow.core.constraintKeys
 import app.pictureshow.core.detailReadBandText
 import app.pictureshow.core.detailRetryDescription
+import app.pictureshow.core.heroFacts
 import app.pictureshow.core.homeNotice
 import app.pictureshow.core.homeRowDestination
 import app.pictureshow.core.isMissing
@@ -236,6 +237,7 @@ internal fun TouchCatalogHome(
                     onTitle,
                     subtitle = { item -> homeRowSubtitle(row, item) },
                     fromStartOnNewFirst = row.key == "watching" || row.key == "resume",
+                    showResumeFrames = row.key == "watching" || row.key == "resume",
                     onOpen = onOpen
                 )
             }
@@ -663,6 +665,7 @@ internal fun TouchCatalogDetail(
     }
     BackHandler(onBack = leave)
     val item = page.header
+    val endsAt = item?.let { touchDetailEndsAt(it, state.item) }
     val shortWindow = isShortTouchWindow()
     val density = LocalDensity.current
     var bandHeight by remember { mutableIntStateOf(0) }
@@ -714,7 +717,15 @@ internal fun TouchCatalogDetail(
                     }
                     if (heroPage && item != null) {
                         val show = discovery.firstOrNull { it.key == "season" }?.entries?.firstOrNull()
-                        TouchDetailHeroTitle(item, state.account, heroHeight - pageTop, leave, heroWords, show?.let { { onDiscovery(it) } })
+                        TouchDetailHeroTitle(
+                            item,
+                            state.account,
+                            heroHeight - pageTop,
+                            leave,
+                            heroWords,
+                            show?.let { { onDiscovery(it) } },
+                            endsAt
+                        )
                         // On a tablet Play and the icons keep a hand's width at the left, under the title.
                         Box(if (rail) Modifier.widthIn(max = 480.dp) else Modifier) { phoneActions() }
                         // PLAY-17: under the actions, so the line moves none of them.
@@ -757,8 +768,9 @@ internal fun TouchCatalogDetail(
                                     ) {
                                         Text(listOfNotNull(item.seriesName, app.pictureshow.core.episodeCode(item)).joinToString(" · "))
                                     }
-                                    touchDetailFacts(item).takeIf(String::isNotBlank)?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val facts = listOfNotNull(touchDetailFacts(item).takeIf(String::isNotBlank), endsAt)
+                                    if (facts.isNotEmpty()) {
+                                        Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (item.type in listOf("Movie", "Episode", "Video", "Series", "Season")) {
                                         phoneActions()
@@ -1020,6 +1032,15 @@ internal fun touchDetailFacts(item: MediaItem): String = listOfNotNull(
     runtimeLabel(item.runTimeTicks).takeIf(String::isNotBlank)
 ).joinToString(" · ")
 
+/** HOME-21 on Detail, by the TV's rule: from the freshest place in the title. Its words stay on one line together. */
+@Composable
+internal fun touchDetailEndsAt(published: MediaItem, fresh: MediaItem?): String? {
+    // Read so the line moves on while the page stays open.
+    rememberMinute().value
+    val ends = heroFacts(detailEndsAtItem(published, fresh), System.currentTimeMillis()).endsAtEpochMillis
+    return ends?.let { endsAtLabel(it).replace(' ', '\u00A0') }
+}
+
 @Composable
 private fun TouchDetailGenresAndAdditions(item: MediaItem, additions: List<String>) {
     if (item.genres.isNotEmpty()) Text(item.genres.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1147,6 +1168,8 @@ internal fun TouchCatalogShelf(
     artworkUrl: (MediaItem) -> String? = { null },
     /** HOME-30: Continue watching shows from its start when what it shows first changes. */
     fromStartOnNewFirst: Boolean = false,
+    /** CAT-02c: a card shows the moment its viewer stopped at, where the server has a preview picture of it. */
+    showResumeFrames: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
@@ -1191,7 +1214,8 @@ internal fun TouchCatalogShelf(
                         reserveLines = reserveLines,
                         subtitle = subtitle(item),
                         announceSubtitle = announceSubtitle,
-                        artworkUrl = artworkUrl(item)
+                        artworkUrl = artworkUrl(item),
+                        showResumeFrame = showResumeFrames
                     )
                 }
             }
@@ -1271,7 +1295,8 @@ internal fun TouchCatalogCard(
     showProgress: Boolean = true,
     subtitle: String? = null,
     announceSubtitle: Boolean = false,
-    artworkUrl: String? = null
+    artworkUrl: String? = null,
+    showResumeFrame: Boolean = false
 ) = app.pictureshow.ui.CatalogCard(
     item,
     account,
@@ -1286,7 +1311,14 @@ internal fun TouchCatalogCard(
     showProgress = showProgress,
     subtitle = subtitle ?: missingItemLabel(item, localToday()),
     artworkUrl = artworkUrl,
-    artwork = if (artworkUrl == null && app.pictureshow.ui.hasCollage(item)) {
+    artwork = if (showResumeFrame) {
+        { art ->
+            Box(art) {
+                TouchCatalogArtwork(item, account, wide, Modifier.matchParentSize())
+                ResumeFrameOverlay(item)
+            }
+        }
+    } else if (artworkUrl == null && app.pictureshow.ui.hasCollage(item)) {
         { art -> TouchCatalogArtwork(item, account, wide, art) }
     } else {
         null

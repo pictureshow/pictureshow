@@ -319,6 +319,25 @@ class TouchPlayerControlsTest {
         }
     }
 
+    // PLAY-06 on the phone: from the resume point, at the speed the viewer chose.
+    @Test fun endsAtCountsFromWhereItIsAtTheChosenSpeed() {
+        launch()
+        compose.runOnIdle {
+            host.duration = 4 * 3_600_000L
+            host.position = 2 * 3_600_000L
+            output.setSpeed(2f)
+        }
+        settled()
+
+        fun inAnHour() = "Ends at " + android.text.format.DateFormat.getTimeFormat(compose.activity)
+            .format(java.util.Date(System.currentTimeMillis() + 3_600_000L))
+        val before = inAnHour()
+        compose.runOnIdle { host.position += 1 }
+        compose.waitForIdle()
+        val shown = compose.onNodeWithTag("touch:ends-at").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertTrue(shown in setOf(before, inAnHour()), "$shown, expected $before")
+    }
+
     @Test fun allSheetsOpenAndDoneDismisses() {
         launch()
         TouchPlayerSheet.entries.forEach { sheet ->
@@ -1423,7 +1442,7 @@ class TouchPlayerControlsTest {
     }
 
     private fun openSheet(sheet: TouchPlayerSheet) {
-        if (sheet == TouchPlayerSheet.Info || sheet == TouchPlayerSheet.Chapters) {
+        if (sheet !in setOf(TouchPlayerSheet.Audio, TouchPlayerSheet.Subtitles, TouchPlayerSheet.Speed)) {
             compose.onNodeWithTag("touch:more").performClick()
         }
         compose.onNodeWithTag("touch:open:$sheet").performClick()
@@ -2433,7 +2452,7 @@ class TouchPlayerControlsTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, liveFontScale ?: fontScale ?: density.fontScale)) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
-                    CompositionLocalProvider(LocalTouchPlayerCast provides cast) {
+                    CompositionLocalProvider(LocalTouchPlayerCast provides cast, LocalPlayerSleep provides PlayerSleepState()) {
                         Surface(Modifier.fillMaxSize()) {
                             if (playerShown) TouchPlayerContent(account, host)
                         }

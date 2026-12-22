@@ -47,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
@@ -67,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,12 +92,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -119,14 +124,17 @@ import app.pictureshow.core.playback.MediaStreamType
 import app.pictureshow.core.playback.PictureInPictureState
 import app.pictureshow.core.playback.PictureOrientation
 import app.pictureshow.core.playback.PlaybackEngineChoice
+import app.pictureshow.core.playback.SleepTimer
 import app.pictureshow.core.playback.frameDisplayAspect
 import app.pictureshow.core.playback.pictureInPictureAllowed
 import app.pictureshow.core.playback.pictureOrientation
+import app.pictureshow.core.playback.sleepTimerLabel
 import app.pictureshow.core.playback.touchPlayerBack
 import app.pictureshow.core.trickplayTile
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class TouchPlayerSheet(val title: String) {
@@ -134,7 +142,9 @@ internal enum class TouchPlayerSheet(val title: String) {
     Subtitles("Subtitles"),
     Chapters("Chapters"),
     Speed("Playback speed"),
-    Info("Playback info")
+    Info("Playback info"),
+    Boost("Dialogue boost"),
+    Sleep("Sleep timer")
 }
 
 /** What the viewer calls this device; PLAY-27 names it in the conversion notice. */
@@ -177,6 +187,9 @@ private val TOUCH_PLAYER_NARROW = 480.dp
 
 /** Below this five controls across the middle need closer spacing: 48 dp targets and a 64 dp Play. */
 private val TOUCH_PLAYER_TIGHT = 400.dp
+
+/** The largest font scale whose small line still fits between the title line and the scrubber. */
+private const val TOUCH_ENDS_AT_FONT = 1.15f
 private val TOUCH_BAR_TEXT_INSET = 8.dp
 
 /** The label takes the room of its widest wording, at any font scale, so its neighbours never move when it changes. */
@@ -232,6 +245,23 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         LaunchedEffect(host) { if (entry.cast.consumeStartPaused(host.item.id)) host.output.pause() }
     }
     val accessible = rememberAssistiveServiceInUse()
+    // PLAY-34: firing closes what is open; the cover at the end of this player dims it and takes the first touch.
+    val sleep = LocalPlayerSleep.current
+    val sleepTimer = sleep?.timer ?: SleepTimer()
+    val asleep = sleepTimer.asleep
+    val sleepNow by rememberSleepTimer(host, sleep) {
+        ui.sheet = null
+        moreOpen = false
+        qualityOpen = false
+        ui.scrubMs = null
+        ui.visible = false
+        if (choosing) entry?.cast?.closeChooser()
+    }
+    val wake = {
+        sleep?.let { it.timer = it.timer.wake() }
+        ui.visible = true
+        ui.interact()
+    }
     // Prepared with the player, as on TV: a sheet that prepared its own would measure its waiting line, then grow.
     val trackMenus = rememberPlayerTrackMenus(
         host.state.decision?.mediaSourceId,
@@ -250,6 +280,14 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     val foreground by host.output.foreground.collectAsState()
     val speed by host.output.speed.collectAsState()
     val paused = playback.paused || pauseIntent
+    val latestPaused by rememberUpdatedState(paused)
+    // Play from a headset, the notification or the small window wakes the picture as a touch does.
+    LaunchedEffect(asleep) {
+        if (!asleep) return@LaunchedEffect
+        snapshotFlow { latestPaused }.first { it }
+        snapshotFlow { latestPaused }.first { !it }
+        wake()
+    }
     val groupPresentation = host.sync?.state?.collectAsState()?.value
     val primaryAction = if (host.deferredNext !=
         null
@@ -400,16 +438,23 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             ui.scrubMs = null
             ui.visible = false
         } else if (!host.exitRequested) {
-            ui.visible = true
-            ui.interact()
+            wake()
         }
     }
-    val controlsVisible = ui.visible && ui.sheet == null && !qualityOpen && host.error == null && !host.switching && !pip.active
-    val actionsVisible = ui.sheet == null && !qualityOpen && host.error == null && !host.switching
+    val controlsVisible = ui.visible &&
+        ui.sheet == null &&
+        !qualityOpen &&
+        host.error == null &&
+        !host.switching &&
+        !pip.active &&
+        !asleep
+    val actionsVisible = ui.sheet == null && !qualityOpen && host.error == null && !host.switching && !asleep
     val latestControlsVisible by rememberUpdatedState(controlsVisible)
     // TOUCH-11 (phone review P-4): an open sheet or menu takes Back first; otherwise Back leaves, controls up or not.
     BackHandler {
-        if (qualityOpen) {
+        if (asleep) {
+            wake()
+        } else if (qualityOpen) {
             qualityOpen = false
         } else if (host.switching) {
             host.finish(reason = "back-during-next")
@@ -434,7 +479,13 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
     }
     LaunchedEffect(accessible) { if (accessible) ui.visible = true }
     // Coming back to a paused player, someone needs to see it's alive and how to go on.
-    LaunchedEffect(foreground) { if (foreground && paused && !host.exitRequested) ui.visible = true }
+    // Unlocking is a touch: a timer that ran out behind the lock shows a paused player, not a dark one.
+    LaunchedEffect(foreground) {
+        if (!foreground) return@LaunchedEffect
+        sleep?.fireIfDue(host)
+        if (sleep?.timer?.asleep == true && !pip.active) wake()
+        if (paused && !host.exitRequested) ui.visible = true
+    }
     LaunchedEffect(host.error, host.switching) {
         if (host.error != null || host.switching) {
             ui.sheet = null
@@ -448,7 +499,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             playerTop = it.positionInRoot().y.toInt()
             playerLeft = it.positionInRoot().x.toInt()
             playerBounds = it.boundsInWindow()
-        }
+        }.then(if (asleep) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
     ) {
         val presentationPlayer = remember(host.player) { host.player?.let(::ListenerCleanupPlayer) }
         val frameSource by host.output.frameSource.collectAsState()
@@ -684,10 +735,18 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
         val info = chooseTrickplay(host.metadata, sourceId, (resources.displayMetrics.widthPixels / 4).coerceIn(160, 640))
         val preview = ui.scrubMs ?: host.seekPreview
         val tile = preview?.let { target -> info?.let { trickplayTile(it, target) } }
-        if (controlsVisible && tile != null && host.tiles != null && sourceId != null) {
+        val chapterName = preview?.let { seekChapterName(host.metadata.chapters, it) }
+        val pictured = tile != null && host.tiles != null && sourceId != null
+        // Without a picture the clock beside the bar already says the time, so only a chapter's name is worth showing.
+        if (controlsVisible && preview != null && (pictured || chapterName != null)) {
             val controlsSize = with(density) { controlsHeight.toDp() }
-            val imageHeight = (maxHeight - controlsSize - 56.dp).coerceIn(0.dp, 135.dp)
-            if (imageHeight > 0.dp) {
+            val chapterLine = if (chapterName == null) {
+                0.dp
+            } else {
+                with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+            }
+            val imageHeight = (maxHeight - controlsSize - 56.dp - chapterLine).coerceIn(0.dp, 135.dp)
+            if (!pictured || imageHeight > 0.dp) {
                 Surface(
                     Modifier.align(Alignment.BottomStart)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -697,8 +756,23 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
-                    Box(Modifier.padding(4.dp)) {
-                        TrickplayPreview(requireNotNull(host.tiles), sourceId, tile, requireNotNull(preview), imageHeight)
+                    if (pictured) {
+                        // A long name ends with the picture it belongs to.
+                        Box(Modifier.padding(4.dp).widthIn(max = maxOf(imageHeight * 16 / 9, 160.dp))) {
+                            TrickplayPreview(
+                                requireNotNull(host.tiles),
+                                requireNotNull(sourceId),
+                                requireNotNull(tile),
+                                preview,
+                                imageHeight,
+                                chapterName
+                            )
+                        }
+                    } else {
+                        Column(
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 280.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) { SeekPreviewLabel(preview, chapterName) }
                     }
                 }
             }
@@ -815,6 +889,15 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                     .verticalScroll(rememberScrollState()).padding(horizontal = TOUCH_PLAYER_EDGE, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                // PLAY-34: on top of the panel, which stands on the screen's foot, so it moves nothing when it comes or goes.
+                sleepTimer.caption(sleepNow, movie = host.item.type != "Episode")?.let {
+                    Text(
+                        it,
+                        color = Color.White.copy(alpha = .74f),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("touch:sleep-caption")
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // P-4: a visible way out, first in the row, leaving through Stop's cleanup and report.
                     IconButton(
@@ -933,13 +1016,34 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                 if (host.isLive) {
                     TouchLivePlayerTimeline(host, ui, paused)
                 } else {
-                    TouchPlayerScrubber(host.position, host.duration, ui.scrubMs, ended = host.ended, spokenMs = spoken, onPreview = {
-                        ui.scrubMs = it
-                        ui.interact()
-                    }, onSeek = {
-                        ui.scrubMs?.let(host::seekTo)
-                        ui.scrubMs = null
-                    })
+                    // Read so the time moves on while paused, when nothing else redraws it.
+                    rememberMinute().value
+                    val endsAt = host.endsAtEpochMs(speed.speed)?.let { endsAtLabel(it) }
+                    // The room over the total time, under the title line, holds one small line, so it takes no row of its own
+                    // and moves nothing. Larger type needs the row.
+                    val endsAtFits = density.fontScale <= TOUCH_ENDS_AT_FONT
+                    val endsAtLine: @Composable (Modifier) -> Unit = { modifier ->
+                        endsAt?.let {
+                            Text(
+                                it,
+                                color = Color.White.copy(alpha = .74f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                modifier = modifier.testTag("touch:ends-at")
+                            )
+                        }
+                    }
+                    if (!endsAtFits) endsAtLine(Modifier.align(Alignment.End))
+                    Box {
+                        TouchPlayerScrubber(host.position, host.duration, ui.scrubMs, ended = host.ended, spokenMs = spoken, onPreview = {
+                            ui.scrubMs = it
+                            ui.interact()
+                        }, onSeek = {
+                            ui.scrubMs?.let(host::seekTo)
+                            ui.scrubMs = null
+                        })
+                        if (endsAtFits) endsAtLine(Modifier.align(Alignment.TopEnd).offset(y = (-14).dp))
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().testTag("touch:secondary"),
@@ -1006,6 +1110,37 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                         onClick = {
                                             moreOpen = false
                                             ui.sheet = sheet
+                                            ui.interact()
+                                        }
+                                    )
+                                }
+                            }
+                            // The TV's rule (PLAY-34, PLAY-35): neither on live TV, and no timer over a group's shared timeline.
+                            if (!host.isLive) {
+                                val boost = dialogueBoostValue(host.localPreferences.tuning.dialogueBoost, speed.encodedAudio)
+                                DropdownMenuItem(
+                                    text = { Text("${TouchPlayerSheet.Boost.title} · $boost") },
+                                    // Dimmed but readable: the words are why it can't be used.
+                                    colors = MenuDefaults.itemColors(
+                                        disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    enabled = !speed.encodedAudio,
+                                    modifier = Modifier.testTag("touch:open:${TouchPlayerSheet.Boost}"),
+                                    onClick = {
+                                        moreOpen = false
+                                        ui.sheet = TouchPlayerSheet.Boost
+                                        ui.interact()
+                                    }
+                                )
+                                if (sleep != null && host.sync?.participating != true) {
+                                    val value = sleepTimeLeft(sleepTimer, sleepNow)
+                                        ?: sleepTimerLabel(sleepTimer.choice, movie = host.item.type != "Episode")
+                                    DropdownMenuItem(
+                                        text = { Text("${TouchPlayerSheet.Sleep.title} · $value") },
+                                        modifier = Modifier.testTag("touch:open:${TouchPlayerSheet.Sleep}"),
+                                        onClick = {
+                                            moreOpen = false
+                                            ui.sheet = TouchPlayerSheet.Sleep
                                             ui.interact()
                                         }
                                     )
@@ -1127,6 +1262,8 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             foreground &&
                             !pauseIntent &&
                             host.deferredNext == null &&
+                            // PLAY-34: End of episode (or a timer that fired on this item) holds the next one.
+                            sleepTimer.allowsAutomaticNext(host.item.id) &&
                             host.localPreferences.tuning.canAutomaticallyAdvance(host.ended)
                         val skip = activeSegment(host.segments, host.position, host.localPreferences.segmentModes)
                             ?.takeIf { (host.localPreferences.segmentModes[it.type] ?: SegmentMode.Ask) == SegmentMode.Ask }
@@ -1203,6 +1340,33 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             ui.interact()
         }, onSeek = host::seekTo)
     }
+    // The picture-in-picture window just stops on its last picture; there is no touch to wake it with.
+    if (asleep && !pip.active) TouchAsleepCover(wake)
+}
+
+/** PLAY-34: the timer has fired. Dark enough to sleep by, and the first touch anywhere only brings the controls back. */
+@Composable
+private fun TouchAsleepCover(onWake: () -> Unit) {
+    val wake by rememberUpdatedState(onWake)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = ASLEEP_DIM)).testTag("touch:asleep")
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        tryAwaitRelease()
+                        wake()
+                    }
+                )
+            }.semantics {
+                contentDescription = "Paused by the sleep timer"
+                liveRegion = LiveRegionMode.Polite
+                role = Role.Button
+                onClick(label = "Show controls") {
+                    wake()
+                    true
+                }
+            }
+    )
 }
 
 /**

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -31,6 +32,15 @@ import androidx.tv.material3.Text
 import java.util.Date
 import kotlinx.coroutines.delay
 
+/** The time, read again as each minute begins. */
+@Composable
+internal fun rememberMinute(): State<Long> = produceState(System.currentTimeMillis()) {
+    while (true) {
+        value = System.currentTimeMillis()
+        delay(60_000L - value % 60_000L)
+    }
+}
+
 /**
  * HOME-28: the local time, in the device's 12/24-hour setting, ticking on the minute. Screen readers skip it: it is
  * glanceable chrome, and announcing it would interrupt every focus move.
@@ -38,12 +48,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun HomeClock(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(60_000L - value % 60_000L)
-        }
-    }
+    val now by rememberMinute()
     Text(
         DateFormat.getTimeFormat(context).format(Date(now)),
         style = MaterialTheme.typography.headlineSmall.copy(

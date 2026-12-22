@@ -313,6 +313,7 @@ internal fun TouchPictureshow(
             consumeSearchEntry()
         }
         RemoteTargetBinding(state.snapshot.currentAccount, catalog, nav, remoteTarget)
+        val cardFrames = rememberCardFrames(state.snapshot.currentAccount)
         NavHost(
             navController = nav,
             startDestination = "waiting",
@@ -521,35 +522,40 @@ internal fun TouchPictureshow(
                         }
                         if (editing) HomeCustomization(screen, account, catalogService, vm::customize) { editing = false }
                         val watchDownloads = rememberTouchHomeDownloads(account.key) { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) }
-                        TouchCatalogHome(
-                            screen.copy(busy = profileState.busy, error = headerRecovery?.message ?: screen.error ?: profileState.error),
-                            profileState.account.copy(server = account.server),
-                            onHeaderSettings = headerRecovery?.open,
-                            onOpen = { nav.navigate(itemRoute(it)) },
-                            onRetry = {
-                                profile.verify()
-                                vm.reload()
-                            },
-                            onRefresh = {
-                                profile.verify()
-                                vm.refresh()
-                            },
-                            onLibraries = { selectTouchTab(nav, "libraries") },
-                            onResume = vm::resumed,
-                            librariesOnly = destination == "libraries",
-                            onLiveTv = { nav.navigate("live-tv") },
-                            liveTv = rememberLiveTvOffered(account),
-                            onCustomize = {
-                                if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
-                                    vm.customizationOpened()
-                                    editing = true
-                                }
-                            },
-                            onWatchDownloads = watchDownloads,
-                            serverLabel = state.snapshot.serverLabel(account.server),
-                            onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
-                            onSignOut = profile::signOut
-                        )
+                        CompositionLocalProvider(LocalCardFrames provides cardFrames) {
+                            TouchCatalogHome(
+                                screen.copy(
+                                    busy = profileState.busy,
+                                    error = headerRecovery?.message ?: screen.error ?: profileState.error
+                                ),
+                                profileState.account.copy(server = account.server),
+                                onHeaderSettings = headerRecovery?.open,
+                                onOpen = { nav.navigate(itemRoute(it)) },
+                                onRetry = {
+                                    profile.verify()
+                                    vm.reload()
+                                },
+                                onRefresh = {
+                                    profile.verify()
+                                    vm.refresh()
+                                },
+                                onLibraries = { selectTouchTab(nav, "libraries") },
+                                onResume = vm::resumed,
+                                librariesOnly = destination == "libraries",
+                                onLiveTv = { nav.navigate("live-tv") },
+                                liveTv = rememberLiveTvOffered(account),
+                                onCustomize = {
+                                    if (app.pictureshow.core.canOpenHomeEditor(screen.preferencesReady)) {
+                                        vm.customizationOpened()
+                                        editing = true
+                                    }
+                                },
+                                onWatchDownloads = watchDownloads,
+                                serverLabel = state.snapshot.serverLabel(account.server),
+                                onSwitchUser = { nav.navigate("accounts") { launchSingleTop = true } },
+                                onSignOut = profile::signOut
+                            )
+                        }
                     }
                 }
             }
