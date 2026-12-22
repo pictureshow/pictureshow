@@ -19,6 +19,12 @@ final class RemoteTarget {
     private var socketWatch: Any?
     /// Bumped by every open and stop, so a title fetched after a later Stop or Play is dropped, not opened.
     private var openRequest = 0
+    /// What this device was asked to play, in order (REM-03). It lives with the viewing; a title started here ends it.
+    private var queue: [String: Any] = [:]
+    /// The queue's title while its player is still on the way; until then the one being replaced is what reports.
+    private var arriving: String?
+    /// The title that follows this one, if a remote put one there.
+    var upcoming: String? { (queue["upNext"] as? [String])?.first }
     private let log = Logger(subsystem: "app.pictureshow", category: "remote")
 
     /// What this device obeys. Apple TV's volume belongs to the TV or receiver, so it isn't offered there.
@@ -54,6 +60,7 @@ final class RemoteTarget {
             state = ["server": server, "viewer": account.userId, "connected": app.socket.state == .open]
             reduce(["op": "policy", "policy": "same-viewer", "advertised": Self.commands])
         } else if state["server"] as? String != server || state["viewer"] as? String != account.userId {
+            queue = [:]; arriving = nil
             reduce(["op": "account", "server": server, "viewer": account.userId])
         }
     }
@@ -74,7 +81,20 @@ final class RemoteTarget {
 
     /// The viewing changed (opened, ready, paused, sought, closed): the reducer may release held commands.
     func viewingChanged() {
+        if let c = appModel?.activeController, !c.finished, Self.compact(c.item.id) != observed {
+            observed = Self.compact(c.item.id); arriving = nil
+            changeQueue(["op": "observed", "item": Self.compact(c.item.id)])
+        }
         reduce(["op": "viewing", "viewing": Self.viewing(appModel?.activeController) as Any? ?? NSNull(), "nowMs": Self.nowMs()])
+    }
+
+    private var observed: String?
+
+    private func changeQueue(_ event: [String: Any]) {
+        guard !queue.isEmpty || event["op"] as? String != "observed", let server = state["server"], let viewer = state["viewer"] else { return }
+        if queue.isEmpty { queue = ["queue": ["server": server, "viewer": viewer]] }
+        do { queue = try RemoteReducers.reduce(suite: "remote-queue", operation: "queue", state: queue, event: event) }
+        catch { log.error("remote queue: \(error.localizedDescription, privacy: .public)") }
     }
 
     static func viewing(_ c: PlaybackController?) -> [String: Any]? {
@@ -119,34 +139,35 @@ final class RemoteTarget {
                 Task { @MainActor [weak self] in self?.reduce(["op": "resolved", "generation": generation, "ok": false]) }
                 return
             }
-            let ticks = (effect["ticks"] as? String).flatMap(Int64.init)
-            let client = app.client(for: account)
-            openRequest += 1
-            let request = openRequest
-            Task { [weak self, weak app] in
-                do {
-                    let item = try await client.item(account: account, id: items[index])
-                    // A later Stop or Play, a reconnect, or an account switch while fetching makes this open stale.
-                    guard let self, let app, self.openRequest == request, self.state["generation"] as? String == generation,
-                          app.account?.key == account.key else { return }
-                    // AUTH-16: a remote can't start a viewing behind the PIN lock.
-                    guard app.pastPinGate(account) else { self.reduce(["op": "resolved", "generation": generation, "ok": false]); return }
-                    // SYN-10: a remote controlling a device in a group makes a group request; the server opens it everywhere.
-                    if app.syncPlay.participating { app.syncPlay.queue(item, fromStart: ticks == 0, startTicks: ticks); return }
-                    app.activeController?.close()
-                    app.player = PlayerRequest(account: account, item: item, fromStart: ticks == 0, startTicks: ticks)
-                } catch {
-                    self?.reduce(["op": "resolved", "generation": generation, "ok": false])
-                }
-            }
+            changeQueue(["op": "open", "items": Array(items[index...])])
+            arriving = items[index]
+            open(items[index], ticks: (effect["ticks"] as? String).flatMap(Int64.init), generation: generation, account: account, app: app)
+        case "queue-next", "queue-add":
+            let items = effect["items"] as? [String] ?? [], next = op == "queue-next"
+            if app.syncPlay.participating { app.syncPlay.engine.requestAdd(items: items, next: next); return }
+            // One added while a title is still on its way follows that title, not the one it replaces.
+            guard let watching = arriving ?? controller.map({ Self.compact($0.item.id) }) ?? queue["current"] as? String else { return }
+            changeQueue(["op": next ? "add-next" : "add-last", "items": items, "watching": watching])
+            controller?.queueChanged()
         // The controller reports the new state when the player's status changes; reporting here would send the old one.
         // In a group these are group requests (SYN-03, SYN-10); solo they move this player.
         case "pause": controller?.userPause(origin: .remote)
         case "unpause": controller?.userPlay(origin: .remote)
         case "report": controller?.reportNow()
-        case "stop": openRequest += 1; controller?.close(); app.player = nil
+        case "stop": openRequest += 1; queue = [:]; arriving = nil; controller?.close(); app.player = nil
         case "next": controller?.playNext()
-        case "previous": controller?.seek(to: 0, origin: .remote)
+        case "previous":
+            guard let controller else { return }
+            // Past three seconds Previous starts this title again; before that it goes back one.
+            if !app.syncPlay.participating, controller.currentSeconds <= 3, let account = app.account {
+                changeQueue(["op": "previous"])
+                if let prior = queue["current"] as? String, prior != Self.compact(controller.item.id) {
+                    arriving = prior
+                    open(prior, ticks: nil, generation: generation, account: account, app: app)
+                    return
+                }
+            }
+            controller.seek(to: 0, origin: .remote)
         case "seek":
             if let ticks = (effect["ticks"] as? String).flatMap(Int64.init) { controller?.seek(to: Double(ticks) / 10_000_000, origin: .remote) }
         case "audio": if let index = effect["index"] as? Int { controller?.selectAudio(index) }
@@ -163,9 +184,37 @@ final class RemoteTarget {
             default: break
             }
         default:
-            // queue-next / queue-add: the Apple player has no play queue yet; nav and text aren't advertised.
+            // Navigation and text aren't advertised.
             log.info("remote effect not carried out on Apple: \(op, privacy: .public)")
         }
+    }
+
+    private func open(_ id: String, ticks: Int64?, generation: String, account: Account, app: AppModel) {
+        let client = app.client(for: account)
+        openRequest += 1
+        let request = openRequest
+        Task { [weak self, weak app] in
+            do {
+                let item = try await client.item(account: account, id: id)
+                // A later Stop or Play, a reconnect, or an account switch while fetching makes this open stale.
+                guard let self, let app, self.openRequest == request, self.state["generation"] as? String == generation,
+                      app.account?.key == account.key else { return }
+                // AUTH-16: a remote can't start a viewing behind the PIN lock.
+                guard app.pastPinGate(account) else { self.failed(generation); return }
+                // SYN-10: a remote controlling a device in a group makes a group request; the server opens it everywhere.
+                if app.syncPlay.participating { app.syncPlay.queue(item, fromStart: ticks == 0, startTicks: ticks); return }
+                app.activeController?.close()
+                app.player = PlayerRequest(account: account, item: item, fromStart: ticks == 0, startTicks: ticks)
+            } catch {
+                guard let self, self.openRequest == request else { return }
+                self.failed(generation)
+            }
+        }
+    }
+
+    private func failed(_ generation: String) {
+        queue = [:]; arriving = nil
+        reduce(["op": "resolved", "generation": generation, "ok": false])
     }
 
     /// Item ids as the socket parser gives them (lowercase, no dashes), so an opened title matches the command's.

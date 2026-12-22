@@ -72,11 +72,28 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     let client: JellyfinClient
     private let fromStart: Bool
     private var remainingTitles: [MediaItem]?
-    var nextHeading: String { remainingTitles == nil ? "Next episode" : "Next title" }
+    var nextHeading: String { remainingTitles == nil && nextEpisode?.type ?? "Episode" == "Episode" ? "Next episode" : "Next title" }
+
+    private var nextLook = 0
 
     private func following(_ item: MediaItem) async -> MediaItem? {
+        // What a phone put after this comes first; one that can't be opened changes nothing.
+        if app.activeController === self, let queued = app.remoteTarget.upcoming,
+           let found = try? await client.item(account: account, id: queued) { return found }
         if let remainingTitles { return remainingTitles.first }
         return try? await client.nextEpisode(account: account, item: item)
+    }
+
+    /// REM-03: a phone changed what comes after this title.
+    func queueChanged() {
+        guard !finished, local == nil, !isLive, !grouped else { return }
+        nextLook += 1
+        let look = nextLook, here = item
+        Task {
+            let next = await following(here)
+            guard !finished, look == nextLook, item.id == here.id else { return }
+            nextEpisode = next
+        }
     }
 
     private let requestedStartTicks: Int64?
@@ -368,12 +385,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 return
             }
             async let segments = try? client.segments(account: account, itemID: full.id)
+            let look = nextLook
             async let next = following(full)
             let resumeTicks = resumePosition(full.userData.playbackPositionTicks)
             readExtras()
             try await open(full, startTicks: resumeTicks)
             self.segments = await segments ?? []
-            self.nextEpisode = await next ?? nil
+            let found = await next
+            if look == nextLook { nextEpisode = found }
         } catch is CancellationError {
         } catch ClientError.invalidCredentials {
             app.expire(account); close()
@@ -1003,11 +1022,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 guard !finished, mine == generation else { return }
                 item = full
                 async let segments = try? client.segments(account: account, itemID: full.id)
+                app.remoteTarget.viewingChanged()
+                let look = nextLook
                 async let after = following(full)
                 readExtras()
                 try await open(full, startTicks: resumePosition(full.userData.playbackPositionTicks, first: false), first: false, previousEpisode: previousEpisode)
                 self.segments = await segments ?? []
-                self.nextEpisode = await after ?? nil
+                let found = await after
+                if look == nextLook { nextEpisode = found }
             } catch is CancellationError {
             } catch { if !finished { self.error = error.localizedDescription } }
         }

@@ -745,6 +745,8 @@ public final class SyncSessionEngine {
     }
     /// A title chosen while in a group becomes the group's queue.
     public func requestQueue(itemId: String, startTicks: Int64) { send(try? SyncRequest.newQueue(items: [itemId], startPositionTicks: max(0, startTicks))) }
+    /// What a remote adds to a device in a group joins the group's own queue (SYN-10).
+    public func requestAdd(items: [String], next: Bool) { send(try? SyncRequest.enqueue(items: items, next: next)) }
     public func setWaitForMe(_ wait: Bool) {
         waitForMe = wait
         guard server != .none, ignoreWait == wait else { return }
