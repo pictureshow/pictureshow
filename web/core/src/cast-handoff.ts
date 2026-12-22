@@ -37,6 +37,12 @@ export type CastState = {
     returnPaused: boolean | null;
     returnTicks: string | null;
     recovery: string | null;
+    /**
+     * Where the receiver really starts, when its own version of the title has
+     * another place than the one asked for. The intent keeps the place asked for
+     * until the receiver plays: a failed handoff goes back there.
+     */
+    startTicks: string | null;
     notice: string | null;
     emptyStatus: boolean;
     effect: string;
@@ -89,6 +95,7 @@ export function defaultCastState(raw: Partial<CastState>): CastState {
         returnPaused: raw.returnPaused ?? null,
         returnTicks: raw.returnTicks ?? null,
         recovery: raw.recovery ?? null,
+        startTicks: raw.startTicks ?? null,
         notice: raw.notice ?? null,
         emptyStatus: raw.emptyStatus ?? false,
         effect: raw.effect ?? "none",
@@ -163,6 +170,7 @@ function select(s: CastState, event: CastEvent): CastState {
             stopPurpose: null,
             returnPaused: null,
             returnTicks: null,
+            startTicks: null,
             recovery: null,
             notice: null,
             emptyStatus: false,
@@ -511,15 +519,23 @@ function awaitingReady(s: CastState, o: CastObservation): CastState {
         }));
     }
     if (o.playerState === "playing" || o.playerState === "paused") {
-        const intended = BigInt(s.owner.intent.ticks);
+        const start = s.startTicks ?? s.owner.intent.ticks;
+        const intended = BigInt(start);
         const oTicks = BigInt(o.ticks);
         const distance = oTicks > intended ? oTicks - intended : intended - oTicks;
         if (distance > CAST_READY_TOLERANCE_TICKS) {
             return { ...s, reason: "position-outside-tolerance" };
         }
         return viaOwner(
-            s,
-            { op: "ready", identity: candidate, ticks: s.owner.intent.ticks },
+            {
+                ...s,
+                owner: {
+                    ...s.owner,
+                    intent: { ...s.owner.intent, ticks: start },
+                },
+                startTicks: null,
+            },
+            { op: "ready", identity: candidate, ticks: start },
             (it) => ({
                 ...it,
                 commands: freshCommands(candidate, o),
@@ -554,7 +570,7 @@ export function castHeldPlace(
     o: CastObservation,
 ): CastObservation {
     const on = s.observed?.entry ?? s.owner.intent.entry;
-    const place = s.observed?.ticks ?? s.owner.intent.ticks;
+    const place = s.observed?.ticks ?? s.startTicks ?? s.owner.intent.ticks;
     if (
         !unplayed(o) ||
         BigInt(place) <= 0n ||
@@ -761,6 +777,12 @@ export function reduceCast(
                     };
                 },
             );
+        case "start-moved":
+            return s.owner.candidate === null ||
+                s.owner.phase !== "awaiting-ready" ||
+                event.ticks == null
+                ? { ...s, reason: "stale-start" }
+                : { ...s, startTicks: event.ticks };
         case "load-failed":
         case "load-timeout":
         case "cancel": {
