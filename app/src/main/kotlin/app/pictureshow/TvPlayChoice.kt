@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,8 +74,10 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(PLAY_CHOICE_TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            choice.groups.forEachIndexed { at, group ->
+        LazyColumn(state = rememberLazyListState(choice.opensAt), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // The remote starts on the chosen row of the list the sheet opens at.
+            val focused = choice.groups.firstOrNull { choice.opensAt > 0 && it.tag == "audio" } ?: choice.groups.first()
+            choice.groups.forEach { group ->
                 item(key = group.tag) {
                     Text(
                         group.title,
@@ -85,7 +88,7 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
                 }
                 items(group.rows, key = { "${group.tag}:${it.first}" }) { (key, label) ->
                     val chosen = key == group.selected
-                    val opens = at == 0 && (chosen || group.selected == null && key == group.rows.first().first)
+                    val opens = group === focused && (chosen || group.selected == null && key == group.rows.first().first)
                     Button(
                         onClick = { choice.choose(group, key) },
                         scale = ButtonDefaults.scale(focusedScale = 1f),

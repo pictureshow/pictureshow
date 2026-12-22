@@ -316,7 +316,9 @@ internal fun TouchDetailHeroActions(
     onSubtitles: (() -> Unit)?,
     subtitlesEnabled: Boolean,
     /** What Play will open, when there is something to choose (PLAY-65). */
-    choice: PlayChoiceState? = null
+    choice: PlayChoiceState? = null,
+    /** Everything else this title offers; Find subtitles is in it. */
+    menu: TitleMenuState? = null
 ) {
     val primary = actions.first { it.target == "primary" }
     val fromStart = actions.firstOrNull { it.target == "from-start" }?.takeIf(TouchDetailAction::visible)
@@ -327,7 +329,11 @@ internal fun TouchDetailHeroActions(
         TouchDetailPlayRow(primary.copy(icon = if (primary.requested) "check" else primary.icon), fromStart)
         choice?.let { TouchPlayChoiceLine(it, Modifier.align(Alignment.CenterHorizontally)) }
         val findSubtitles = androidx.compose.ui.res.stringResource(R.string.subtitle_find_action)
-        val offered = listOfNotNull("Download".takeIf { onDownload != null }, "Subtitles".takeIf { onSubtitles != null })
+        val offered = listOfNotNull(
+            "Download".takeIf { onDownload != null },
+            "Subtitles".takeIf { onSubtitles != null && menu == null },
+            "More".takeIf { menu != null }
+        )
         TouchHeroIconRow(listOf("Mark watched", "Watched", "Favorite", "Play on TV", "Requested") + offered, cells = 3 + offered.size) {
             val cell = Modifier.weight(1f)
             val watched = played.state?.startsWith("Watched") == true
@@ -361,7 +367,7 @@ internal fun TouchDetailHeroActions(
                     onClick = onDownload
                 )
             }
-            if (onSubtitles != null) {
+            if (onSubtitles != null && menu == null) {
                 TouchHeroIcon(
                     playerActionIcon("cc"),
                     "Subtitles",
@@ -370,6 +376,10 @@ internal fun TouchDetailHeroActions(
                     cell.testTag("touch:detail:subtitles"),
                     onClick = onSubtitles
                 )
+            }
+            if (menu != null) {
+                TouchHeroIcon(touchActionIcon("more"), "More", "More", true, cell.testTag("touch:detail:more"), onClick = menu::open)
+                TouchTitleMenu(menu)
             }
         }
     }

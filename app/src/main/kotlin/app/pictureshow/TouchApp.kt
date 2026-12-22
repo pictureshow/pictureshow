@@ -760,8 +760,30 @@ internal fun TouchPictureshow(
                             openDownloads = { nav.navigate(OFFLINE_DOWNLOADS_ROUTE) { launchSingleTop = true } }
                         )
                         val choice = rememberPlayChoice(account, screen, catalog, local = download?.local != null)
+                        val opened = choice?.applied(screen) ?: screen
+                        val frameHttp: io.ktor.client.HttpClient = koinInject()
+                        val identities: DeviceIdentityStore = koinInject()
+                        val chapterFrames = remember(account.key, item.id) {
+                            ChapterFrames(frameHttp, account) {
+                                app.pictureshow.core.ClientIdentity(
+                                    deviceDisplayName(context),
+                                    account.deviceId?.takeIf(String::isNotBlank) ?: identities.getOrCreate(),
+                                    BuildConfig.VERSION_NAME
+                                )
+                            }
+                        }
+                        DisposableEffect(chapterFrames) { onDispose { chapterFrames.close() } }
+                        val menu = rememberTitleMenu(
+                            account,
+                            opened,
+                            choice,
+                            touch = true,
+                            onFindSubtitles = { subtitleTarget = it },
+                            onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
+                            onChanged = vm::reload
+                        )
                         TouchCatalogDetail(
-                            choice?.applied(screen) ?: screen,
+                            opened,
                             { nav.navigate(itemRoute(it)) },
                             vm::season,
                             vm::played,
@@ -812,7 +834,10 @@ internal fun TouchPictureshow(
                                 openDiscovery(context, chosen, { nav.navigate(it) }) { nav.navigate(itemRoute(it)) }
                             },
                             onSubtitleDownload = { subtitleTarget = it },
-                            choice = choice
+                            choice = choice,
+                            menu = menu,
+                            onPlayAt = { playable, positionMs -> nav.navigate(playerRoute(playable, positionMs)) },
+                            chapterFrame = chapterFrames::frame
                         )
                         subtitleTarget?.let { target ->
                             TouchSubtitleDownloadDialog(account, target) { subtitleTarget = null }

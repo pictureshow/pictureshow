@@ -44,6 +44,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
+/** Rows a sheet shows without scrolling on the smallest phone and on a TV. */
+private const val CHOICE_ROWS_IN_VIEW = 5
+
 internal val PLAY_CHOICE_TYPES = setOf("Movie", "Episode", "Video")
 
 /** One heading of the sheet and its rows; the pair is the row's key and its words. */
@@ -71,6 +74,21 @@ internal class PlayChoiceState(
             add(PlayChoiceGroup("Subtitles", "subtitles", rows(menus.subtitles), (current.subtitleIndex ?: -1).toString()))
         }
     }
+
+    /**
+     * Where the sheet opens in a list of headings and rows: at the top while the chosen audio is near it, else a couple of
+     * rows above that one.
+     */
+    val opensAt: Int
+        get() {
+            var index = 0
+            groups.forEach { group ->
+                val chosen = index + 1 + group.rows.indexOfFirst { it.first == group.selected }.coerceAtLeast(0)
+                if (group.tag == "audio" || groups.size == 1) return if (chosen > CHOICE_ROWS_IN_VIEW) chosen - 2 else 0
+                index += 1 + group.rows.size
+            }
+            return 0
+        }
 
     /** One pick saves all three as the page shows them, so what the line says is what opens. */
     fun choose(group: PlayChoiceGroup, key: String) {

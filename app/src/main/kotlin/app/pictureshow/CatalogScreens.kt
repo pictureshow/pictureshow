@@ -2316,7 +2316,9 @@ internal fun CatalogDetail(
     /** CAT-05: Shuffle on a Series page plays a random episode; null hides it. */
     onShuffle: (() -> Unit)? = null,
     /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
-    choice: PlayChoiceState? = null
+    choice: PlayChoiceState? = null,
+    /** Everything else this title offers; Find subtitles is in it. */
+    menu: TitleMenuState? = null
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     DisposableEffect(Unit) {
@@ -3607,10 +3609,11 @@ internal fun CatalogDetail(
                                         displayPlayItem = displayPlayItem,
                                         stopUnknown = playbackLayout && state.item == null,
                                         onSubtitles = onSubtitleDownload
-                                            ?.takeIf { subtitleDownloadOffered(item.type) && !item.isMissing }
+                                            ?.takeIf { menu == null && subtitleDownloadOffered(item.type) && !item.isMissing }
                                             ?.let { open -> { open(item) } },
                                         onTrailer = firstTrailer?.let { entry -> { onDiscovery(entry) } },
                                         choice = choice,
+                                        menu = menu,
                                         onShuffle = onShuffle?.takeIf {
                                             // Not offered for a show with nothing to play (review-f1 #8).
                                             item.type == "Series" &&
@@ -4273,6 +4276,7 @@ private fun DetailActions(
     /** CAT-05: a random episode of this series. */
     onShuffle: (() -> Unit)? = null,
     choice: PlayChoiceState? = null,
+    menu: TitleMenuState? = null,
     /** PLAY-17: the return from this title's natural end; Play reads "Play again", starts at 0, and From start goes. */
     playsAgain: Boolean = false,
     /**
@@ -4777,6 +4781,19 @@ private fun DetailActions(
                         }
                     }
                 }
+            }
+            menu?.let {
+                Box(Modifier.align(Alignment.Top)) {
+                    DetailIconActionButton(
+                        label = "More",
+                        icon = "more",
+                        enabled = !blocked,
+                        onClick = { if (!blocked) it.open() },
+                        modifier = Modifier.testTag("detail:more").detailFocusDiagnostic("more"),
+                        labelModifier = Modifier.testTag("detail:more-label")
+                    )
+                }
+                TvTitleMenu(it)
             }
             choice?.let {
                 // Its own line under the buttons, however few of them there are.

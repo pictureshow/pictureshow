@@ -496,7 +496,13 @@ internal class CatalogClient(private val client: HttpClient, private val identit
 
                 401 -> catalogFailure(ErrorKind.EXPIRED, "Your session has expired. Sign in again.")
 
-                else -> catalogFailure(ErrorKind.SERVER, "The server could not complete the request (${response.status.value}).")
+                else -> ClientResult.Failure(
+                    ClientError(
+                        ErrorKind.SERVER,
+                        "The server could not complete the request (${response.status.value}).",
+                        response.status.value
+                    )
+                )
             }
         } ?: catalogFailure(ErrorKind.NETWORK, "The server took too long to respond. Try again.")
     } catch (cancelled: CancellationException) {

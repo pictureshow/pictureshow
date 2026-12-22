@@ -1,0 +1,365 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (c) Legitimate LLC.
+ */
+package app.pictureshow
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import app.pictureshow.core.Account
+import app.pictureshow.core.ClientIdentity
+import app.pictureshow.core.ClientResult
+import app.pictureshow.core.MediaItem
+import app.pictureshow.core.TitleClient
+import app.pictureshow.core.isMissing
+import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayMethod
+import app.pictureshow.core.playback.PlaybackClient
+import app.pictureshow.core.playback.PlaybackProgressInfo
+import app.pictureshow.core.playback.PlaybackStopInfo
+import io.ktor.client.HttpClient
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+
+/** One line of the menu. [selected] makes it a choice among its neighbours. */
+internal class TitleMenuRow(
+    val key: String,
+    val label: String,
+    val value: String? = null,
+    val selected: Boolean? = null,
+    val opens: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/** A page of the menu, the same words on a phone and a TV; each draws it its own way. */
+internal class TitleMenuPage(
+    val title: String,
+    val rows: List<TitleMenuRow> = emptyList(),
+    val note: String? = null,
+    val facts: List<Pair<String, String>> = emptyList(),
+    /** Set where a name is being typed: what it is for, and what to do with it. */
+    val naming: Pair<String, (String) -> Unit>? = null
+)
+
+/** Everything a title offers beyond its buttons, in one order, and only what applies to it. */
+internal class TitleMenuState(
+    private val item: MediaItem,
+    private val account: Account,
+    private val source: MediaSourceInfo?,
+    private val client: TitleClient,
+    private val scope: CoroutineScope,
+    private val memory: Memory,
+    private val touch: Boolean,
+    private val onFindSubtitles: (() -> Unit)?,
+    private val onPlayAll: ((MediaItem) -> Unit)?,
+    private val onOpenWith: (() -> Unit)?,
+    private val onShare: () -> Unit
+) {
+    enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File }
+
+    /** Outlives the page's refreshes, which make a new menu around the same open sheet. */
+    class Memory {
+        var place by mutableStateOf(Place.Closed)
+        var lists by mutableStateOf<List<MediaItem>?>(null)
+        var note by mutableStateOf<String?>(null)
+        var busy by mutableStateOf(false)
+        var likes by mutableStateOf<Pair<String, Boolean?>?>(null)
+    }
+
+    val isOpen get() = memory.place != Place.Closed
+    val inside get() = memory.place != Place.Menu
+
+    fun open() = go(Place.Menu)
+    fun close() = go(Place.Closed)
+    fun back() = go(
+        when (memory.place) {
+            Place.NewPlaylist -> Place.Playlists
+            Place.NewCollection -> Place.Collections
+            Place.Menu, Place.Closed -> Place.Closed
+            else -> Place.Menu
+        }
+    )
+
+    private fun go(place: Place) {
+        memory.place = place
+        memory.note = null
+        if (place == Place.Playlists || place == Place.Collections) load(place == Place.Collections)
+    }
+
+    private val likes get() = memory.likes?.takeIf { it.first == item.id }.let { if (it == null) item.userData.likes else it.second }
+
+    val page: TitleMenuPage
+        get() = when (memory.place) {
+            Place.Playlists -> lists(collections = false)
+            Place.Collections -> lists(collections = true)
+            Place.NewPlaylist -> naming(collections = false)
+            Place.NewCollection -> naming(collections = true)
+            Place.Rating -> TitleMenuPage(
+                "Rate",
+                listOf(true to "I like it", false to "Not for me", null to "No rating").map { (value, label) ->
+                    TitleMenuRow("rate:$value", label, selected = likes == value) { rate(value) }
+                },
+                memory.note
+            )
+            Place.File -> TitleMenuPage("File details", facts = source?.let(::fileFacts).orEmpty())
+            else -> TitleMenuPage(item.name, menu(), memory.note)
+        }
+
+    private fun menu(): List<TitleMenuRow> = buildList {
+        val playable = item.type in PLAY_CHOICE_TYPES
+        onPlayAll?.let { play ->
+            add(
+                TitleMenuRow("play-all", "Play all from episode 1") {
+                    task {
+                        when (val first = client.firstEpisode(account, item.id)) {
+                            is ClientResult.Failure -> memory.note = first.error.message
+                            is ClientResult.Success -> first.value?.let {
+                                close()
+                                play(it)
+                            } ?: run { memory.note = "There are no episodes to play." }
+                        }
+                    }
+                }
+            )
+        }
+        add(TitleMenuRow("playlist", "Add to playlist", opens = true) { go(Place.Playlists) })
+        if (item.type in setOf("Movie", "Series", "Video")) {
+            add(TitleMenuRow("collection", "Add to collection", opens = true) { go(Place.Collections) })
+        }
+        val rated = when (likes) {
+            true -> "Liked"
+            false -> "Not for me"
+            null -> null
+        }
+        add(TitleMenuRow("rate", "Rate", rated, opens = true) { go(Place.Rating) })
+        onFindSubtitles?.let { find ->
+            add(
+                TitleMenuRow("subtitles", "Find subtitles") {
+                    close()
+                    find()
+                }
+            )
+        }
+        onOpenWith?.takeIf { playable && source != null }?.let { open ->
+            add(
+                TitleMenuRow("open-with", "Open in another app") {
+                    close()
+                    open()
+                }
+            )
+        }
+        if (touch) {
+            add(
+                TitleMenuRow("share", "Share") {
+                    close()
+                    onShare()
+                }
+            )
+        }
+        if (playable && source != null) add(TitleMenuRow("file", "File details", opens = true) { go(Place.File) })
+    }
+
+    private fun lists(collections: Boolean): TitleMenuPage {
+        val rows = buildList {
+            val new = if (collections) "New collection" else "New playlist"
+            add(TitleMenuRow("new", new, opens = true) { go(if (collections) Place.NewCollection else Place.NewPlaylist) })
+            memory.lists?.forEach { list ->
+                add(
+                    TitleMenuRow("list:${list.id}", list.name) {
+                        write(list.name) { client.add(account, collections, list.id, item.id) }
+                    }
+                )
+            }
+        }
+        val note = memory.note ?: "Loading\u2026".takeIf { memory.lists == null }
+        return TitleMenuPage(if (collections) "Add to collection" else "Add to playlist", rows, note)
+    }
+
+    private fun naming(collections: Boolean) = TitleMenuPage(
+        if (collections) "New collection" else "New playlist",
+        note = memory.note
+            ?: if (collections) "Everyone who can see this title sees the collection." else "Only you can see a new playlist.",
+        naming = "Name" to { typed ->
+            val name = typed.trim()
+            if (name.isNotEmpty()) write(name) { client.create(account, collections, name, item.id) }
+        }
+    )
+
+    private fun load(collections: Boolean) {
+        memory.lists = null
+        val asked = memory.place
+        scope.launch {
+            val answer = client.lists(account, collections)
+            if (memory.place != asked) return@launch
+            when (answer) {
+                is ClientResult.Failure -> {
+                    memory.lists = emptyList()
+                    memory.note = answer.error.message
+                }
+                is ClientResult.Success -> memory.lists = answer.value
+            }
+        }
+    }
+
+    private fun write(name: String, send: suspend () -> ClientResult<Unit>) = task {
+        when (val answer = send()) {
+            is ClientResult.Failure -> memory.note = refusal(answer.error.status, answer.error.message)
+            is ClientResult.Success -> {
+                go(Place.Menu)
+                memory.note = "Added to $name."
+            }
+        }
+    }
+
+    private fun rate(value: Boolean?) = task {
+        when (val answer = client.rate(account, item.id, value)) {
+            is ClientResult.Failure -> memory.note = refusal(answer.error.status, answer.error.message)
+            is ClientResult.Success -> {
+                memory.likes = item.id to value
+                memory.note = null
+            }
+        }
+    }
+
+    private fun refusal(status: Int?, message: String) = if (status == 403) "Your account can't change this on the server." else message
+
+    /** One change at a time: a second tap while the server answers would send it twice. */
+    private fun task(run: suspend () -> Unit) {
+        if (memory.busy) return
+        memory.busy = true
+        scope.launch {
+            try {
+                run()
+            } finally {
+                memory.busy = false
+            }
+        }
+    }
+}
+
+/** What a person might want to know about the file, in the order they would ask. */
+internal fun fileFacts(source: MediaSourceInfo): List<Pair<String, String>> = buildList {
+    source.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf(String::isNotBlank)?.let { add("Name" to it) }
+    source.size?.takeIf { it > 0 }?.let { add("Size" to String.format(Locale.getDefault(), "%.2f GB", it / 1_000_000_000.0)) }
+    source.mediaStreams.firstOrNull { it.type == MediaStreamType.Video }?.let { video ->
+        val size = if (video.width != null && video.height != null) "${video.width} \u00D7 ${video.height}" else null
+        val rate = (video.realFrameRate ?: video.averageFrameRate)?.let { String.format(Locale.getDefault(), "%.3g fps", it) }
+        add("Video" to listOfNotNull(video.codec?.uppercase(), size, rate, video.videoRangeType?.name).joinToString(" \u00B7 "))
+    }
+    source.bitrate?.takeIf { it > 0 }?.let { add("Bitrate" to String.format(Locale.getDefault(), "%.1f Mbps", it / 1_000_000.0)) }
+    val menus = preparePlayerTrackMenus(source.mediaStreams)
+    if (menus.audio.choices.isNotEmpty()) add("Audio" to menus.audio.choices.joinToString("\n") { it.second })
+    menus.subtitles.choices.filter { it.first >= 0 }.takeIf { it.isNotEmpty() }
+        ?.let { rows -> add("Subtitles" to rows.joinToString("\n") { it.second }) }
+    source.container?.takeIf(String::isNotBlank)?.let { add("Container" to it.uppercase()) }
+}
+
+/** The page's menu, or null for what isn't a title. [choice] says which file and tracks the page is about to play. */
+@Composable
+internal fun rememberTitleMenu(
+    account: Account,
+    screen: CatalogDetailState,
+    choice: PlayChoiceState?,
+    touch: Boolean,
+    onFindSubtitles: ((MediaItem) -> Unit)?,
+    onPlay: (MediaItem, Boolean) -> Unit,
+    onChanged: () -> Unit
+): TitleMenuState? {
+    val http: HttpClient = koinInject()
+    val identities: DeviceIdentityStore = koinInject()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val memory = remember(account.key, screen.item?.id) { TitleMenuState.Memory() }
+    // The other app may outlive this screen's process, so what was opened is kept with the screen.
+    var away by rememberSaveable { mutableStateOf<String?>(null) }
+    val changed by rememberUpdatedState(onChanged)
+    val item = screen.item
+    val external = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val (itemId, sourceId, runtime) = away?.split('|') ?: return@rememberLauncherForActivityResult
+        away = null
+        if (result.resultCode == Activity.RESULT_CANCELED && result.data == null) return@rememberLauncherForActivityResult
+        val stopped = ExternalPlayer.stoppedAt(result.data, runtime.toLongOrNull()) ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val client = PlaybackClient(http, identity(context, account, identities))
+            val ticks = stopped * 10_000
+            client.reportStart(account, PlaybackProgressInfo(itemId, sourceId, playMethod = PlayMethod.DirectPlay, positionTicks = ticks))
+            client.reportStopped(account, PlaybackStopInfo(itemId, sourceId, positionTicks = ticks))
+            changed()
+        }
+    }
+    val openable = remember { ExternalPlayer.available(context) }
+    if (item == null || item.isMissing || item.type !in setOf("Movie", "Episode", "Video", "Series", "Season")) return null
+    val source = item.mediaSources.firstOrNull { it.id == choice?.current?.sourceId } ?: item.mediaSources.firstOrNull()
+    val shown = item.takeUnless { it.type == "Season" } ?: return null
+    // Episode one from the start is already what Play does on a show nobody has begun.
+    val begun = app.pictureshow.core.detailPlayItem(item, screen.nextUp, screen.episodes)
+        ?.let { it.parentIndexNumber != 1 || it.indexNumber != 1 || it.userData.playbackPositionTicks > 0 } == true
+    return TitleMenuState(
+        shown,
+        account,
+        source,
+        remember(http, account.key) {
+            TitleClient(
+                http,
+                ClientIdentity(deviceDisplayName(context), account.deviceId.orEmpty(), BuildConfig.VERSION_NAME)
+            )
+        },
+        scope,
+        memory,
+        touch,
+        onFindSubtitles?.takeIf { subtitleDownloadOffered(shown.type) }?.let { find -> { find(shown) } },
+        if (shown.type == "Series" && begun) ({ first -> onPlay(first, false) }) else null,
+        if (openable && source?.id != null) {
+            {
+                val subtitle = source.mediaStreams.firstOrNull {
+                    it.type == MediaStreamType.Subtitle && it.index == choice?.current?.subtitleIndex
+                }
+                away = "${shown.id}|${source.id}|${(shown.runTimeTicks ?: 0) / 10_000}"
+                val start = shown.userData.playbackPositionTicks / 10_000
+                try {
+                    external.launch(
+                        Intent.createChooser(
+                            ExternalPlayer.intent(account, shown.id, source.id.orEmpty(), shown.name, start, subtitle),
+                            "Open in another app"
+                        )
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    away = null
+                }
+            }
+        } else {
+            null
+        }
+    ) { share(context, account, shown) }
+}
+
+private suspend fun identity(context: Context, account: Account, identities: DeviceIdentityStore) = ClientIdentity(
+    deviceDisplayName(context),
+    account.deviceId?.takeIf(String::isNotBlank) ?: identities.getOrCreate(),
+    BuildConfig.VERSION_NAME
+)
+
+/** The title's page on the viewer's own server: anyone who can sign in there can open it. */
+private fun share(context: Context, account: Account, item: MediaItem) {
+    val name = if (item.type == "Episode") listOfNotNull(item.seriesName, item.name).joinToString(" \u00B7 ") else item.name
+    val link = "${account.server.url.trimEnd('/')}/web/#/details?id=${item.id}&serverId=${account.server.id}"
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_SUBJECT, name)
+        .putExtra(Intent.EXTRA_TEXT, "$name\n$link")
+    context.startActivity(Intent.createChooser(send, null))
+}

@@ -642,7 +642,11 @@ internal fun TouchCatalogDetail(
     /** SUB-DL: open the subtitle download dialog; null hides Find subtitles. */
     onSubtitleDownload: ((MediaItem) -> Unit)? = null,
     /** PLAY-65: what Play will open and what it could open instead; null shows no line. */
-    choice: PlayChoiceState? = null
+    choice: PlayChoiceState? = null,
+    menu: TitleMenuState? = null,
+    /** CAT-33: play from a chapter's start; null shows no chapters. */
+    onPlayAt: ((MediaItem, Long) -> Unit)? = null,
+    chapterFrame: (suspend (MediaItem, Long) -> androidx.compose.ui.graphics.ImageBitmap?)? = null
 ) {
     val page = rememberTouchDetailPresentation(
         state,
@@ -714,7 +718,8 @@ internal fun TouchCatalogDetail(
                             !state.busy && !state.loading,
                             findSubtitles,
                             !state.loading,
-                            choice
+                            choice,
+                            menu
                         )
                     }
                     if (heroPage && item != null) {
@@ -885,6 +890,13 @@ internal fun TouchCatalogDetail(
                 )
             ) {
                 item(key = "empty") { Text("No episodes are available.", modifier = Modifier.padding(horizontal = 20.dp)) }
+            }
+            val chaptered = item?.takeIf { it.type in PLAY_CHOICE_TYPES && onPlayAt != null && !state.loading }
+            val chapters = app.pictureshow.core.chapterCards(chaptered?.chapters.orEmpty())
+            if (chaptered != null && chapters.isNotEmpty()) {
+                item(key = "chapters") {
+                    TouchChapterShelf(chaptered, chapters, state.account, chapterFrame) { onPlayAt?.invoke(chaptered, it) }
+                }
             }
             // Trailers and extras sit with the title they belong to; More like this leads away from it, so it comes last.
             val discoveryShown = if (state.loading || state.error != null) emptyList() else discovery
