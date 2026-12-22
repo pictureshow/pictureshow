@@ -790,9 +790,12 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.disabledPassthrough = localPreferences.tuning.disabledPassthrough
                 output.mpvSubtitles = localPreferences.appearance
                 output.tuning = localPreferences.tuning
-                output.setDialogueBoost(localPreferences.tuning.dialogueBoost)
                 // SET-27: live TV can't run faster than it's broadcast, and a group keeps one speed.
                 if (!isLive && sync?.participating != true) output.startSpeed(localPreferences.tuning.normalized().defaultSpeed)
+                // PLAY-35: live TV has no row to see or change it by, so it plays as broadcast.
+                output.setDialogueBoost(
+                    if (isLive) app.pictureshow.core.playback.DialogueBoostMode.Off else localPreferences.tuning.dialogueBoost
+                )
                 val activeProbe = DeviceCapabilityProbe(context, effectiveSettings)
                 probe = activeProbe
                 val clientIdentity =

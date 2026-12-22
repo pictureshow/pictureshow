@@ -845,7 +845,9 @@ class DesktopMusic internal constructor(
             publish { it.copy(message = decision.message) }
         } else {
             output?.paused(true)
-            commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
+            // Saving a pause asks for the track again. Once paused, a failure asks for nothing, or the two would go round for as
+            // long as the server is away.
+            if (!q.paused) commit { QueueEvent("pause", revision = it.revision, generation = it.generation) }
             publish { it.copy(message = if (decision.step == "skip") MUSIC_UNREACHABLE_TEXT else decision.message) }
         }
         return true

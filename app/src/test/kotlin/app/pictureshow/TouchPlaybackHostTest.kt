@@ -194,6 +194,38 @@ class TouchPlaybackHostTest {
         carry.leave("next", timer)
         assertEquals(null, carry.take("another"))
         assertEquals(null, carry.take("next"), "a title opened later starts with no timer")
+        carry.leave("next", timer, nowMs = 0)
+        assertEquals(null, carry.take("next", nowMs = 3_600_000), "nor does that title when it is opened an hour later")
+    }
+
+    @Test fun aTimerSetBeforeJoiningAGroupTurnsOffInsteadOfPausingEveryone() {
+        launch()
+        compose.runOnIdle {
+            output.player.value!!.play()
+            output.syncParticipating = { true }
+            sleep.timer = sleep.timer.choose(SleepTimerChoice.Minutes30, PlayerSleepState.now() - 30 * 60_000L)
+        }
+        waitUntil { sleep.timer.choice == SleepTimerChoice.Off }
+        compose.runOnIdle {
+            assertEquals(false, sleep.timer.asleep)
+            assertEquals(true, output.player.value!!.playWhenReady)
+        }
+    }
+
+    @Test fun aTimerThatRunsOutWhileTheNextEpisodeOpensWaitsForItsPlayer() {
+        launch()
+        compose.runOnIdle {
+            observedHost.switching = true
+            sleep.timer = sleep.timer.choose(SleepTimerChoice.Minutes30, PlayerSleepState.now() - 30 * 60_000L)
+        }
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.runOnIdle {
+            assertEquals(false, sleep.timer.asleep, "A pause now would land on the episode that is closing")
+            assertEquals(SleepTimerChoice.Minutes30, sleep.timer.choice)
+            observedHost.switching = false
+        }
+        waitUntil { sleep.timer.asleep }
+        compose.runOnIdle { assertEquals(false, output.player.value!!.playWhenReady) }
     }
 
     // PLAY-35: the choice is for this device, not this viewing.
