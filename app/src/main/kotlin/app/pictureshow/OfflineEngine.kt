@@ -166,6 +166,16 @@ internal class OfflineEngine(
 
     /** What the limit counts for a download whose card was out when the app started, until its card can be measured. */
     private val countedAway = mutableMapOf<String, Long>()
+
+    /**
+     * What the limit counts for each download that could be measured, unfinished parts too. Once its card is out nothing else can
+     * say how much of the limit removing it gives back.
+     */
+    private val countedHere = mutableMapOf<String, Long>()
+
+    private fun countHereLocked(key: String, entryId: String, change: Long) {
+        countedHere.merge(runnerKey(key, entryId), change) { had, more -> (had + more).coerceAtLeast(0) }
+    }
     private val mutableStorage = MutableStateFlow(OfflineStorage())
 
     /** Read off the main thread, and again whenever a card goes in or out, so a screen never asks a card that isn't there. */
@@ -345,6 +355,9 @@ internal class OfflineEngine(
             reconciled.manifest
         }
         retryPendingCleanupLocked(key, capped).let { saveLocked(key, it) }
+        countedHere.keys.removeAll { it.startsWith("$key|") }
+        capped.entries.filter { it.id !in mutableAway.value[key].orEmpty() }
+            .forEach { countedHere[runnerKey(key, it.id)] = files.entryBytes(key, it.id) }
     }
 
     /**
@@ -379,7 +392,11 @@ internal class OfflineEngine(
         val budget = library(key)?.manifest?.budget ?: return
         val back = library(key)?.manifest?.entries.orEmpty().map(OfflineEntry::id)
             .filter { it !in away && runnerKey(key, it) in countedAway }
-        val difference = back.sumOf { files.entryBytes(key, it) - (countedAway.remove(runnerKey(key, it)) ?: 0L) }
+        val difference = back.sumOf {
+            val there = files.entryBytes(key, it)
+            countedHere[runnerKey(key, it)] = there
+            there - (countedAway.remove(runnerKey(key, it)) ?: 0L)
+        }
         if (difference != 0L) setBudgetLocked(key, budget.copy(usedBytes = (budget.usedBytes + difference).coerceAtLeast(0)))
     }
 
@@ -719,6 +736,7 @@ internal class OfflineEngine(
             }
         }
         val budget = manifest.budget.discard(entryId, freed).budget
+        countHereLocked(key, entryId, -freed)
         saveLocked(
             key,
             manifest.copy(
@@ -743,7 +761,8 @@ internal class OfflineEngine(
 
     private fun deleteOwnedLocked(key: String, entryId: String) {
         val manifest = library(key)?.manifest ?: return
-        val counted = countedAway.remove(runnerKey(key, entryId))
+        val here = countedHere.remove(runnerKey(key, entryId))
+        val counted = countedAway.remove(runnerKey(key, entryId)) ?: here
         val bytes = when {
             !files.away(key, entryId) -> files.entryBytes(key, entryId)
             counted != null -> counted
@@ -1069,11 +1088,17 @@ internal class OfflineEngine(
 
         override suspend fun commit(bytes: Long) = mutex.withLock {
             unreachable.remove(unreachableSlot(key, entryId))
-            library(key)?.manifest?.budget?.commit(entryId, bytes)?.let { setBudgetLocked(key, it.budget) } ?: Unit
+            library(key)?.manifest?.budget?.commit(entryId, bytes)?.let {
+                setBudgetLocked(key, it.budget)
+                if (it.granted) countHereLocked(key, entryId, bytes)
+            } ?: Unit
         }
 
         override suspend fun discard(bytes: Long) = mutex.withLock {
-            library(key)?.manifest?.budget?.discard(entryId, bytes)?.let { setBudgetLocked(key, it.budget) } ?: Unit
+            library(key)?.manifest?.budget?.discard(entryId, bytes)?.let {
+                setBudgetLocked(key, it.budget)
+                countHereLocked(key, entryId, -bytes)
+            } ?: Unit
         }
 
         override suspend fun release(bytes: Long) = mutex.withLock {

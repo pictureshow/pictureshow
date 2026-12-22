@@ -611,6 +611,39 @@ class OfflineEngineTest {
         engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
     }
 
+    /** A download stopped part-way, whose card is then taken out: removing it gives back all it took, not only its finished files. */
+    @Test
+    fun `an unfinished download removed while its card is out gives its space back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        fun used(of: OfflineEngine) = of.libraries.value.getValue(viewerA.key).manifest.budget.usedBytes
+        for (restarted in listOf(false, true)) {
+            val card = kotlin.io.path.createTempDirectory("card").toFile()
+            cardsIn = listOf(card)
+            slow = true
+            val first = started()
+            first.savePlace(card)
+            first.enqueue(viewerA, item("1"), choice("1"))
+            withTimeout(10_000) { while (File(mediaFile(first, viewerA, "1").path + ".part").length() == 0L) delay(5) }
+            first.pause(viewerA.key, entryId("1"))
+            first.awaitPhase(viewerA, "1", OfflinePhase.paused)
+            delay(300)
+            val engine = if (restarted) {
+                scopes.last().cancel()
+                started()
+            } else {
+                first
+            }
+            assertTrue("something of it counts, restarted=$restarted", used(engine) > 0)
+            assertTrue(card.renameTo(File(card.parentFile, card.name + "-out")))
+            cardsIn = emptyList()
+            engine.refresh()
+            engine.delete(viewerA.key, entryId("1"))
+            assertNull(engine.entry(viewerA, "1"))
+            assertEquals("restarted=$restarted", 0L, used(engine))
+            scopes.last().cancel()
+        }
+    }
+
     @Test
     fun `lowering the cap stops a transfer before its bytes can pass it`() = runBlocking<Unit> {
         signIn(viewerA)
