@@ -81,7 +81,41 @@ extension SharedPorts {
         filmography-rows-by-kind-newest-first|detail-family/filmography-rows
         filmography-rows-empty|detail-family/filmography-rows
         filmography-rows-guest-episodes-fold-into-series|detail-family/filmography-rows
+        grid-position-label.counts-from-one|grid-navigation/grid-position-label
+        grid-position-label.empty-library|grid-navigation/grid-position-label
+        grid-position-label.first-card|grid-navigation/grid-position-label
+        grid-position-label.last-card|grid-navigation/grid-position-label
+        grid-position-label.never-past-the-total|grid-navigation/grid-position-label
+        grid-position-label.nothing-focused|grid-navigation/grid-position-label
+        grid-sort-fields.full-jellyfin-set|grid-navigation/grid-sort-fields
+        grid-strip-detail.community-rating-descending|grid-navigation/grid-strip-detail
+        grid-strip-detail.critic-rating-descending|grid-navigation/grid-strip-detail
+        grid-strip-detail.date-played-descending|grid-navigation/grid-strip-detail
+        grid-strip-detail.parental-rating-ascending|grid-navigation/grid-strip-detail
+        grid-strip-detail.play-count-descending|grid-navigation/grid-strip-detail
+        grid-strip-detail.random-has-no-direction|grid-navigation/grid-strip-detail
+        grid-strip-detail.runtime-descending|grid-navigation/grid-strip-detail
         home-card-subtitle-undated-episode|detail-family/home-card-subtitle
+        letter-rail-shown.other-sort-hides|browse-cards/letter-rail-shown
+        letter-rail-shown.short-grid-hides|browse-cards/letter-rail-shown
+        letter-rail-shown.thirty-titles-shows|browse-cards/letter-rail-shown
+        letter-rail-shown.title-sort-one-letter|browse-cards/letter-rail-shown
+        letter-rail-shown.title-sort-two-letters|browse-cards/letter-rail-shown
+        library-rail-icon.homevideos-is-videos|browse-cards/library-rail-icon
+        library-rail-icon.tvshows-is-shows|browse-cards/library-rail-icon
+        library-rail-icon.youtube-is-distinct-from-tvshows|browse-cards/library-rail-icon
+        library-tab-count.empty-library-has-no-tab|browse-cards/library-tab-count
+        library-tab-count.failed-reload-keeps-the-tab|browse-cards/library-tab-count
+        library-tab-count.filter-matching-nothing-keeps-the-tab|browse-cards/library-tab-count
+        library-tab-count.first-read-landed|browse-cards/library-tab-count
+        library-tab-count.first-read-loading-says-nothing|browse-cards/library-tab-count
+        library-tab-count.reloading-after-a-sort-keeps-the-tab|browse-cards/library-tab-count
+        library-tabs.counts-still-loading-show-no-tabs|browse-cards/library-tabs
+        library-tabs.folder-library-has-none|browse-cards/library-tabs
+        library-tabs.library-alone-shows-no-row|browse-cards/library-tabs
+        library-tabs.movies-with-collections-and-genres|browse-cards/library-tabs
+        library-tabs.music-library-has-none|browse-cards/library-tabs
+        library-tabs.shows-without-collections|browse-cards/library-tabs
         movie-rec-rows-dedup-and-skip-missing|personal-discovery/movie-recommendation-rows
         movie-rec-title-actor|personal-discovery/movie-recommendation-title
         movie-rec-title-blank-baseline|personal-discovery/movie-recommendation-title
@@ -156,6 +190,11 @@ extension SharedPorts {
         play-label-dated-episode-resume|detail-family/detail-play-label
         play-label-dated-title-drops-date|detail-family/detail-play-label
         play-label-long-running-keeps-code|detail-family/detail-play-label
+        playlist-collage-four-distinct-posters|browse-cards/playlist-collage
+        playlist-collage-no-art-is-empty|browse-cards/playlist-collage
+        playlist-collage-only-playlists|browse-cards/playlist-collage
+        playlist-collage-server-collage-stays-withheld|browse-cards/playlist-collage
+        playlist-collage-withheld-entries-give-no-tile|browse-cards/playlist-collage
         primary-label-season-resume-says-time-left|detail-family/detail-primary-label
         primary-label-season-rounds-time-up-to-minutes|detail-family/detail-primary-label
         primary-label-season-unstarted-plays|detail-family/detail-primary-label
@@ -183,6 +222,8 @@ extension SharedPorts {
         server-text-plain-unchanged|detail-family/server-text
         server-text-tags-and-breaks|detail-family/server-text
         server-text-unknown-entity-kept|detail-family/server-text
+        sort-has-direction.name-is-true|grid-navigation/sort-has-direction
+        sort-has-direction.random-is-false|grid-navigation/sort-has-direction
         tagline-first|detail-facts/detail-tagline
         tagline-none|detail-facts/detail-tagline
         tagline-skips-blank|detail-facts/detail-tagline
@@ -196,5 +237,7 @@ extension SharedPorts {
         trailer-thumbnail-2|detail-family/trailer-thumbnail
         trailer-thumbnail-3|detail-family/trailer-thumbnail
         unwatched-genre-picks-excludes-played-resumed-missing-and-excluded|personal-discovery/unwatched-genre-picks
+        voice-search-query.empty-list-returns-null|search-presentation/voice-search-query
+        voice-search-query.takes-first-normalized-transcript|search-presentation/voice-search-query
         """)
 }

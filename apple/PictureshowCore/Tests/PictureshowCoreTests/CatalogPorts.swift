@@ -14,6 +14,7 @@ enum CatalogPorts {
         case "music-catalog":
             return try MusicVectorRunner.execute(suite: suite, operation: op, input: input, context: document["context"] as? Row ?? [:])
         case "browse-cards" where op == "music-landing-request": return try music(op, input)
+        case "browse-cards", "grid-navigation", "search-presentation": return try browse(op, input)
         case "personal-discovery": return try personal(op, input)
         default: throw failure(op)
         }
@@ -170,6 +171,31 @@ extension CatalogPorts {
             return ["synced": lyrics.synced, "lines": lines] as Row
         case "lyric-line-at":
             return try MusicLyrics.line(at: (i["positionMs"] as! NSNumber).int64Value, starts: decode([Int64?].self, i["starts"]))
+        default: throw failure(op)
+        }
+    }
+}
+
+extension CatalogPorts {
+    static func browse(_ op: String, _ i: Row) throws -> Any {
+        switch op {
+        case "playlist-collage":
+            let item = try decode(MediaItem.self, i["item"])
+            let tiles = try Catalog.playlistCollage(decode([MediaItem].self, i["children"])).map { "\($0.itemId)/\($0.type)/\($0.tag)" }
+            return ["needsCollage": item.needsPlaylistCollage, "tiles": tiles] as Row
+        case "library-tabs":
+            return ["tabs": Catalog.libraryTabs(collectionType: i["collectionType"] as? String, collections: i["collections"] as? Int,
+                                                genres: i["genres"] as? Int).map(\.rawValue)]
+        case "library-rail-icon": return ["icon": Catalog.libraryRailIcon(collectionType: i["collectionType"] as? String, name: i["name"] as? String)]
+        case "library-tab-count":
+            return ["count": nullable(Catalog.libraryTabCount(heldAny: i["heldAny"] as! Bool, total: i["total"] as! Int, settled: i["settled"] as! Bool))]
+        case "letter-rail-shown":
+            return ["shown": Catalog.letterRailShown(sortBy: i["sortBy"] as! String, available: i["available"] as! [String], total: i["total"] as? Int)]
+        case "grid-strip-detail": return GridNavigation.stripDetail(sortBy: i["sortBy"] as! String, descending: i["descending"] as! Bool)
+        case "grid-position-label": return nullable(GridNavigation.positionLabel(focusedIndex: i["focusedIndex"] as! Int, total: i["total"] as! Int))
+        case "grid-sort-fields": return GridNavigation.sorts.map { $0.0 }
+        case "sort-has-direction": return GridNavigation.sortHasDirection(i["sortBy"] as! String)
+        case "voice-search-query": return nullable(Catalog.voiceSearchQuery(i["results"] as? [String]))
         default: throw failure(op)
         }
     }
