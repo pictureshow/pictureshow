@@ -31,6 +31,27 @@ export function pressResumes(
     return !playsAgain && (!played || cardTicks > 0);
 }
 
+const PLAYED_MS = 250,
+    SEEK_MS = 2_000;
+
+/**
+ * PLAY-20: a viewing has played once its picture or sound has really moved. Being ready isn't that: a title the browser
+ * wouldn't start, or whose tab was left while it loaded, is ready too. Fed with the clock a few times a second; only steps
+ * between two looks at a playing clock count, and one longer than playback can make in that time is a seek.
+ */
+export class PlayedClock {
+    private at: number | undefined;
+    private moved = 0;
+
+    look(positionMs: number, playing: boolean): boolean {
+        const step =
+            playing && this.at !== undefined ? positionMs - this.at : 0;
+        this.at = playing ? positionMs : undefined;
+        if (step > 0 && step <= SEEK_MS) this.moved += step;
+        return this.moved >= PLAYED_MS;
+    }
+}
+
 /** A resume that lands this near the end can honestly finish without playing first. */
 const END_TICKS = 100_000_000;
 

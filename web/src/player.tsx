@@ -60,7 +60,11 @@ import {
     frameDisplayAspect,
     pictureOrientation,
 } from "../core/src/picture-band";
-import { endedEarly, stopReports } from "../core/src/playback-start";
+import {
+    endedEarly,
+    PlayedClock,
+    stopReports,
+} from "../core/src/playback-start";
 import {
     SERVER_NEVER_SENT,
     SERVER_SILENT,
@@ -297,6 +301,9 @@ type Viewing = {
     position: number;
     audio?: number;
     subtitle?: number;
+    /** A stream of this viewing was ready once: from there the player knows whether it is paused. */
+    opened: boolean;
+    /** Its picture or sound has moved, and the server heard of it. Until then nothing is reported (PLAY-20). */
     started: boolean;
     stopped: boolean;
     queue: Promise<unknown>;
@@ -615,6 +622,7 @@ export function Player({
         cleanup = useRef<Promise<unknown>>(Promise.resolve());
     const viewing = useRef<Viewing>({
         position: initialPosition,
+        opened: false,
         started: false,
         stopped: false,
         queue: Promise.resolve(),
@@ -953,6 +961,11 @@ export function Player({
                     onExpired(e);
             });
     };
+    function reportStart() {
+        if (viewing.current.started) return;
+        viewing.current.started = true;
+        report("start");
+    }
     const sample = () => {
         const el = video.current,
             s = viewing.current,
@@ -1000,7 +1013,7 @@ export function Player({
         // Leaving soon after a pick keeps it, as long as it was ready to play.
         if (
             pickedAt.current !== undefined &&
-            s.started &&
+            s.opened &&
             !failed &&
             !replacing.current &&
             !playbackFailed.current
@@ -1836,7 +1849,7 @@ export function Player({
                 !document.hidden &&
                 el?.paused &&
                 !el.ended &&
-                viewing.current.started &&
+                viewing.current.opened &&
                 !replacing.current &&
                 !pauseIntent.current &&
                 !(ownPauses.current.get(el) ?? 0)
@@ -2133,6 +2146,8 @@ export function Player({
         if (together.ended() || remoteEnded(client)) return;
         if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
+        // What plays to its end has played, however short it was.
+        reportStart();
         const endGeneration = ended.generation;
         tickSleep(true);
         // A held final frame represents the logical endpoint, not its 1ms
@@ -2209,6 +2224,7 @@ export function Player({
             hasPlayed = false,
             needsGesture = false,
             lastPlaybackClock = Number.NaN,
+            playedClock = new PlayedClock(),
             finalFragmentBuffered = false,
             mediaDuration: number | undefined;
         let waitTimer: ReturnType<typeof setInterval> | undefined,
@@ -2271,7 +2287,7 @@ export function Player({
             if (
                 !current ||
                 !hls ||
-                !viewing.current.started ||
+                !viewing.current.opened ||
                 preferences.autoAdjustQuality === false ||
                 quality.current.overrideMbps !== null ||
                 replacing.current ||
@@ -2403,6 +2419,17 @@ export function Player({
             settleHeldEndpoint();
             sample();
             setPaused(transportPaused());
+            if (
+                !viewing.current.started &&
+                playedClock.look(
+                    el.currentTime * 1000,
+                    !el.paused &&
+                        !el.seeking &&
+                        pendingSeek.current === undefined &&
+                        !pauseIntent.current,
+                )
+            )
+                reportStart();
             const advanced = el.currentTime > lastPlaybackClock;
             lastPlaybackClock = el.currentTime;
             if (
@@ -2432,7 +2459,10 @@ export function Player({
             }
             if (Date.now() - periodicProgressAt.current >= 10000) {
                 periodicProgressAt.current = Date.now();
-                report("progress");
+                if (viewing.current.started) report("progress");
+                // The browser wouldn't start it, or its tab was left: the conversion has to outlast the wait.
+                else if (!playbackFailed.current)
+                    void client.keepEncoding(current).catch(() => {});
             }
         }
         // Metadata establishes the item's logical duration. MSE endOfStream
@@ -2527,10 +2557,8 @@ export function Player({
             if (!pausedAtPhysicalEnd.current) sample();
             if (pauseIntent.current) pauseDecoder(el);
             setPaused(transportPaused());
-            if (!viewing.current.started) {
-                viewing.current.started = true;
-                report("start");
-            } else report("progress");
+            viewing.current.opened = true;
+            report("progress");
             // A foreground Play may have arrived after metadata while this
             // request still awaited actual readiness. Apply the latest intent
             // at acknowledgement rather than losing it behind replacement.
@@ -2581,10 +2609,8 @@ export function Player({
                 pendingSeek.current = undefined;
             if (pauseIntent.current) pauseDecoder(el);
             setPaused(transportPaused());
-            if (!viewing.current.started) {
-                viewing.current.started = true;
-                report("start");
-            } else report("progress");
+            viewing.current.opened = true;
+            report("progress");
         }
         function pause() {
             const owned = ownPauses.current.get(el) ?? 0;
@@ -2649,7 +2675,7 @@ export function Player({
                 terminal === "silent"
                     ? SERVER_NEVER_SENT
                     : terminal
-                      ? "Playback did not become ready within 45 seconds. Retry or return to details."
+                      ? "Playback is taking too long to start. Retry or return to details."
                       : "Playback could not continue. Retry or return to details.",
             );
         }

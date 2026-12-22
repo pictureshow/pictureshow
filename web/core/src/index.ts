@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import { decodeCatalog } from "./server-text";
-import {subtitlePolicy,type SubtitleBurnIn} from "./playback-tuning";
+import { subtitlePolicy, type SubtitleBurnIn } from "./playback-tuning";
 import { audioTrackIndex } from "./audio-track-selection";
 import { conversionRules, type ConversionChoices } from "./viewer-settings";
 import type { PlaybackHttpOutcome } from "./rc26";
@@ -557,7 +557,7 @@ export function browserProfile(
     probe: Probe,
     bitrate = 200_000_000,
     source?: Source,
-    burnIn:SubtitleBurnIn="Automatic",
+    burnIn: SubtitleBurnIn = "Automatic",
     choices?: ConversionChoices,
 ) {
     const rules = choices && conversionRules(choices);
@@ -623,8 +623,14 @@ export function browserProfile(
             : {}),
         // The web player loads text as WebVTT and asks the server to render image tracks.
         SubtitleProfiles: [
-            ...["vtt","srt"].map(Format=>({Format,Method:subtitlePolicy(burnIn).textMethods.includes("External")?"External":"Encode"})),
-            { Format:"ass", Method:"Encode" },{ Format:"pgssub", Method:"Encode" }
+            ...["vtt", "srt"].map((Format) => ({
+                Format,
+                Method: subtitlePolicy(burnIn).textMethods.includes("External")
+                    ? "External"
+                    : "Encode",
+            })),
+            { Format: "ass", Method: "Encode" },
+            { Format: "pgssub", Method: "Encode" },
         ],
     };
 }
@@ -731,9 +737,11 @@ export class Jellyfin {
                 throw new ClientError(
                     r.status === 401
                         ? "EXPIRED"
-                        : r.status === 403 ? "FORBIDDEN" : r.status === 404
-                          ? "NOT_FOUND"
-                          : "SERVER",
+                        : r.status === 403
+                          ? "FORBIDDEN"
+                          : r.status === 404
+                            ? "NOT_FOUND"
+                            : "SERVER",
                     r.status === 401
                         ? errorCopy.expired
                         : `The server could not complete the request (${r.status}).`,
@@ -913,7 +921,7 @@ export class Jellyfin {
         forceHls = false,
         bitrateMbps: number | null = null,
         mediaSourceId?: string,
-        burnIn:SubtitleBurnIn="Automatic",
+        burnIn: SubtitleBurnIn = "Automatic",
         choices?: ConversionChoices,
     ): Promise<Decision> {
         audio = audio != null && audio >= 0 ? audio : undefined;
@@ -937,7 +945,8 @@ export class Jellyfin {
             );
             return (
                 !!stream &&
-                (burnIn==="Always" || stream.DeliveryMethod?.toLowerCase() === "encode" ||
+                (burnIn === "Always" ||
+                    stream.DeliveryMethod?.toLowerCase() === "encode" ||
                     !["srt", "subrip", "vtt", "webvtt"].includes(
                         stream.Codec?.toLowerCase() ?? "",
                     ))
@@ -1158,6 +1167,16 @@ export class Jellyfin {
             keepalive,
             observe,
         );
+    }
+    /** Says that a conversion is still wanted, and nothing about the viewer: a viewing that hasn't played reports no progress. */
+    keepEncoding(d: Decision) {
+        return d.method === "Transcode" && d.playSessionId
+            ? this.request<void>(
+                  `Sessions/Playing/Ping?playSessionId=${encode(d.playSessionId)}`,
+                  undefined,
+                  "POST",
+              )
+            : Promise.resolve();
     }
     stopEncoding(d: Decision) {
         return d.method === "Transcode" && d.playSessionId

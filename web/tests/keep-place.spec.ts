@@ -367,3 +367,87 @@ test("Next while an episode is still opening leaves that episode's place alone",
     expect(writes.filter((w) => /PlayedItems|UserData/.test(w))).toEqual([]);
     expect(f.reports.filter((r) => r.body.ItemId === "episode")).toEqual([]);
 });
+
+/** Players that have a picture and never played it. */
+const still: Record<string, (page: Page) => Promise<void>> = {
+    "a title the browser wouldn't start": async (page) => {
+        await page.addInitScript(() => {
+            HTMLMediaElement.prototype.play = () =>
+                Promise.reject(new DOMException("", "NotAllowedError"));
+        });
+        await openMovie(page);
+    },
+    "a title the browser put to sleep while it opened": async (page) => {
+        const release = await openLate(page);
+        await page.evaluate(() => {
+            Object.defineProperty(document, "hidden", { get: () => true });
+            document.dispatchEvent(new Event("visibilitychange"));
+            document.dispatchEvent(new Event("freeze"));
+        });
+        release();
+    },
+    "a title paused while it opened": async (page) => {
+        const release = await openLate(page);
+        await page.keyboard.press("k");
+        release();
+    },
+};
+/** A title whose stream is on its way until it is released. */
+async function openLate(page: Page) {
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>((done) => (release = done)),
+        asked = new Promise<void>((done) => (entered = done));
+    await page.route(ORIGINAL, async (route) => {
+        entered();
+        await gate;
+        await route.fallback().catch(() => {});
+    });
+    await openMovie(page);
+    await asked;
+    return release;
+}
+for (const [name, open] of Object.entries(still))
+    test(`${name} keeps its place, and nobody hears it played`, async ({
+        page,
+    }) => {
+        const f = await fixture(page),
+            video = page.locator("video"),
+            state = () =>
+                video.evaluate((v: HTMLVideoElement) => [
+                    v.readyState > 1,
+                    v.paused,
+                    v.seeking,
+                ]);
+        await open(page);
+        await expect.poll(state).toEqual([true, true, false]);
+        await page.waitForTimeout(1500);
+        // Looking for another place while nothing plays is no viewing either.
+        await page.keyboard.press("l");
+        await page.waitForTimeout(1500);
+        expect(await state()).toEqual([true, true, false]);
+        await page.mouse.move(300, 300);
+        await page.mouse.move(320, 320);
+        await page.getByRole("button", { name: "Stop and go back" }).click();
+        await expect(video).toHaveCount(0);
+        await page.waitForTimeout(500);
+        expect(f.reports.map((r) => r.path)).toEqual([]);
+    });
+
+test("a conversion that waits to be played is kept, and says nothing of the viewer", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        HTMLMediaElement.prototype.play = () =>
+            Promise.reject(new DOMException("", "NotAllowedError"));
+    });
+    const f = await fixture(page);
+    // Nothing of this title plays as it is.
+    await page.addInitScript(() => {
+        HTMLMediaElement.prototype.canPlayType = () => "";
+    });
+    await openMovie(page);
+    await expect
+        .poll(() => reports(f, "/Sessions/Playing/Ping").length)
+        .toBe(1);
+    expect(f.reports.map((r) => r.path)).toEqual(["/Sessions/Playing/Ping"]);
+});
