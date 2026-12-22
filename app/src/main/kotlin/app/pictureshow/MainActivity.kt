@@ -104,6 +104,7 @@ import app.pictureshow.core.ClientIdentity
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.Server
 import app.pictureshow.core.playback.PassthroughEncoding
+import app.pictureshow.core.discoveredServerLabel
 import app.pictureshow.core.serverDisplayName
 import app.pictureshow.core.shortServerHost
 import kotlinx.coroutines.awaitCancellation
@@ -663,7 +664,7 @@ internal fun Pictureshow(
                 Message(screen.error)
                 screen.discovered.forEachIndexed { index, server ->
                     Action(
-                        "${server.name} · ${server.address}",
+                        discoveredServerLabel(server, screen.discovered),
                         enabled = !screen.connecting,
                         modifier = if (index == 0) discoveryFocus.firstServer else Modifier
                     ) { vm.connectDiscovered(server.address) }

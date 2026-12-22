@@ -75,6 +75,13 @@ class ViewerSettingsVectorsTest {
             "downloads-starting-limit" ->
                 offlineStartingCap(input.getValue("storageBytes").jsonPrimitive.longOrNull)?.let(::JsonPrimitive) ?: JsonNull
 
+            "discovered-server-label" -> JsonPrimitive(
+                discoveredServerLabel(
+                    Json.decodeFromJsonElement(input.getValue("server")),
+                    Json.decodeFromJsonElement(input.getValue("all"))
+                )
+            )
+
             "held-step" -> JsonPrimitive(SeekSteps.heldStepMs(long("heldMs"), long("durationMs"), long("baseMs")))
 
             "controls-timeout" -> JsonPrimitive(

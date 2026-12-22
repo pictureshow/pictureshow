@@ -45,6 +45,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.pictureshow.core.Account
 import app.pictureshow.core.AccountSnapshot
 import app.pictureshow.core.Server
+import app.pictureshow.core.discoveredServerLabel
 import app.pictureshow.core.serverLabel
 
 @Composable
@@ -89,7 +90,7 @@ internal fun TouchServers(
         }
         Text("On your network", style = MaterialTheme.typography.titleLarge)
         state.discovered.forEach { server ->
-            TouchAction("${server.name} · ${server.address}", enabled = !state.connecting) { onDiscovered(server.address) }
+            TouchAction(discoveredServerLabel(server, state.discovered), enabled = !state.connecting) { onDiscovered(server.address) }
         }
         Text(
             when {

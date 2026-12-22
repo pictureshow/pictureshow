@@ -705,6 +705,135 @@
         "storageBytes": null
       },
       "expected": null
+    },
+    {
+      "id": "viewer-settings.discovered-server.named-keeps-its-address",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://nas.example.test:8096",
+          "Id": "a",
+          "Name": "Home"
+        },
+        "all": [
+          {
+            "Address": "http://nas.example.test:8096",
+            "Id": "a",
+            "Name": "Home"
+          },
+          {
+            "Address": "https://media.example.test:8920/jellyfin",
+            "Id": "b",
+            "Name": "3f9a1c0be472"
+          }
+        ]
+      },
+      "expected": "Home · http://nas.example.test:8096"
+    },
+    {
+      "id": "viewer-settings.discovered-server.a-container-id-is-its-address",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "https://media.example.test:8920/jellyfin",
+          "Id": "b",
+          "Name": "3f9a1c0be472"
+        },
+        "all": [
+          {
+            "Address": "http://nas.example.test:8096",
+            "Id": "a",
+            "Name": "Home"
+          },
+          {
+            "Address": "https://media.example.test:8920/jellyfin",
+            "Id": "b",
+            "Name": "3f9a1c0be472"
+          }
+        ]
+      },
+      "expected": "media.example.test"
+    },
+    {
+      "id": "viewer-settings.discovered-server.an-ip-address-drops-the-port",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://192.0.2.10:8096",
+          "Id": "c",
+          "Name": "a1b2c3d4e5f6"
+        },
+        "all": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "a1b2c3d4e5f6"
+          }
+        ]
+      },
+      "expected": "192.0.2.10"
+    },
+    {
+      "id": "viewer-settings.discovered-server.two-unnamed-at-one-host-keep-their-ports",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://192.0.2.10:8096",
+          "Id": "c",
+          "Name": "a1b2c3d4e5f6"
+        },
+        "all": [
+          {
+            "Address": "http://192.0.2.10:8096",
+            "Id": "c",
+            "Name": "a1b2c3d4e5f6"
+          },
+          {
+            "Address": "http://192.0.2.10:8097",
+            "Id": "d",
+            "Name": "0f1e2d3c4b5a"
+          }
+        ]
+      },
+      "expected": "192.0.2.10:8096"
+    },
+    {
+      "id": "viewer-settings.discovered-server.a-blank-name-is-its-address",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://tv.example.test:8096",
+          "Id": "f",
+          "Name": " "
+        },
+        "all": [
+          {
+            "Address": "http://tv.example.test:8096",
+            "Id": "f",
+            "Name": " "
+          }
+        ]
+      },
+      "expected": "tv.example.test"
+    },
+    {
+      "id": "viewer-settings.discovered-server.a-word-of-hex-letters-stays-a-name",
+      "operation": "discovered-server-label",
+      "input": {
+        "server": {
+          "Address": "http://cafe.example.test",
+          "Id": "e",
+          "Name": "cafe"
+        },
+        "all": [
+          {
+            "Address": "http://cafe.example.test",
+            "Id": "e",
+            "Name": "cafe"
+          }
+        ]
+      },
+      "expected": "cafe · http://cafe.example.test"
     }
   ]
 }
