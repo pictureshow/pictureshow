@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { type Jellyfin, type Row } from "@pictureshow/core";
 import { Cards, type CatalogItem, type CatalogDestination } from "./catalog";
+import { HomeHero } from "./home";
 import { personalRows, type PersonalRow } from "./personal-rows";
 import { useHomePreferences } from "./home-store";
 import { voiceQuery } from "../core/src/catalog-search";
@@ -227,6 +228,7 @@ export function LibrarySections({
         enabled =
             ["CollectionFolder", "UserView"].includes(parent.Type) &&
             ["movies", "tvshows"].includes(parent.CollectionType ?? "");
+    const [featured, feature] = useState<CatalogItem>();
     const [tab, setTab] = useState(memo.get(key)?.tab ?? "Library"),
         [genre, setGenre] = useState(memo.get(key)?.genre),
         [collections, setCollections] = useState<CatalogItem[]>([]),
@@ -272,6 +274,7 @@ export function LibrarySections({
         setBusy(true);
         setError(false);
         setRows([]);
+        feature(undefined);
         const row = async (title: string, params: Record<string, string>) => ({
             title,
             key: "lib:" + parent.Id + ":" + title,
@@ -283,14 +286,45 @@ export function LibrarySections({
                             recursive: "true",
                             includeItemTypes: type,
                             limit: "16",
+                            fields: catalogFields,
                             ...params,
                         }),
                     )
                 ).Items ?? [],
         });
+        const progress = async (path: string, title: string) => {
+            const data = await client.catalog<Page>(
+                scoped(path, {
+                    parentId: parent.Id,
+                    limit: "16",
+                    fields: catalogFields,
+                    ...(path === "UserItems/Resume"
+                        ? { mediaTypes: "Video" }
+                        : {}),
+                }),
+            );
+            return [
+                {
+                    title,
+                    key: "lib:" + parent.Id + ":" + title,
+                    items: (data.Items ?? []).filter(
+                        (i) =>
+                            i.Type ===
+                                (type === "Movie" ? "Movie" : "Episode") &&
+                            !missing(i),
+                    ),
+                },
+            ];
+        };
         const reads: Promise<Row[]>[] = [
+            progress("UserItems/Resume", "Continue watching"),
+            ...(type === "Series" ? [progress("Shows/NextUp", "Next up")] : []),
             row("Recently added", {
                 sortBy: "DateCreated",
+                sortOrder: "Descending",
+            }).then((r) => [r]),
+            row("Recently released", {
+                sortBy: "PremiereDate",
                 sortOrder: "Descending",
             }).then((r) => [r]),
             row("Top rated unwatched", {
@@ -324,7 +358,7 @@ export function LibrarySections({
         return () => {
             live = false;
         };
-    }, [key, enabled, type, tab, attempt, client]);
+    }, [key, enabled, type, tab, attempt, client, prefs]);
     if (!enabled) return <>{renderGrid()}</>;
     function choose(next: string, g?: string) {
         memo.set(key, { tab: next, genre: g });
@@ -388,9 +422,25 @@ export function LibrarySections({
                 </>
             ) : (
                 <>
+                    {rows.length > 0 && (
+                        <div className="library-feature">
+                            <HomeHero
+                                client={client}
+                                item={featured ?? rows[0].items[0]}
+                                showLogo
+                                showClock={false}
+                            />
+                        </div>
+                    )}
                     {rows.map((r) => (
                         <Cards
                             key={r.key}
+                            onCardFocus={(item) =>
+                                feature(
+                                    (r as PersonalRow).heroTitles?.[item.Id] ??
+                                        item,
+                                )
+                            }
                             row={r}
                             captions={(r as PersonalRow).captions}
                             client={client}

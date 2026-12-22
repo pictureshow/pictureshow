@@ -48,7 +48,7 @@ const artPath = (a: ArtRef, width: number) =>
     "&maxWidth=" +
     width +
     "&quality=85";
-function HomeHero({
+export function HomeHero({
     client,
     item,
     showClock,

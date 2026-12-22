@@ -450,3 +450,31 @@
 [dir="rtl"] .home-hero::after {
     transform: scaleX(-1);
 }
+
+.library-feature {
+    --home-inset: clamp(1rem, 2vw, 2rem);
+    margin-block: 1rem;
+    border-radius: 1rem;
+    overflow: hidden;
+}
+.library-feature .home-hero {
+    height: clamp(16rem, 32vh, 24rem);
+    padding-block: 1.5rem;
+}
+.library-feature .home-title {
+    font-size: clamp(1.6rem, 3vw, 3rem);
+    -webkit-line-clamp: 2;
+}
+.library-feature .home-hero-copy {
+    max-height: 100%;
+    overflow: hidden;
+}
+@media (max-width: 600px) {
+    .library-feature .home-hero-copy {
+        width: 100%;
+    }
+    .library-feature .home-hero {
+        padding: 1.25rem;
+        align-items: flex-end;
+    }
+}
