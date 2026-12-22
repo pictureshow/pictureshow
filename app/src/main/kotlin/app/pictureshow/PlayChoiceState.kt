@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -39,11 +40,13 @@ import app.pictureshow.core.playback.trackLanguage
 import io.ktor.client.HttpClient
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 /** Rows a sheet shows without scrolling on the smallest phone and on a TV. */
@@ -60,16 +63,22 @@ internal class PlayChoiceState(
     val sources: List<MediaSourceInfo>,
     /** The chosen version's own place, once read; null leaves the page's. */
     val version: ItemUserData?,
-    languages: PlayerTrackLanguages,
+    /** This version's track lists; null until they are prepared, which the line doesn't wait for. */
+    menus: PlayerTrackMenus?,
+    private val locale: Locale,
     private val onChoose: (PlayChoice) -> Unit
 ) {
     private val source = sources.first { it.id == current.sourceId }
     val line = PlayChoices.line(current, sources, ::trackLanguage)
-    val groups: List<PlayChoiceGroup> = buildList {
+
+    /** The sheet opens once its lists are there, so that it opens whole and at the chosen row. */
+    val ready = menus != null
+    val groups: List<PlayChoiceGroup> = if (menus == null) emptyList() else groups(menus)
+
+    private fun groups(menus: PlayerTrackMenus) = buildList {
         if (sources.size > 1) {
             add(PlayChoiceGroup("Version", "version", sources.map { it.id.orEmpty() to versionLabel(it) }, current.sourceId))
         }
-        val menus = preparePlayerTrackMenus(source.mediaStreams, preferredLanguages = languages.subtitles, audioLanguages = languages.audio)
         fun rows(menu: PlayerTrackMenu) = menu.choices.map { (index, label) -> index.toString() to label }
         if (menus.audio.choices.size > 1) add(PlayChoiceGroup("Audio", "audio", rows(menus.audio), current.audioIndex?.toString()))
         if (menus.subtitles.choices.isNotEmpty()) {
@@ -95,14 +104,14 @@ internal class PlayChoiceState(
             return 0
         }
 
-    /** One pick saves all three as the page shows them, so what the line says is what opens. */
+    /** One pick saves all three as the page shows them, so what the line says is what opens, and which one was picked. */
     fun choose(group: PlayChoiceGroup, key: String) {
         val next = when (group.tag) {
-            "version" -> PlayChoices.onVersion(current, source, sources.first { it.id == key }, Locale.getDefault().language)
-            "audio" -> PlayChoices.of(source, key.toInt(), current.subtitleIndex)
-            else -> PlayChoices.of(source, current.audioIndex, key.toInt())
+            "version" -> PlayChoices.onVersion(current, source, sources.first { it.id == key }, locale.language)
+            "audio" -> PlayChoices.onAudio(current, source, key.toInt())
+            else -> PlayChoices.onSubtitle(current, source, key.toInt())
         }
-        if (next != current) onChoose(next)
+        if (!next.plays(current)) onChoose(next)
     }
 
     /** The page as the chosen version sees it: its facts, and its own resume point where the server keeps one. */
@@ -117,9 +126,33 @@ internal class PlayChoiceState(
 
     private fun versionLabel(source: MediaSourceInfo): String {
         val name = PlayChoices.versionName(source, sources) ?: "Version ${sources.indexOf(source) + 1}"
-        val size = source.size?.takeIf { it > 0 }?.let { String.format(Locale.getDefault(), "%.1f GB", it / 1_000_000_000.0) }
+        val size = source.size?.takeIf { it > 0 }?.let { String.format(locale, "%.1f GB", it / 1_000_000_000.0) }
         return (listOf(name) + (mediaBadges(source) - name) + listOfNotNull(size)).joinToString(" · ")
     }
+}
+
+/** The lists of every version, so that picking another one shows its tracks at once. Too slow for the main thread on a TV. */
+internal suspend fun preparePlayChoiceMenus(
+    sources: List<MediaSourceInfo>,
+    languages: PlayerTrackLanguages
+): Map<String, PlayerTrackMenus> = withContext(Dispatchers.Default) {
+    sources.associate {
+        it.id.orEmpty() to
+            preparePlayerTrackMenus(it.mediaStreams, preferredLanguages = languages.subtitles, audioLanguages = languages.audio)
+    }
+}
+
+private class PlayChoiceMenus(val sources: List<MediaSourceInfo>, val bySource: Map<String, PlayerTrackMenus>)
+
+/**
+ * The state an open sheet shows: the newest whose lists are prepared, so new facts about the title never empty it. Null
+ * while there has been none.
+ */
+@Composable
+internal fun rememberReadyChoice(choice: PlayChoiceState): PlayChoiceState? {
+    val last = remember { arrayOfNulls<PlayChoiceState>(1) }
+    if (choice.ready) last[0] = choice
+    return last[0]
 }
 
 /**
@@ -128,15 +161,18 @@ internal class PlayChoiceState(
  */
 @Composable
 internal fun rememberPlayChoice(account: Account, screen: CatalogDetailState, catalog: CatalogSession, local: Boolean): PlayChoiceState? {
-    val item = screen.item?.takeIf { it.type in PLAY_CHOICE_TYPES && !it.isMissing && !local && PlayChoices.offered(it.mediaSources) }
+    val listed = screen.item?.mediaSources.orEmpty()
+    val sources = remember(listed) { PlayChoices.choosable(listed) }
+    val item = screen.item?.takeIf { it.type in PLAY_CHOICE_TYPES && !it.isMissing && !local && PlayChoices.offered(sources) }
     val http: HttpClient = koinInject()
     val identities: DeviceIdentityStore = koinInject()
     val preferences: PlaybackPreferencesStore = koinInject()
     val store = preferences.choices
     val context = LocalContext.current
+    // The words, the numbers and the usual tracks all follow the device's language, also when it changes under an open page.
+    val locale = LocalLocale.current.platformLocale
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val sources = item?.mediaSources.orEmpty()
     // A return from the player may have moved this version's place, or the series' last choice.
     var visit by remember { mutableIntStateOf(0) }
     LaunchedEffect(lifecycle) {
@@ -147,27 +183,32 @@ internal fun rememberPlayChoice(account: Account, screen: CatalogDetailState, ca
     }
     val savedFlow = remember(account.key, item?.id) { store.choice(account, item?.id.orEmpty()).map { SavedChoice(it) } }
     val saved by androidx.compose.runtime.produceState<SavedChoice?>(null, savedFlow) { savedFlow.collect { value = it } }
-    var usual by remember(account.key, item?.id, sources) { mutableStateOf<PlayChoice?>(null) }
-    var languages by remember(account.key) { mutableStateOf(PlayerTrackLanguages.of(null, null)) }
-    LaunchedEffect(account.key, item?.id, sources, visit) {
+    var usual by remember(account.key, item?.id, sources, locale) { mutableStateOf<PlayChoice?>(null) }
+    var languages by remember(account.key, locale) { mutableStateOf(PlayerTrackLanguages.of(null, null, locale.language)) }
+    LaunchedEffect(account.key, item?.id, sources, visit, locale) {
         val shown = item ?: return@LaunchedEffect
         val identity = ClientIdentity(
             deviceDisplayName(context),
             account.deviceId?.takeIf(String::isNotBlank) ?: identities.getOrCreate(),
             BuildConfig.VERSION_NAME
         )
-        usualChoice(context, http, identity, account, shown, preferences) { languages = it }?.let { usual = it }
+        val offered = shown.copy(mediaSources = sources)
+        usualChoice(context, http, identity, account, offered, preferences, locale) { languages = it }?.let { usual = it }
     }
     val chosen = saved?.choice?.let { PlayChoices.resolve(it, sources) }
     val current = when {
         item == null || saved == null -> null
         chosen != null -> {
             // A kind of track the file no longer has goes back to that file's own.
-            val own = PlayChoices.usual(sources.first { it.id == chosen.sourceId }, Locale.getDefault().language)
+            val file = sources.first { it.id == chosen.sourceId }
+            val own = PlayChoices.usual(file, locale.language)
             PlayChoices.of(
-                sources.first { it.id == chosen.sourceId },
+                file,
                 chosen.audioIndex ?: own.audioIndex,
-                chosen.subtitleIndex ?: own.subtitleIndex
+                chosen.subtitleIndex ?: own.subtitleIndex,
+                chosen.versionPicked,
+                chosen.audioPicked,
+                chosen.subtitlePicked
             )
         }
         else -> usual?.takeIf { pick -> sources.any { it.id == pick.sourceId } }
@@ -177,13 +218,18 @@ internal fun rememberPlayChoice(account: Account, screen: CatalogDetailState, ca
         val id = current?.sourceId?.takeIf { it != item?.id } ?: return@LaunchedEffect
         (catalog.call(account) { this.item(account, id) } as? ClientResult.Success)?.value?.let { version = it.userData }
     }
+    var prepared by remember(account.key, item?.id, locale) { mutableStateOf<PlayChoiceMenus?>(null) }
+    LaunchedEffect(account.key, item?.id, sources, languages, locale) {
+        if (item != null) prepared = PlayChoiceMenus(sources, preparePlayChoiceMenus(sources, languages))
+    }
+    val menus = prepared?.takeIf { it.sources == sources }?.bySource?.get(current?.sourceId)
     val plain by rememberUpdatedState(usual)
     return if (item == null || current == null) {
         null
     } else {
-        remember(current, sources, version, languages) {
-            PlayChoiceState(current, sources, version, languages) { next ->
-                scope.launch { store.save(account, item.id, next.takeIf { it != plain }) }
+        remember(current, sources, version, menus, locale) {
+            PlayChoiceState(current, sources, version, menus, locale) { next ->
+                scope.launch { store.save(account, item.id, next.takeUnless { it.plays(plain) }) }
             }
         }
     }
@@ -199,10 +245,10 @@ private suspend fun usualChoice(
     account: Account,
     item: MediaItem,
     store: PlaybackPreferencesStore,
+    device: Locale,
     /** The viewer's own languages lead each list, as in the player (PLAY-32). */
     onLanguages: (PlayerTrackLanguages) -> Unit
 ): PlayChoice? = coroutineScope {
-    val device = Locale.getDefault()
     val captions = (context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager)?.isEnabled == true
     val configuration = async {
         (UserConfigurationClient(http, identity).configuration(account) as? ClientResult.Success)?.value
@@ -225,7 +271,13 @@ private suspend fun usualChoice(
         ?.takeIf { carried?.subtitleIndex == null || carried.subtitleComputed }
         ?.let { captionSubtitleIndex(source, it) }
     configuration.await()?.let {
-        onLanguages(PlayerTrackLanguages.of(it.subtitleLanguage.takeIf(String::isNotBlank), it.audioLanguage.takeIf(String::isNotBlank)))
+        onLanguages(
+            PlayerTrackLanguages.of(
+                it.subtitleLanguage.takeIf(String::isNotBlank),
+                it.audioLanguage.takeIf(String::isNotBlank),
+                device.language
+            )
+        )
     }
     PlayChoices.of(source, carried?.audioIndex ?: usual.audioIndex, filled ?: subtitle)
 }
