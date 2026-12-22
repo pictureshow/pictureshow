@@ -5,7 +5,7 @@ import Foundation
 /// Viewer labels use chooser order, never the server's stream index. Pass each audio/subtitle list separately.
 public enum PlaybackTrackLabels {
     public static func language(_ value: String?) -> String? {
-        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, value != "und" else { return nil }
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty, value.lowercased() != "und" else { return nil }
         let tag = value.replacingOccurrences(of: "_", with: "-")
         let base = tag.components(separatedBy: "-")[0]
         let normalized = PlaybackSelection.language(base) ?? base
@@ -104,11 +104,7 @@ public enum PlaybackTrackLabels {
         let subtitle = stream.type == "Subtitle"
         let lang = language(stream.language)
         let title = stream.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isHandlerName($0) ? nil : $0 }
-        // A subtitle's title can carry a role the server's flags miss ("English (Forced)"), but "Non-Forced" is not one.
-        let roles = subtitle ? title.map { blank($0, negatedSubtitleRoles) } ?? "" : ""
-        let forced = stream.isForced || names(roles, "Forced")
-        let hearingImpaired = stream.isHearingImpaired || names(roles, "SDH")
-        let external = stream.isExternal || stream.isExternalURL || names(roles, "External")
+        let (forced, hearingImpaired, external) = roles(stream)
         var descriptive = title
         if let lang, let candidate = title {
             let badges = [("default", stream.isDefault), ("forced", forced), ("sdh", hearingImpaired), ("external", external)].filter(\.1).map(\.0)
@@ -138,5 +134,30 @@ public enum PlaybackTrackLabels {
             result = result.enumerated().map { counts[$0.element, default: 0] > 1 ? "\($0.element) · Track \($0.offset + 1)" : $0.element }
         }
         return result
+    }
+
+    static func roles(_ stream: MediaStream) -> (forced: Bool, hearingImpaired: Bool, external: Bool) {
+        // A subtitle's title can carry a role the server's flags miss ("English (Forced)"), but "Non-Forced" is not one.
+        let roles = stream.type == "Subtitle" ? stream.title.flatMap { isHandlerName($0) ? nil : $0 }.map { blank($0, negatedSubtitleRoles) } ?? "" : ""
+        let forced = stream.isForced || names(roles, "Forced")
+        let hearingImpaired = stream.isHearingImpaired || names(roles, "SDH")
+        let external = stream.isExternal || stream.isExternalURL || names(roles, "External")
+        return (forced, hearingImpaired, external)
+    }
+
+    /// Supply the tracks of one type in server order. Number labels after sorting.
+    public static func menuRows(type: String, streams: [MediaStream], preferredLanguages: [String]) -> [(index: Int, label: String)] {
+        var preferred: [String] = []
+        for raw in preferredLanguages {
+            if let key = language(raw)?.lowercased(), !preferred.contains(key) { preferred.append(key) }
+        }
+        func key(_ track: MediaStream) -> (Int, String) {
+            guard let name = language(track.language)?.lowercased() else { return (preferred.count + 1, "") }
+            return (preferred.firstIndex(of: name) ?? preferred.count, name)
+        }
+        let ordered = ["Audio", "Subtitle"].contains(type) ? streams.sorted { key($0) < key($1) } : streams
+        var rows = Array(zip(ordered.map(\.index), labels(ordered)))
+        if type == "Subtitle" && !rows.isEmpty { rows.insert((-1, "Off"), at: 0) }
+        return rows
     }
 }
