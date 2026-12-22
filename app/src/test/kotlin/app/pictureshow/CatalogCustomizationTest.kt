@@ -192,7 +192,7 @@ class CatalogCustomizationTest {
     @Test
     @Config(qualifiers = "w411dp-h891dp-port")
     fun touchFilterFooterSharesTheSixteenDpContentEdge() {
-        compose.setContent { TouchTheme { LibraryFilterEditor(CatalogGridState(account, library), service, {}, {}) } }
+        compose.setContent { TouchTheme { LibraryFilterEditor(CatalogGridState(account, library), service, {}, { null }, {}) } }
         val apply = compose.onNodeWithTag("filters:apply").getUnclippedBoundsInRoot()
         assertEquals(16.dp, apply.left, "Apply shares the row and heading content edge")
         compose.onNodeWithTag("filters:clear").assertIsDisplayed()
@@ -603,17 +603,20 @@ class CatalogCustomizationTest {
         var applied: LibraryFilters? = null
         compose.setContent {
             MaterialTheme {
-                LibraryFilterEditor(CatalogGridState(account, library), service, { applied = it }, {})
+                LibraryFilterEditor(CatalogGridState(account, library), service, { applied = it }, { null }, {})
             }
         }
-        compose.onNodeWithTag("filters:unwatched").assertIsFocused()
+        compose.onNodeWithTag("filters:watch-state").assertIsFocused()
         compose.onNodeWithText("Back").assertDoesNotExist()
-        compose.onNodeWithTag("filters:unwatched").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        listOf(3, 1).forEach {
+            compose.onNodeWithTag("filters:watch-state").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag("tv-settings:option:$it").performSemanticsAction(SemanticsActions.OnClick)
+        }
         compose.onNodeWithTag("filters:favorites").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Apply").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("filters:apply").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(LibraryFilters(unwatched = true, favorite = true), applied) }
         compose.onNodeWithText("Clear all").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Apply").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("filters:apply").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(LibraryFilters(), applied) }
     }
 
@@ -622,7 +625,9 @@ class CatalogCustomizationTest {
     fun selectedGenreSurvivesLazyDisposalAndOtherFacetEdits() {
         service.facet = { ClientResult.Success(LibraryFacets(genres = (1..60).map { "Genre $it" }, years = listOf(2026))) }
         var applied: LibraryFilters? = null
-        compose.setContent { MaterialTheme { LibraryFilterEditor(CatalogGridState(account, library), service, { applied = it }, {}) } }
+        compose.setContent {
+            MaterialTheme { LibraryFilterEditor(CatalogGridState(account, library), service, { applied = it }, { null }, {}) }
+        }
         repeat(3) {
             compose.onNodeWithTag("filters:genre").performScrollTo().performClick()
             compose.onNodeWithTag("catalog:option:1").performScrollTo().performClick()
@@ -632,7 +637,7 @@ class CatalogCustomizationTest {
             compose.onNodeWithTag("filters:genre").performScrollTo().performClick()
             compose.onNodeWithTag("catalog:option:1").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
             compose.onNodeWithTag("catalog:option:1").performClick()
-            compose.onNodeWithText("Apply").performClick()
+            compose.onNodeWithTag("filters:apply").performClick()
             compose.runOnIdle { assertEquals(LibraryFilters(genre = "Genre 1", year = 2026), applied) }
         }
     }
@@ -706,7 +711,7 @@ class CatalogCustomizationTest {
                 LibraryFilterEditor(CatalogGridState(account, library, filters = before), service, {
                     applied =
                         it
-                }, {})
+                }, { null }, {})
             }
         }
         compose.onNodeWithTag("catalog:editor").performScrollToNode(hasTestTag("filters:person"))
@@ -781,7 +786,7 @@ class CatalogCustomizationTest {
                 ClientResult.Success(LibraryFacets(genres = listOf("New library genre")))
             }
         }
-        compose.setContent { MaterialTheme { LibraryFilterEditor(CatalogGridState(account, parent), service, {}, {}) } }
+        compose.setContent { MaterialTheme { LibraryFilterEditor(CatalogGridState(account, parent), service, {}, { null }, {}) } }
         compose.runOnIdle { parent = library.copy(id = "new") }
         // The replacement result is below the lazy viewport: find it through the list, then
         // release the old noncancellable failure only after the new choices are displayed.
@@ -790,7 +795,7 @@ class CatalogCustomizationTest {
         compose.runOnIdle { old.complete(ClientResult.Failure(ClientError(ErrorKind.SERVER, "Old facets failed"))) }
         compose.onNodeWithTag("tv-settings:option:1").assertIsDisplayed()
         compose.onNodeWithTag("tv-settings:option:1").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("filters:unwatched").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("filters:watch-state").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Old facets failed").assertDoesNotExist()
     }
 }

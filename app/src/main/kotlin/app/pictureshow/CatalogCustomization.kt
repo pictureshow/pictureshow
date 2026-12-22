@@ -84,17 +84,23 @@ import androidx.compose.ui.window.DialogProperties
 import app.pictureshow.core.Account
 import app.pictureshow.core.CatalogService
 import app.pictureshow.core.ClientResult
+import app.pictureshow.core.FilterLanguage
 import app.pictureshow.core.GridSorts
 import app.pictureshow.core.HomePin
 import app.pictureshow.core.HomePinKind
 import app.pictureshow.core.HomePreferences
+import app.pictureshow.core.ItemPage
+import app.pictureshow.core.LanguageFacet
 import app.pictureshow.core.LibraryFacets
 import app.pictureshow.core.LibraryFilters
+import app.pictureshow.core.LibraryLanguages
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.OPTIONAL_HOME_ROWS
 import app.pictureshow.core.OPTIONAL_HOME_ROW_KEYS
+import app.pictureshow.core.SeriesStatus
 import app.pictureshow.core.VideoResolution
 import app.pictureshow.core.editableHomeKeys
+import app.pictureshow.core.filterLanguages
 import app.pictureshow.core.homeEditorPinLabel
 import app.pictureshow.core.homePinPickerSupport
 import app.pictureshow.core.homeSavePresentation
@@ -108,6 +114,7 @@ import app.pictureshow.core.offerRestoreAllSeries
 import app.pictureshow.core.resetHomeLayout
 import app.pictureshow.core.summary
 import app.pictureshow.core.toggleHomeRowVisibility
+import app.pictureshow.core.withWatchState
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -866,7 +873,7 @@ internal fun NamedCatalogPicker(
             emptyList()
         } else {
             selectedKeys.take(60).mapNotNull { key ->
-                if (kind in listOf("Genres", "Studios")) {
+                if (kind in listOf("Genres", "Studios", "Tags")) {
                     (service.namedItems(account, kind, parentId, key, 0) as? ClientResult.Success)?.value?.items
                         ?.firstOrNull { it.name == key }
                 } else {
@@ -917,6 +924,7 @@ internal fun NamedCatalogPicker(
         "Genres" -> "Choose a genre"
         "Studios" -> "Choose a studio"
         "Persons" -> "Choose a person"
+        "Tags" -> "Choose a tag"
         else -> "Choose a row"
     }
     val initialFocus = if (tv) {
@@ -1160,7 +1168,13 @@ private fun putCachedFacets(service: CatalogService, key: Pair<String, String>, 
     synchronized(cachedLibraryFacets) { cachedLibraryFacets.getOrPut(service) { mutableMapOf() }[key] = value }
 
 @Composable
-internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogService, apply: (LibraryFilters) -> Unit, close: () -> Unit) {
+internal fun LibraryFilterEditor(
+    state: CatalogGridState,
+    service: CatalogService,
+    apply: (LibraryFilters) -> Unit,
+    count: suspend (LibraryFilters) -> Int?,
+    close: () -> Unit
+) {
     val first = remember { FocusRequester() }
     val cacheKey = state.account.key to state.parent.id
     val cached = remember(service, cacheKey) { getCachedFacets(service, cacheKey) }
@@ -1200,9 +1214,22 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
         }
         loading = false
     }
-    CatalogEditor("Filters", close, first, footer = {
+    var languages by remember(service, cacheKey) { mutableStateOf(LibraryLanguages()) }
+    LaunchedEffect(cacheKey) {
+        (service.languages(state.account, state.parent) as? ClientResult.Success)?.let { languages = it.value }
+    }
+    // The button says what it will show, before it is pressed.
+    var matching by remember { mutableStateOf(state.total.takeIf { state.items.isNotEmpty() || !state.loading }) }
+    val latestCount by androidx.compose.runtime.rememberUpdatedState(count)
+    LaunchedEffect(draft.copy(personName = null)) {
+        if (draft == state.filters && matching != null) return@LaunchedEffect
+        delay(200)
+        matching = latestCount(draft)
+    }
+    val shows = state.parent.collectionType == "tvshows"
+    CatalogEditor("Filter", close, first, footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CatalogCommand("Apply", {
+            CatalogCommand(filterResultLabel(matching, state.parent.collectionType, draft.active), {
                 apply(draft.copy(personName = personLabel.takeIf { draft.personId != null }))
                 close()
             }, Modifier.testTag("filters:apply"), primary = true)
@@ -1210,12 +1237,32 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
         }
     }) {
         item {
-            CatalogToggleRow("Unwatched", draft.unwatched, Modifier.focusRequester(first).testTag("filters:unwatched")) {
-                draft =
-                    draft.copy(unwatched = it)
-            }
+            CatalogChoiceRow(
+                "Watched or not",
+                WatchState.of(draft),
+                WatchState.entries,
+                WatchState::label,
+                Modifier.focusRequester(first).testTag("filters:watch-state")
+            ) { draft = draft.withWatchState(it.key, it != WatchState.Any) }
         }
         item { CatalogToggleRow("Favorites", draft.favorite, Modifier.testTag("filters:favorites")) { draft = draft.copy(favorite = it) } }
+        if (shows) {
+            item {
+                CatalogChoiceRow(
+                    "Still being made",
+                    draft.status,
+                    listOf(null) + SeriesStatus.entries,
+                    {
+                        when (it) {
+                            null -> "Any"
+                            SeriesStatus.Continuing -> "Still running"
+                            SeriesStatus.Ended -> "Ended"
+                        }
+                    },
+                    Modifier.testTag("filters:status")
+                ) { draft = draft.copy(status = it) }
+            }
+        }
         item {
             CatalogChoiceRow(
                 "Genre",
@@ -1225,6 +1272,31 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
                 Modifier.testTag("filters:genre"),
                 enabled = error == null
             ) { draft = draft.copy(genre = it) }
+        }
+        item {
+            CatalogPickerRow("Studio", draft.studio ?: "Any", Modifier.testTag("filters:studio")) { done ->
+                NamedCatalogPicker(state.account, service, "Studios", state.parent.id, {
+                    draft = draft.copy(studio = it.name)
+                    done()
+                }, done, selectedKeys = setOfNotNull(draft.studio), selectAny = {
+                    draft = draft.copy(studio = null)
+                    done()
+                })
+            }
+        }
+        if (facets.tags.isNotEmpty()) {
+            item {
+                val tags = remember(service, facets.tags) { TagChoices(service, facets.tags) }
+                CatalogPickerRow("Tag", draft.tag ?: "Any", Modifier.testTag("filters:tag")) { done ->
+                    NamedCatalogPicker(state.account, tags, "Tags", state.parent.id, {
+                        draft = draft.copy(tag = it.name)
+                        done()
+                    }, done, selectedKeys = setOfNotNull(draft.tag), selectAny = {
+                        draft = draft.copy(tag = null)
+                        done()
+                    })
+                }
+            }
         }
         item {
             CatalogPickerRow(
@@ -1238,7 +1310,7 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
         }
         item {
             CatalogChoiceRow(
-                "Rating",
+                "Age rating",
                 draft.officialRating,
                 listOf(null) + facets.ratings.distinct(),
                 { it ?: "Any" },
@@ -1247,20 +1319,28 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
             ) { draft = draft.copy(officialRating = it) }
         }
         item {
-            CatalogPickerRow("Resolution", draft.resolution.summary(), Modifier.testTag("filters:resolution")) { done ->
-                CatalogChoicePicker("Resolution", draft.resolution, VideoResolution.entries, { it.summary() }, {
-                    draft =
-                        draft.copy(resolution = it)
-                }, done, supportingText = {
-                    if (it ==
-                        VideoResolution.ANY
-                    ) {
-                        null
-                    } else {
-                        it.label.substringAfter('(').removeSuffix(")")
-                    }
-                })
+            val widths = if (shows) listOf(VideoResolution.ANY, VideoResolution.HD, VideoResolution.UHD) else VideoResolution.entries
+            fun words(value: VideoResolution) = if (shows && value == VideoResolution.HD) "HD or better" else value.summary()
+            CatalogChoiceRow("Picture quality", draft.resolution, widths, ::words, Modifier.testTag("filters:resolution")) {
+                draft = draft.copy(resolution = it)
             }
+        }
+        languageChoice("Audio language", "filters:audio", languages.audio, draft.audio) { draft = draft.copy(audio = it) }
+        languageChoice("Subtitle language", "filters:subtitles", languages.subtitles, draft.subtitles) {
+            draft = draft.copy(subtitles = it)
+        }
+        item {
+            CatalogToggleRow("Has subtitles", draft.hasSubtitles, Modifier.testTag("filters:has-subtitles")) {
+                draft = draft.copy(hasSubtitles = it)
+            }
+        }
+        item {
+            CatalogToggleRow("Has a trailer", draft.hasTrailer, Modifier.testTag("filters:has-trailer")) {
+                draft = draft.copy(hasTrailer = it)
+            }
+        }
+        item {
+            CatalogToggleRow("Has extras", draft.hasExtras, Modifier.testTag("filters:has-extras")) { draft = draft.copy(hasExtras = it) }
         }
         item {
             CatalogPickerRow("Person", if (draft.personId == null) "Any" else personLabel, Modifier.testTag("filters:person")) { done ->
@@ -1283,5 +1363,69 @@ internal fun LibraryFilterEditor(state: CatalogGridState, service: CatalogServic
                 }
             }
         }
+    }
+}
+
+/** One choice: a title is in one of these states at a time. */
+private enum class WatchState(val key: String, val label: String) {
+    Any("", "Any"),
+    Unwatched("unwatched", "Unwatched"),
+    InProgress("in-progress", "In progress"),
+    Watched("watched", "Watched");
+
+    companion object {
+        fun of(filters: LibraryFilters) = when {
+            filters.unwatched -> Unwatched
+            filters.inProgress -> InProgress
+            filters.watched -> Watched
+            else -> Any
+        }
+    }
+}
+
+/** A library's languages, once each by name; nothing at all where the server doesn't list them. */
+private fun LazyListScope.languageChoice(
+    title: String,
+    tag: String,
+    facets: List<LanguageFacet>,
+    chosen: FilterLanguage?,
+    pick: (FilterLanguage?) -> Unit
+) {
+    val languages = filterLanguages(facets, ::trackLanguage)
+    if (languages.isEmpty() && chosen == null) return
+    item(tag) {
+        val values = (listOf(null, chosen) + languages).distinct()
+        CatalogChoiceRow(title, chosen, values, { it?.name ?: "Any" }, Modifier.testTag(tag), change = pick)
+    }
+}
+
+/** The library's own tags, found by name like the server's genres and people; there can be thousands. */
+private class TagChoices(service: CatalogService, tags: List<String>) : CatalogService by service {
+    private val sorted = tags.distinct().sortedBy(String::lowercase)
+
+    override suspend fun namedItems(
+        account: Account,
+        kind: String,
+        parentId: String,
+        term: String,
+        startIndex: Int
+    ): ClientResult<ItemPage> {
+        val found = sorted.filter { term.isBlank() || it.contains(term, ignoreCase = true) }
+        return ClientResult.Success(ItemPage(found.drop(startIndex).take(60).map { MediaItem("tag:$it", it, type = "Tag") }, found.size))
+    }
+}
+
+/** "Show 51 movies" on the button that shows them. */
+internal fun filterResultLabel(matching: Int?, collectionType: String?, filtered: Boolean): String {
+    val many = when (collectionType) {
+        "movies" -> "movies"
+        "tvshows" -> "shows"
+        else -> "titles"
+    }
+    return when (matching) {
+        null -> "Show results"
+        0 -> "No $many match"
+        1 -> "Show 1 ${many.dropLast(1)}"
+        else -> "Show ${if (filtered) "" else "all "}${java.text.NumberFormat.getIntegerInstance().format(matching)} $many"
     }
 }

@@ -174,7 +174,7 @@ class CatalogFocusTest {
                     )
                 }
                 composable("settings") {
-                    PlaybackSettingsScreen(PlaybackSettingsState(), "PCM only", {}, { _, _ -> }, {}) { nav.popBackStack() }
+                    TvSettings(SettingsEnv()) { nav.popBackStack() }
                 }
                 composable("grid") {
                     CatalogGrid(CatalogGridState(account, MediaItem("library", "Cinema"), movies, 90), {
@@ -827,7 +827,7 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:settings").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.waitForIdle()
         key(Key.DirectionCenter)
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        compose.onNodeWithTag("settings:group:Account").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("home:settings").assertIsFocused()
         assertEquals(before.top.value, anchor.assertIsDisplayed().getUnclippedBoundsInRoot().top.value, 1f)
@@ -845,7 +845,7 @@ class CatalogFocusTest {
         compose.onNodeWithTag("home:settings").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.waitForIdle()
         key(Key.DirectionCenter)
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        compose.onNodeWithTag("settings:group:Account").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("home:settings").assertIsFocused()
         // The rail entry takes the remote back; the shelves stay where the viewer left them rather than jumping to the
@@ -898,7 +898,7 @@ class CatalogFocusTest {
         }
         compose.onNodeWithTag("home:settings").assertIsFocused()
         key(Key.DirectionCenter)
-        compose.onNodeWithTag("settings:advanced:Network quality").assertIsFocused()
+        compose.onNodeWithTag("settings:group:Account").assertIsFocused()
         key(Key.Back)
         compose.onNodeWithTag("home:settings").assertIsFocused().assertIsDisplayed()
     }
