@@ -1657,4 +1657,32 @@ class OfflineEngineTest {
         engine.delete(viewerA.key, entryId("2"))
         withTimeout(20_000) { engine.libraries.first { all -> all[viewerA.key]?.manifest?.collections?.isEmpty() == true } }
     }
+
+    /** OFF-18: the list is the only record of what's saved, so nothing may write over one that couldn't be read. */
+    @Test
+    fun `a setting never writes over a list that could not be read and the films come back with it`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val first = started()
+        first.enqueue(viewerA, item("1"), choice("1"))
+        first.awaitPhase(viewerA, "1", OfflinePhase.ready)
+        val film = mediaFile(first, viewerA, "1")
+        val list = first.files.manifest(viewerA.key)
+        val good = list.readText()
+        val unreadable = """{"schema":99,"entries":"from a newer version"}"""
+        list.writeText(unreadable)
+        val engine = started()
+        assertTrue(engine.libraries.value.getValue(viewerA.key).recoverable)
+        engine.setWifiOnly(viewerA.key, false)
+        engine.setCap(viewerA.key, 5L * 1024 * 1024 * 1024)
+        engine.refresh()
+        assertEquals(unreadable, list.readText())
+        assertTrue(engine.libraries.value.getValue(viewerA.key).recoverable)
+        assertTrue(started().libraries.value.getValue(viewerA.key).recoverable)
+        assertTrue(film.exists())
+        // Readable again while the app is open: the next look finds everything where it was.
+        list.writeText(good)
+        engine.refresh()
+        assertEquals(OfflinePhase.ready, engine.entry(viewerA, "1")?.job?.phase)
+        assertTrue(film.exists())
+    }
 }

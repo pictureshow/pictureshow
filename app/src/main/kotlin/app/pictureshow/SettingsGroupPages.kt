@@ -743,6 +743,10 @@ private fun DownloadSettings(env: SettingsEnv, touch: Boolean) {
     val engine = remember { org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<OfflineEngine>() } ?: return
     val view = rememberOfflineDownloads(account) { _, _ -> }
     val manifest = view.library.manifest
+    if (view.library.recoverable) {
+        SettingsNote(OFFLINE_RECOVERABLE_TEXT, touch)
+        return
+    }
     val place by engine.place.collectAsState()
     val cards = remember(view.network) { engine.files.mountedCards() }
     SettingsToggle(

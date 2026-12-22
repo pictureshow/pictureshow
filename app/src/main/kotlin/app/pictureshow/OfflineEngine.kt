@@ -316,6 +316,8 @@ internal class OfflineEngine(
             mutableLibraries.update { it + (key to OfflineLibrary(recoverable = true)) }
             return
         }
+        // Readable again, or for the first time: from here on it may be written.
+        mutableLibraries.update { it + (key to (it[key] ?: OfflineLibrary()).copy(manifest = manifest, recoverable = false)) }
         val reconciled = reconciledLocked(key, manifest)
         reconciled.deletePaths.filter(::offlineSafePath).forEach { files.deleteMedia(key, it) }
         val capped = if (reconciled.manifest.budget.capBytes == null) {
@@ -364,6 +366,9 @@ internal class OfflineEngine(
      * lands falls back on the last manifest and reconcile, which recounts from what's really on disk.
      */
     private fun saveLocked(key: String, written: OfflineManifest) {
+        // A list that couldn't be read is still the only record of what's saved. Writing over it would make every saved
+        // file look like nobody's at the next start, and those are deleted (OFF-18).
+        if (library(key)?.recoverable == true) return
         // An album or playlist whose every track is gone goes with them, whichever way they went.
         val manifest = written.prunedCollections()
         try {
@@ -374,7 +379,7 @@ internal class OfflineEngine(
         } catch (e: IllegalStateException) {
             manifestNotSavedLocked(key, e)
         }
-        mutableLibraries.update { all -> all + (key to (all[key] ?: OfflineLibrary()).copy(manifest = manifest, recoverable = false)) }
+        mutableLibraries.update { all -> all + (key to (all[key] ?: OfflineLibrary()).copy(manifest = manifest)) }
     }
 
     private fun manifestNotSavedLocked(key: String, error: Exception) {
@@ -559,8 +564,10 @@ internal class OfflineEngine(
 
     private fun refreshLocked() {
         lastAccountKeys.forEach { key ->
+            // Whatever kept the list from being read may have passed.
+            if (library(key)?.recoverable == true) loadLocked(key)
             storageMayHaveFreedLocked(key)
-            val library = library(key) ?: return@forEach
+            val library = library(key)?.takeUnless(OfflineLibrary::recoverable) ?: return@forEach
             val reconciled = reconciledLocked(key, library.manifest)
             if (library.manifest.entries.any { it.job.phase == OfflinePhase.ready } && reconciled.changedEntries.isNotEmpty()) {
                 val missing = reconciled.manifest.entries.filter { it.job.phase == OfflinePhase.missing }.map(OfflineEntry::id).toSet()
