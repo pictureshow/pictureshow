@@ -1933,7 +1933,7 @@ internal class CastSenderHost(
             return
         }
         val before = cast?.observed?.playerState?.takeIf { cast?.owner?.phase == "active" && cast?.owner?.owner?.kind == "cast" }
-        val incoming = observation(status)
+        val incoming = observation(status).let { seen -> cast?.let { app.pictureshow.core.control.castHeldPlace(it, seen) } ?: seen }
         dispatch(CastEvent("observe", observation = incoming, nowMs = nowMs()), status)
         val after = cast?.observed?.playerState?.takeIf { cast?.owner?.phase == "active" }
         val nowEntry = cast?.observed?.entry
@@ -2019,12 +2019,15 @@ internal class CastSenderHost(
             return
         }
         val item = record.items.first { it.entry == entry }
+        // One still loading says zero; what was stored for it is the viewer's place until it plays.
+        val loading = status.positionMs <= 0 && status.playerState !in listOf("playing", "paused")
+        val placeTicks = if (loading && record.currentEntry == entry) record.ticks else status.positionMs * MS_TO_TICKS
         reported = CastReport(
             item.itemId,
             item.mediaSourceId,
             item.playSessionId,
             playMethod(item.method),
-            status.positionMs * MS_TO_TICKS,
+            placeTicks,
             status.playerState == "paused",
             item.liveStreamId,
             item.ownedLiveStreamId
@@ -2042,7 +2045,7 @@ internal class CastSenderHost(
         val intent =
             ControlIntent(
                 entry = entry,
-                ticks = status.positionMs * MS_TO_TICKS,
+                ticks = placeTicks,
                 paused = status.playerState == "paused",
                 queue = projection.order
             )

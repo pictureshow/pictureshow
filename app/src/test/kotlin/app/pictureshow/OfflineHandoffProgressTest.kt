@@ -13,6 +13,9 @@ import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePreset
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineUserDataWrite
+import app.pictureshow.core.playback.MediaSourceInfo
+import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
 import app.pictureshow.core.playback.PlaybackProgressInfo
@@ -24,6 +27,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -94,6 +99,38 @@ class OfflineHandoffProgressTest {
         assertFalse(remote.data.played, "no false Played")
         assertEquals(3, remote.data.playCount, "no double count")
         assertEquals(900L, remote.data.positionTicks)
+    }
+
+    @Test
+    fun `a download left or failing before it played keeps its place`() = runTest {
+        store.remember("i", OfflineUserData(positionTicks = 1_600_000_000))
+        for (way in listOf("back", "error")) {
+            val file = PlayDecision("i", MediaSourceInfo(id = "i"), PlayMethod.DirectPlay, "file:///media", emptyMap(), null)
+            val session = PlaybackSession(
+                object : PlaybackGateway by gateway {
+                    override suspend fun prepare(request: PlaybackRequest) = ClientResult.Success(PlayOutcome.Play(file))
+                },
+                object : PlaybackOutput {
+                    override fun position() = PlaybackPosition(0, false)
+                    override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) = Unit
+                    override fun select(type: MediaStreamType, index: Int) = true
+                    override fun pause() = Unit
+                    override fun release() = Unit
+                },
+                backgroundScope,
+                "en"
+            )
+            exits = 0
+            // SET-18 starts it a little before the saved place.
+            session.start(150_000)
+            runCurrent()
+            if (way == "error") session.failed(false)
+            runCurrent()
+            session.close()
+            runCurrent()
+            assertEquals(1_600_000_000, store.resumeTicks("i"), way)
+            assertEquals(1, exits, "$way: the page still hears that the viewing is over")
+        }
     }
 
     @Test

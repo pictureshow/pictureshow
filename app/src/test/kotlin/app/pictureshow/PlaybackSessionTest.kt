@@ -655,7 +655,7 @@ class PlaybackSessionTest {
         runCurrent()
         assertEquals(0, output.opens)
         assertEquals(listOf("session-one"), gateway.encodes)
-        assertEquals(1, gateway.stops.size)
+        assertTrue(gateway.stops.isEmpty(), "Nothing played, so there is no place to tell the server")
     }
 
     @Test

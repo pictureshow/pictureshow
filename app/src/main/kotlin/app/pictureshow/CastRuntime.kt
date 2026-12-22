@@ -370,6 +370,8 @@ internal class ClientCastGateway(private val http: HttpClient, private val ident
     }
 
     private suspend fun stopReport(account: Account, report: CastReport) {
+        // Nothing of it played there, or a report already said zero. The session ends with the viewing, so nothing lingers.
+        if (report.positionTicks <= 0 && report.liveStreamId == null) return
         client().reportStopped(
             account,
             PlaybackStopInfo(

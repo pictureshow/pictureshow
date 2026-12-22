@@ -57,6 +57,20 @@ class FrameRateMatchVectorsTest {
                             input.getValue("cardTicks").jsonPrimitive.long
                         )
                     )
+                    "stop-report" -> JsonPrimitive(
+                        PlaybackStops.reports(
+                            input.getValue("started").jsonPrimitive.boolean,
+                            input.getValue("failed").jsonPrimitive.boolean,
+                            input.getValue("live").jsonPrimitive.boolean
+                        )
+                    )
+                    "ended-early" -> JsonPrimitive(
+                        PlaybackStops.endedEarly(
+                            input.getValue("played").jsonPrimitive.boolean,
+                            input.getValue("requestedTicks").jsonPrimitive.long,
+                            input.getValue("runtimeTicks").takeUnless { it == JsonNull }?.jsonPrimitive?.long
+                        )
+                    )
                     else -> error("Unhandled frame/start vector operation")
                 }
                 assertEquals(case.getValue("expected"), actual, case.getValue("id").jsonPrimitive.content)

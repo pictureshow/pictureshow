@@ -113,6 +113,15 @@ class CastGatewayTest {
         }
     }
 
+    @Test fun aStopWithNoPlaceIsNotSentToTheServer() = runBlocking {
+        val gateway = answering(HttpStatusCode.NoContent)
+        fun at(ticks: Long) = CastReport("film", "source", null, PlayMethod.DirectPlay, ticks, false)
+        gateway.reportStopped(account, at(0))
+        assertTrue(requests.isEmpty(), "Nothing of it played there, and zero would wipe the viewer's place")
+        gateway.reportStopped(account, at(600_000_000))
+        assertTrue(requests.single().url.encodedPath.endsWith("/Sessions/Playing/Stopped"))
+    }
+
     @Test fun anythingElseStaysPending() = runBlocking {
         val session = account.copy(accessToken = "cast-token")
         listOf(HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable).forEach {

@@ -25,6 +25,7 @@ import app.pictureshow.core.playback.PlaybackReportFailure
 import app.pictureshow.core.playback.PlaybackReports
 import app.pictureshow.core.playback.PlaybackRequest
 import app.pictureshow.core.playback.PlaybackStopInfo
+import app.pictureshow.core.playback.PlaybackStops
 import app.pictureshow.core.playback.SeekSteps
 import app.pictureshow.core.playback.TranscodeSeek
 import kotlin.math.abs
@@ -56,6 +57,9 @@ internal interface PlaybackGateway {
     suspend fun closeLiveStream(liveStreamId: String): ClientResult<Unit> = ClientResult.Success(Unit)
     suspend fun stopEncoding(sessionId: String): ClientResult<Unit>
     suspend fun played(): ClientResult<Unit> = ClientResult.Success(Unit)
+
+    /** The viewing is over and never played, so there is no stop to report. */
+    suspend fun leftUnstarted() = Unit
 
     /** PLAY-10: the system-caption track that fills a missing subtitle selection in [source]; null when captions are off or none match. */
     fun captionFill(source: MediaSourceInfo): Int? = null
@@ -255,6 +259,9 @@ internal class PlaybackSession(
     private var requested = PlaybackRequest()
     private var ready = false
     private var started = false
+
+    /** The stream that got as far as playing, known before its queued report runs. */
+    private var opened: PlayDecision? = null
     private var reportSequence = 0L
 
     // These belong to the viewing, not a prepared stream. An index carried through a seek,
@@ -317,8 +324,13 @@ internal class PlaybackSession(
         source: PlayDecision? = decision,
         position: PlaybackPosition = output.position(),
         targetMs: Long = requested.startPosition.inWholeMilliseconds
-    ) = enqueue {
-        if (source !== decision || ready || decision == null || mutable.value.error != null) return@enqueue
+    ) {
+        if (source === decision && startPositionApplied(targetMs, position.milliseconds)) opened = source
+        enqueue { opened(source, position, targetMs) }
+    }
+
+    private suspend fun opened(source: PlayDecision?, position: PlaybackPosition, targetMs: Long) {
+        if (source !== decision || ready || decision == null || mutable.value.error != null) return
         val target = targetMs
         val applied = position.milliseconds
         // An extractor can accept seekTo and then reset an unseekable source to zero. Do not
@@ -326,7 +338,7 @@ internal class PlaybackSession(
         if (!startPositionApplied(target, applied)) {
             trace("start-rejected", "requestedMs=$target appliedMs=$applied reason=start-position-mismatch")
             recoverStart(requireNotNull(source), "start-position-mismatch")
-            return@enqueue
+            return
         }
         ready = true
         mutable.value = mutable.value.copy(
@@ -769,6 +781,15 @@ internal class PlaybackSession(
             enqueue { if (source === decision) finishDecision(failed = true) }
             return false
         }
+        if (PlaybackStops.endedEarly(
+                opened === source,
+                requested.startPosition.inWholeMilliseconds * 10_000,
+                source.mediaSource.runTimeTicks
+            )
+        ) {
+            enqueue { if (source === decision && mutable.value.error == null) recoverStart(source, "ended-before-start") }
+            return false
+        }
         ending = true
         onCompletionPending(output.position().milliseconds, true)
         capture()
@@ -822,6 +843,8 @@ internal class PlaybackSession(
                 when {
                     finalSeekTarget != null -> it.copy(milliseconds = finalSeekTarget)
                     ready -> it
+                    // Asking for a stream again: the old one's clock is no longer where the viewer is.
+                    decision == null -> it.copy(milliseconds = lastPosition.milliseconds)
                     else -> it.copy(milliseconds = maxOf(it.milliseconds, lastPosition.milliseconds))
                 }
             }
@@ -1089,7 +1112,13 @@ internal class PlaybackSession(
         if (ready && !failed) pickPlayed()
         pickedAtMs = null
         if (ready) reportProgress()
-        val stopped = reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
+        val stopped = if (PlaybackStops.reports(started, failed, current.isLive)) {
+            reportStopped(PlaybackReports(current).stopped(lastPosition.milliseconds.milliseconds, failed))
+        } else {
+            trace("stop-unstarted", "positionMs=${lastPosition.milliseconds}")
+            gateway.leftUnstarted()
+            true
+        }
         // Retired encodes already have their two scoped DELETEs scheduled.
         if (decision?.method == PlayMethod.Transcode) current.playSessionId?.let { stopEncoding(it) }
         closeLive(current)
