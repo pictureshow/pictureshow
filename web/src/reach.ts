@@ -57,11 +57,13 @@ export function useReach(
             timer = window.setTimeout(() => {
                 step.current = reads.current = 0;
             }, 60000);
+        window.addEventListener("pictureshow-data-changed", resume);
         window.addEventListener("online", resume);
         window.addEventListener("focus", resume);
         return () => {
             active = false;
             clearTimeout(timer);
+            window.removeEventListener("pictureshow-data-changed", resume);
             window.removeEventListener("online", resume);
             window.removeEventListener("focus", resume);
         };

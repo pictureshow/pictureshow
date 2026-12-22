@@ -1,3 +1,4 @@
+import { Together, useTogether } from "./together";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
 import {
     automaticNext,
@@ -1165,7 +1166,11 @@ export function Player({
         pauseDecoder();
         setRequest({ ...desired.current });
     }
+    const together = useTogether();
+    const local = useRef(false);
     function seek(to: number) {
+        if (!local.current && together.command("Seek", Math.max(0, to))) return;
+
         if (completing.current || leaving.current) return;
         const at = Math.max(0, duration ? Math.min(duration, to) : to);
         pendingSeek.current = at;
@@ -1345,6 +1350,12 @@ export function Player({
         );
     }
     function toggle() {
+        if (
+            !local.current &&
+            together.command(pauseIntent.current ? "Unpause" : "Pause")
+        )
+            return;
+
         if (completing.current || leaving.current) return;
         // Background Media Session commands work, but only an active foreground
         // Play can clear a stop imposed by page lifecycle or the browser/OS.
@@ -1849,6 +1860,7 @@ export function Player({
             !backgroundPlayAllowed()
         )
             return;
+        if (together.ended()) return;
         if (nativeEnded) pauseIntent.current = false;
         ended.current = true;
         const endGeneration = ended.generation;
@@ -3824,6 +3836,60 @@ export function Player({
             </p>
         </aside>
     );
+    const renderer = {
+        sourceIdentity: viewing.current,
+        snapshot: () => ({
+            itemId: item.Id,
+            positionTicks: BigInt(
+                Math.round(Math.max(0, viewing.current.position) * 1e7),
+            ),
+            durationTicks: BigInt(Math.round((duration || 0) * 1e7)),
+            ready:
+                !!video.current &&
+                video.current.readyState >= 3 &&
+                !replacing.current,
+            buffering,
+            playing: !video.current?.paused,
+            playWhenReady: !pauseIntent.current,
+            seekable: !!duration && !!decision,
+        }),
+        apply: (
+            ticks: bigint | null,
+            playing: boolean | null,
+            rate?: number,
+        ) => {
+            const el = video.current;
+            if (!el || leaving.current) return false;
+            local.current = true;
+            try {
+                if (ticks !== null) seek(Number(ticks) / 1e7);
+                if (playing !== null && playing === pauseIntent.current)
+                    toggle();
+                if (rate != null) applyRate(el, rate);
+                return ticks !== null;
+            } finally {
+                local.current = false;
+            }
+        },
+    };
+    useEffect(() => {
+        if (together.host.participating) {
+            chain.timer.choose("Off", performance.now());
+            if (speedRef.current !== 1) chooseSpeed(1);
+        }
+    }, [together.host.participating]);
+    const latestRenderer = useRef(renderer);
+    latestRenderer.current = renderer;
+    useEffect(
+        () =>
+            together.bind({
+                rateSupported: true,
+                sourceIdentity: renderer.sourceIdentity,
+                snapshot: () => latestRenderer.current.snapshot(),
+                apply: (...args) => latestRenderer.current.apply(...args),
+            }),
+        [together, item.Id],
+    );
     const dialogueControls = useDialogue(video, playbackReady && !error);
     const secondaryTools = (
         <>
@@ -3846,7 +3912,10 @@ export function Player({
             >
                 Dialogue boost
             </button>
-            <button onClick={(e) => openPanel("Sleep timer", e.currentTarget)}>
+            <button
+                disabled={together.host.participating}
+                onClick={(e) => openPanel("Sleep timer", e.currentTarget)}
+            >
                 Sleep timer
             </button>
             <button
@@ -3858,7 +3927,11 @@ export function Player({
             <button
                 aria-label={`Speed, ${rateLabel(speed)}`}
                 onClick={(e) => openPanel("Speed", e.currentTarget)}
-                disabled={(!decision && !viewing.current.decision) || !!error}
+                disabled={
+                    together.host.participating ||
+                    (!decision && !viewing.current.decision) ||
+                    !!error
+                }
             >
                 Speed {rateLabel(speed)}
             </button>
@@ -4006,6 +4079,7 @@ export function Player({
                 if (!controls) setControls(true);
             }}
             onKeyDownCapture={(e) => {
+                if ((e.target as Element).closest(".ps-sheet")) return;
                 userInput();
                 if (chain.timer.asleep) {
                     e.preventDefault();
@@ -4294,6 +4368,7 @@ export function Player({
                                         )}
                             </span>
                         </div>
+                        <Together id={item.Id} player />
                         <button onClick={() => leave()}>
                             Stop and go back
                         </button>

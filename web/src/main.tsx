@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
+import { TogetherHost } from "./together";
 import { MusicHost } from "./music";
 import { forgetMusic } from "./music-engine";
 import { LiveTelevision } from "./live-tv";
@@ -807,6 +808,9 @@ function App() {
                 )}
             </header>
             <MusicSession
+                open={(item, start) =>
+                    navigate({ kind: "player", item, start })
+                }
                 onError={fail}
                 client={client}
                 active={!!account && verified && !chooser}
@@ -1236,6 +1240,7 @@ installLastInput();
 createRoot(document.getElementById("root")!).render(<App />);
 
 function MusicSession({
+    open,
     onError,
     client,
     active,
@@ -1244,6 +1249,7 @@ function MusicSession({
 }: {
     client: Jellyfin;
     active: boolean;
+    open: (item: Item, start: number) => void;
     onError: (e: unknown) => void;
     video: boolean;
     children: React.ReactNode;
@@ -1255,7 +1261,9 @@ function MusicSession({
             client={client}
             video={video}
         >
-            {children}
+            <TogetherHost client={client} open={open}>
+                {children}
+            </TogetherHost>
         </MusicHost>
     ) : (
         <>{children}</>
