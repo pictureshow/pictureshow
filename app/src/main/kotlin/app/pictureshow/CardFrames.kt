@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -19,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import app.pictureshow.core.Account
 import app.pictureshow.core.AuthorizationHeader
@@ -225,30 +223,6 @@ internal suspend fun HttpResponse.boundedTrickplayBytes(limit: Int = MAX_TRICKPL
 }
 
 internal val LocalCardFrames = staticCompositionLocalOf<CardFrameSource?> { null }
-
-/** The signed-in viewer's frames, kept while they stay signed in; null without an account that can read them. */
-@Composable
-internal fun rememberCardFrames(account: Account?): CardFrameSource? {
-    val http = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<HttpClient>()
-    val identities = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<DeviceIdentityStore>()
-    val context = LocalContext.current
-    val active = account?.takeIf { !it.expired }
-    val frames = remember(active?.key, active?.accessToken, http, identities) {
-        if (active != null && http != null && identities != null) {
-            CardFrames(http, active) {
-                ClientIdentity(
-                    deviceDisplayName(context),
-                    active.deviceId?.takeIf(String::isNotBlank) ?: identities.getOrCreate(),
-                    BuildConfig.VERSION_NAME
-                )
-            }
-        } else {
-            null
-        }
-    }
-    DisposableEffect(frames) { onDispose { frames?.close() } }
-    return frames
-}
 
 /**
  * CAT-02c: draws the trickplay frame at [item]'s resume point when available, fading in smoothly over the underlying

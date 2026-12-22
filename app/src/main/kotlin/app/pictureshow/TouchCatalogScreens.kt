@@ -237,7 +237,6 @@ internal fun TouchCatalogHome(
                     onTitle,
                     subtitle = { item -> homeRowSubtitle(row, item) },
                     fromStartOnNewFirst = row.key == "watching" || row.key == "resume",
-                    showResumeFrames = row.key == "watching" || row.key == "resume",
                     onOpen = onOpen
                 )
             }
@@ -1168,8 +1167,6 @@ internal fun TouchCatalogShelf(
     artworkUrl: (MediaItem) -> String? = { null },
     /** HOME-30: Continue watching shows from its start when what it shows first changes. */
     fromStartOnNewFirst: Boolean = false,
-    /** CAT-02c: a card shows the moment its viewer stopped at, where the server has a preview picture of it. */
-    showResumeFrames: Boolean = false,
     onOpen: (MediaItem) -> Unit
 ) {
     val shortWindow = isShortTouchWindow()
@@ -1214,8 +1211,7 @@ internal fun TouchCatalogShelf(
                         reserveLines = reserveLines,
                         subtitle = subtitle(item),
                         announceSubtitle = announceSubtitle,
-                        artworkUrl = artworkUrl(item),
-                        showResumeFrame = showResumeFrames
+                        artworkUrl = artworkUrl(item)
                     )
                 }
             }
@@ -1295,8 +1291,7 @@ internal fun TouchCatalogCard(
     showProgress: Boolean = true,
     subtitle: String? = null,
     announceSubtitle: Boolean = false,
-    artworkUrl: String? = null,
-    showResumeFrame: Boolean = false
+    artworkUrl: String? = null
 ) = app.pictureshow.ui.CatalogCard(
     item,
     account,
@@ -1311,14 +1306,7 @@ internal fun TouchCatalogCard(
     showProgress = showProgress,
     subtitle = subtitle ?: missingItemLabel(item, localToday()),
     artworkUrl = artworkUrl,
-    artwork = if (showResumeFrame) {
-        { art ->
-            Box(art) {
-                TouchCatalogArtwork(item, account, wide, Modifier.matchParentSize())
-                ResumeFrameOverlay(item)
-            }
-        }
-    } else if (artworkUrl == null && app.pictureshow.ui.hasCollage(item)) {
+    artwork = if (artworkUrl == null && app.pictureshow.ui.hasCollage(item)) {
         { art -> TouchCatalogArtwork(item, account, wide, art) }
     } else {
         null

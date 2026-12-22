@@ -559,7 +559,24 @@ internal fun Pictureshow(
     val musicBarShown = tvShowsMusicBar(musicState.visible, musicState.sounding, tvRoute)
     val syncStayShown = tvShowsSyncStay(tvRoute)
     var musicBarHeight by remember { mutableIntStateOf(0) }
-    val cardFrames = rememberCardFrames(state.snapshot.currentAccount)
+    val cardFrameHttp = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<io.ktor.client.HttpClient>()
+    val cardFrameIdentities = org.koin.mp.KoinPlatform.getKoinOrNull()?.getOrNull<DeviceIdentityStore>()
+    val cardFrameContext = LocalContext.current
+    val activeAccount = state.snapshot.currentAccount?.takeIf { !it.expired }
+    val cardFrames = remember(activeAccount?.key, activeAccount?.accessToken, cardFrameHttp, cardFrameIdentities) {
+        if (activeAccount != null && cardFrameHttp != null && cardFrameIdentities != null) {
+            CardFrames(cardFrameHttp, activeAccount) {
+                ClientIdentity(
+                    deviceDisplayName(cardFrameContext),
+                    activeAccount.deviceId?.takeIf(String::isNotBlank) ?: cardFrameIdentities.getOrCreate(),
+                    BuildConfig.VERSION_NAME
+                )
+            }
+        } else {
+            null
+        }
+    }
+    DisposableEffect(cardFrames) { onDispose { cardFrames?.close() } }
     NavHost(
         navController = nav,
         startDestination = "waiting",

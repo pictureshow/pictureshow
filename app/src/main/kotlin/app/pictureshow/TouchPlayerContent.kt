@@ -106,9 +106,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
@@ -191,6 +193,15 @@ private val TOUCH_PLAYER_TIGHT = 400.dp
 /** The largest font scale whose small line still fits between the title line and the scrubber. */
 private const val TOUCH_ENDS_AT_FONT = 1.15f
 private val TOUCH_BAR_TEXT_INSET = 8.dp
+
+/** How tall a menu of [rows] may be in a window this high: whole when it fits, else ending half-way through a row. */
+internal fun touchMenuHeight(rows: Int, window: Dp): Dp {
+    val row = 48.dp
+    val padding = 8.dp
+    if (row * rows + padding * 2 <= window) return Dp.Unspecified
+    val whole = ((window - padding * 2) / row - 0.5f).toInt().coerceAtLeast(1)
+    return padding + row * (whole + 0.5f)
+}
 
 /** The label takes the room of its widest wording, at any font scale, so its neighbours never move when it changes. */
 @Composable
@@ -748,7 +759,9 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
             val imageHeight = (maxHeight - controlsSize - 56.dp - chapterLine).coerceIn(0.dp, 135.dp)
             if (!pictured || imageHeight > 0.dp) {
                 Surface(
-                    Modifier.align(Alignment.BottomStart)
+                    // Over the transport while a finger holds the bar, so no button hides the time or the name; under it
+                    // after a Back or Forward tap, whose next tap must still land.
+                    Modifier.zIndex(if (ui.scrubMs != null) 1f else 0f).align(Alignment.BottomStart)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .padding(start = 16.dp, bottom = controlsSize + 8.dp)
                         .testTag("touch:thumbnail"),
@@ -1101,7 +1114,23 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                             moreOpen = true
                             ui.interact()
                         }
-                        DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                        val boostOffered = !host.isLive
+                        val sleepOffered = boostOffered && sleep != null && host.sync?.participating != true
+                        val zoomOffered = pictureZoom.offered && videoContent == null
+                        // Playback info and Stop are always there. A short window cuts a row in half, so it shows there is more.
+                        val menuRows = 2 + listOf(
+                            host.metadata.chapters.isNotEmpty(),
+                            boostOffered,
+                            sleepOffered,
+                            pipAvailable,
+                            zoomOffered,
+                            host.engineSwitchable
+                        ).count { it }
+                        DropdownMenu(
+                            expanded = moreOpen,
+                            onDismissRequest = { moreOpen = false },
+                            modifier = Modifier.heightIn(max = touchMenuHeight(menuRows, this@BoxWithConstraints.maxHeight))
+                        ) {
                             listOf(TouchPlayerSheet.Info, TouchPlayerSheet.Chapters).forEach { sheet ->
                                 if (sheet != TouchPlayerSheet.Chapters || host.metadata.chapters.isNotEmpty()) {
                                     DropdownMenuItem(
@@ -1116,7 +1145,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                 }
                             }
                             // The TV's rule (PLAY-34, PLAY-35): neither on live TV, and no timer over a group's shared timeline.
-                            if (!host.isLive) {
+                            if (boostOffered) {
                                 val boost = dialogueBoostValue(host.localPreferences.tuning.dialogueBoost, speed.encodedAudio)
                                 DropdownMenuItem(
                                     text = { Text("${TouchPlayerSheet.Boost.title} · $boost") },
@@ -1132,7 +1161,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                         ui.interact()
                                     }
                                 )
-                                if (sleep != null && host.sync?.participating != true) {
+                                if (sleepOffered) {
                                     val value = sleepTimeLeft(sleepTimer, sleepNow)
                                         ?: sleepTimerLabel(sleepTimer.choice, movie = host.item.type != "Episode")
                                     DropdownMenuItem(
@@ -1156,7 +1185,7 @@ internal fun TouchPlayerContent(account: Account, host: PlaybackHostState, video
                                     }
                                 )
                             }
-                            if (pictureZoom.offered && videoContent == null) {
+                            if (zoomOffered) {
                                 DropdownMenuItem(
                                     text = { Text(if (pictureZoom.zoomed) "Whole frame" else "Zoom to picture") },
                                     modifier = Modifier.testTag("touch:picture-zoom"),
