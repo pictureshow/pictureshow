@@ -17,8 +17,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 class HomePreferencesTest {
@@ -316,6 +319,51 @@ class HomePreferencesTest {
             assertFalse(viewer.key in accounts.load().pendingHomePreferences)
             accounts.removeAccount(viewer.key)
             assertNull(accounts.load().homePreferences[viewer.key])
+        }
+    }
+
+    /** The viewer changes a choice and leaves at once, with a server that is slow to answer: the choice stays, here and there. */
+    @Test fun aChoiceIsKeptWhenTheScreenGoesBeforeTheServerAnswers() = runTest {
+        val slow = kotlinx.coroutines.CompletableDeferred<Unit>()
+        // Another device had saved a landing page this one hasn't seen.
+        var remote = homePreferencesDocument(JsonObject(emptyMap()), HomePreferences(landing = "libraries"))
+        val http = HttpClient(
+            MockEngine(
+                io.ktor.client.engine.mock.MockEngineConfig().apply {
+                    dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+                    addHandler { request ->
+                        slow.await()
+                        if (request.method == HttpMethod.Post) {
+                            remote = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                            respond("", HttpStatusCode.NoContent)
+                        } else {
+                            respond(remote.toString())
+                        }
+                    }
+                }
+            )
+        )
+        val accounts = AccountStore(
+            object : TextPersistence {
+                var value: String? = null
+                override suspend fun read() = value
+                override suspend fun write(value: String) {
+                    this.value = value
+                }
+            }
+        )
+        accounts.remember(viewer)
+        http.use {
+            val store = HomePreferencesStore(CatalogClient(it, identity), accounts)
+            val screen = launch { store.change(viewer) { saved -> saved.copy(nextUp = NextUpRule(30, true)) } }
+            runCurrent()
+            assertEquals(NextUpRule(30, true), store.saved(viewer).nextUp)
+            screen.cancel()
+            slow.complete(Unit)
+            screen.join()
+            assertEquals(HomePreferences(landing = "libraries", nextUp = NextUpRule(30, true)), readHomePreferences(remote))
+            assertEquals(readHomePreferences(remote), store.saved(viewer))
+            assertFalse(viewer.key in accounts.load().pendingHomePreferences)
         }
     }
 }

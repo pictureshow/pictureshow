@@ -20,6 +20,7 @@ import app.pictureshow.core.HomeRow
 import app.pictureshow.core.MediaItem
 import app.pictureshow.core.homeCardSubtitle
 import app.pictureshow.core.missingItemLabel
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -49,7 +50,8 @@ internal fun rememberHomeLayout(
     return layout to { change ->
         if (account != null) {
             layout = layout?.let(change)
-            scope.launch { layout = catalog.homePreferences.change(account, change).preferences }
+            // Begun at once: leaving in the same moment would otherwise end it before it started.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { layout = catalog.homePreferences.change(account, change).preferences }
         }
     }
 }

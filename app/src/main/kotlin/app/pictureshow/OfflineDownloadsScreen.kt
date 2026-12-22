@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +42,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
@@ -463,8 +466,8 @@ internal fun OfflineStorageTvScreen(account: Account, onBack: () -> Unit) {
     val engine: OfflineEngine = koinInject()
     val manifest = view.library.manifest
     val first = remember { FocusRequester() }
-    val deviceBytes = android.os.StatFs(engine.files.root.parentFile!!.path).totalBytes
-    val steps = offlineCapChoices(offlineCapSteps(deviceBytes), manifest.budget.capBytes)
+    val storage by engine.storage.collectAsState()
+    val steps = offlineCapChoices(offlineCapSteps(storage.totalBytes), manifest.budget.capBytes)
     var confirmAll by remember { mutableStateOf(false) }
     val played = rememberOfflineWatched(account, manifest.entries)
     val preview = manifest.watchedPreview(played)
@@ -660,6 +663,11 @@ internal fun OfflineDownloadTvContent(controller: OfflinePreviewController, titl
                         withFrameNanos { }
                         // Nothing to start can't take focus: the Wi-Fi control below is the only thing left to reach.
                         runCatching { (if (canStart) first else fallback).requestFocus() }
+                    }
+                }
+                controller.notStarted?.let { why ->
+                    item(key = "not-started") {
+                        Text(why, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("download:not-started"))
                     }
                 }
                 item(key = "cellular") {

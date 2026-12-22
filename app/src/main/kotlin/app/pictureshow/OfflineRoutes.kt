@@ -153,7 +153,7 @@ private fun OfflineLocalPlayer(
         val current = account ?: return@LaunchedEffect onGone()
         val entry =
             engine.ready()[current.key]?.manifest?.entries?.firstOrNull { it.id == entryId }
-                ?.takeIf { it.job.phase == OfflinePhase.ready && !engine.files.away(current.key, it.id) }
+                ?.takeIf { it.job.phase == OfflinePhase.ready && it.id !in engine.away.value[current.key].orEmpty() }
                 ?: return@LaunchedEffect onGone()
         val media = entry.resources.firstOrNull { it.role == OfflineResourceRole.media } ?: return@LaunchedEffect onGone()
         val store = engine.progressStore(current)

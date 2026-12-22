@@ -152,9 +152,7 @@ internal class MusicDownloadController(
                 onStarted()
                 null
             } else {
-                MusicDownloadAsk.Notice(
-                    "Downloads can't start until the download list on this device can be read. Open Downloads to see why."
-                )
+                MusicDownloadAsk.Notice(offlineNotStartedText(engine.libraries.value[account.key]))
             }
         }
     }
@@ -308,7 +306,8 @@ internal fun offlinePlayMusic(
     engine: OfflineEngine,
     host: MusicHost
 ): Boolean {
-    val library = engine.libraries.value[account.key]
+    // Only what is here: a song on a card that is out would be streamed instead, or not play at all.
+    val library = engine.libraries.value[account.key]?.within(engine.away.value[account.key])
     val play = offlineMusicPlay(account, library, entry, collectionId) { engine.artFile(account.key, it) } ?: return false
     host.request(play)
     return true

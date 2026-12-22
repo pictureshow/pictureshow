@@ -76,8 +76,21 @@ internal const val OFFLINE_PASSWORD_REASON =
     "This server has Quick Connect off. Downloads need your password once, to get their own sign-in. It isn't saved."
 internal const val OFFLINE_PASSWORD_FAILED = "Could not confirm your password. Check it and your connection, then try again."
 internal const val OFFLINE_CARD_OUT = "On the SD card. Put it back to play this."
+
+private fun offlineCardOut(job: OfflineJob) =
+    if (job.phase == OfflinePhase.ready) OFFLINE_CARD_OUT else "Going to the SD card. Put it back to finish this."
+
 internal const val OFFLINE_RECOVERABLE_TEXT =
-    "This list couldn't be read. Nothing was deleted. If a newer version of Pictureshow saved it, updating the app brings it back."
+    "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
+        "If a newer version saved them, update the app."
+
+/** Why a download that was asked for isn't there: its list can't be read, or its place couldn't be written. */
+internal fun offlineNotStartedText(library: OfflineLibrary?): String = if (library?.recoverable == true) {
+    OFFLINE_RECOVERABLE_TEXT
+} else {
+    "The download didn't start, because this device couldn't save where to keep it. Free up some space and try again."
+}
+
 internal const val OFFLINE_UNREACHABLE_TEXT = app.pictureshow.core.HOME_UNREACHABLE_DOWNLOADS_TEXT
 
 private fun OfflineJob.waitingForPassword() = phase == OfflinePhase.failed && failure == OFFLINE_NEEDS_PASSWORD
@@ -322,7 +335,7 @@ internal fun offlineSections(
             entry,
             entry.labels.title,
             offlineSubtitle(entry),
-            if (out) OFFLINE_CARD_OUT else offlineStatus(entry.job, live, manifest.wifiOnly, network, entry.committedBytes(), tv),
+            if (out) offlineCardOut(entry.job) else offlineStatus(entry.job, live, manifest.wifiOnly, network, entry.committedBytes(), tv),
             live?.total?.takeIf {
                 it > 0 && entry.job.phase == OfflinePhase.transferring
             }?.let { (live.received.toFloat() / it).coerceIn(0f, 1f) },
@@ -359,7 +372,10 @@ internal fun offlineSections(
         val collection = collections.getValue(collectionId)
         val progress = manifest.collectionProgress(collectionId) ?: return@forEach
         val ordered = entries
-        val first = ordered.firstOrNull { it.job.phase == OfflinePhase.ready } ?: ordered.first()
+        val saved = ordered.filter { it.job.phase == OfflinePhase.ready }
+        val here = saved.filterNot { it.id in away }
+        val out = saved.size - here.size
+        val first = here.firstOrNull() ?: saved.firstOrNull() ?: ordered.first()
         val status = musicDownloadStatus(library, collectionId, network, tv)
         val ready = progress.phase == "ready"
         val isOpen = collectionId in open
@@ -368,14 +384,17 @@ internal fun offlineSections(
             first,
             collection.title,
             listOfNotNull(collection.artist, kind).joinToString(" · "),
-            if (ready) {
+            if (out > 0) {
+                // As its songs say: what's on a card that is out can't play from here.
+                if (here.isEmpty()) OFFLINE_CARD_OUT else "$out of ${progress.tracks} tracks are on the SD card. Put it back to play them."
+            } else if (ready) {
                 val count = if (progress.absent > 0) "${progress.ready} of ${progress.tracks}" else "${progress.ready}"
                 "$count track${if (progress.tracks == 1) "" else "s"} · ${offlineBytes(progress.readyBytes)}"
             } else {
                 status?.text ?: "${progress.ready} of ${progress.tracks} tracks"
             },
             status?.fraction,
-            listOfNotNull(OfflineAction.Play.takeIf { progress.ready > 0 }, OfflineAction.Tracks, OfflineAction.Delete),
+            listOfNotNull(OfflineAction.Play.takeIf { here.isNotEmpty() }, OfflineAction.Tracks, OfflineAction.Delete),
             emptyList(),
             statusIsError = progress.phase == "failed",
             key = "collection:$collectionId",

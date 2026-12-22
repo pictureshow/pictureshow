@@ -12,10 +12,12 @@ import app.pictureshow.core.ErrorKind
 import app.pictureshow.core.UserConfiguration
 import app.pictureshow.core.UserConfigurationService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class PlaybackSettingsState(
     val local: PlaybackPreferences = PlaybackPreferences(),
@@ -65,7 +67,7 @@ internal class PlaybackSettingsViewModel(
     fun local(change: (PlaybackPreferences) -> PlaybackPreferences) {
         viewModelScope.launch {
             try {
-                preferences.update(change)
+                withContext(NonCancellable) { preferences.update(change) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -84,7 +86,8 @@ internal class PlaybackSettingsViewModel(
         val next = current.configuration?.let(change) ?: return
         mutable.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
-            when (val result = service.saveConfiguration(account, next)) {
+            // Leaving the page doesn't take back what was picked on it.
+            when (val result = withContext(NonCancellable) { service.saveConfiguration(account, next) }) {
                 is ClientResult.Success -> mutable.update { it.copy(configuration = next, saving = false) }
 
                 is ClientResult.Failure -> {
