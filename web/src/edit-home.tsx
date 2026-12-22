@@ -245,7 +245,7 @@ export function EditHome({
                                 moveHomeRow(draft ?? p.order, keys, id, delta),
                             );
                         return (
-                            <div className="ps-line" key={id}>
+                            <div className="ps-line home-row-line" key={id}>
                                 <button
                                     disabled={!!moving}
                                     aria-pressed={visible}
@@ -369,7 +369,9 @@ export function EditHome({
                         }
                     >
                         Combine Continue watching and Next up
-                        <span>{p.mergeWatching ? "On" : "Off"}</span>
+                        <span className="switch-face">
+                            {p.mergeWatching ? "On" : "Off"}
+                        </span>
                     </button>
                     {!!(series.size || p.hiddenSeries.length) && (
                         <h3>Next up</h3>

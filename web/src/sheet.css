@@ -321,3 +321,84 @@ html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
         font-size: 1rem;
     }
 }
+
+/* Buttons inside a sheet are filled quietly, without outlines. */
+.ps-sheet :is(.ps-options button, .pin-pad button, .sheet-action),
+.home-row-line > button:not(:first-child) {
+    border: 0;
+    background: rgb(255 255 255 / 8%);
+}
+.home-row-line > button:not(:first-child) {
+    flex: none;
+    width: auto;
+    min-height: 44px;
+    padding: 0 1rem;
+    border-radius: 99px;
+    font-size: 0.9375rem;
+}
+.home-row-line > button:first-child {
+    min-width: 0;
+    padding: 0.4rem 0;
+}
+/* A device's name, and under it who is on it and what plays there. */
+.device-line {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    font-weight: 500;
+}
+.device-line > span {
+    font-size: 0.875rem;
+    font-weight: 400;
+}
+/* From the couch: Android TV's sizes. */
+@media (min-width: 1500px) {
+    dialog.ps-sheet {
+        width: 40rem;
+        padding-inline: 2rem;
+    }
+    .sheet-top h2 {
+        font-size: 1.9rem;
+    }
+    .sheet-close {
+        width: 64px;
+        height: 64px;
+    }
+    .sheet-close .icon {
+        width: 32px;
+        height: 32px;
+    }
+    .ps-sheet :is(.ps-line, .ps-choice) {
+        min-height: 88px;
+        font-size: 1.6rem;
+    }
+    .ps-sheet :is(.ps-line > button:first-child, .queue-line strong) {
+        font-size: 1.6rem;
+    }
+    .ps-sheet :is(small, p, label, h3, .ps-choice > span, .device-line > span) {
+        font-size: 1.3rem;
+    }
+    .ps-sheet
+        :is(
+            input,
+            select,
+            .primary,
+            .sheet-action,
+            .ps-options button,
+            .home-row-line > button:not(:first-child)
+        ) {
+        min-height: 64px;
+        font-size: 1.4rem;
+    }
+    .ps-sheet .pin {
+        max-width: 28rem;
+    }
+    .pin-pad button {
+        min-height: 5rem;
+        font-size: 1.8rem;
+    }
+    .information {
+        font-size: 1.4rem;
+    }
+}

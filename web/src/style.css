@@ -147,9 +147,9 @@ label {
 input:not([type="range"]),
 select {
     width: 100%;
-    border: 1px solid var(--border);
-    border-radius: 0.65rem;
-    background: #211f26;
+    border: 1px solid transparent;
+    border-radius: 0.9rem;
+    background: rgb(255 255 255 / 8%);
     color: inherit;
     padding: 1rem;
     min-height: 48px;
@@ -544,4 +544,10 @@ button.link {
     .action-row:has(> :nth-child(3)) > :first-child {
         grid-column: 1 / -1;
     }
+}
+
+select option,
+select optgroup {
+    background: #1d1b22;
+    color: #fff;
 }

@@ -136,7 +136,7 @@ export function Devices({
                     <p>Choose a device on this server.</p>
                     {engine.targets.map((t) => (
                         <button
-                            className="ps-choice"
+                            className="ps-choice device-line"
                             aria-pressed={t === target}
                             key={t.session}
                             onClick={() => select(t.session)}
@@ -154,7 +154,10 @@ export function Devices({
                             </span>
                         </button>
                     ))}
-                    <button onClick={() => void engine.refresh()}>
+                    <button
+                        className="sheet-action"
+                        onClick={() => void engine.refresh()}
+                    >
                         Refresh
                     </button>
                     <p role="status">{engine.notice}</p>

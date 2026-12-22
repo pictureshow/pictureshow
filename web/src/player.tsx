@@ -3781,7 +3781,12 @@ export function Player({
         // Method row and reasons heading come from the same kind as the summary.
         const { method, heading } = explainedMethod(kind, d.method, d.url);
         // Plain name only ("HEVC"), without the raw codec id codecName appends.
-        const format = codecName(videoStream?.Codec).replace(/ \(.*\)$/, "");
+        // Dolby Vision with nothing under it is what stops a browser that plays plain HEVC.
+        const format =
+            (videoStream as { VideoRangeType?: string } | undefined)
+                ?.VideoRangeType === "DOVI"
+                ? "Dolby Vision"
+                : codecName(videoStream?.Codec).replace(/ \(.*\)$/, "");
         const summary = conversionSummary(kind, codes, {
             videoFormat: format === "Not reported" ? undefined : format,
             qualityMbps: activeCap.current,
