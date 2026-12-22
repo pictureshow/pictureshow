@@ -184,8 +184,12 @@ dialog.ps-sheet {
     background: var(--raised);
     border: 0;
     padding: 1.1rem 0 0.6rem;
+    /* A first row's focus ring clears the heading. */
+    margin-bottom: 0.4rem;
 }
 .sheet-top h2 {
+    flex: 1;
+    min-width: 0;
     font-size: 1.375rem;
     font-weight: 600;
 }
@@ -222,6 +226,14 @@ html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
     width: 20px;
     height: 20px;
     color: var(--muted);
+}
+/* On the row the keys are on, the mark reads against that row's light. */
+html[data-input="keyboard"] .ps-choice:focus-visible .icon {
+    color: inherit;
+}
+/* A row as wide as the sheet lights up in place; growing would slide its words sideways. */
+html[data-input="keyboard"] .app-content .ps-sheet .ps-choice:focus-visible {
+    transform: none;
 }
 .ps-line > select {
     border: 0;
@@ -360,6 +372,10 @@ html:not([data-input="keyboard"]) :is(.ps-choice, .queue-line):hover {
     }
     .sheet-top h2 {
         font-size: 1.9rem;
+    }
+    .ps-choice .icon {
+        width: 30px;
+        height: 30px;
     }
     .sheet-close {
         width: 64px;

@@ -1,3 +1,5 @@
+import { begun, TitleMenu } from "./title-menu";
+import { PlayChoiceLine, usePlayChoice } from "./play-choice";
 import { ThemeMusic } from "./theme-music";
 import { Devices } from "./devices";
 import { MissingTitles } from "./requests";
@@ -1489,7 +1491,11 @@ export function Detail({
                             action.kind === "restart"
                                 ? 0
                                 : resumeStartMs(
-                                      target.UserData?.PlaybackPositionTicks ??
+                                      (target.Id === current.item.Id
+                                          ? chosenTicks.current
+                                          : undefined) ??
+                                          target.UserData
+                                              ?.PlaybackPositionTicks ??
                                           0,
                                   ) / 1000,
                     });
@@ -1816,7 +1822,10 @@ export function Detail({
         shown = header ?? data?.item,
         // What the page shows: on a return from the player, the stop it just
         // reported stands over the data until the server's answer is in.
-        view = useMemo(() => data && presentReturn(data, hint), [data, hint]);
+        view = useMemo(() => data && presentReturn(data, hint), [data, hint]),
+        choice = usePlayChoice(client, view?.item);
+    const chosenTicks = useRef<number>(undefined);
+    chosenTicks.current = choice?.ticks;
     if (!shown)
         return (
             <div
@@ -1942,12 +1951,32 @@ export function Detail({
             />
         );
     const current = projectCompletion(client, view?.item ?? shown),
-        target = view
+        opens = view
             ? ((shown.Type === "Season"
                   ? view.episodes.find((e) => e.Id === episodeId && playable(e))
                   : undefined) ?? detailPlay(view))
             : undefined,
+        // The chosen version goes on from a place of its own.
+        target =
+            opens && opens.Id === shown.Id && choice?.ticks !== undefined
+                ? {
+                      ...opens,
+                      UserData: {
+                          ...opens.UserData,
+                          PlaybackPositionTicks: choice.ticks,
+                          PlayedPercentage: undefined,
+                      },
+                  }
+                : opens,
         isContainer = ["Series", "Season"].includes(shown.Type),
+        // Past the specials, and anything the library doesn't have.
+        firstEpisode = view?.episodes
+            .filter((e) => (e.ParentIndexNumber ?? 0) > 0 && playable(e))
+            .sort(
+                (a, b) =>
+                    a.ParentIndexNumber! - b.ParentIndexNumber! ||
+                    (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0),
+            )[0],
         isLibrary = ["CollectionFolder", "Folder", "UserView"].includes(
             shown.Type,
         ),
@@ -1976,7 +2005,10 @@ export function Detail({
         remainingTime =
             known && target && !isContainer ? timeLeft(target) : undefined,
         headerItem = shown.Type === "Season" && target ? target : shown,
-        facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
+        facts = mediaFacts(
+            choice?.source ?? headerItem.MediaSources?.[0],
+            navigator.language,
+        ),
         credits = creditsChoices(shown.People ?? [])[0],
         slots = actionSlots({
             itemType: shown.Type,
@@ -2447,6 +2479,41 @@ export function Detail({
                                             ),
                                         }}
                                     />
+                                )}
+                                {view &&
+                                    !missing(shown) &&
+                                    [
+                                        "Movie",
+                                        "Episode",
+                                        "Video",
+                                        "Series",
+                                    ].includes(shown.Type) && (
+                                        <TitleMenu
+                                            key={shown.Id}
+                                            client={client}
+                                            item={current}
+                                            source={
+                                                choice?.source ??
+                                                view.item.MediaSources?.[0]
+                                            }
+                                            playAll={
+                                                shown.Type === "Series" &&
+                                                firstEpisode &&
+                                                begun(target, firstEpisode)
+                                                    ? () =>
+                                                          navigate({
+                                                              kind: "player",
+                                                              item: firstEpisode,
+                                                              start: 0,
+                                                          })
+                                                    : undefined
+                                            }
+                                        />
+                                    )}
+                                {choice && (
+                                    <div className="play-choice-row">
+                                        <PlayChoiceLine choice={choice} />
+                                    </div>
                                 )}
                             </div>
                         )}

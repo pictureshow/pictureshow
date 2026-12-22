@@ -89,6 +89,7 @@ import * as family from "./detail-family";
 import { HeroSwitch } from "./hero-switch";
 import { normalizeHomePreferences } from "./home-editor";
 import * as choices from "./viewer-settings";
+import * as playChoice from "./play-choice";
 import { heldSeekStep } from "./player-input";
 import { narrowedSearch, searchTypes } from "./catalog-search";
 import * as browse from "../../src/library-browse";
@@ -397,6 +398,7 @@ for (const file of files) {
             "live-presentation",
             "hero-switch",
             "viewer-settings",
+            "play-choice",
             ...catalogSuites,
             ...musicSuites,
             ...remoteSuites,
@@ -3311,6 +3313,38 @@ for (const file of files) {
                     ),
                 );
             }
+        });
+        continue;
+    }
+    if (suite.suite === "play-choice") {
+        const picked = (i: any, sources: any[]) =>
+            playChoice.playChoiceOf(
+                sources.find((s) => s.Id === i.pick.source),
+                i.pick.audio,
+                i.pick.subtitle,
+            );
+        const shown = (c: playChoice.PlayChoice | null) =>
+            c && { source: c.source, audio: c.audio, subtitle: c.subtitle };
+        const run: Record<string, (i: any) => unknown> = {
+            offered: (i) => playChoice.playChoiceOffered(i.sources),
+            line: (i) =>
+                playChoice.playChoiceLine(picked(i, i.sources), i.sources, (l) => l),
+            resolve: (i) =>
+                shown(playChoice.resolvePlayChoice(picked(i, [i.was]), i.now)),
+            "on-version": (i) =>
+                shown(
+                    playChoice.playChoiceOnVersion(
+                        picked(i, i.sources),
+                        i.sources.find((s: any) => s.Id === i.pick.source),
+                        i.sources.find((s: any) => s.Id === i.to),
+                        "eng",
+                    ),
+                ),
+            position: (i) => playChoice.playChoicePosition(i.title, i.version),
+        };
+        describe("shared " + file, () => {
+            for (const c of suite.cases)
+                it(c.id, () => expect(run[c.operation](c.input)).toEqual(c.expected));
         });
         continue;
     }

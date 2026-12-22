@@ -252,7 +252,7 @@
     font-size: clamp(1.5rem, 2.3vw, 2.25rem);
     font-weight: 500;
 }
-.title-page .catalog-detail-copy h2 {
+.title-page .catalog-detail-copy h2:not(.sheet-top h2) {
     margin-top: 0.4rem;
     font-size: 1.2rem;
     font-weight: 500;
@@ -612,8 +612,8 @@ html[data-input="keyboard"]
         font-size: 1.05rem;
     }
     .action-tile {
-        min-width: 7rem;
-        padding: 10px 8px;
+        min-width: 5.9rem;
+        padding: 10px 6px;
         font-size: 1rem;
     }
     .title-page section > h2,
@@ -787,7 +787,7 @@ html[data-input="keyboard"]
         font-size: 1.35rem;
     }
     .action-tile {
-        min-width: 8rem;
+        min-width: 6rem;
         font-size: 1.1rem;
     }
 }
@@ -1214,12 +1214,19 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     white-space: nowrap;
 }
 @media (max-width: 599px) {
+    /* Six small actions share one row of a phone. */
+    .catalog-detail-actions {
+        column-gap: 8px;
+    }
     .catalog-detail-actions .action-tile {
         flex: 1 1 auto;
-        min-width: 3.4rem;
+        min-width: 42px;
+        margin-inline: -3px;
+        padding-inline: 1px;
+        font-size: 0.7rem;
     }
     .catalog-detail-actions .watched-tile {
-        min-width: 5.2rem;
+        min-width: 4.5rem;
     }
     /* The sort's icon; its menu says the rest. */
     .catalog-sort .sort-field select {
@@ -1258,5 +1265,66 @@ html:not([data-input="keyboard"]) .catalog-tabs [aria-pressed="true"]:hover {
     body:has(.root-navigation)
         .app-content:is(:has(.title-page), :has(.catalog-library-page)) {
         padding-inline: calc(96px + var(--page-inset)) var(--page-inset);
+    }
+}
+/* PLAY-65: what Play will open, quiet under it; the whole line opens the choices. */
+.play-choice-row {
+    order: 3;
+    flex: 0 0 100%;
+}
+.play-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    min-height: 44px;
+    margin: 0 -0.85rem;
+    padding: 0.4rem 0.85rem;
+    border: 0;
+    background: transparent;
+    color: rgb(var(--ink) / 84%);
+    font-size: 0.95rem;
+    text-align: start;
+}
+@media (max-width: 999px) {
+    /* Straight under Play, as on Android's phone. */
+    .play-choice-row {
+        order: 1;
+    }
+}
+.play-choice .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+html:not([data-input="keyboard"]) .play-choice:hover {
+    background: rgb(var(--ink) / 8%);
+}
+.ps-sheet .ps-choice[aria-checked="true"] {
+    color: var(--accent);
+}
+.file-facts {
+    margin: 0;
+}
+.file-facts > div {
+    padding: 0.75rem 0.25rem;
+}
+.file-facts dt {
+    color: var(--muted);
+    font-size: 0.92em;
+}
+.file-facts dd {
+    margin: 0.2rem 0 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+@media (min-width: 1500px) {
+    .play-choice {
+        min-height: 60px;
+        font-size: 1.2rem;
+    }
+    .play-choice .icon {
+        width: 28px;
+        height: 28px;
     }
 }

@@ -6,10 +6,13 @@ import "./sheet.css";
 export function Sheet({
     title,
     close,
+    back,
     children,
 }: {
     title: string;
     close: () => void;
+    /** A page inside the sheet: the page before it, for the arrow and the Back key. */
+    back?: () => void;
     children: React.ReactNode;
 }) {
     const ref = useRef<HTMLDialogElement>(null);
@@ -27,14 +30,24 @@ export function Sheet({
             aria-label={title}
             onCancel={(e) => {
                 e.preventDefault();
-                close();
+                (back ?? close)();
             }}
             onKeyDown={(e) => {
                 e.stopPropagation();
-                if (!e.defaultPrevented) spatialKey(e.nativeEvent, close);
+                if (!e.defaultPrevented)
+                    spatialKey(e.nativeEvent, back ?? close);
             }}
         >
             <div className="sheet-top">
+                {back && (
+                    <button
+                        className="sheet-close"
+                        aria-label="Back"
+                        onClick={back}
+                    >
+                        <Icon name="back" />
+                    </button>
+                )}
                 <h2>{title}</h2>
                 <button
                     className="sheet-close"

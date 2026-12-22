@@ -1,3 +1,4 @@
+import { forgetPlayChoices } from "./play-choice";
 import { forgetLibraryTabs, openedAfresh } from "./catalog-sections";
 import { PersonFace } from "./person";
 import { forgetSearches } from "./recent-searches";
@@ -675,6 +676,7 @@ function App() {
             forgetHomePreferences(account!);
             forgetSearches(account!);
             forgetLibraryTabs(account!);
+            forgetPlayChoices(account!);
             forgetMusic(account!);
             void forgetRequests(account!).catch(() =>
                 setError("Could not clear saved request settings."),
@@ -776,6 +778,7 @@ function App() {
                 forgetHomePreferences(a);
                 forgetSearches(a);
                 forgetLibraryTabs(a);
+                forgetPlayChoices(a);
                 forgetMusic(a);
                 void forgetRequests(a).catch(() =>
                     setError("Could not clear saved request settings."),

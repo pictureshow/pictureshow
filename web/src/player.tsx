@@ -1,3 +1,4 @@
+import { chosenOpening } from "./play-choice";
 import type { DialogueMode } from "../core/src/dialogue-boost";
 import {
     SyncPlaybackApplication,
@@ -2670,7 +2671,28 @@ export function Player({
                 ? loadTrackHistory(client, item).catch(() => [])
                 : undefined;
             const detail = await client.detail(item.Id);
+            // PLAY-65: what was picked on the title's page opens, from wherever it is played.
+            const chosen =
+                request.revision === 0
+                    ? await chosenOpening(client, detail)
+                    : undefined;
             if (disposed || leaving.current) return;
+            if (chosen) {
+                // The opening request is still the only one; it is the object `desired` holds.
+                request.sourceId = chosen.source;
+                request.audio = chosen.audio;
+                request.subtitle = chosen.subtitle;
+                trackOrigins.current = {
+                    audio: chosen.audio !== undefined,
+                    subtitle: chosen.subtitle !== undefined,
+                };
+                // Play from start stays at the start.
+                if (chosen.ticks !== undefined && request.position > 0) {
+                    request.position = chosen.ticks / 1e7;
+                    viewing.current.position = request.position;
+                    setPosition(request.position);
+                }
+            }
             const source =
                 detail.MediaSources?.find((s) => s.Id === request.sourceId) ??
                 detail.MediaSources?.[0];
@@ -2710,7 +2732,11 @@ export function Player({
                 await client.stopEncoding(d);
                 return;
             }
-            if (history && desired.current.revision === request.revision) {
+            if (
+                history &&
+                !chosen &&
+                desired.current.revision === request.revision
+            ) {
                 const input = await Promise.race([
                     Promise.all([history, viewerRead.current]),
                     new Promise<undefined>((resolve) =>
