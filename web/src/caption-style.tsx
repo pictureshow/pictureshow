@@ -155,7 +155,9 @@ export function CaptionEditor({
                     onClick={() => field(k, !style[k])}
                 >
                     {["Bold", "Italic", "Override embedded styles"][i]}
-                    <span>{style[k] ? "On" : "Off"}</span>
+                    <span className="switch-face">
+                        {style[k] ? "On" : "Off"}
+                    </span>
                 </button>
             ))}
             <p>

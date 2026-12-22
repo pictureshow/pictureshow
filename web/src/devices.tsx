@@ -67,13 +67,16 @@ export function Devices({
                     aria-pressed={engine.enabled}
                     onClick={() => engine.setEnabled(!engine.enabled)}
                 >
-                    This device can be controlled
-                    <span>
-                        {engine.enabled
-                            ? engine.connected
-                                ? "On"
-                                : "Reconnecting…"
-                            : "Off"}
+                    <span className="choice-copy">
+                        This device can be controlled
+                        <small>
+                            {engine.enabled && !engine.connected
+                                ? "Reconnecting…"
+                                : "From Pictureshow or Jellyfin on another device."}
+                        </small>
+                    </span>
+                    <span className="switch-face">
+                        {engine.enabled ? "On" : "Off"}
                     </span>
                 </button>
             )}

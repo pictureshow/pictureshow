@@ -364,7 +364,7 @@ export function ProfileSettings({
                 </>
             )}
             <button className="ps-choice" onClick={() => setApprove(true)}>
-                Approve a TV sign-in<span>Quick Connect</span>
+                Approve a sign-in<span>Quick Connect</span>
             </button>
             {action && (
                 <Pin

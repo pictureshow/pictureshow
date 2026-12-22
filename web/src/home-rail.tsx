@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import { ClientError, Jellyfin, type Item } from "@pictureshow/core";
 import { viewerLibraries } from "./home-data";
 import { liveTvOffered, railIcon, type LiveInfo } from "../core/src/shell";
@@ -33,14 +38,29 @@ async function readLiveOffer(client: Jellyfin) {
         return knownLiveOffer.get(client) ?? false;
     }
 }
+// The width where shell.css turns the bar into a side bar with the libraries in it.
+const railWidth = "(min-width: 1000px) and (min-height: 481px)";
+export function useSideRail() {
+    return useSyncExternalStore(
+        (changed) => {
+            const query = matchMedia(railWidth);
+            query.addEventListener("change", changed);
+            return () => query.removeEventListener("change", changed);
+        },
+        () => matchMedia(railWidth).matches,
+    );
+}
 export function RailLibraries({
     client,
     open,
     onLiveTv,
+    current,
 }: {
     client: Jellyfin;
     open: (id: string) => void;
     onLiveTv?: () => void;
+    /** The library (or "live-tv") the page on screen is in. */
+    current?: string;
 }) {
     const [libraries, setLibraries] = useState<Item[]>([]),
         [offered, setOffered] = useState(
@@ -99,6 +119,7 @@ export function RailLibraries({
             {offered && (
                 <button
                     data-focus="rail-live-tv"
+                    aria-current={current === "live-tv" ? "page" : undefined}
                     onClick={
                         onLiveTv ??
                         (() => {
@@ -126,6 +147,7 @@ export function RailLibraries({
                         type="button"
                         key={i.Id}
                         data-focus={"rail-library:" + i.Id}
+                        aria-current={current === i.Id ? "page" : undefined}
                         onClick={() => open(i.Id)}
                         title={i.Name}
                     >

@@ -5,7 +5,13 @@ import { ProfileSettings } from "./profile";
 import { Devices } from "./devices";
 import { Requests } from "./requests";
 /* SPDX-License-Identifier: MPL-2.0 — Copyright (c) Legitimate LLC */
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
+import { Icon, type IconName } from "./icons";
 import { Jellyfin, encode } from "@pictureshow/core";
 import { countdownChoices, watchingChoices } from "../core/src/continuation";
 import { resumeSteps } from "../core/src/playback-tuning";
@@ -19,6 +25,10 @@ import {
 export type Preferences = {
     showClock: boolean;
     showLogo: boolean;
+    /** SET-28: the picture behind a title, the marks on posters, and moving pages. */
+    showArtwork: boolean;
+    showMarks: boolean;
+    lessMotion: boolean;
     subtitleStyle: SubtitleStyle;
     bitrateMbps: number | null;
     passthrough: boolean;
@@ -43,6 +53,9 @@ export type Preferences = {
 export const defaultPreferences: Preferences = {
     showClock: true,
     showLogo: true,
+    showArtwork: true,
+    showMarks: true,
+    lessMotion: false,
     subtitleStyle: normalizeSubtitleStyle(),
     bitrateMbps: null,
     passthrough: true,
@@ -110,6 +123,9 @@ export function readPreferences(): Preferences {
             v.subtitleBurnIn === "Always" || v.subtitleBurnIn === "ImageOnly"
                 ? v.subtitleBurnIn
                 : "Automatic",
+        showArtwork: v.showArtwork !== false,
+        showMarks: v.showMarks !== false,
+        lessMotion: v.lessMotion === true,
         autoAdjustQuality: v.autoAdjustQuality !== false,
         remoteBitrateMbps: qualityChoices.includes(v.remoteBitrateMbps)
             ? v.remoteBitrateMbps
@@ -154,6 +170,7 @@ export function Settings({
     onChange,
     navigate,
     onError,
+    group,
 }: {
     forgot: () => void;
     client: Jellyfin;
@@ -161,7 +178,28 @@ export function Settings({
     onChange: (p: Preferences) => void;
     navigate: (r: any) => void;
     onError: (e: unknown) => void;
+    /** The group a phone shows as its own page. */
+    group?: string;
 }) {
+    const wide = useSyncExternalStore(
+            (changed) => {
+                const query = matchMedia(twoPanes);
+                query.addEventListener("change", changed);
+                return () => query.removeEventListener("change", changed);
+            },
+            () => matchMedia(twoPanes).matches,
+        ),
+        [open, setOpen] = useState<GroupId>(
+            () => groups.find((g) => g.id === group)?.id ?? lastGroup(),
+        );
+    function choose(id: GroupId) {
+        setOpen(id);
+        try {
+            sessionStorage.setItem(openKey, id);
+        } catch {
+            /* It opens on Account next time. */
+        }
+    }
     const { ready, prefs } = useHomePreferences(client, onError);
     const [editing, edit] = useState(false);
     const [config, setConfig] = useState<Record<string, unknown>>(),
@@ -172,7 +210,7 @@ export function Settings({
         [attempt, setAttempt] = useState(0);
     const live = useRef(true),
         write = useRef(false),
-        pending = useRef<{ name: string; value: string } | undefined>(
+        pending = useRef<{ name: string; value: string | boolean } | undefined>(
             undefined,
         );
     useEffect(() => {
@@ -200,7 +238,7 @@ export function Settings({
             live.current = false;
         };
     }, [client.account!.accessToken, attempt]);
-    async function save(name: string, val: string) {
+    async function save(name: string, val: string | boolean) {
         if (!config || write.current) return;
         write.current = true;
         setBusy(true);
@@ -246,40 +284,457 @@ export function Settings({
             );
         }
     }
-    return (
-        <section className="settings-page">
-            <h1 tabIndex={-1} data-autofocus>
-                Settings
-            </h1>
-            <nav className="settings-jump" aria-label="Settings sections">
-                <select
-                    className="settings-picker"
-                    aria-label="Go to a section"
-                    value=""
-                    onChange={(e) => jump(e.currentTarget.value)}
+    const loading = loadError ? (
+        // SET-09: a failed read says so where the settings would be, with
+        // its Retry, instead of a Loading label that never finishes.
+        <div role="alert" className="setting-load-error">
+            <p>Your language settings could not be loaded.</p>
+            <p className="muted">{loadError}</p>
+            <button
+                data-focus="settings:languages-retry"
+                onClick={() => setAttempt((x) => x + 1)}
+            >
+                Retry loading languages
+            </button>
+        </div>
+    ) : (
+        <p role="status">Loading your language settings…</p>
+    );
+    // The server's own settings for this viewer, saved with every other field untouched.
+    const serverSwitch = (
+        name: string,
+        label: string,
+        caption: string,
+        fallback: boolean,
+    ) => (
+        <SwitchRow
+            key={name}
+            label={label}
+            captionId={"server-" + name}
+            caption={caption}
+            focus={"setting:" + name}
+            busy={busy}
+            checked={
+                typeof config?.[name] === "boolean"
+                    ? (config[name] as boolean)
+                    : fallback
+            }
+            onChange={(v) => void save(name, v)}
+        />
+    );
+    const content: Record<GroupId, () => React.ReactNode> = {
+        account: () => (
+            <>
+                <button
+                    className="ps-choice"
+                    data-focus="settings:accounts"
+                    onClick={() => navigate({ kind: "accounts" })}
                 >
-                    <option value="" disabled>
-                        Go to a section
-                    </option>
-                    {sections.map(([id, label]) => (
-                        <option key={id} value={id}>
+                    Switch user or sign out
+                    <span>{client.account!.user.Name}</span>
+                </button>
+                <ProfileSettings client={client} forgot={forgot} />
+            </>
+        ),
+        home: () => (
+            <>
+                <button
+                    className="ps-choice"
+                    disabled={!ready}
+                    data-focus="settings:edit-home"
+                    onClick={() => edit(true)}
+                >
+                    <span className="choice-copy">
+                        Edit Home
+                        <small>Choose the rows on Home and their order.</small>
+                    </span>
+                    <span>
+                        {!ready
+                            ? "Loading…"
+                            : prefs.pins.length || prefs.hidden.length
+                              ? prefs.pins.length +
+                                " pinned · " +
+                                prefs.hidden.length +
+                                " hidden"
+                              : ""}
+                    </span>
+                    <Icon name="chevron-right" />
+                </button>
+                {editing && (
+                    <EditHome client={client} close={() => edit(false)} />
+                )}
+                {config
+                    ? serverSwitch(
+                          "HidePlayedInLatest",
+                          "Hide watched from Latest",
+                          "In every Jellyfin app you use.",
+                          true,
+                      )
+                    : loading}
+            </>
+        ),
+        appearance: () => (
+            <>
+                <SwitchRow
+                    label="Artwork behind titles"
+                    captionId="appearance-artwork"
+                    caption="The large picture behind a film or show."
+                    checked={value.showArtwork}
+                    onChange={(v) => patch("showArtwork", v)}
+                />
+                <SwitchRow
+                    label="Title logos"
+                    captionId="appearance-logo"
+                    caption="Shows a title's own lettering when it has any. Off writes the name out."
+                    checked={value.showLogo}
+                    onChange={(v) => patch("showLogo", v)}
+                />
+                <SwitchRow
+                    label="Ticks and counts on posters"
+                    captionId="appearance-marks"
+                    caption="Marks what you've watched and how many episodes are left."
+                    checked={value.showMarks}
+                    onChange={(v) => patch("showMarks", v)}
+                />
+                <SwitchRow
+                    label="Less motion"
+                    captionId="appearance-motion"
+                    caption="Pages and pictures change at once instead of sliding and fading."
+                    checked={value.lessMotion}
+                    onChange={(v) => patch("lessMotion", v)}
+                />
+                <SwitchRow
+                    label="Clock"
+                    captionId="appearance-clock"
+                    caption="Shows the time beside the featured title on Home."
+                    checked={value.showClock}
+                    onChange={(v) => patch("showClock", v)}
+                />
+            </>
+        ),
+        playback: () => (
+            <>
+                <h3>Quality</h3>
+                <ChoiceRow
+                    label="At home"
+                    help="Max streaming bitrate on the same network as your server."
+                    focus="setting:bitrate"
+                    value={value.bitrateMbps ?? "auto"}
+                    options={[
+                        ["auto", "Auto · up to 200 Mbps"],
+                        ...[120, 80, 40, 20, 10, 4].map(
+                            (v) => [v, v + " Mbps"] as [number, string],
+                        ),
+                    ]}
+                    onChange={(v) =>
+                        patch("bitrateMbps", v === "auto" ? null : Number(v))
+                    }
+                />
+                {(
+                    [
+                        ["remoteBitrateMbps", "Away from home", undefined],
+                        [
+                            "meteredBitrateMbps",
+                            "On mobile data",
+                            "Choose a lower number to use less data. Also for a hotspot.",
+                        ],
+                    ] as const
+                ).map(([key, label, help]) => (
+                    <ChoiceRow
+                        key={key}
+                        label={label}
+                        help={help}
+                        focus={"setting:" + key}
+                        value={value[key] ?? "auto"}
+                        options={qualityChoices.map((n) => [
+                            n ?? "auto",
+                            qualityLabel(n),
+                        ])}
+                        onChange={(v) =>
+                            patch(key, v === "auto" ? null : Number(v))
+                        }
+                    />
+                ))}
+                <SwitchRow
+                    label="Lower quality when it's slow"
+                    captionId="quality-adjust-help"
+                    caption="Keeps playing instead of stopping to load."
+                    checked={value.autoAdjustQuality}
+                    onChange={(v) => patch("autoAdjustQuality", v)}
+                />
+                <label className="choice-row">
+                    <span className="switch-copy">
+                        <span className="switch-text">Music quality</span>
+                    </span>
+                    <MusicQuality />
+                </label>
+                <h3>Starting and ending</h3>
+                <ChoiceRow
+                    label="Go back a little when resuming"
+                    focus="setting:rewind"
+                    value={value.rewindSeconds}
+                    options={resumeSteps.map((n) => [
+                        n,
+                        n ? n + " seconds" : "Off",
+                    ])}
+                    onChange={(v) => patch("rewindSeconds", Number(v))}
+                />
+                <ChoiceRow
+                    label="When the credits start"
+                    help={
+                        value.postCredits === "NextEpisode"
+                            ? "The next episode starts during the credits, unless you cancel it."
+                            : "Plays any scenes after the credits before the next episode starts."
+                    }
+                    focus="setting:credits"
+                    value={value.postCredits}
+                    options={[
+                        ["KeepScenes", "Play to the end"],
+                        ["NextEpisode", "Next episode"],
+                    ]}
+                    onChange={(v) =>
+                        patch("postCredits", v as Preferences["postCredits"])
+                    }
+                />
+                <ChoiceRow
+                    label="Countdown to the next episode"
+                    help={
+                        value.countdownSeconds
+                            ? undefined
+                            : "Waits for you to choose Play next."
+                    }
+                    focus="setting:countdown"
+                    value={value.countdownSeconds}
+                    options={countdownChoices.map((n) => [
+                        n,
+                        n ? n + " seconds" : "Off",
+                    ])}
+                    onChange={(v) => patch("countdownSeconds", Number(v))}
+                />
+                <SwitchRow
+                    label="Ask before playing the next episode"
+                    focus="setting:next-episode-ask"
+                    captionId="screen-reader-caption"
+                    caption="Useful with a screen reader: the next episode waits until you press Play now."
+                    checked={value.screenReader}
+                    onChange={(v) => patch("screenReader", v)}
+                />
+                <ChoiceRow
+                    label="Ask if I'm still watching"
+                    focus="setting:still-watching"
+                    value={value.stillWatchingEpisodes}
+                    options={watchingChoices.map((n) => [
+                        n,
+                        n
+                            ? "After " +
+                              n +
+                              " episodes or " +
+                              n * 30 +
+                              " minutes"
+                            : "Off",
+                    ])}
+                    onChange={(v) => patch("stillWatchingEpisodes", Number(v))}
+                />
+                <h3>Skip intros and ads</h3>
+                {(
+                    [
+                        ["Intro", "Intros"],
+                        ["Recap", "Recaps"],
+                        ["Preview", "Previews"],
+                        ["Commercial", "Ads"],
+                        ["Outro", "Credits"],
+                    ] as const
+                ).map(([kind, label]) => (
+                    <ChoiceRow
+                        key={kind}
+                        label={label}
+                        focus={"setting:skip-" + kind}
+                        value={value.segments[kind]}
+                        options={[
+                            ["Ask", "Show a Skip button"],
+                            ["Auto", "Skip"],
+                            ["Off", "Play"],
+                        ]}
+                        onChange={(v) =>
+                            patch("segments", {
+                                ...value.segments,
+                                [kind]: v as "Ask" | "Auto" | "Off",
+                            })
+                        }
+                    />
+                ))}
+            </>
+        ),
+        subtitles: () => (
+            <>
+                <h3>Subtitle size and look</h3>
+                <CaptionEditor
+                    value={value}
+                    change={(v) => {
+                        try {
+                            const next = { ...value, ...v };
+                            localStorage.setItem(
+                                "pictureshow.preferences",
+                                JSON.stringify(next),
+                            );
+                            onChange(next);
+                        } catch {
+                            setError("Could not save subtitle settings.");
+                        }
+                    }}
+                />
+                <h3>Languages</h3>
+                <p className="muted">
+                    These follow your account to every Jellyfin app.
+                </p>
+                {!config || loadError ? (
+                    loading
+                ) : (
+                    <div aria-busy={busy} className="setting-rows">
+                        {[
+                            ["AudioLanguagePreference", "Spoken language"],
+                            ["SubtitleLanguagePreference", "Subtitle language"],
+                        ].map(([key, label]) => (
+                            <ChoiceRow
+                                key={key}
+                                label={label}
+                                busy={busy}
+                                focus={"setting:" + key}
+                                value={languageOption(
+                                    String(config[key] ?? ""),
+                                    languages.map(([code]) => code),
+                                )}
+                                options={languages as [string, string][]}
+                                onChange={(v) => void save(key, v)}
+                            />
+                        ))}
+                        <ChoiceRow
+                            label="Show subtitles"
+                            busy={busy}
+                            focus="setting:SubtitleMode"
+                            help={
+                                {
+                                    Default:
+                                        "Subtitles the file marks to show by themselves.",
+                                    OnlyForced:
+                                        "Only the lines the film expects you to need.",
+                                    Smart: "When the sound isn't in your spoken language.",
+                                }[String(config.SubtitleMode ?? "Default")]
+                            }
+                            value={String(config.SubtitleMode ?? "Default")}
+                            options={[
+                                ["Default", "As the file says"],
+                                ["Always", "Always"],
+                                ["OnlyForced", "Only foreign parts"],
+                                ["None", "Never"],
+                                ["Smart", "When I don't speak it"],
+                            ]}
+                            onChange={(v) => void save("SubtitleMode", v)}
+                        />
+                        {serverSwitch(
+                            "PlayDefaultAudioTrack",
+                            "Use the file's main audio",
+                            "Off looks for your spoken language first.",
+                            true,
+                        )}
+                        {serverSwitch(
+                            "RememberAudioSelections",
+                            "Remember the audio I pick",
+                            "For the title, and for a show's next episodes.",
+                            true,
+                        )}
+                        {serverSwitch(
+                            "RememberSubtitleSelections",
+                            "Remember the subtitles I pick",
+                            "For the title, and for a show's next episodes.",
+                            true,
+                        )}
+                    </div>
+                )}
+                <h3>Subtitles that can't be shown here</h3>
+                <ChoiceRow
+                    label="Draw subtitles into the video"
+                    help="The server draws them, so they keep their original look."
+                    focus="setting:burn-in"
+                    value={value.subtitleBurnIn}
+                    options={[
+                        ["Automatic", "Automatic"],
+                        ["ImageOnly", "Image subtitles"],
+                        ["Always", "Always"],
+                    ]}
+                    onChange={(v) =>
+                        patch(
+                            "subtitleBurnIn",
+                            v as Preferences["subtitleBurnIn"],
+                        )
+                    }
+                />
+            </>
+        ),
+        sound: () => (
+            // SET-02: a browser always decodes the sound itself, so there is
+            // no passthrough to switch on or off; say so instead.
+            <div className="setting-readonly" id="passthrough-row">
+                <span className="switch-text">Audio passthrough</span>
+                <span className="muted">
+                    Not available in browsers. The browser decodes the sound
+                    itself.
+                </span>
+            </div>
+        ),
+        devices: () => (
+            <>
+                <Devices settings />
+                <Requests client={client} settings />
+            </>
+        ),
+        help: () => (
+            <>
+                <SwitchRow
+                    label="Say when a video is converted"
+                    focus="setting:conversion-notice"
+                    captionId="conversion-notice-caption"
+                    caption="A short note when your server has to change a video for this browser, and how to avoid it."
+                    checked={value.conversionNotice}
+                    onChange={(v) => patch("conversionNotice", v)}
+                />
+                {(
+                    [
+                        [
+                            "device",
+                            "What this browser can play",
+                            "A report to share when you ask for help.",
+                        ],
+                        ["support", "Support Pictureshow", undefined],
+                        ["about", "About Pictureshow", undefined],
+                    ] as const
+                ).map(([kind, label, help]) => (
+                    <button
+                        key={kind}
+                        className="ps-choice"
+                        data-focus={"settings:" + kind}
+                        aria-label={label}
+                        onClick={() => navigate({ kind })}
+                    >
+                        <span className="choice-copy">
                             {label}
-                        </option>
-                    ))}
-                </select>
-                <ul>
-                    {sections.map(([id, label]) => (
-                        <li key={id}>
-                            <button
-                                data-focus={"settings-jump:" + id}
-                                onClick={() => jump(id)}
-                            >
-                                {label}
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            </nav>
+                            {help && <small>{help}</small>}
+                        </span>
+                        <Icon name="chevron-right" />
+                    </button>
+                ))}
+            </>
+        ),
+    };
+    const shown = groups.find((g) => g.id === (wide ? open : group));
+    return (
+        <section
+            className="settings-page"
+            data-page={!wide && shown ? "group" : undefined}
+        >
+            <h1 tabIndex={-1} data-autofocus>
+                {!wide && shown ? shown.title : "Settings"}
+            </h1>
             {error && (
                 <div role="alert">
                     <p>{error}</p>
@@ -297,398 +752,175 @@ export function Settings({
                     </button>
                 </div>
             )}
-            <div className="setting-list">
-                <Heading id="account">Account</Heading>
-                <button
-                    className="ps-choice"
-                    data-focus="settings:accounts"
-                    onClick={() => navigate({ kind: "accounts" })}
-                >
-                    Accounts and sign out
-                    <span>{client.account!.user.Name}</span>
-                </button>
-                <ProfileSettings client={client} forgot={forgot} />
-                <Heading id="home">Home</Heading>
-                <button
-                    className="ps-choice"
-                    disabled={!ready}
-                    onClick={() => edit(true)}
-                >
-                    Edit Home
-                    <span>
-                        {!ready
-                            ? "Loading…"
-                            : prefs.pins.length || prefs.hidden.length
-                              ? prefs.pins.length +
-                                " pinned · " +
-                                prefs.hidden.length +
-                                " hidden"
-                              : "Arrange rows"}
-                    </span>
-                </button>
-                {editing && (
-                    <EditHome client={client} close={() => edit(false)} />
-                )}
-                <Heading id="appearance">Appearance</Heading>
-                <SwitchRow
-                    label="Show the clock"
-                    captionId="appearance-clock"
-                    caption="Show the time beside the featured title on Home."
-                    checked={value.showClock}
-                    onChange={(v) => patch("showClock", v)}
-                />
-                <SwitchRow
-                    label="Use title logos"
-                    captionId="appearance-logo"
-                    caption="Use original title artwork on Home when available."
-                    checked={value.showLogo}
-                    onChange={(v) => patch("showLogo", v)}
-                />
-                <Heading id="playback">Playback</Heading>{" "}
-                <h3>Streaming quality</h3>
-                <label>
-                    At home · Max streaming bitrate
-                    <select
-                        aria-label="Max streaming bitrate"
-                        data-focus="setting:bitrate"
-                        value={value.bitrateMbps ?? "auto"}
-                        onChange={(e) =>
-                            patch(
-                                "bitrateMbps",
-                                e.target.value === "auto"
-                                    ? null
-                                    : Number(e.target.value),
-                            )
-                        }
-                    >
-                        <option value="auto">Auto · up to 200 Mbps</option>
-                        {[120, 80, 40, 20, 10, 4].map((v) => (
-                            <option key={v} value={v}>
-                                {v} Mbps
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                {(
-                    [
-                        ["remoteBitrateMbps", "Away from home"],
-                        ["meteredBitrateMbps", "Metered connection"],
-                    ] as const
-                ).map(([key, label]) => (
-                    <label key={key}>
-                        {label}
-                        <select
-                            value={value[key] ?? "auto"}
-                            onChange={(e) =>
-                                patch(
-                                    key,
-                                    e.target.value === "auto"
-                                        ? null
-                                        : +e.target.value,
-                                )
-                            }
-                        >
-                            {qualityChoices.map((n) => (
-                                <option key={n ?? "auto"} value={n ?? "auto"}>
-                                    {qualityLabel(n)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                ))}
-                <SwitchRow
-                    label="Adjust quality when the connection slows"
-                    captionId="quality-adjust-help"
-                    caption="Auto lowers the bitrate when buffering persists."
-                    checked={value.autoAdjustQuality}
-                    onChange={(v) => patch("autoAdjustQuality", v)}
-                />
-                <h3>When it ends</h3>
-                <label>
-                    Rewind when resuming{" "}
-                    <select
-                        value={value.rewindSeconds}
-                        onChange={(e) =>
-                            patch("rewindSeconds", +e.target.value)
-                        }
-                    >
-                        {resumeSteps.map((n) => (
-                            <option key={n} value={n}>
-                                {n ? n + " seconds" : "Off"}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <label>
-                    After the credits start{" "}
-                    <select
-                        value={value.postCredits}
-                        onChange={(e) =>
-                            patch(
-                                "postCredits",
-                                e.target.value as Preferences["postCredits"],
-                            )
-                        }
-                    >
-                        <option value="KeepScenes">
-                            Keep post-credit scenes
-                        </option>
-                        <option value="NextEpisode">
-                            Start next episode after countdown
-                        </option>
-                    </select>
-                </label>
-                <label>
-                    Next episode countdown{" "}
-                    <select
-                        value={value.countdownSeconds}
-                        onChange={(e) =>
-                            patch("countdownSeconds", +e.target.value)
-                        }
-                    >
-                        {countdownChoices.map((n) => (
-                            <option key={n} value={n}>
-                                {n ? n + " seconds" : "Off"}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <label>
-                    Ask “Are you still watching?”{" "}
-                    <select
-                        value={value.stillWatchingEpisodes}
-                        onChange={(e) =>
-                            patch("stillWatchingEpisodes", +e.target.value)
-                        }
-                    >
-                        {watchingChoices.map((n) => (
-                            <option key={n} value={n}>
-                                {n
-                                    ? "After " +
-                                      n +
-                                      " episodes or " +
-                                      n * 30 +
-                                      " minutes"
-                                    : "Off"}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <SwitchRow
-                    label="Ask before playing the next episode"
-                    focus="setting:next-episode-ask"
-                    captionId="screen-reader-caption"
-                    caption="Useful with a screen reader: the next episode waits until you press Play now."
-                    checked={value.screenReader}
-                    onChange={(v) => patch("screenReader", v)}
-                />
-                <SwitchRow
-                    label="Conversion notice"
-                    focus="setting:conversion-notice"
-                    captionId="conversion-notice-caption"
-                    caption="Shows a short note when the server has to convert a video for this browser."
-                    checked={value.conversionNotice}
-                    onChange={(v) => patch("conversionNotice", v)}
-                />
-                <h3>Skip segments</h3>{" "}
-                <p className="muted">
-                    What happens when a video reaches an intro, recap, preview,
-                    ad break or credits.
-                </p>
-                {Object.entries(value.segments).map(([kind, mode]) => (
-                    <label key={kind}>
-                        {kind === "Outro"
-                            ? "Credits"
-                            : kind === "Commercial"
-                              ? "Ad breaks"
-                              : kind}
-                        <select
-                            value={mode}
-                            onChange={(e) =>
-                                patch("segments", {
-                                    ...value.segments,
-                                    [kind]: e.target.value as
-                                        "Ask" | "Auto" | "Off",
-                                })
-                            }
-                        >
-                            <option value="Ask">Ask</option>
-                            <option value="Auto">Skip automatically</option>
-                            <option value="Off">Off</option>
-                        </select>
-                    </label>
-                ))}
-                <Heading id="subtitles">Subtitles &amp; languages</Heading>
-                <CaptionEditor
-                    value={value}
-                    change={(v) => {
-                        try {
-                            const next = { ...value, ...v };
-                            localStorage.setItem(
-                                "pictureshow.preferences",
-                                JSON.stringify(next),
-                            );
-                            onChange(next);
-                        } catch {
-                            setError("Could not save subtitle settings.");
-                        }
-                    }}
-                />
-                <p className="muted">
-                    System follows your browser's caption settings. Subtitles
-                    the server draws into the video keep their original look.
-                </p>
-                <label>
-                    Burn subtitles into video{" "}
-                    <select
-                        value={value.subtitleBurnIn}
-                        onChange={(e) =>
-                            patch(
-                                "subtitleBurnIn",
-                                e.target.value as Preferences["subtitleBurnIn"],
-                            )
-                        }
-                    >
-                        <option value="Automatic">Automatic</option>
-                        <option value="ImageOnly">Image subtitles</option>
-                        <option value="Always">Always</option>
-                    </select>
-                </label>
-                <p className="muted">
-                    Saved on your server, so they apply in every Jellyfin app
-                    you use.
-                </p>
-                {loadError ? (
-                    // SET-09: a failed read says so where the settings would be, with
-                    // its Retry, instead of a Loading label that never finishes.
-                    <div role="alert" className="setting-load-error">
-                        <p>Your language settings could not be loaded.</p>
-                        <p className="muted">{loadError}</p>
+            {(wide || !shown) && (
+                <nav className="settings-groups" aria-label="Settings sections">
+                    {groups.map((g) => (
                         <button
-                            data-focus="settings:languages-retry"
-                            onClick={() => setAttempt((x) => x + 1)}
+                            key={g.id}
+                            aria-label={g.title}
+                            aria-describedby={"settings-inside-" + g.id}
+                            aria-current={
+                                wide && g.id === open ? "true" : undefined
+                            }
+                            data-focus={"settings-group:" + g.id}
+                            onFocus={() => {
+                                // With a remote the group beside the list follows the focus, as on TV.
+                                if (
+                                    wide &&
+                                    document.documentElement.dataset.input ===
+                                        "keyboard"
+                                )
+                                    choose(g.id);
+                            }}
+                            onClick={() =>
+                                wide
+                                    ? choose(g.id)
+                                    : navigate({
+                                          kind: "settings",
+                                          group: g.id,
+                                      })
+                            }
                         >
-                            Retry loading languages
+                            <Icon name={g.icon} />
+                            <span>
+                                {g.title}
+                                <small id={"settings-inside-" + g.id}>
+                                    {g.inside}
+                                </small>
+                            </span>
+                            <Icon name="chevron-right" />
                         </button>
-                    </div>
-                ) : !config ? (
-                    <p role="status">Loading your language settings…</p>
-                ) : (
-                    <fieldset aria-busy={busy}>
-                        <legend>Language and subtitles</legend>
-                        {[
-                            ["AudioLanguagePreference", "Audio language"],
-                            ["SubtitleLanguagePreference", "Subtitle language"],
-                        ].map(([key, label]) => (
-                            <label key={key}>
-                                {label}
-                                <select
-                                    aria-disabled={busy}
-                                    value={languageOption(
-                                        String(config[key] ?? ""),
-                                        languages.map(([code]) => code),
-                                    )}
-                                    onChange={(e) =>
-                                        void save(key, e.target.value)
-                                    }
-                                >
-                                    {languages.map(([code, label]) => (
-                                        <option key={code} value={code}>
-                                            {label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                        ))}
-                        <label>
-                            Subtitle mode
-                            <select
-                                aria-disabled={busy}
-                                value={String(config.SubtitleMode ?? "Default")}
-                                onChange={(e) =>
-                                    void save("SubtitleMode", e.target.value)
-                                }
-                            >
-                                {[
-                                    "Default",
-                                    "Always",
-                                    "OnlyForced",
-                                    "None",
-                                    "Smart",
-                                ].map((v) => (
-                                    <option key={v} value={v}>
-                                        {v === "OnlyForced" ? "Only forced" : v}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </fieldset>
-                )}
-                {busy && <p role="status">Saving…</p>}
-                <Heading id="sound">Sound &amp; picture</Heading>
-                <label>
-                    Music quality
-                    <MusicQuality />
-                </label>{" "}
-                {/* SET-02: a browser always decodes the sound itself, so there is
-                    no passthrough to switch on or off; say so instead. */}
-                <div className="setting-readonly" id="passthrough-row">
-                    <span className="switch-text">Audio passthrough</span>
-                    <span className="muted">
-                        Not available in browsers. The browser decodes the sound
-                        itself.
-                    </span>
+                    ))}
+                </nav>
+            )}
+            {shown && (
+                <div className="setting-list" key={shown.id}>
+                    {wide && <h2>{shown.title}</h2>}
+                    {content[shown.id]()}
+                    {busy && <p role="status">Saving…</p>}
                 </div>
-                <Heading id="devices">Devices &amp; services</Heading>
-                <Devices settings />
-                <Requests client={client} settings />
-                <Heading id="help">Help &amp; about</Heading>
-                <div className="settings-links">
-                    <button
-                        data-focus="settings:support"
-                        onClick={() => navigate({ kind: "support" })}
-                    >
-                        Support Pictureshow
-                    </button>
-                    <button
-                        data-focus="settings:about"
-                        onClick={() => navigate({ kind: "about" })}
-                    >
-                        About Pictureshow
-                    </button>
-                    <button
-                        data-focus="settings:device"
-                        onClick={() => navigate({ kind: "device" })}
-                    >
-                        Troubleshooting
-                    </button>
-                </div>
-            </div>
+            )}
         </section>
     );
 }
 
-/** W-17: the sections the jump list at the top of Settings opens. */
-const sections = [
-    ["account", "Account"],
-    ["home", "Home"],
-    ["appearance", "Appearance"],
-    ["playback", "Playback"],
-    ["subtitles", "Subtitles & languages"],
-    ["sound", "Sound & picture"],
-    ["devices", "Devices & services"],
-    ["help", "Help & about"],
-] as const;
-function jump(id: string) {
-    const h = document.getElementById("settings-" + id);
-    h?.scrollIntoView({ block: "start" });
-    h?.focus({ preventScroll: true });
+/**
+ * SET-25: the groups of Settings under the names, order and help lines every platform has. Downloads
+ * is left out: a browser has no place to keep them.
+ */
+const groups = [
+    {
+        id: "account",
+        title: "Account",
+        inside: "Switch user, PIN, sign out",
+        icon: "person",
+    },
+    {
+        id: "home",
+        title: "Home",
+        inside: "Rows, Next up, Latest",
+        icon: "home",
+    },
+    {
+        id: "appearance",
+        title: "Appearance",
+        inside: "Logos, ticks, motion",
+        icon: "palette",
+    },
+    {
+        id: "playback",
+        title: "Playback",
+        inside: "Quality, mobile data, skipping, what plays next",
+        icon: "play-outline",
+    },
+    {
+        id: "subtitles",
+        title: "Subtitles & languages",
+        inside: "Size and look, spoken language",
+        icon: "cc",
+    },
+    {
+        id: "sound",
+        title: "Sound & picture",
+        inside: "What the browser does with sound",
+        icon: "audio",
+    },
+    {
+        id: "devices",
+        title: "Devices & services",
+        inside: "Who can control this device, requests",
+        icon: "cast",
+    },
+    {
+        id: "help",
+        title: "Help & about",
+        inside: "Fix playback problems, support, version",
+        icon: "info",
+    },
+] as const satisfies readonly {
+    id: string;
+    title: string;
+    inside: string;
+    icon: IconName;
+}[];
+type GroupId = (typeof groups)[number]["id"];
+const openKey = "pictureshow.settings-group";
+function lastGroup(): GroupId {
+    try {
+        const last = sessionStorage.getItem(openKey);
+        return groups.find((g) => g.id === last)?.id ?? "account";
+    } catch {
+        return "account";
+    }
 }
-function Heading({ id, children }: { id: string; children: string }) {
+const twoPanes = "(min-width: 900px)";
+
+/** One choice: its name and what it does at the start, what it is set to at the end. */
+function ChoiceRow({
+    label,
+    help,
+    value,
+    options,
+    onChange,
+    focus,
+    busy,
+}: {
+    label: string;
+    help?: string;
+    value: string | number;
+    options: readonly (readonly [string | number, string])[];
+    onChange: (value: string) => void;
+    focus?: string;
+    busy?: boolean;
+}) {
+    const id = React.useId();
     return (
-        <h2 id={"settings-" + id} tabIndex={-1} className="settings-heading">
-            {children}
-        </h2>
+        <label className="choice-row">
+            <span className="switch-copy">
+                <span className="switch-text" id={id}>
+                    {label}
+                </span>
+                {help && (
+                    <span className="muted switch-caption" id={id + "help"}>
+                        {help}
+                    </span>
+                )}
+            </span>
+            <select
+                aria-labelledby={id}
+                aria-describedby={help ? id + "help" : undefined}
+                aria-disabled={busy}
+                data-focus={focus}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+            >
+                {options.map(([v, text]) => (
+                    <option key={v} value={v}>
+                        {text}
+                    </option>
+                ))}
+            </select>
+        </label>
     );
 }
 
@@ -704,6 +936,7 @@ function SwitchRow({
     checked,
     onChange,
     focus,
+    busy,
 }: {
     label: string;
     caption: string;
@@ -711,6 +944,7 @@ function SwitchRow({
     checked: boolean;
     onChange: (value: boolean) => void;
     focus?: string;
+    busy?: boolean;
 }) {
     const labelId = `${captionId}-label`;
     // The whole row (title and help text) is one label, so a click or tap anywhere
@@ -733,6 +967,7 @@ function SwitchRow({
                 data-focus={focus}
                 aria-labelledby={labelId}
                 aria-describedby={captionId}
+                aria-disabled={busy}
                 checked={checked}
                 onChange={(e) => onChange(e.target.checked)}
             />

@@ -86,6 +86,9 @@ export function AccountChooser({
             <h1>{current ? "Accounts" : "Remembered accounts"}</h1>
             {current && (
                 <section className="current-account">
+                    <span className="account-face" aria-hidden="true">
+                        {current.user.Name.trim().charAt(0).toUpperCase()}
+                    </span>
                     <p>
                         Signed in as <strong>{current.user.Name}</strong> on{" "}
                         {serverLabel(current.server, saved.servers)}.
@@ -109,12 +112,23 @@ export function AccountChooser({
                             .map((a) => (
                                 <li key={accountKey(a)}>
                                     <button
-                                        className="primary"
+                                        className="account-card"
                                         data-autofocus
+                                        aria-label={
+                                            "Continue as " + a.user.Name
+                                        }
                                         data-focus={"account:" + accountKey(a)}
                                         onClick={() => onSelect(a)}
                                     >
-                                        Continue as {a.user.Name}
+                                        <span
+                                            className="account-face"
+                                            aria-hidden="true"
+                                        >
+                                            {a.user.Name.trim()
+                                                .charAt(0)
+                                                .toUpperCase()}
+                                        </span>
+                                        {a.user.Name}
                                     </button>
                                 </li>
                             ))}

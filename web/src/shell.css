@@ -278,8 +278,8 @@ dialog h2 {
 #main:focus {
     outline: none;
 }
-a:focus-visible,
-[tabindex]:focus-visible {
+:where(html[data-input="keyboard"]) a:focus-visible,
+:where(html[data-input="keyboard"]) [tabindex]:focus-visible {
     outline: 3px solid #eaddff;
     outline-offset: 4px;
 }
@@ -302,7 +302,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
     .app-content h1 {
         font-size: 48px;
     }
-    .app-content button:focus-visible {
+    :where(html[data-input="keyboard"]) .app-content button:focus-visible {
         transform: scale(1.04);
         position: relative;
         z-index: 2;
@@ -472,7 +472,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
     contain-intrinsic-size: auto 180px;
 }
 @media (prefers-reduced-motion: reduce) {
-    .app-content button:focus-visible {
+    :where(html[data-input="keyboard"]) .app-content button:focus-visible {
         transform: none;
     }
 }
@@ -1013,7 +1013,7 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
         border-color: transparent;
     }
     .settings-jump button:hover,
-    .settings-jump button:focus-visible {
+    :where(html[data-input="keyboard"]) .settings-jump button:focus-visible {
         background: var(--surface);
         border-color: var(--border);
     }
@@ -1041,4 +1041,415 @@ html[data-input="keyboard"] #main :is(h1, h2)[tabindex]:focus {
 }
 [dir="rtl"] .icon-mirrored {
     transform: scaleX(-1);
+}
+
+/* ---- Signed in, the page starts at the top of the window: the rail or the bottom bar already
+   says where you are, as on Android. Home on a phone keeps the name over its picture. */
+body:has(.root-navigation) .app-header:not(.home-header) {
+    display: none;
+}
+@media (min-width: 600px) and (max-width: 999px) {
+    body:has(.root-navigation) .app-header {
+        display: none;
+    }
+    body:has(.root-navigation) .root-navigation {
+        top: 0;
+    }
+}
+/* Back is one round mark. */
+.back {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(20 19 26 / 62%);
+}
+.back .icon {
+    width: 24px;
+    height: 24px;
+}
+
+/* A short question: what it is, what happens, two answers. */
+dialog.ask {
+    width: min(27rem, calc(100vw - 32px));
+    padding: 1.75rem;
+    border: 0;
+    border-radius: 28px;
+    background: #242838;
+}
+.ask h2 {
+    margin: 0 0 0.6rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+}
+.ask p {
+    margin: 0;
+    color: var(--muted);
+}
+.ask-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    margin-top: 1.5rem;
+}
+.ask-actions button:not(.primary) {
+    border: 0;
+    background: rgb(255 255 255 / 8%);
+}
+
+/* ---- Settings: the groups at one side, the open one at the other; a phone opens one as a page. */
+.settings-page {
+    display: block;
+    max-width: 74rem;
+    margin: 0;
+}
+.settings-page h1 {
+    margin: 0 0 1rem;
+    font-size: 1.75rem;
+    font-weight: 500;
+}
+.settings-groups {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+}
+.settings-groups button {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    width: 100%;
+    min-height: 64px;
+    padding: 0.6rem 1rem;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    font-size: 1rem;
+    font-weight: 500;
+    text-align: start;
+}
+.settings-groups button > span {
+    flex: 1;
+    min-width: 0;
+}
+.settings-groups small,
+.choice-copy small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+.settings-groups .icon {
+    width: 22px;
+    height: 22px;
+    color: var(--muted);
+}
+.settings-groups .icon:last-child {
+    width: 18px;
+    height: 18px;
+}
+html:not([data-input="keyboard"]) .settings-groups button:hover {
+    background: rgb(255 255 255 / 7%);
+}
+.settings-groups button[aria-current],
+html:not([data-input="keyboard"]) .settings-groups button[aria-current]:hover {
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+}
+.settings-groups button[aria-current] :is(small, .icon) {
+    color: inherit;
+}
+.setting-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: none;
+}
+.setting-rows,
+.setting-list .caption-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.setting-list > h2 {
+    margin: 0 0 0.5rem;
+    padding-inline: 1rem;
+    font-size: 1.375rem;
+    font-weight: 500;
+}
+.setting-list h3 {
+    margin: 1.4rem 0 0.25rem;
+    padding-inline: 1rem;
+    color: var(--accent);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.setting-list > h2 + h3,
+.setting-list > h3:first-child {
+    margin-top: 0;
+}
+.setting-list p {
+    margin: 0.25rem 0;
+    padding-inline: 1rem;
+    font-size: 0.875rem;
+}
+.setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
+.setting-list .setting-readonly {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 60px;
+    padding: 0.55rem 1rem;
+    border: 0;
+    border-radius: 14px;
+    font-size: 1rem;
+    font-weight: 500;
+}
+.setting-list .setting-readonly {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+}
+html:not([data-input="keyboard"])
+    .setting-list
+    :is(.choice-row, .switch-row, .ps-line, .ps-choice):hover {
+    background: rgb(255 255 255 / 5%);
+}
+.setting-list :is(.switch-text, .setting-readonly .switch-text) {
+    font-size: 1rem;
+    font-weight: 500;
+}
+.setting-list :is(.switch-caption, .setting-readonly .muted) {
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+.setting-list .switch-copy,
+.choice-copy {
+    text-align: start;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 2px;
+}
+.setting-list .ps-choice > span:not(.choice-copy) {
+    color: var(--muted);
+    font-size: 0.9375rem;
+    font-weight: 400;
+}
+.setting-list .ps-choice > .choice-copy {
+    color: inherit;
+    font-size: inherit;
+}
+/* What it is set to, quiet at the row's end; the whole control opens the list. */
+.setting-list :is(.choice-row, .ps-line) select {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 55%;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 99px;
+    background-color: rgb(255 255 255 / 7%);
+    color: inherit;
+    font-size: 0.9375rem;
+    font-weight: 400;
+    text-overflow: ellipsis;
+}
+.setting-list select option {
+    background: #1d1b22;
+}
+.setting-list .caption-example {
+    margin: 0.5rem 1rem 0.75rem;
+}
+@media (min-width: 900px) {
+    .settings-page {
+        display: grid;
+        grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr);
+        gap: 0.5rem clamp(1rem, 3vw, 3rem);
+    }
+    .settings-page > :is(h1, [role="alert"]) {
+        grid-column: 1/-1;
+    }
+    .settings-groups {
+        position: sticky;
+        top: 1.5rem;
+        align-self: start;
+        max-height: calc(100dvh - 3rem);
+        overflow-y: auto;
+        scrollbar-width: none;
+    }
+    .settings-groups .icon:last-child {
+        display: none;
+    }
+    .setting-list {
+        max-width: 46rem;
+    }
+}
+@media (max-width: 899px) {
+    .settings-page .settings-groups {
+        margin-inline: -0.5rem;
+    }
+    .setting-list {
+        margin-inline: -1rem;
+    }
+}
+@media (min-width: 1500px) {
+    .settings-page h1 {
+        font-size: 2.2rem;
+    }
+    .settings-groups button,
+    .setting-list :is(.choice-row, .switch-row, .ps-line, .ps-choice),
+    .setting-list :is(.switch-text, .setting-readonly .switch-text) {
+        font-size: 1.15rem;
+    }
+    .settings-groups small,
+    .choice-copy small,
+    .setting-list :is(.switch-caption, .setting-readonly .muted, p, h3) {
+        font-size: 0.95rem;
+    }
+    .setting-list :is(.choice-row, .ps-line) select,
+    .setting-list .ps-choice > span:not(.choice-copy) {
+        font-size: 1.05rem;
+    }
+}
+
+/* SET-28: how Pictureshow looks in this browser. */
+html[data-artwork="off"] :is(.home-backdrop, .title-backdrop),
+html[data-marks="off"] .catalog-badges {
+    display: none;
+}
+html[data-motion="less"],
+html[data-motion="less"] *,
+html[data-motion="less"] *::before,
+html[data-motion="less"] *::after,
+html[data-motion="less"] *::backdrop {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+}
+
+/* ---- Accounts: a face to press for each viewer. */
+.account-page {
+    max-width: 46rem;
+    margin: 0;
+}
+.account-page h1 {
+    font-size: 1.75rem;
+    font-weight: 500;
+}
+.account-page h2 {
+    margin-bottom: 0;
+    font-size: 1.25rem;
+    font-weight: 500;
+}
+.account-page h2 + p {
+    margin-top: 0.2rem;
+    font-size: 0.875rem;
+}
+.account-face {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--color-touch-secondaryContainer);
+    color: var(--color-touch-onSecondaryContainer);
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+.current-account {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    border: 0;
+    border-radius: 20px;
+    background: rgb(255 255 255 / 5%);
+}
+.current-account p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.account-page .account-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 1rem 0;
+}
+.account-page .account-list button.account-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    width: 9rem;
+    padding: 1.1rem 0.75rem 0.9rem;
+    border: 0;
+    border-radius: 20px;
+    background: rgb(255 255 255 / 7%);
+    color: inherit;
+    font-size: 1rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+.account-card .account-face {
+    width: 72px;
+    height: 72px;
+    font-size: 1.9rem;
+}
+html:not([data-input="keyboard"]) .account-card:hover {
+    background: rgb(255 255 255 / 12%);
+}
+.account-page .actions button:not(.primary),
+.account-page .account-management button,
+.current-account button {
+    border: 0;
+    background: rgb(255 255 255 / 8%);
+}
+.account-management summary {
+    color: var(--muted);
+}
+.account-list .account-remove {
+    margin-inline-start: 0;
+}
+
+/* A pressed button that is a switch looks like one. */
+.setting-list .ps-choice > .switch-face:not(.choice-copy) {
+    flex: none;
+    width: 52px;
+    height: 30px;
+    overflow: hidden;
+    border: 2px solid var(--muted);
+    border-radius: 15px;
+    background: radial-gradient(
+            circle at 13px 50%,
+            var(--muted) 9px,
+            transparent 10px
+        )
+        no-repeat;
+    color: transparent;
+    font-size: 0;
+}
+.ps-choice[aria-pressed="true"] > .switch-face {
+    border-color: var(--accent);
+    background:
+        radial-gradient(
+                circle at calc(100% - 13px) 50%,
+                var(--color-app-window) 9px,
+                transparent 10px
+            )
+            no-repeat,
+        var(--accent);
+}
+body:has(.root-navigation) footer {
+    display: none;
 }

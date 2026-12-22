@@ -100,7 +100,11 @@ export function validateHistory(value: unknown): SafeEntry[] | undefined {
                 ? { kind: "detail", id: e.route.id }
                 : e.route.kind === "license"
                   ? { kind: "license", index: e.route.index }
-                  : { kind: e.route.kind },
+                  : e.route.kind === "settings" &&
+                      typeof e.route.group === "string" &&
+                      /^[a-z]{1,20}$/.test(e.route.group)
+                    ? { kind: "settings", group: e.route.group }
+                    : { kind: e.route.kind },
         ...(e.focus !== undefined ? { focus: e.focus } : {}),
         ...(e.scroll !== undefined ? { scroll: e.scroll } : {}),
         ...(e.root !== undefined ? { root: e.root as RootKind } : {}),

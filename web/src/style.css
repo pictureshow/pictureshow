@@ -46,18 +46,19 @@ button[aria-disabled="true"] {
     opacity: 0.6;
     cursor: not-allowed;
 }
-button:focus-visible,
-button[data-ring]:focus,
+/* A focus ring is for keys and a remote (last-input.ts marks <html>), never a click or a tap. */
+:where(html[data-input="keyboard"]) button:focus-visible,
+:where(html[data-input="keyboard"]) button[data-ring]:focus,
 input:focus-visible,
 select:focus-visible,
-a:focus-visible,
-video:focus-visible {
+:where(html[data-input="keyboard"]) a:focus-visible,
+:where(html[data-input="keyboard"]) video:focus-visible {
     outline: 3px solid #eaddff;
     outline-offset: 5px;
     box-shadow: 0 0 0 8px #625071;
 }
-button:focus-visible,
-button[data-ring]:focus {
+:where(html[data-input="keyboard"]) button:focus-visible,
+:where(html[data-input="keyboard"]) button[data-ring]:focus {
     background: #494151;
     /* Focus can swap foreground and background to a light treatment. Change
        those colors together so the first frame retains readable contrast. */
@@ -160,8 +161,8 @@ select {
     font-weight: 700;
 }
 .primary:hover,
-.primary:focus-visible,
-.primary[data-ring]:focus {
+:where(html[data-input="keyboard"]) .primary:focus-visible,
+:where(html[data-input="keyboard"]) .primary[data-ring]:focus {
     background: #eaddff;
     color: #29194b;
 }
@@ -206,7 +207,7 @@ form p {
     gap: 0.5rem;
 }
 .card:hover,
-.card:focus-visible {
+:where(html[data-input="keyboard"]) .card:focus-visible {
     transform: translateY(-3px);
     background: #302936;
 }

@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { Pin, proof, needsPin, useRelock, forgetPin } from "./profile";
 import { RemoteHost } from "./devices";
 import { Requests } from "./requests";
@@ -7,7 +8,13 @@ import { TogetherHost } from "./together";
 import { MusicHost } from "./music";
 import { forgetMusic } from "./music-engine";
 import { LiveTelevision } from "./live-tv";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
     Jellyfin,
@@ -19,7 +26,8 @@ import {
 import { serverLabel } from "@pictureshow/core/parity";
 import { spatialKey } from "./navigation";
 import { forgetHomePreferences } from "./home-store";
-import { RailLibraries } from "./home-rail";
+import { viewerLibraries } from "./home-data";
+import { RailLibraries, useSideRail } from "./home-rail";
 import { displayServer } from "../core/src/shell";
 import { installLastInput } from "./last-input";
 import { Player } from "./player";
@@ -58,7 +66,8 @@ import { restorePageFocus } from "./page-focus";
 type Route =
     | CatalogRoute
     | InformationRoute
-    | { kind: "settings" | "accounts" | "live-tv" }
+    | { kind: "settings"; group?: string }
+    | { kind: "accounts" | "live-tv" }
     | {
           kind: "player";
           item: Item;
@@ -188,9 +197,53 @@ function App() {
         [server, account],
     );
     const route = stack.at(-1)!.route;
+    useLayoutEffect(() => {
+        const look = document.documentElement.dataset;
+        look.artwork = preferences.showArtwork ? "on" : "off";
+        look.marks = preferences.showMarks ? "on" : "off";
+        look.motion = preferences.lessMotion ? "less" : "full";
+    }, [preferences]);
     // The lit navigation item is the root stored on the page showing (TOUCH-02).
-    const navRoot = withRoots(stack).at(-1)!.root;
+    const rooted = withRoots(stack);
+    const pageRoot = rooted.at(-1)!.root;
+    // Inside a library, that library is the place: its own icon in the side bar, Libraries where
+    // the bar has no icons for them.
+    const [libraryIds, setLibraryIds] = useState<string[]>([]);
+    const sideRail = useSideRail();
+    const place = [...stack]
+        .reverse()
+        .reduce<string | undefined>(
+            (found, { route: r }, back) =>
+                found ??
+                (rooted[stack.length - 1 - back].root !== pageRoot
+                    ? undefined
+                    : r.kind === "live-tv"
+                      ? "live-tv"
+                      : r.kind === "detail" && libraryIds.includes(r.id)
+                        ? r.id
+                        : undefined),
+            undefined,
+        );
+    const navRoot =
+        route.kind === "accounts"
+            ? "settings"
+            : !place
+              ? pageRoot
+              : sideRail
+                ? undefined
+                : "libraries";
     const player = !!account && route.kind === "player";
+    useEffect(() => {
+        if (!account || !verified) return;
+        let live = true;
+        viewerLibraries(client).then(
+            (items) => live && setLibraryIds(items.map((i) => i.Id)),
+            () => {},
+        );
+        return () => {
+            live = false;
+        };
+    }, [client, account, verified]);
     const shortServer = server
         ? displayServer(server, saved?.servers ?? [])
         : null;
@@ -893,8 +946,13 @@ function App() {
                         {(stack.length > 1 ||
                             chooser ||
                             (!account && server)) && (
-                            <button className="back" onClick={back}>
-                                ← Back
+                            <button
+                                className="back"
+                                aria-label="Back"
+                                title="Back"
+                                onClick={back}
+                            >
+                                <Icon name="back" />
                             </button>
                         )}
                         <span className="keyhint">
@@ -1168,6 +1226,7 @@ function App() {
                             onChange={setPreferences}
                             navigate={navigate}
                             onError={fail}
+                            group={route.group}
                         />
                     ) : route.kind === "accounts" ? (
                         accounts
@@ -1238,6 +1297,7 @@ function App() {
                                     }
                                     key={accountKey(account)}
                                     client={client}
+                                    current={sideRail ? place : undefined}
                                     open={(id) =>
                                         navigate({ kind: "detail", id })
                                     }
