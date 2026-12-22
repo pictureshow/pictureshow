@@ -23,18 +23,18 @@ import kotlin.test.*
 class DesktopPlayerExtrasControllerTest {
     private class Engine : DesktopPlaybackEngine {
         @Volatile var position = 0.0; @Volatile var ended = false; var openedAt: Double? = null; var closed = false
-        var passthrough = false; @Volatile var error: String? = null; val switches = java.util.concurrent.atomic.AtomicInteger()
+        var passthrough = false; @Volatile var error: String? = null; @Volatile var pictured = true; @Volatile var inPlace = true; val switches = java.util.concurrent.atomic.AtomicInteger()
         val speeds = CopyOnWriteArrayList<Float>(); val delays = CopyOnWriteArrayList<Int>(); val seeks = CopyOnWriteArrayList<Double>()
         var prefs: PlaybackPreferences? = null
         override fun attach(window: java.awt.Window) {}
         override fun open(account: Account, decision: PlayDecision, position: Double, audio: Int, subtitle: Int, volume: Int) { openedAt = position; this.position = position }
-        override fun snapshot() = EngineSnapshot(position, 60.0, false, !closed, ended = ended, error = error)
+        override fun snapshot() = EngineSnapshot(if (pictured) position else 0.0, 60.0, false, pictured && !closed, ended = ended, error = error)
         override fun mute(muted: Boolean) {}
         override fun togglePause() {}
         override fun seek(seconds: Double) { seeks += seconds; position = seconds }
         override fun volume(value: Int) {}
         override fun selectAudio(index: Int) = true.also { switches.incrementAndGet() }
-        override fun selectSubtitle(index: Int) = true.also { switches.incrementAndGet() }
+        override fun selectSubtitle(index: Int) = inPlace.also { switches.incrementAndGet() }
         override fun fullscreen(enabled: Boolean) {}
         override fun close() { closed = true }
         override fun preferences(prefs: PlaybackPreferences) { this.prefs = prefs }
@@ -59,7 +59,7 @@ class DesktopPlayerExtrasControllerTest {
 
     private class Fixture : AutoCloseable {
         val requests = CopyOnWriteArrayList<String>()
-        val starts = CopyOnWriteArrayList<String>(); val progress = CopyOnWriteArrayList<String>()
+        val starts = CopyOnWriteArrayList<String>(); val progress = CopyOnWriteArrayList<String>(); val stops = CopyOnWriteArrayList<String>()
         val executor = Executors.newCachedThreadPool()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val url get() = "http://127.0.0.1:${server.address.port}"
@@ -74,7 +74,7 @@ class DesktopPlayerExtrasControllerTest {
                 val path = e.requestURI.path
                 val request = e.requestBody.bufferedReader().use { it.readText() }
                 requests.add(path)
-                if (path == "/Sessions/Playing") starts += request else if (path == "/Sessions/Playing/Progress") progress += request
+                if (path == "/Sessions/Playing") starts += request else if (path == "/Sessions/Playing/Progress") progress += request else if (path == "/Sessions/Playing/Stopped") stops += request
                 val query = e.requestURI.rawQuery.orEmpty().split("&")
                 var status = 200
                 val body = when {
@@ -87,7 +87,7 @@ class DesktopPlayerExtrasControllerTest {
                     path == "/Items" && "sortBy=DatePlayed" in query && recent.isNotEmpty() -> recent
                     path == "/Items" && query.any { it.startsWith("ids=") } -> {
                         val id = query.first { it.startsWith("ids=") }.removePrefix("ids=")
-                        """{"Items":[${if (id == "movie") movie else episode(id, if (id == "e1") 1 else 2)}],"TotalRecordCount":1}"""
+                        """{"Items":[${if (id == "movie") movie else if (id == "cut") cut else episode(id, if (id == "e1") 1 else 2)}],"TotalRecordCount":1}"""
                     }
                     path.endsWith("/Items/movie") -> movie
                     path.endsWith("/Items/cut") -> cut
@@ -245,6 +245,77 @@ class DesktopPlayerExtrasControllerTest {
                 c.play(movie.copy(userData = ItemUserData(playbackPositionTicks = 200_000_000L)), selection = DesktopSelection("unknown"))
                 c.await { it.playback?.ready == true }
                 assertEquals(20.0, engine.openedAt)
+            }
+        }
+    }
+
+    /** Half an hour in, then away before a picture shows: the server must keep the place, and so must the page. */
+    @Test fun leavingBeforeTheFirstPictureKeepsThePlace(): Unit = runBlocking {
+        val ways: Map<String, suspend (DesktopController, Engine) -> Unit> = mapOf(
+            "Back to the title" to { c, _ -> c.stopPlayback() },
+            "Escape" to { c, _ -> c.back() },
+            "an error, then Back" to { c, e -> e.error = "The server closed the connection."; c.await { it.error != null }; c.stopPlayback() },
+            "another title" to { c, _ -> c.play(e1, fromStart = true) },
+            "Next" to { c, _ -> c.nextEpisode() },
+            "closing the window" to { c, _ -> c.shutdown() }
+        )
+        ways.forEach { (way, leave) ->
+            Fixture().use { f ->
+                val engines = CopyOnWriteArrayList<Engine>()
+                DesktopController(directory(), playbackFactory = { Engine().also { it.pictured = false; engines += it } }).use { c ->
+                    c.login(f)
+                    c.play(movie.copy(userData = ItemUserData(playbackPositionTicks = 300_000_000L)))
+                    c.await { it.playback != null && engines.singleOrNull()?.openedAt == 30.0 }
+                    delay(1200) // the clock has asked the player where it is, more than once
+                    assertEquals(30.0, c.state.value.playback!!.positionSeconds, "$way: the clock stands where the title opens")
+                    leave(c, engines.first())
+                    poll { engines.first().closed }
+                    c.await { !it.busy }
+                    val place = c.state.value.detail?.takeIf { it.id == "movie" }?.userData?.playbackPositionTicks
+                    assertTrue(place == null || place == 300_000_000L, "$way: the page says $place")
+                    assertEquals(emptyList(), f.starts + f.progress + f.stops, "$way: nothing played, so nothing is reported")
+                }
+            }
+        }
+    }
+
+    /** Another subtitle, or one just downloaded, while the title still opens: it opens again where it was going to. */
+    @Test fun changingATrackWhileATitleOpensKeepsThePlace(): Unit = runBlocking {
+        val ways: Map<String, (DesktopController) -> Unit> = mapOf(
+            "another subtitle" to { c -> c.selectSubtitle(2) },
+            "a downloaded subtitle" to { c -> c.adoptDownloadedSubtitle(2, 1) }
+        )
+        ways.forEach { (way, change) ->
+            Fixture().use { f ->
+                val engines = CopyOnWriteArrayList<Engine>()
+                DesktopController(directory(), playbackFactory = { Engine().also { it.pictured = engines.isNotEmpty(); it.inPlace = false; engines += it } }).use { c ->
+                    c.login(f)
+                    c.play(movie)
+                    c.await { it.playback != null && engines.singleOrNull()?.openedAt == 30.0 }
+                    delay(1200)
+                    change(c)
+                    c.await { engines.size == 2 && it.playback?.ready == true }; poll { f.starts.size == 1 }
+                    assertEquals(30.0, engines.last().openedAt, way)
+                    assertTrue("\"PositionTicks\":300000000" in f.starts.single(), "$way: ${f.starts.single()}")
+                    assertEquals(emptyList(), f.stops.toList(), way)
+                }
+            }
+        }
+    }
+
+    /** A player that has failed counts from zero again. */
+    @Test fun aFilmThatBreaksOffReportsWhereItWas(): Unit = runBlocking {
+        Fixture().use { f ->
+            val engine = Engine()
+            DesktopController(directory(), playbackFactory = { engine }).use { c ->
+                c.login(f)
+                c.play(movie)
+                c.await { it.playback?.ready == true }; poll { f.starts.size == 1 }
+                engine.position = 45.0; c.await { it.playback?.positionSeconds == 45.0 }
+                engine.pictured = false; engine.error = "The connection was lost."
+                c.await { it.error != null }
+                c.stopPlayback(); poll { f.stops.size == 1 }
+                assertTrue("\"PositionTicks\":450000000" in f.stops.single(), f.stops.single())
             }
         }
     }

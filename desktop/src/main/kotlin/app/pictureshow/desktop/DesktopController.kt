@@ -996,7 +996,7 @@ class DesktopController(
                     delay(500)
                     if (v.closing || viewing !== v) break
                     val snap = player.snapshot()
-                    updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = snap.positionSeconds, durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
+                    updateState { s -> if (viewing === v) s.copy(playback = s.playback?.copy(positionSeconds = snap.place(s.playback.positionSeconds), durationSeconds = snap.durationSeconds.takeIf { it > 0 } ?: s.playback.durationSeconds,
                         paused = snap.paused, ready = snap.ready, liveWindow = snap.liveWindow, bufferExpired = snap.liveWindow?.pausedPositionExpired(pausedLivePosition) == true, received = snap.received)) else s }
                     if (snap.error != null && !snap.ended) { v.playbackFailed = true; events.log("playback error item=${v.item.id}"); updateState { it.copy(error = snap.error) }; break }
                     val wait = start.poll(snap.ready, snap.heard != false, v.startAttempted)
@@ -1059,12 +1059,12 @@ class DesktopController(
     private suspend fun sendProgress(v: Viewing) = v.reports.withLock {
         if (!v.startAttempted || v.stopped || v.closing || viewing !== v) return@withLock
         val p = mutable.value.playback ?: return@withLock
-        v.local?.let { local -> runCatching { v.engine.snapshot() }.getOrNull()?.let { offline.localProgress(local, it.positionSeconds) }; return@withLock }
+        v.local?.let { local -> runCatching { v.engine.snapshot() }.getOrNull()?.let { offline.localProgress(local, it.place(p.positionSeconds)) }; return@withLock }
         val observed = runCatching { v.engine.snapshot() }.getOrElse {
             updateState { state -> state.copy(error = "Progress could not be read from the player. Return to the title and try again.") }
             return@withLock
         }
-        val r = playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(observed.positionSeconds.seconds, observed.paused,
+        val r = playbackClient.reportProgress(v.account, PlaybackReports(v.decision).progress(observed.place(p.positionSeconds).seconds, observed.paused,
             p.audioIndex.takeIf { v.audioChosen }, p.subtitleIndex.takeIf { v.subtitleChosen }).copy(isMuted = v.muted))
         if (r is ClientResult.Failure && viewing === v) updateState { it.copy(error = "Progress could not be saved. ${r.error.message}") }
     }
@@ -1242,7 +1242,7 @@ class DesktopController(
         val previous = p.extras.carry(p.zoom, v.pictureWatch).copy(qualityMbps = mbps, paused = snapshot.paused, muted = p.muted)
         page(DesktopRoute.Player) { g ->
             finishViewing()
-            prepareViewing(g, v.account, p.item, snapshot.positionSeconds, p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex,
+            prepareViewing(g, v.account, p.item, snapshot.place(p.positionSeconds), p.audioIndex.takeIf { it >= 0 }, p.subtitleIndex,
                 p.decision.mediaSourceId, v.audioChosen, v.subtitleChosen, carry = previous)
         }
     }
@@ -1439,7 +1439,8 @@ class DesktopController(
         val playback = mutable.value.playback
         val finished = desktopFinished(playback)
         val old = playback?.item ?: mutable.value.detail
-        if (old != null && playback != null) patchPlaybackData(old, playback.positionSeconds, playback.end != null)
+        // Before the first picture nothing was reported, so the server still has the viewer's place and the page keeps it too.
+        if (old != null && playback != null && (playback.end != null || viewing?.startAttempted == true)) patchPlaybackData(old, playback.positionSeconds, playback.end != null)
         if (returnToOpener()) return
         // Stop replaces the playback opener, including after an autoplay chain; Back must reach its parent.
         synchronized(history) { if (history.lastOrNull()?.route == DesktopRoute.Detail) history.removeAt(history.lastIndex) }
@@ -1546,7 +1547,7 @@ class DesktopController(
                     if (v.startAttempted) {
                         // Leaving soon after a pick keeps it, as long as it was ready to play.
                         if (!v.playbackFailed) keepLaterPick(v)
-                        val seen = observed?.positionSeconds?.takeIf { it > 0 } ?: mutable.value.playback?.positionSeconds ?: 0.0
+                        val seen = observed?.takeIf { it.ready }?.positionSeconds?.takeIf { it > 0 } ?: mutable.value.playback?.positionSeconds ?: 0.0
                         val position = if (v.ended) maxOf(seen, v.endPosition) else seen
                         patchPlaybackData(v.item, position, v.ended)
                         val failed = v.playbackFailed && !v.ended
@@ -1609,7 +1610,7 @@ class DesktopController(
             val p = mutable.value.playback?.takeIf { it.item.id == v.item.id } ?: return null
             val snap = runCatching { v.engine.snapshot() }.getOrNull()
             val duration = snap?.durationSeconds?.takeIf { it > 0 } ?: p.durationSeconds
-            return DesktopTogetherVideo(v, v.item.id, v.item.type, ((snap?.positionSeconds ?: p.positionSeconds) * 1000).toLong(), (duration * 1000).toLong(),
+            return DesktopTogetherVideo(v, v.item.id, v.item.type, ((snap?.place(p.positionSeconds) ?: p.positionSeconds) * 1000).toLong(), (duration * 1000).toLong(),
                 (snap?.ready ?: p.ready) && p.end == null, snap?.paused ?: p.paused, p.liveChannel != null || p.decision.isLive, v.playbackFailed || snap?.error != null, v.startMs, offline = v.local != null)
         }
         override fun music(): DesktopMusic = this@DesktopController.music

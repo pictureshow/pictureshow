@@ -187,7 +187,8 @@ fun runDesktopSmoke(c:DesktopController,window:ComposeWindow,windowState:WindowS
         DesktopUiProbe.bounds.containsKey(tag)
     }
     fun click(tag:String) {
-        if(c.state.value.route==DesktopRoute.Player && !DesktopUiProbe.reveal.containsKey(tag)) wakePlayer(tag)
+        // Also when the control is there: it may be about to leave. An open sheet keeps the controls, and the mouse off them.
+        if(c.state.value.route==DesktopRoute.Player && (!DesktopUiProbe.reveal.containsKey(tag) || DesktopUiProbe.bounds.keys.none { it.endsWith("-sheet") || it.endsWith("-dialog") })) wakePlayer(tag)
         waitFor("composed control $tag") { DesktopUiProbe.reveal.containsKey(tag) }
         SwingUtilities.invokeAndWait { DesktopUiProbe.reveal[tag]?.invoke() }
         Thread.sleep(350)

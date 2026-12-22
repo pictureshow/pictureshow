@@ -267,8 +267,8 @@ internal fun <T> Choice(
                 if (trailingIcon != null) Icon(trailingIcon, null, Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        // Quality has a label and a supporting line; keep their room in every desktop font.
-        val width = if (tag == "quality") 380.dp else if (menuMinWidth.isSpecified) menuMinWidth.coerceAtLeast(300.dp) else 340.dp
+        // The longest quality line keeps to one line beside its mark, also in the wider fonts some systems fall back to.
+        val width = if (tag == "quality") 440.dp else if (menuMinWidth.isSpecified) menuMinWidth + 100.dp else 340.dp
         DesktopSheet(expanded, label, opener, { expanded = false }, width = width, tag = "$tag-menu") {
             items.forEachIndexed { index, (key, text) ->
                 SheetChoice(text, key == selected, "$tag:$key", note = if (tag == "quality") qualitySupport((key as? Int) ?: 0) else null, entry = key == selected || index == 0 && current == null) { expanded = false; onChoose(key) }

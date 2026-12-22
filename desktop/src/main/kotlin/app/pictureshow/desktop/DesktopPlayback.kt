@@ -93,7 +93,10 @@ data class EngineSnapshot(val positionSeconds: Double = 0.0, val durationSeconds
     val liveWindow: app.pictureshow.core.playback.ObservedLiveWindow? = null,
     val received: DesktopReceivedFormats = DesktopReceivedFormats(),
     /** Whether the server has sent any of the title yet; null when this engine can't tell. */
-    val heard: Boolean? = null)
+    val heard: Boolean? = null) {
+    /** Until a picture shows, and once the player has failed, it counts from zero. That is never where the viewer is. */
+    fun place(known: Double): Double = if (ready) positionSeconds else known
+}
 
 /** Longer than [DesktopStartWait]'s patience, so the wait ends in words and not in a dropped request. */
 private const val SERVER_ANSWER_SECONDS = 60L

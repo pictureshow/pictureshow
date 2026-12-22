@@ -186,7 +186,17 @@ static const wl_surface_listener surfaceListener={
  [](void*,wl_surface*,wl_output*){}
 };
 static const wl_seat_listener seatListener={
- [](void*d,wl_seat*seat,uint32_t caps){auto*s=(Surface*)d;if((caps&WL_SEAT_CAPABILITY_POINTER)&&!s->pointer){s->pointer=wl_seat_get_pointer(seat);wl_pointer_add_listener(s->pointer,&pointerListener,s);}if((caps&WL_SEAT_CAPABILITY_KEYBOARD)&&!s->keyboard){s->keyboard=wl_seat_get_keyboard(seat);wl_keyboard_add_listener(s->keyboard,&keyboardListener,s);}},[](void*,wl_seat*,const char*){}
+ [](void*d,wl_seat*seat,uint32_t caps){auto*s=(Surface*)d;
+  // A mouse or keyboard that goes (a wireless one asleep, a switch between computers) takes its object with it; when it
+  // comes back it has to be asked for again, or the film would never hear another key.
+  if((caps&WL_SEAT_CAPABILITY_POINTER)&&!s->pointer){s->pointer=wl_seat_get_pointer(seat);wl_pointer_add_listener(s->pointer,&pointerListener,s);}
+  else if(!(caps&WL_SEAT_CAPABILITY_POINTER)&&s->pointer){
+   if(wl_pointer_get_version(s->pointer)>=WL_POINTER_RELEASE_SINCE_VERSION)wl_pointer_release(s->pointer);else wl_pointer_destroy(s->pointer);
+   s->pointer=nullptr;if(s->desktop)event(s,6,0,0);}
+  if((caps&WL_SEAT_CAPABILITY_KEYBOARD)&&!s->keyboard){s->keyboard=wl_seat_get_keyboard(seat);wl_keyboard_add_listener(s->keyboard,&keyboardListener,s);}
+  else if(!(caps&WL_SEAT_CAPABILITY_KEYBOARD)&&s->keyboard){
+   if(wl_keyboard_get_version(s->keyboard)>=WL_KEYBOARD_RELEASE_SINCE_VERSION)wl_keyboard_release(s->keyboard);else wl_keyboard_destroy(s->keyboard);
+   s->keyboard=nullptr;s->focused=false;if(s->desktop)event(s,8,0,0);}},[](void*,wl_seat*,const char*){}
 };
 static void global(void*d,wl_registry*r,uint32_t name,const char*i,uint32_t version){auto*s=(Surface*)d;
  if(!strcmp(i,"wl_compositor"))s->c=(wl_compositor*)wl_registry_bind(r,name,&wl_compositor_interface,std::min(version,4u));
