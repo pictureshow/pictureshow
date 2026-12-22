@@ -116,7 +116,7 @@ private fun SeerrMessage(error: SeerrError?, loading: Boolean, empty: Boolean, e
             Text(desktopSeerrErrorText(error), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (error !in setOf(SeerrError.EXPIRED, SeerrError.STORAGE)) QuietButton(onClick = retry, modifier = Modifier.controlFocus().probe("seerr-retry")) { Text("Retry") }
         }
-        empty -> Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        empty -> Text(emptyText, Modifier.fillMaxWidth().padding(vertical = 96.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -148,7 +148,7 @@ internal fun DesktopRequestsPage(c: DesktopController) {
                     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { field.requestFocus() } }
                     if (s.searching) LinearProgressIndicator(Modifier.padding(horizontal = inset).fillMaxWidth().height(2.dp), trackColor = Color.Transparent)
                     val term = normalizeSearch(s.query)
-                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.searchError, false, s.searched != null && s.results.isEmpty(), "No results for “$term”.") { c.seerr.search(s.query, immediate = true) } }
+                    Box(Modifier.padding(horizontal = inset)) { SeerrMessage(s.searchError, false, s.results.isEmpty() && !s.searching, if (s.searched != null && term.isNotBlank()) "No results for “$term”." else "Find a movie or show your server doesn’t have yet.") { c.seerr.search(s.query, immediate = true) } }
                     SeerrGrid(poster) { items(s.results, key = { "${it.mediaType}:${it.id}" }) { t -> SeerrCard(t, "requests:search:${t.mediaType}:${t.id}", { c.openSeerrTitle(t) }) } }
                 }
                 DesktopRequestsTab.Mine -> {
@@ -205,7 +205,7 @@ internal fun DesktopSeerrTitlePage(c: DesktopController) {
                         else {
                             Text("Choose the seasons to request.")
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.controlFocus(MaterialTheme.shapes.small).clickable { c.seerr.toggleAll() }.probe("seerr-season-all")) {
-                                Checkbox(s.chosen.containsAll(selectable), null); Text("All seasons")
+                                Checkbox(s.chosen.containsAll(selectable), null); Text("All seasons", Modifier.padding(start = 10.dp, end = 12.dp))
                             }
                         }
                         title.seasons.filter { it.seasonNumber > 0 }.sortedBy { it.seasonNumber }.forEach { season ->
@@ -214,7 +214,7 @@ internal fun DesktopSeerrTitlePage(c: DesktopController) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.controlFocus(MaterialTheme.shapes.small, enabled = state == null)
                                 .clickable(enabled = state == null) { c.seerr.toggleSeason(n) }.probe("seerr-season:$n")) {
                                 Checkbox(state == null && n in s.chosen, null, enabled = state == null)
-                                Text("Season $n" + (state?.let { " · ${desktopSeerrStatusText(it)}" } ?: ""))
+                                Text("Season $n" + (state?.let { " · ${desktopSeerrStatusText(it)}" } ?: ""), Modifier.padding(start = 10.dp, end = 12.dp))
                             }
                         }
                     }

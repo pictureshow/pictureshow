@@ -41,7 +41,8 @@ internal fun DesktopAccountsPage(state: DesktopState, c: DesktopController) = wh
 
 internal fun desktopAccountsEntryTarget(state: DesktopState): String? = when (state.route) {
     DesktopRoute.Requests -> "requests:tab:Trending"
-    DesktopRoute.SeerrTitle -> "seerr-request"
+    // A series starts at its seasons: the button under them would scroll its name away at a large text size.
+    DesktopRoute.SeerrTitle -> if (DesktopUiProbe.requestFocus.containsKey("seerr-season-all")) "seerr-season-all" else "seerr-request"
     DesktopRoute.About -> "about:licenses"
     DesktopRoute.Licenses -> "licenses:0"
     DesktopRoute.License -> "license-text"
