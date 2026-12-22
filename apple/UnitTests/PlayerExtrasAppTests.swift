@@ -49,7 +49,7 @@ final class PlayerExtrasAppTests: XCTestCase {
         XCTAssertNil(report.subtitleIndex)
         XCTAssertEqual(item.subtitleIndex, 3)
         item.subtitleIndex = -1
-        picks.pick(.subtitle, at: 0, reopens: false)
+        picks.pick(.subtitle, at: 0, reopens: false, current: 3)
         XCTAssertEqual(picks.reported(item).subtitleIndex, -1)
     }
 }
