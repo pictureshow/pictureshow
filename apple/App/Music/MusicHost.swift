@@ -615,7 +615,9 @@ struct MusicPrompt: Identifiable {
             message = result.message
         } else {
             engine?.setPlaying(false)
-            await commit(["op": "pause"])
+            // Saving a pause asks for the track again. Once paused, a failure asks for nothing, or the two would go round for as
+            // long as the server is away.
+            if !paused { await commit(["op": "pause"]) }
             message = result.step == "skip" ? MUSIC_UNREACHABLE_TEXT : result.message
         }
         return true

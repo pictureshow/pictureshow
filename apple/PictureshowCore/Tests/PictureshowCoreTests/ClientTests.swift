@@ -401,3 +401,24 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(q.deviceID, "install-device"); XCTAssertEqual(calls.count, 5)
     }
 }
+
+extension ClientTests {
+    func testCustomHeadersFollowOnlyTheirOwnSecureOrigin() throws {
+        let field = try CustomHeader.validate(name: "X-Example", value: "sample").get()
+        let client = JellyfinClient(deviceID: "test", headers: ["https://a.example": [field]])
+        func value(_ url: String) throws -> String? {
+            let request = URLRequest(url: try XCTUnwrap(URL(string: url)))
+            return client.addingHeaders(to: request).value(forHTTPHeaderField: field.name)
+        }
+        XCTAssertEqual(try value("https://a.example/Items"), "sample")
+        XCTAssertNil(try value("https://a.example:8443/Items"))
+        XCTAssertNil(try value("http://a.example/Items"))
+        XCTAssertNil(try value("https://a.example.b.example/Items"))
+    }
+
+    func testStereoCeilingReachesVideoProfile() throws {
+        let profile = AppleProfile.json(maxAudioChannels: 2)
+        let streams = try XCTUnwrap(profile["TranscodingProfiles"] as? [[String: Any]])
+        XCTAssertEqual(streams.first?["MaxAudioChannels"] as? String, "2")
+    }
+}

@@ -315,8 +315,6 @@ struct ProfilePinSettingsSection: View {
                         .accessibilityIdentifier("settings.pin-remove")
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(Theme.warning) }
-            } header: {
-                Text("Profile PIN")
             } footer: {
                 Text("The PIN stays on this device. Ratings, libraries and viewing hours are set for each user on your Jellyfin server.")
             }
@@ -349,7 +347,12 @@ struct ProfilePinSettingsSection: View {
                 ProfilePinSetup(name: account.username, onDone: { pin in
                     // Saved before the sheet closes, while the one-change permission still holds.
                     Task {
-                        do { try await app.pins.set(account.key, pin: pin, askOnStart: askOnStart) }
+                        do {
+                            try await app.pins.set(account.key, pin: pin, askOnStart: askOnStart)
+                            #if os(tvOS)
+                            WatchingShelf.clear()
+                            #endif
+                        }
                         catch { self.error = "The PIN couldn't be saved on this device. Nothing changed; try again." }
                         flow = nil
                     }

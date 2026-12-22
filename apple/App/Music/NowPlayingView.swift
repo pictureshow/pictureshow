@@ -64,7 +64,7 @@ struct MusicChrome: ViewModifier {
             #if os(tvOS)
             .fullScreenCover(isPresented: $music.showingNowPlaying) { NowPlayingView(music: music).environmentObject(app) }
             #else
-            .sheet(isPresented: $music.showingNowPlaying) { NowPlayingView(music: music).environmentObject(app) }
+            .fullScreenCover(isPresented: $music.showingNowPlaying) { NowPlayingView(music: music).environmentObject(app) }
             #endif
             .confirmationDialog("Replace the queue?", isPresented: Binding(get: { music.prompt != nil }, set: { if !$0 { music.dismissPrompt() } }), titleVisibility: .visible) {
                 Button("Replace queue") { music.confirm() }
@@ -104,51 +104,136 @@ struct NowPlayingView: View {
     @ObservedObject var music: MusicHost
     @State private var scrubbing: Double?
 
+    @State private var photo: URL?
+    @State private var lyrics: MusicLyrics?
+    @State private var showingLyrics = false
+    @State private var showingQueue = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Group {
             if let card = music.currentCard {
+                GeometryReader { bounds in
+                    ScrollView {
+                        VStack(spacing: platformValue(tv: 24, touch: 14)) {
+                            #if os(iOS)
+                            if typeSize.isAccessibilitySize || bounds.size.width < 370 {
+                                // Keep the spoken labels even when only the symbols fit side by side.
+                                playerActions.labelStyle(.iconOnly).controlSize(.large)
+                            } else {
+                                playerActions
+                            }
+                            #else
+                            playerActions
+                            #endif
+                            if showingLyrics, let lyrics {
+                                lyricLines(lyrics).frame(height: max(180, bounds.size.height * 0.42))
+                            } else { Spacer(minLength: 28) }
+                            HStack(spacing: 16) {
+                                if !typeSize.isAccessibilitySize {
+                                    MusicArtwork(url: card.art).frame(width: platformValue(tv: 132, touch: 66))
+                                }
+                                facts(card)
+                                Spacer(minLength: 0)
+                            }
+                            #if os(iOS)
+                            scrubber
+                            #endif
+                            transport
+                            modes
+                        }
+                        .frame(maxWidth: platformValue(tv: 1200, touch: 660))
+                        .padding(Theme.gutter)
+                        .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                    }
+                }
+                .background {
+                    GeometryReader { bounds in
+                        ArtworkImage(url: photo ?? card.art, placeholderSymbol: "music.note")
+                            .frame(width: bounds.size.width, height: bounds.size.height).clipped()
+                            .overlay(LinearGradient(colors: [.black.opacity(0.55), .black.opacity(showingLyrics ? 0.78 : 0.1), .black.opacity(0.92), .black],
+                                                    startPoint: .top, endPoint: .bottom))
+                    }.ignoresSafeArea().accessibilityHidden(true)
+                }
+                .task(id: card.id) {
+                    photo = nil
+                    guard let account = app.account, let client = app.client,
+                          let item = try? await client.musicItems(account: account, ids: [card.id]).first else { return }
+                    for id in MusicCatalog.photoArtists(item) {
+                        if let artist = try? await client.item(account: account, id: id),
+                           let ref = MusicCatalog.artistPhoto(artist), !Task.isCancelled {
+                            photo = client.image(account: account, id: ref.itemId, type: "Backdrop/0", tag: ref.tag, width: 1920)
+                            break
+                        }
+                    }
+                }
+                .task(id: card.id) {
+                    lyrics = nil
+                    guard let account = app.account, let client = app.client else { return }
+                    let result = try? await client.lyrics(account: account, song: card.id)
+                    if !Task.isCancelled { lyrics = result; if result == nil { showingLyrics = false } }
+                }
+                .sheet(isPresented: $showingQueue) {
+                    ScrollView { queue.padding(Theme.gutter) }
+                        #if os(iOS)
+                        .presentationDragIndicator(.visible)
+                        #endif
+                }
                 #if os(tvOS)
-                HStack(alignment: .top, spacing: 80) {
-                    VStack(alignment: .leading, spacing: 28) {
-                        MusicArtwork(url: card.art).frame(width: 520)
-                        facts(card)
-                    }
-                    .frame(width: 560)
-                    VStack(alignment: .leading, spacing: 28) {
-                        transport
-                        modes
-                        queue
-                    }
-                }
-                .padding(Theme.gutter)
                 .onPlayPauseCommand { music.toggle() }
-                #else
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        MusicArtwork(url: card.art).frame(maxWidth: 360).frame(maxWidth: .infinity)
-                        facts(card)
-                        scrubber
-                        transport
-                        modes
-                        queue
-                    }
-                    .padding(Theme.gutter)
-                }
                 #endif
             } else {
                 MessageView(symbol: "music.note", title: "Nothing is playing.", actionTitle: "Close") { dismiss() }
             }
         }
-        .pageBackground()
-        #if os(iOS)
-        .presentationDragIndicator(.visible)
-        #endif
+        .preferredColorScheme(.dark)
         .accessibilityIdentifier("music:now-playing")
+    }
+
+    private var playerActions: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 44)
+            }.accessibilityLabel("Close player")
+            Spacer()
+            if lyrics != nil {
+                Button { showingLyrics.toggle() } label: {
+                    Label(showingLyrics ? "Show artist" : "Lyrics", systemImage: showingLyrics ? "person" : "quote.bubble")
+                }
+            }
+            Button { showingQueue = true } label: { Label("Up next", systemImage: "list.bullet") }
+        }.buttonStyle(.bordered)
+    }
+
+    private func lyricLines(_ lyrics: MusicLyrics) -> some View {
+        let current = lyrics.line(at: Int64(music.positionSeconds * 1000))
+        return ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(lyrics.lines.indices, id: \.self) { index in
+                        let line = lyrics.lines[index]
+                        let label = Text(line.text).font(.title2.bold()).multilineTextAlignment(.leading)
+                        Group {
+                            if let time = line.startMs, !line.text.isEmpty {
+                                Button { music.seek(to: Double(time) / 1000) } label: { label }
+                                    .buttonStyle(MusicRowStyle())
+                                    .accessibilityHint("Seek to this line")
+                                    .accessibilityAddTraits(index == current ? .isSelected : [])
+                            } else { label }
+                        }.opacity(!lyrics.synced || index == current ? 1 : 0.65).id(index)
+                    }
+                }
+            }.onChange(of: current, initial: true) {
+                guard current >= 0 else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(current, anchor: .center) }
+            }
+        }
     }
 
     private func facts(_ card: MusicCard) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(card.title).font(.title2.weight(.bold)).lineLimit(2).accessibilityAddTraits(.isHeader)
+            Text(card.title).font(.title2.weight(.bold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2).accessibilityAddTraits(.isHeader)
             if let artist = card.artist ?? card.albumArtist { Text(artist).font(.headline).foregroundStyle(.secondary) }
             if let album = card.album { Text(album).font(.subheadline).foregroundStyle(Theme.muted) }
             if let output = music.output {
@@ -227,7 +312,10 @@ struct NowPlayingView: View {
     }
 
     private var modes: some View {
-        HStack(spacing: platformValue(tv: 24, touch: 10)) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: platformValue(tv: 24, touch: 10)))
+        return layout {
             Button { music.cycleRepeat() } label: {
                 Label(repeatLabel, systemImage: music.repeatMode == "one" ? "repeat.1" : "repeat")
             }
@@ -239,6 +327,7 @@ struct NowPlayingView: View {
             .secondaryAction()
             .accessibilityIdentifier("music:shuffle")
         }
+        .fixedSize(horizontal: false, vertical: true)
         #if os(tvOS)
         .focusSection()
         #endif

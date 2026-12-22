@@ -5,6 +5,8 @@ import Foundation
 public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var index: Int
     public var type: String?
+    public var profile, videoRangeType, audioSpatialFormat: String?
+    public var bitRate: Int?
     public var codec: String?
     public var language: String?
     public var displayTitle: String?
@@ -27,11 +29,15 @@ public struct MediaStream: Codable, Equatable, Sendable, Identifiable {
     public var isTextSubtitleStream: Bool
     public var id: Int { index }
     public var label: String { displayTitle ?? title ?? [language, codec].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Track \(index)" }
-    enum CodingKeys: String, CodingKey { case index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", rotation = "Rotation", channels = "Channels", channelLayout = "ChannelLayout", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
+    enum CodingKeys: String, CodingKey { case bitRate = "BitRate", profile = "Profile", videoRangeType = "VideoRangeType", audioSpatialFormat = "AudioSpatialFormat", index = "Index", type = "Type", codec = "Codec", language = "Language", displayTitle = "DisplayTitle", title = "Title", width = "Width", height = "Height", rotation = "Rotation", channels = "Channels", channelLayout = "ChannelLayout", isExternal = "IsExternal", isDefault = "IsDefault", isForced = "IsForced", isHearingImpaired = "IsHearingImpaired", deliveryMethod = "DeliveryMethod", realFrameRate = "RealFrameRate", averageFrameRate = "AverageFrameRate", deliveryURL = "DeliveryUrl", isExternalURL = "IsExternalUrl", isTextSubtitleStream = "IsTextSubtitleStream" }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
         type = try c.decodeIfPresent(String.self, forKey: .type)
+        profile = try c.decodeIfPresent(String.self, forKey: .profile)
+        bitRate = try c.decodeIfPresent(Int.self, forKey: .bitRate)
+        videoRangeType = try c.decodeIfPresent(String.self, forKey: .videoRangeType)
+        audioSpatialFormat = try c.decodeIfPresent(String.self, forKey: .audioSpatialFormat)
         codec = try c.decodeIfPresent(String.self, forKey: .codec)
         language = try c.decodeIfPresent(String.self, forKey: .language)
         displayTitle = try c.decodeIfPresent(String.self, forKey: .displayTitle)
@@ -211,7 +217,8 @@ public enum PlayDecisions {
 /// Conservative AVFoundation profile: unsupported containers/codecs negotiate server HLS.
 /// No Android decoder, passthrough or software-FFmpeg claims apply to Apple devices.
 public enum AppleProfile {
-    public static func json(supportsHEVC: Bool = false, maxStreamingBitrate: Int = 200_000_000, hevcTranscodeCapabilities: DeviceCapabilities? = nil, forceAVCTranscode: Bool = false) -> [String:Any] {
+    public static func json(supportsHEVC: Bool = false, maxStreamingBitrate: Int = 200_000_000, hevcTranscodeCapabilities: DeviceCapabilities? = nil, forceAVCTranscode: Bool = false, maxAudioChannels: Int? = nil) -> [String:Any] {
+        let channels = String(min(6, maxAudioChannels ?? 6))
         func condition(_ name: String, _ property: String, _ value: String) -> [String:Any] {
             ["Condition": name, "Property": property, "Value": value, "IsRequired": false]
         }
@@ -232,11 +239,11 @@ public enum AppleProfile {
         let hevc: [String:Any] = ["Type": "Video", "Codec": "hevc", "Conditions": [
             condition("LessThanEqual", "VideoBitDepth", "10"), condition("EqualsAny", "VideoRangeType", "SDR")
         ]]
-        let audio: [String:Any] = ["Type": "VideoAudio", "Codec": "aac,mp3,alac,ac3,eac3", "Conditions": [condition("LessThanEqual", "AudioChannels", "6")]]
+        let audio: [String:Any] = ["Type": "VideoAudio", "Codec": "aac,mp3,alac,ac3,eac3", "Conditions": [condition("LessThanEqual", "AudioChannels", channels)]]
         let direct: [String:Any] = ["Container": "mp4,m4v,mov", "Type": "Video", "VideoCodec": supportsHEVC ? "h264,hevc" : "h264", "AudioCodec": "aac,mp3,alac,ac3,eac3"]
         // AVFoundation plays AAC, AC-3 and E-AC-3 up to 5.1 inside HLS, so the server can copy a
         // film's surround track instead of folding it to stereo AAC.
-        let transcode: [String:Any] = ["Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac,ac3,eac3", "Protocol": "hls", "Context": "Streaming", "MaxAudioChannels": "6", "MinSegments": 2, "SegmentLength": 6, "EnableSubtitlesInManifest": false, "BreakOnNonKeyFrames": false]
+        let transcode: [String:Any] = ["Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac,ac3,eac3", "Protocol": "hls", "Context": "Streaming", "MaxAudioChannels": channels, "MinSegments": 2, "SegmentLength": 6, "EnableSubtitlesInManifest": false, "BreakOnNonKeyFrames": false]
         // AVFoundation can demux embedded MP4 timed text even when subtitles are Off.
         // Advertising it avoids Jellyfin rejecting the entire direct-play container.
         // Positive subtitle selections still explicitly negotiate server burn-in.

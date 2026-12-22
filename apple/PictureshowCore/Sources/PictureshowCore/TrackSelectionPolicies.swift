@@ -8,6 +8,10 @@ public enum TrackSelectionReporting {
     }
 }
 public enum TrackSelection {
+    public static func audioIndex(streams: [MediaStream], selected: Int?, serverDefault: Int?) -> Int {
+        if let selected, selected >= 0 { return selected }
+        return PlaybackSelection.defaultStream(streams: streams, type: "Audio", serverIndex: serverDefault)
+    }
     public static func unchanged(currentIndex: Int, pickedIndex: Int) -> Bool {
         currentIndex == pickedIndex
     }

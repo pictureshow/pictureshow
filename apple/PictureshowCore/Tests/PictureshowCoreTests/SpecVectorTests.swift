@@ -42,12 +42,31 @@ final class SpecVectorTests:XCTestCase {
     func decisionJSON(_ d:PlayDecision,urlParts:Bool=false)->[String:Any]{["method":d.method.rawValue,"mediaSourceId":d.source.id as Any? ?? NSNull(),"url":urlParts ? parts(d.url):d.url.absoluteString as Any,"headers":d.headers,"playSessionId":d.playSessionId as Any? ?? NSNull(),"transcodeReasons":d.transcodeReasons]}
     func parts(_ url:URL)->[String:Any]{let c=URLComponents(url:url,resolvingAgainstBaseURL:false)!;var q:[String:[String]]=[:];for x in c.queryItems ?? []{q[x.name,default:[]].append(x.value ?? "")};return ["scheme":c.scheme!,"host":c.host!,"port":c.port ?? (c.scheme == "https" ? 443:80),"path":c.percentEncodedPath,"query":q]}
     func testTrackLabelsVectors() async throws {
-        // The shared track-label vectors live on the apple branch until Android and web adopt them.
-        var spec = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PICTURESHOW_SPEC_DIR"] ?? #filePath)
-        if ProcessInfo.processInfo.environment["PICTURESHOW_SPEC_DIR"] == nil { for _ in 0..<5 { spec.deleteLastPathComponent() }; spec.appendPathComponent("spec") }
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: spec.appendingPathComponent("vectors/track-labels.json").path), "track-labels vectors are not on this branch's spec yet")
-        try await runVectors(operations: ["track-label", "track-labels"])
+        // The label cases live in application.json, the menu cases in track-lists.json.
+        try await runVectors(operations: ["track-label", "track-labels", "track-menu-rows", "language-preference-option"])
     }
+    func testEpisodeHistoryReadsUserDefaultsForTheRightSeries() async throws {
+        let host = UUID().uuidString.lowercased()
+        let server = try Server(url: XCTUnwrap(URL(string: "https://" + host)))
+        let account = Account(server: server, userId: "viewer", username: "Viewer", accessToken: "fake", deviceID: "install")
+        let client = mockClient(["responses": [["status": 200, "body": ["Items": [["Id": "first"]]]]]], identity: [:])
+        let episodes = try await client.recentlyPlayedEpisodes(account: account, seriesID: "series")
+        XCTAssertEqual(episodes.map(\.id), ["first"])
+        let request = try XCTUnwrap(VectorProtocol.requests.first)
+        XCTAssertEqual(request["path"] as? String, "/Items")
+        XCTAssertEqual(request["query"] as? [String: [String]], [
+            "userId": ["viewer"], "parentId": ["series"], "recursive": ["true"], "includeItemTypes": ["Episode"],
+            "sortBy": ["DatePlayed"], "sortOrder": ["Descending"], "limit": ["10"], "fields": ["MediaSources"],
+            "enableUserData": ["true"], "enableImages": ["false"]
+        ])
+        var item = MediaItem(id: "next", type: "Episode")
+        item.seriesId = "series"
+        XCTAssertNil(client.seriesTrackCarry(account: account, item: item, handoff: true))
+        item.type = "Movie"
+        XCTAssertNil(client.seriesTrackCarry(account: account, item: item, handoff: false))
+        XCTAssertEqual(VectorProtocol.requests.count, 1)
+    }
+
     func testAllSharedVectors() async throws { try await runVectors() }
     func testRC28PolicyVectors() async throws {
         try await runVectors(operations: ["caption-index", "detail-ready-feedback", "detail-request-cue-active", "detail-pending-presentation-visible", "detail-pending-presentation-label", "detail-held-label-presentation", "detail-feedback-source", "detail-quiet-departing-change", "detail-quiet-request-rediscovery", "detail-reader-focus-clear", "detail-retry-description", "detail-retry-failure-cue", "detail-retry-attempt-succeeded", "detail-retry-cue-can-wait", "detail-completion-presented-played", "detail-completion-intent-retained", "detail-raw-read-acknowledgement", "detail-played-request-notice", "detail-request-once-feedback", "visibility-play"])
@@ -91,14 +110,17 @@ final class SpecVectorTests:XCTestCase {
         var ids=Set<String>()
         let controlSuites:Set<String>=["session-owner","session-command","queue-edit","queue-order","playback-mode"]
         let musicSuites:Set<String>=["music-catalog","music-playlists","music-quality","music-queue","music-reports","music-session"]
-        let castSuites:Set<String>=["cast-capability","cast-session","cast-handoff"]
+        let castSuites:Set<String>=["cast-capability","cast-session","cast-handoff","cast-queue"]
         let remoteSuites:Set<String>=["remote-wire","remote-targets","remote-receive","remote-reconnect","remote-queue"]
         let offlineSuites = Set(OfflineVectorRunner.operations.keys)
+        func usesStandardAdapter(_ suite: String) -> Bool {
+            suite == "reference" || offlineSuites.contains(suite) || castSuites.contains(suite) || LiveVectorRunner.suites.contains(suite) || SyncVectorRunner.suites.contains(suite)
+        }
         let traceSuites = controlSuites.union(musicSuites).union(castSuites).union(remoteSuites).union(offlineSuites)
         let pendingSuites = Set(PendingSpecCaseManifest.suites.keys)
         let syncSuites = SyncVectorRunner.suites
         var discoveredPendingSuites = Set<String>()
-        let allowedSuites:Set<String>=Set(["reference","application","discovery","recovery","playback-information","picture-band","track-labels","grid-navigation","home-browse","home-hero","account-sign-out","catalog-return","search-presentation","subtitle-download","seerr",MusicOfflineVectorRunner.suite]).union(traceSuites).union(pendingSuites).union(syncSuites).union(LiveVectorRunner.suites)
+        let allowedSuites:Set<String>=Set(["reference","application","discovery","recovery","playback-information","picture-band","track-labels","grid-navigation","home-browse","home-hero","account-sign-out","catalog-return","search-presentation","subtitle-download","seerr",MusicOfflineVectorRunner.suite]).union(traceSuites).union(pendingSuites).union(SharedPorts.suites).union(syncSuites).union(LiveVectorRunner.suites)
         var discoveredControlSuites=Set<String>()
         let documents=try files.map { file -> ([String:Any],[[String:Any]]) in
             let document=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
@@ -124,9 +146,12 @@ final class SpecVectorTests:XCTestCase {
                     guard !id.isEmpty, ids.insert(id).inserted else { throw NSError(domain:"Malformed or duplicate vector \(id)",code:1) }
                     let pendingOperation = suite == "live-source" ? "observed-window" : (vector["operation"] as? String ?? "case")
                     try PendingSpecCaseManifest.validate(id: id, suite: suite, operation: pendingOperation)
-                    // Suites first seen on main after the last sync have shapes this runner hasn't learned yet.
-                    let learnedShape = PendingSpecCaseManifest.suites[suite]?.reason.hasPrefix("Merged on main after") != true
-                    if learnedShape && (vector["operation"] != nil || suite == "live-source") { try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite) }
+                    try PendingSpecCaseManifest.validateEnvelope(vector, suite: suite)
+                    continue
+                }
+                if !usesStandardAdapter(suite), SharedPorts.runner(id) != nil {
+                    guard !id.isEmpty, ids.insert(id).inserted else { throw NSError(domain: "Duplicate case \(id)", code: 1) }
+                    try SpecCaseManifest.validate(id: id, suite: suite, operation: vector["operation"] as? String ?? "case")
                     continue
                 }
                 // SyncPlay suites keep their reference shapes; cases without an operation are identified as "case".
@@ -143,6 +168,7 @@ final class SpecVectorTests:XCTestCase {
                         "music-quality":["ceiling","profile","output"], "music-queue":["queue","entries","permutation","window","plan","decision"],
                         "music-reports":["report"], "music-session":["session"],
                         "cast-capability":["capability","controls","reach","profile","media"], "cast-session":["session","reattach"], "cast-handoff":["cast"],
+                        "cast-queue":["cast-queue","track-reload","profile-music"],
                         "remote-wire":["request","cap-note","parse","capabilities","advertised","socket-url","targets-path","relay-rights"],
                         "remote-targets":["targets","track-selected"], "remote-receive":["receive"], "remote-reconnect":["controller"], "remote-queue":["queue"]
                     ]
@@ -184,6 +210,41 @@ final class SpecVectorTests:XCTestCase {
             for vector in cases {
                 if pendingIDs.contains(text(vector, "id")) { continue }
                 if let operations, !operations.contains(text(vector,"operation")) { continue }
+                if !usesStandardAdapter(suite), let run = SharedPorts.runner(text(vector, "id")) {
+                    let id = text(vector, "id")
+                    do {
+                        let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)
+                        let actual = try json(result)
+                        // The rate suite asserts invariants after each callback, without an expected object.
+                        if suite == "sync-rate-presentation" {
+                            guard result is NSNull else { throw ClientError.invalidResponse }
+                        } else if vector["profile"] as? String == "joined-setting-scope" {
+                            let fields = try XCTUnwrap(result as? [String: Any])
+                            let expected = try XCTUnwrap(vector["expected"] as? [String: Any])
+                            XCTAssertEqual(Set(fields.keys), Set(expected.keys))
+                            for (key, value) in expected {
+                                if key.hasSuffix("Contains") {
+                                    XCTAssertTrue(try XCTUnwrap(fields[key] as? String).contains(XCTUnwrap(value as? String)), id)
+                                } else if key == "readingOrder" {
+                                    let order = try XCTUnwrap(fields[key] as? [String])
+                                    let required = try XCTUnwrap(value as? [String])
+                                    XCTAssertEqual(order.filter(required.contains), required, id)
+                                } else {
+                                    XCTAssertEqual(try json(XCTUnwrap(fields[key])), try json(value), id)
+                                }
+                            }
+                        } else {
+                            let value = try XCTUnwrap(vector["expected"])
+                            let expected = try json(value)
+                            let projection = ["music-browse", "music-catalog"].contains(suite) && vector["exact"] == nil
+                            let matches = projection ? MusicVectorTests.projection(value, matches: result) : actual == expected
+                            if !matches { failures.append("\(id)\n expected: \(expected)\n actual: \(actual)") }
+                        }
+                    } catch { failures.append("\(id): \(error)") }
+                    count += 1
+                    counts[suite, default: 0] += 1
+                    continue
+                }
                 if syncSuites.contains(suite) {
                     // Executed from the exact-lexeme document so 64-bit ticks and quoted wire numbers stay as written.
                     do { stepsBySuite[suite,default:0] += try SyncVectorRunner.run(suite:suite,id:text(vector,"id")) } catch { failures.append("\(text(vector,"id")): \(error)") }
@@ -462,8 +523,13 @@ final class SpecVectorTests:XCTestCase {
     }
     func mockClient(_ i:[String:Any],identity:[String:Any])->JellyfinClient{VectorProtocol.responses=i["responses"] as? [[String:Any]] ?? [];VectorProtocol.requests=[];let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[VectorProtocol.self];return JellyfinClient(deviceID:text(identity,"deviceId","install"),session:URLSession(configuration:config),deviceName:text(identity,"deviceName","Fixture TV"),version:text(identity,"version","0.1.0"))}
     func http(_ i:[String:Any],account:Account,identity:[String:Any])async throws->Any{
-        let action=text(i,"action");guard ["catalog.views","catalog.resume","catalog.nextUp","catalog.latest","catalog.seasons","catalog.episodes","catalog.item","catalog.items","catalog.played","catalog.favorite","search","personItems","catalog.localTrailers","catalog.specialFeatures","catalog.similar","catalog.screensaverItems","catalog.parentalRatings","catalog.photos","prepare","configuration","saveConfiguration","stopEncoding","reportStart","reportProgress","reportStopped"].contains(action) else { throw NSError(domain:"Unknown HTTP action \(action)",code:1) };let client=mockClient(i,identity:identity);var result:[String:Any]=["kind":"success"]
+        let action=text(i,"action");guard ["catalog.sortNames","catalog.views","catalog.resume","catalog.nextUp","catalog.latest","catalog.seasons","catalog.episodes","catalog.item","catalog.items","catalog.played","catalog.favorite","search","personItems","catalog.localTrailers","catalog.specialFeatures","catalog.similar","catalog.screensaverItems","catalog.parentalRatings","catalog.photos","prepare","configuration","saveConfiguration","stopEncoding","reportStart","reportProgress","reportStopped"].contains(action) else { throw NSError(domain:"Unknown HTTP action \(action)",code:1) };let client=mockClient(i,identity:identity);var result:[String:Any]=["kind":"success"]
         do {switch action {
+        case "catalog.sortNames":
+            _ = try await client.sortNames(account: account, parentID: text(i, "parentId"),
+                                           includeItemTypes: i["includeItemTypes"] as? String, recursive: bool(i, "recursive"),
+                                           sortBy: text(i, "sortBy"), descending: bool(i, "descending"),
+                                           filters: try decode(LibraryFilters.self, i["filters"] ?? [:]))
         case "catalog.views":_ = try await client.views(account:account)
         case "catalog.resume":_ = try await client.resume(account:account)
         case "catalog.nextUp":_ = try await client.nextUp(account:account,seriesID:i["seriesId"] as? String)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import AVFoundation
+import AVKit
 import Combine
 import OSLog
 import SwiftUI
@@ -59,6 +60,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     let account: Account
     let client: JellyfinClient
     private let fromStart: Bool
+    private var remainingTitles: [MediaItem]?
+    var nextHeading: String { remainingTitles == nil ? "Next episode" : "Next title" }
+
+    private func following(_ item: MediaItem) async -> MediaItem? {
+        if let remainingTitles { return remainingTitles.first }
+        return try? await client.nextEpisode(account: account, item: item)
+    }
+
     private let requestedStartTicks: Int64?
     /// Set when this viewing plays a download from this device: nothing is asked of the server, and the
     /// place goes to the download's outbox to be brought back later (OFF-07, OFF-11).
@@ -117,6 +126,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         self.item = request.item
         self.fromStart = request.fromStart
         self.requestedStartTicks = request.startTicks
+        self.remainingTitles = request.remainingTitles
         self.local = request.local
         self.sync = request.local == nil ? request.sync : nil
         // SYN-10: AirPlay can't carry a group's timeline at launch; the viewer leaves the group to use it.
@@ -155,11 +165,153 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     var selectedAudio: Int? { local != nil ? localAudio : (decision?.audioIndex ?? source?.defaultAudioStreamIndex) }
     var selectedSubtitle: Int { local != nil ? localSubtitle : (decision?.subtitleIndex ?? -1) }
 
-    /// Labels come from the whole chooser list, so untitled tracks get their menu number and duplicates stay distinct.
-    func label(_ stream: MediaStream) -> String {
-        let list = stream.type == "Audio" ? audioStreams : subtitleStreams
-        guard let position = list.firstIndex(where: { $0.index == stream.index }) else { return PlaybackTrackLabels.label(stream, showDefault: false) }
-        return PlaybackTrackLabels.labels(list)[position]
+    @Published var transportVisible = false
+    @Published private var languages: UserConfiguration?
+    @Published private(set) var quality = PlaybackQuality()
+    @Published private(set) var sleepTimer = PlayerSleepTimer()
+    private var timerTask: Task<Void, Never>?
+    private var markerTask: Task<Void, Never>?
+    private var extrasTask: Task<Void, Never>?
+    private var computedSubtitle = false
+    var chapters: [ChapterCard] { Catalog.chapterCards(item.chapters) }
+    func chapter(at seconds: Double) -> ChapterCard? {
+        chapters.last { $0.startTicks <= Ticks.from(seconds: seconds) }
+    }
+
+    func rows(_ type: String) -> [(index: Int, label: String)] {
+        let audio = type == "Audio"
+        let preferred = [audio ? nil : languages?.subtitleLanguage, languages?.audioLanguage,
+                         Locale.current.language.languageCode?.identifier].compactMap { $0 }
+        return PlaybackTrackLabels.menuRows(type: type, streams: audio ? audioStreams : subtitleStreams,
+                                            preferredLanguages: preferred)
+    }
+
+    private func readExtras() {
+        extrasTask?.cancel()
+        let id = item.id
+        extrasTask = Task { [weak self, client, account] in
+            async let prefs = try? client.configuration(account: account)
+            let extras = try? await client.playbackExtras(account: account, itemID: id)
+            if let self, self.item.id == id, !Task.isCancelled, let extras {
+                if !extras.chapters.isEmpty { self.item.chapters = extras.chapters }
+                self.item.trickplay = extras.trickplay
+                if let current = self.player.currentItem { self.installChapters(current) }
+            }
+            let settings = await prefs
+            if !Task.isCancelled { self?.languages = settings }
+        }
+    }
+
+    var speed: Double { Double(player.defaultRate) }
+    func setSpeed(_ rate: Double) {
+        guard !grouped, PlaybackSpeeds.canApply(rate, encodedOutput: false) else { return }
+        player.defaultRate = Float(rate)
+        if isUnpaused { player.rate = Float(rate) }
+        nowPlaying.refresh(force: true)
+        objectWillChange.send()
+    }
+
+    var endsAt: String? {
+        guard duration.isFinite, duration > position, duration < 86400 * 7, speed > 0 else { return nil }
+        let end = Date().addingTimeInterval((duration - position) / speed)
+        return "Ends at " + end.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var clockMs: Int { Int(ProcessInfo.processInfo.systemUptime * 1000) }
+    var timerCaption: String? { sleepTimer.caption(nowMs: clockMs, movie: item.type == "Movie") }
+    var timerChoices: [PlayerSleepTimer.Choice] { isLive ? [.off, .thirty, .sixty, .ninety] : [.off, .end, .thirty, .sixty, .ninety] }
+
+    func setTimer(_ value: PlayerSleepTimer.Choice) {
+        guard !grouped else { return }
+        timerTask?.cancel()
+        sleepTimer.choose(value, nowMs: clockMs)
+        if value == .end { countdownTask?.cancel(); nextCountdown = nil }
+        if let delay = sleepTimer.remaining(nowMs: clockMs) {
+            timerTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !Task.isCancelled else { return }
+                self?.checkSleep(ended: false)
+            }
+        }
+    }
+
+    func wake() {
+        sleepTimer.wake()
+        if heldAtEnd {
+            if nextEpisode != nil { nextCountdown = -1 }
+            else { finishedToEnd() }
+        }
+    }
+
+    private func checkSleep(ended: Bool) {
+        guard !finished, sleepTimer.tick(nowMs: clockMs, item: item.id, ended: ended) else { return }
+        countdownTask?.cancel()
+        nextCountdown = nil
+        userPause()
+    }
+
+    func setQuality(_ mbps: Int?) {
+        guard local == nil, !isLive, decision != nil else { return }
+        do { try quality.choose(mbps); loweredEstimate = nil } catch { return }
+        Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
+    }
+
+    private let tuning: PlaybackTuning = {
+        var fields = UserDefaults.standard.dictionaryRepresentation()
+        for key in ["remoteBitrateMbps", "meteredBitrateMbps"] where fields[key] as? Int == 0 { fields[key] = NSNull() }
+        return PlaybackTuning(fields)
+    }()
+    let subtitleStyle = PlaybackSubtitleStyle(UserDefaults.standard.dictionaryRepresentation())
+    private var loweredEstimate: Int?
+    private var lastSample: Double = -1
+    private var network: PlaybackNetwork {
+        let host = account.server.url.host(percentEncoded: false)?.lowercased() ?? ""
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        var local = host == "localhost" || host.hasSuffix(".local") || host == "::1"
+        if inet_pton(AF_INET, host, &v4) == 1 {
+            let parts = withUnsafeBytes(of: v4) { Array($0) }
+            local = [10, 127].contains(parts[0]) || (parts[0] == 172 && (16...31).contains(parts[1])) ||
+                (parts[0] == 192 && parts[1] == 168) || (parts[0] == 169 && parts[1] == 254)
+        } else if inet_pton(AF_INET6, host, &v6) == 1 {
+            local = local || PlaybackNetwork.uniqueLocalAddress(withUnsafeBytes(of: v6) { Array($0) })
+        }
+        return .classify(metered: MusicNetwork.shared.metered, localEndpoint: local)
+    }
+
+    private var streamingPreferences: PlaybackPreferences {
+        var value = app.preferences.playback
+        let bits = tuning.bitrate(homeMbps: value.bitrateMbps, network: network, estimate: loweredEstimate, overrideMbps: quality.overrideMbps)
+        value.bitrateMbps = bits == 200_000_000 ? nil : bits / 1_000_000
+        return value
+    }
+
+    private func checkBandwidth(_ seconds: Double) {
+        guard tuning.autoAdjustQuality, quality.overrideMbps == nil, local == nil, !grouped,
+              abs(seconds - lastSample) >= 5, let decision, let event = player.currentItem?.accessLog()?.events.last else { return }
+        lastSample = seconds
+        guard event.observedBitrate.isFinite, event.observedBitrate > 0, event.observedBitrate < Double(Int32.max),
+              event.durationWatched.isFinite, event.durationWatched > 0 else { return }
+        let bits = Int(event.observedBitrate)
+        let ceiling = streamingPreferences.maxStreamingBitrate
+        let stream = PlaybackQuality.streamBitrate(method: decision.method.rawValue, url: decision.url.absoluteString, source: decision.source)
+        let adjustment = PlaybackQuality.adjustment(ceiling: ceiling, estimate: bits, stream: stream)
+        guard adjustment.reroute, PlaybackNetwork.shouldReduce(currentCap: ceiling, proposedCap: adjustment.cap,
+                sampleCount: event.numberOfMediaRequests, sampleBytes: Int(event.numberOfBytesTransferred),
+                elapsedMs: Int(event.durationWatched * 1000)) else { return }
+        loweredEstimate = bits
+        Task { await renegotiate(audio: selectedAudio, subtitle: selectedSubtitle) }
+    }
+
+    private func resumePosition(_ saved: Int64, first: Bool = true) -> Int64 {
+        if first, let requestedStartTicks { return requestedStartTicks }
+        if first && fromStart { return 0 }
+        guard tuning.rewindSeconds > 0, !grouped else { return saved }
+        return Int64(tuning.startPosition(ms: Int(saved / 10_000), savedResume: true)) * 10_000
+    }
+
+    private func reportable(_ source: PlayDecision) -> PlayDecision {
+        source.forReporting(computedSubtitle: computedSubtitle)
     }
 
     // MARK: Lifecycle
@@ -181,10 +333,11 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 return
             }
             async let segments = try? client.segments(account: account, itemID: full.id)
-            async let next = try? client.nextEpisode(account: account, item: full)
-            let resumeTicks = requestedStartTicks ?? (fromStart ? 0 : full.userData.playbackPositionTicks)
+            async let next = following(full)
+            let resumeTicks = resumePosition(full.userData.playbackPositionTicks)
+            readExtras()
             let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
-            try await load(startTicks: resumeTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1)
+            try await load(startTicks: resumeTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1, opening: true)
             self.segments = await segments ?? []
             self.nextEpisode = await next ?? nil
         } catch is CancellationError {
@@ -197,7 +350,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     /// Negotiates and opens the stream. Text subtitles are always fetched separately and drawn by the app, so
     /// choosing one never makes the server convert the video; picture subtitles have to be burned in by the server.
-    private func load(startTicks: Int64, audio: Int?, subtitle: Int, forceTranscode: Bool = false) async throws {
+    private func load(startTicks: Int64, audio: Int?, subtitle: Int, forceTranscode: Bool = false, opening: Bool = false, previousEpisode: MediaSource? = nil) async throws {
         // A closed viewing never opens a stream again (a late metadata answer, a next episode that was on its way).
         guard !finished else { throw CancellationError() }
         generation += 1
@@ -221,9 +374,13 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         func owned<T>(_ work: () async throws -> T) async throws -> T {
             do { return try await work() } catch { guard current else { throw CancellationError() }; throw error }
         }
+        let carry = opening ? client.seriesTrackCarry(account: account, item: item, handoff: sync != nil) : nil
+        let preferences = streamingPreferences
+        // A direct file would start with its own embedded audio, ignoring the stream pinned in PlaybackInfo.
+        let pinAudio = !isLive && audio != nil && audioStreams.count > 1
         var next = try await owned { try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: subtitle,
                                                               forceTranscode: forceTranscode, mediaSourceID: pinned,
-                                                              preferences: app.preferences.playback, externalTextSubtitle: textSubtitle) }
+                                                              preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: pinAudio, externalTextSubtitle: textSubtitle) }
         guard current else { await discard(next); throw CancellationError() }
         // The server may pick a default subtitle we didn't know about until now.
         if !textSubtitle, let chosen = next.subtitleIndex, chosen >= 0,
@@ -232,10 +389,27 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             guard current else { throw CancellationError() }
             let source = next.source.id
             next = try await owned { try await client.prepare(account: account, itemID: itemID, startTicks: startTicks, audioIndex: audio, subtitleIndex: chosen,
-                                                              forceTranscode: forceTranscode, mediaSourceID: source, preferences: app.preferences.playback, externalTextSubtitle: true) }
+                                                              forceTranscode: forceTranscode, mediaSourceID: source, preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: pinAudio, externalTextSubtitle: true) }
             guard current else { await discard(next); throw CancellationError() }
         }
+        if opening { computedSubtitle = false }
+        if let carry, let choice = try? await carry.resolve(target: next.source, audio: next.audioIndex ?? -1,
+                                                            subtitle: next.subtitleIndex ?? -1, previous: previousEpisode), choice.changes, current {
+            let selected = choice.subtitleIndex ?? next.subtitleIndex
+            let text = next.source.mediaStreams.contains { $0.type == "Subtitle" && $0.index == selected && Captions.isText($0) }
+            // Until the pinned request succeeds the first answer is still usable.
+            if let pinned = try? await client.prepare(account: account, itemID: itemID, startTicks: startTicks,
+                    audioIndex: choice.audioIndex ?? next.audioIndex, subtitleIndex: selected,
+                    mediaSourceID: next.source.id, preferences: preferences, maxAudioChannels: tuning.maxAudioChannels, forceHLS: choice.audioIndex != nil || pinAudio, externalTextSubtitle: text) {
+                guard current else { await discard(pinned); await discard(next); throw CancellationError() }
+                if next.playSessionId != pinned.playSessionId { await discard(next) }
+                next = pinned
+                computedSubtitle = choice.subtitleComputed
+            }
+        }
+        guard current else { await discard(next); throw CancellationError() }
         let previous = decision
+        let wasPaused = previous != nil && !isUnpaused && !forceTranscode
         decision = next
         // PLAY-63: subtitles the server burns into the frame sit on the bars a zoom pushes off screen, so that path
         // never zooms. Text subtitles are drawn by the app and keep to the band.
@@ -249,6 +423,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                                              requiredHeaders: next.isLive ? [:] : next.headers)
         let playerItem = AVPlayerItem(url: url)
         playerItem.externalMetadata = metadata()
+        installChapters(playerItem)
         applySubtitleStyle(playerItem)
         pendingSeek = next.initialSeekSeconds > 1 ? next.initialSeekSeconds : nil
         observe(playerItem)
@@ -258,7 +433,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // recorded item's "no audio" choice mutes.
         player.isMuted = next.audioIndex == -1 && !next.isLive
         // A group viewing starts paused; the server's command starts it on every device at once.
-        if grouped { syncExpectPlaying = false; player.pause() } else { player.play() }
+        if grouped || wasPaused || sleepTimer.asleep { syncExpectPlaying = false; player.pause() } else { player.play() }
         if let previous, previous.playSessionId != next.playSessionId {
             try? await client.stopEncoding(account: account, decision: previous)
         }
@@ -268,7 +443,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         // From here the decision belongs to the viewing: a close or a newer load stops it. A start report or cues
         // arriving after that would describe playback that already ended.
         guard current else { return }
-        try? await client.reportStart(account: account, decision: next, positionTicks: startTicks)
+        try? await client.reportStart(account: account, decision: reportable(next), positionTicks: startTicks, paused: wasPaused)
         guard current else { return }
         lastReport = Date()
         loadCues(for: next)
@@ -289,6 +464,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             app.syncPlay.changed()
         }
         finished = true
+        timerTask?.cancel(); extrasTask?.cancel(); markerTask?.cancel()
         generation += 1
         let decision = self.decision
         let seconds = currentSeconds
@@ -429,6 +605,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     func selectSubtitle(_ index: Int) {
         guard index != selectedSubtitle else { return }
+        computedSubtitle = false
         if let local { localSubtitle = index; loadLocalCues(local); return }
         guard let decision else { return }
         let current = subtitleStreams.first { $0.index == selectedSubtitle }
@@ -476,6 +653,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// the controller takes the refreshed list and reopens at the current place with the remapped audio and new track.
     func adoptDownloadedSubtitle(_ adopted: AdoptedSubtitle, streams: [MediaStream]) {
         guard local == nil, var updated = decision else { return }
+        computedSubtitle = false
         updated.source.mediaStreams = streams
         decision = updated
         Task { await renegotiate(audio: adopted.audioIndex >= 0 ? adopted.audioIndex : selectedAudio, subtitle: adopted.subtitleIndex) }
@@ -497,7 +675,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         if grouped { app.syncPlay.engine.requestNext(); return }
         guard let next = nextEpisode else { return }
         countdownTask?.cancel()
-        let decision = self.decision
+        let decision = self.decision.map(reportable)
         let seconds = currentSeconds, durationMs = Int64(duration * 1000)
         let account = self.account, client = self.client
         // Display only: the finishing episode shows its stop (ticked watched) on the pages until its report lands.
@@ -512,6 +690,9 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                              positionTicks: PlaybackEndPosition.completed(Int64(seconds * 1000), durationMs: durationMs) * 10_000,
                              runtimeTicks: durationMs > 0 ? durationMs * 10_000 : item.runTimeTicks, naturalEnd: completes, next: next)
         } : nil
+        var previousEpisode = item.seriesId == next.seriesId && item.seriesId != nil && viewingBegan ? decision?.source : nil
+        previousEpisode?.defaultAudioStreamIndex = selectedAudio
+        previousEpisode?.defaultSubtitleStreamIndex = computedSubtitle ? nil : selectedSubtitle
         let marksPlayed = completes && viewingBegan
         reachedNaturalEnd = false
         viewingBegan = false
@@ -539,6 +720,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         pictureZoom.release()
         cueTask?.cancel()
         videoSize = .zero
+        if remainingTitles?.first?.id == next.id { remainingTitles?.removeFirst() }
         item = next
         nextEpisode = nil; nextCountdown = nil; nextCardDismissed = false; askingStillWatching = false; heldAtEnd = false
         segments = []; autoSkipped = []; skippable = nil; cues = []; cue = nil
@@ -553,9 +735,12 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
                 guard !finished, mine == generation else { return }
                 item = full
                 async let segments = try? client.segments(account: account, itemID: full.id)
-                async let after = try? client.nextEpisode(account: account, item: full)
+                async let after = following(full)
+                readExtras()
                 let defaultSubtitle = full.mediaSources.first.flatMap(Captions.usableDefaultIndex)
-                try await load(startTicks: full.userData.playbackPositionTicks, audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1)
+                try await load(startTicks: resumePosition(full.userData.playbackPositionTicks, first: false),
+                               audio: full.mediaSources.first?.defaultAudioStreamIndex, subtitle: defaultSubtitle ?? -1,
+                               opening: true, previousEpisode: previousEpisode)
                 self.segments = await segments ?? []
                 self.nextEpisode = await after ?? nil
             } catch is CancellationError {
@@ -754,6 +939,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         position = seconds
         let ms = Int64(seconds * 1000)
         if !cues.isEmpty { cue = TextSubtitles.text(cues: cues, positionMs: SubtitleTiming.cueTime(positionMs: ms, delayMs: subtitleDelayMs)) } else if cue != nil { cue = nil }
+        checkBandwidth(seconds)
         updateSegment(ms)
         updateNextCard(ms)
         reportProgress(force: false)
@@ -777,7 +963,7 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
 
     private func updateNextCard(_ ms: Int64) {
         // SYN-09: the group's queue owns continuation; no local next-episode countdown.
-        guard let _ = nextEpisode, !nextCardDismissed, duration > 0, !grouped else { return }
+        guard sleepTimer.allowsAutomaticNext(item: item.id), nextEpisode != nil, !nextCardDismissed, duration > 0, !grouped else { return }
         let durationMs = Int64(duration * 1000)
         // Apple has no post-credits (KeepScenes) setting yet, so the card keeps the default: at the credits, else
         // for the last 10 s, capped at the last tenth of a short clip.
@@ -812,15 +998,18 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         }
         guard current else { return }
         reachedNaturalEnd = true
+        checkSleep(ended: true)
         if let local {
             app.downloads.recordCompleted(local.accountKey, itemID: local.entry.itemId)
             // Read again at the end, so an episode that finished downloading during this one follows it.
-            if app.preferences.autoplayNextEpisode, !nextCardDismissed, app.downloads.next(after: local) != nil { playNextLocal() } else { finishedToEnd() }
+            if sleepTimer.asleep { heldAtEnd = true; return }
+            if sleepTimer.allowsAutomaticNext(item: item.id), app.preferences.autoplayNextEpisode, !nextCardDismissed, app.downloads.next(after: local) != nil { playNextLocal() } else { finishedToEnd() }
             return
         }
+        if sleepTimer.asleep { heldAtEnd = true; return }
         let action = NaturalEndAction.decide(
             hasNext: nextEpisode != nil, cardDismissed: nextCardDismissed,
-            automatic: app.preferences.autoplayNextEpisode && ViewingSettings.shared.countdownSeconds > 0,
+            automatic: sleepTimer.allowsAutomaticNext(item: item.id) && app.preferences.autoplayNextEpisode && ViewingSettings.shared.countdownSeconds > 0,
             stillWatchingDue: askingStillWatching || ViewerInput.shared.stillWatchingDue(policy: ViewingSettings.shared.stillWatching))
         switch action {
         case .playNext:
@@ -857,7 +1046,8 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let ticks = decision.serverPositionTicks(playerSeconds: currentSeconds)
         let paused = !isPlaying
         let account = self.account, client = self.client
-        Task { try? await client.reportProgress(account: account, decision: decision, positionTicks: ticks, paused: paused) }
+        let report = reportable(decision)
+        Task { try? await client.reportProgress(account: account, decision: report, positionTicks: ticks, paused: paused) }
     }
 
     // MARK: Subtitles drawn by the app
@@ -899,7 +1089,58 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     private func applySubtitleStyle(_ playerItem: AVPlayerItem) {
         var attributes: [String: Any] = [:]
         if let scale = app.preferences.playback.subtitleSize.scale { attributes[kCMTextMarkupAttribute_RelativeFontSize as String] = scale * 100 }
+        if subtitleStyle.overrideEmbedded {
+            if let color = subtitleStyle.argb { attributes[kCMTextMarkupAttribute_ForegroundColorARGB as String] = color }
+            if let line = ["Top": 10, "Middle": 50, "Bottom": 90][subtitleStyle.position] {
+                attributes[kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String] = line
+            }
+            let edges = ["None": kCMTextMarkupCharacterEdgeStyle_None, "Outline": kCMTextMarkupCharacterEdgeStyle_Uniform,
+                         "Shadow": kCMTextMarkupCharacterEdgeStyle_DropShadow]
+            if let edge = edges[subtitleStyle.edge] { attributes[kCMTextMarkupAttribute_CharacterEdgeStyle as String] = edge }
+        }
         if !attributes.isEmpty, let rule = AVTextStyleRule(textMarkupAttributes: attributes) { playerItem.textStyleRules = [rule] }
+    }
+
+    private func installChapters(_ playback: AVPlayerItem, images: [Int: Data]? = nil) {
+        #if os(tvOS)
+        let cards = chapters
+        let markers = cards.enumerated().compactMap { index, chapter -> AVTimedMetadataGroup? in
+            let end = index + 1 < cards.count ? cards[index + 1].startTicks : item.runTimeTicks ?? 0
+            guard end > chapter.startTicks else { return nil }
+            let title = AVMutableMetadataItem()
+            title.identifier = .commonIdentifierTitle
+            title.value = chapter.name as NSString
+            title.extendedLanguageTag = "und"
+            let range = CMTimeRange(start: CMTime(value: chapter.startTicks, timescale: 10_000_000),
+                                    end: CMTime(value: end, timescale: 10_000_000))
+            var values = [title]
+            if let data = images?[chapter.index] {
+                let art = AVMutableMetadataItem()
+                art.identifier = .commonIdentifierArtwork
+                art.value = data as NSData
+                art.extendedLanguageTag = "und"
+                values.append(art)
+            }
+            return AVTimedMetadataGroup(items: values, timeRange: range)
+        }
+        guard !markers.isEmpty else { return }
+        playback.navigationMarkerGroups = [AVNavigationMarkersGroup(title: "Chapters", timedNavigationMarkers: markers)]
+        guard images == nil, local == nil else { return }
+        markerTask?.cancel()
+        markerTask = Task { [weak self, weak playback, item, client, account] in
+            var art: [Int: Data] = [:]
+            for card in cards.prefix(64) {
+                guard !Task.isCancelled, playback != nil else { return }
+                guard let tag = item.chapters[card.index].imageTag,
+                      let url = client.chapterImageURL(account: account, itemID: item.id, index: card.index, tag: tag) else { continue }
+                let image = await ArtworkLoader.shared.image(url, account: account, client: client)
+                art[card.index] = image?.jpegData(compressionQuality: 0.8)
+            }
+            if !Task.isCancelled, !art.isEmpty, let playback, self?.player.currentItem === playback {
+                self?.installChapters(playback, images: art)
+            }
+        }
+        #endif
     }
 
     fileprivate func metadata() -> [AVMetadataItem] {
@@ -939,8 +1180,8 @@ extension PlaybackController {
     fileprivate func startLocal(_ media: LocalMedia) async {
         guard !finished else { return }
         let account = self.account
-        let ticks = fromStart ? 0 : offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
-                                                             lastKnown: app.downloads.lastKnown(account, media.entry.itemId), server: nil)
+        let ticks = resumePosition(offlineDetailStartTicks(fromStart: false, outbox: app.downloads.outbox(account, media.entry.itemId),
+                                                             lastKnown: app.downloads.lastKnown(account, media.entry.itemId), server: nil))
         localAudio = media.entry.tracks.first { $0.type == "audio" && $0.available && $0.isDefault }?.serverIndex
             ?? media.entry.tracks.first { $0.type == "audio" && $0.available }?.serverIndex
         localSubtitle = media.subtitles.first { sub in media.entry.tracks.contains { $0.serverIndex == sub.serverIndex && ($0.isDefault || $0.isForced) } }?.serverIndex ?? -1
@@ -948,6 +1189,7 @@ extension PlaybackController {
         let asset = AVURLAsset(url: media.url)
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.externalMetadata = metadata()
+        installChapters(playerItem)
         applySubtitleStyle(playerItem)
         let seconds = Ticks.seconds(ticks)
         pendingSeek = seconds > 1 ? seconds : nil
@@ -1138,6 +1380,7 @@ extension PlaybackController {
         log.notice("Reopening live item attempt=\(self.liveReopens)")
         let playerItem = AVPlayerItem(url: url)
         playerItem.externalMetadata = metadata()
+        installChapters(playerItem)
         applySubtitleStyle(playerItem)
         observe(playerItem)
         player.replaceCurrentItem(with: playerItem)
@@ -1205,5 +1448,27 @@ enum NaturalEndAction: Equatable {
         guard hasNext, !cardDismissed else { return .close }
         guard automatic else { return .waitForPlayNow }
         return stillWatchingDue ? .askStillWatching : .playNext
+    }
+}
+
+extension PlayDecision {
+    /// Keep a computed subtitle visible without turning it into a saved viewer choice.
+    func forReporting(computedSubtitle: Bool) -> PlayDecision {
+        var report = self
+        if computedSubtitle { report.subtitleIndex = nil }
+        return report
+    }
+}
+
+extension PlaybackSubtitleStyle {
+    var argb: [Double]? {
+        switch foreground {
+        case "Black": return [1, 0, 0, 0]
+        case "White": return [1, 1, 1, 1]
+        case "Yellow": return [1, 1, 1, 0]
+        case "Cyan": return [1, 0, 1, 1]
+        case "Green": return [1, 0, 1, 0]
+        default: return nil
+        }
     }
 }

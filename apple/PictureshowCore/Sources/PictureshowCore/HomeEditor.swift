@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Legitimate LLC.
+import Foundation
+
+public enum HomeEditor {
+    public static func canOpen(preferencesReady: Bool) -> Bool { preferencesReady }
+    public static func hasSelection(_ selected: Bool?) -> Bool { selected != nil }
+    public static func sortDirection(descending: Bool) -> String { descending ? "Descending" : "Ascending" }
+    public static func nextUpHint(shown: Bool) -> String { shown ? "Shown in Next up" : "Removed from Next up" }
+
+    public static func rowHint(shown: Bool, moving: Bool, tv: Bool) -> String? {
+        var parts: [String] = []
+        if !shown { parts.append("Hidden") }
+        if moving { parts.append(tv ? "Moving · Up/Down · OK to drop" : "Moving · Release to drop") }
+        return parts.joined(separator: " · ").nilIfEmpty
+    }
+
+    public static func pinSupport(pinned: Bool, count: Int?) -> String? {
+        [pinned ? "On your home" : nil, count.map { titleCount($0) }].compactMap { $0 }
+            .joined(separator: " · ").nilIfEmpty
+    }
+
+    public static func titleCount(_ count: Int, exact: Bool = true) -> String {
+        count == 1 && exact ? "1 title" : "\(count)\(exact ? "" : "+") titles"
+    }
+
+    public static func choices(current: [MediaItem], page: [MediaItem], term: String, offset: Int) -> [MediaItem] {
+        let includeCurrent = offset == 0 && term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var seen = Set<String>()
+        return ((includeCurrent ? current : []) + page).filter { seen.insert($0.id).inserted }
+    }
+
+    public static func focusTarget(hasChoices: Bool, hasAny: Bool, hasSelection: Bool, editing: Bool) -> String {
+        if editing { return "search-field" }
+        if !hasChoices && !hasAny { return "search" }
+        if hasAny && (!hasSelection || !hasChoices) { return "any" }
+        return "choice"
+    }
+
+    public static func reset(_ preferences: HomePreferences, confirmed: Bool) -> HomePreferences {
+        guard confirmed else { return preferences }
+        var fresh = HomePreferences()
+        fresh.libraries = preferences.libraries
+        return fresh
+    }
+
+    public static func savePresentation(tv: Bool, saving: Bool, retryable: Bool, hasMessage: Bool) -> String {
+        if saving { return tv ? "progress" : "none" }
+        return retryable && hasMessage ? "failure" : "none"
+    }
+
+    public static func retryOnOpen(ready: Bool, retryable: Bool, saving: Bool) -> Bool { ready && retryable && !saving }
+}
+
+extension HomePin {
+    public var query: (parentID: String, recursive: Bool, itemTypes: String?, limit: Int, filters: LibraryFilters) {
+        let container = kind == "COLLECTION" || kind == "PLAYLIST"
+        var filters = LibraryFilters()
+        if kind == "FAVORITES" { filters.favorite = true }
+        if kind == "GENRE" { filters.genre = value }
+        if kind == "STUDIO" { filters.studio = value }
+        return (container ? value : "", !container, container ? nil : "Movie,Series", 24, filters)
+    }
+}
+
+extension LibraryFilters.Resolution {
+    public var summary: String {
+        switch self {
+        case .any: return "Any"
+        case .sd: return "SD"
+        case .hd: return "HD"
+        case .fullHD: return "Full HD"
+        case .uhd: return "4K and above"
+        }
+    }
+}
+
+extension LibraryFilters {
+    private func populated(_ value: String?) -> Bool {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    public var constraintKeys: [String] {
+        var keys: [String] = []
+        if populated(genre) { keys.append("genre") }
+        if year != nil { keys.append("year") }
+        if populated(officialRating) { keys.append("rating") }
+        if unwatched == true { keys.append("unwatched") }
+        if favorite == true { keys.append("favorite") }
+        if (resolution ?? .any) != .any { keys.append("resolution") }
+        if populated(personId) { keys.append("person") }
+        if populated(studio) { keys.append("studio") }
+        return keys
+    }
+
+    public func withoutConstraint(_ key: String) -> Self {
+        var copy = self
+        switch key {
+        case "genre": copy.genre = nil
+        case "year": copy.year = nil
+        case "rating": copy.officialRating = nil
+        case "unwatched": copy.unwatched = false
+        case "favorite": copy.favorite = false
+        case "resolution": copy.resolution = .any
+        case "person": copy.personId = nil; copy.personName = nil
+        case "studio": copy.studio = nil
+        default: break
+        }
+        return copy
+    }
+
+    public func constraintLabel(_ key: String) -> String {
+        switch key {
+        case "genre": return genre ?? "Genre"
+        case "year": return year.map(String.init) ?? "Year"
+        case "rating": return officialRating.map { "Rated \($0)" } ?? "Rating"
+        case "unwatched": return "Unwatched"
+        case "favorite": return "Favorites"
+        case "resolution": return (resolution ?? .any).summary
+        case "person":
+            if populated(personId), let personName, populated(personName) { return personName }
+            return "Selected person"
+        case "studio": return studio ?? "Studio"
+        default: return "Filter"
+        }
+    }
+
+    public static func emptyLabel(collectionType: String?) -> String {
+        let kind = ["movies": "movies", "tvshows": "shows", "music": "music"][collectionType ?? ""] ?? "titles"
+        return "No \(kind) match these filters"
+    }
+
+    public var parameters: [String: String] {
+        Dictionary(uniqueKeysWithValues: query.compactMap { item in item.value.map { (item.name, $0) } })
+    }
+}
+
+extension Catalog {
+    public static func homeRowDestination(_ key: String) -> String? {
+        if key == "libraries" { return key }
+        guard key.hasPrefix("latest:"), key.count > 7 else { return nil }
+        return "library:" + key.dropFirst(7)
+    }
+
+    public static func libraryBrowseScope(_ collectionType: String?) -> (recursive: Bool, includeItemTypes: String?) {
+        let types = ["movies": "Movie", "tvshows": "Series", "boxsets": "BoxSet"][collectionType ?? ""]
+        return (types != nil, types)
+    }
+
+    public static let queueLimit = 300
+    public static func collectionPlayScope(type: String, collectionType: String?) -> (includeItemTypes: String, recursive: Bool, filtered: Bool)? {
+        if type == "BoxSet" { return ("Movie,Episode,Video", true, false) }
+        guard type == "CollectionFolder" || type == "UserView" else { return nil }
+        switch collectionType {
+        case "movies": return ("Movie", true, true)
+        case "tvshows": return ("Episode", true, true)
+        default: return nil
+        }
+    }
+
+    public static func jumpLetter(_ name: String) -> String {
+        guard let initial = name.unicodeScalars.first(where: { !$0.properties.isWhitespace }) else { return "#" }
+        let upper = String(initial).uppercased()
+        guard upper.utf16.count == 1, let first = upper.first else { return "#" }
+        if let base = CatalogRules.titleLetterGroups.first(where: { $0.value.contains(first) })?.key { return base }
+        return first >= "A" && first <= "Z" ? upper : "#"
+    }
+
+    public static func letterJump(sortNames: [String], letter: String) -> (index: Int, available: [String]) {
+        let letters = sortNames.map(jumpLetter)
+        let present = Set(letters)
+        let rail = ["#"] + (65...90).map { String(UnicodeScalar($0)!) }
+        return (letters.firstIndex(of: letter) ?? -1, rail.filter(present.contains))
+    }
+}

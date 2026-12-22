@@ -191,7 +191,17 @@ public enum CastHandoff {
             var owner = obj(bound,"owner")!; owner["phase"] = "active"; owner["effect"] = "none"; bound["owner"] = owner; bound["commands"] = try freshCommands(target,o); bound["notice"] = null; return bound
         case "active":
             if idle { return try receiverEnded(bound,endedNotice(str(o,"idleReason")),endedAt,endedOn) }
-            bound["commands"] = try observeCommands(obj(bound,"commands") ?? freshCommands(target,o),o,e["nowMs"] ?? "0"); return bound
+            let commands = try observeCommands(obj(bound,"commands") ?? freshCommands(target,o),o,e["nowMs"] ?? "0")
+            bound["commands"] = commands
+            let queue = try CastJSON.strings(o["queue"])
+            return withOwnerIntent(bound) { intent in
+                if let entry = str(o, "entry") { intent["entry"] = entry }
+                intent["ticks"] = o["ticks"]
+                if !queue.isEmpty { intent["queue"] = queue }
+                if let pending = obj(commands, "pending"), str(pending, "result") == "sent" {
+                    intent["paused"] = (pending["paused"] as? Bool) ?? (obj(commands, "observed")?["paused"] as? Bool)
+                } else if let pause = paused(o) { intent["paused"] = pause }
+            }
         default: return bound
         }
     }
@@ -243,6 +253,9 @@ public enum CastHandoff {
         case "command":
             guard let c = obj(s,"commands"), str(ownerID(s),"kind") == "cast", phase(s) == "active", str(s,"link") == "connected" else { s["reason"] = "not-attached"; return s }
             let after = try commandReduce(c,["op":"intent","owner":c["owner"]!,"id":event["id"] ?? "0","nowMs":event["nowMs"] ?? "0","value":event["value"] ?? null,"entry":event["entry"] ?? null])
+            s = withOwnerIntent(s) { intent in
+                intent["paused"] = (obj(after, "pending")?["paused"] as? Bool) ?? (obj(after, "observed")?["paused"] as? Bool)
+            }
             s["commands"] = after; s["effect"] = str(after,"effect") == "dispatch" ? "send-command":"none"; s["reason"] = after["rejection"]!
         case "command-timeout":
             guard let c = obj(s,"commands") else { s["reason"] = "stale-owner"; return s }

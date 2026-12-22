@@ -13,6 +13,7 @@ struct HomeEditor: View {
     private var libraries: [MediaItem] { rows.first { $0.library }?.items ?? [] }
     private var labels: [String: String] {
         var result = ["watching": "Continue watching", "resume": "Continue watching", "nextup": "Next up", "libraries": "Libraries"]
+        for (key, title) in HomePreferences.optionalHomeRows { result[key] = title }
         for library in libraries where ["movies","tvshows"].contains(library.collectionType) {
             result["latest:" + library.id] = "Latest in " + library.name
         }
@@ -23,7 +24,8 @@ struct HomeEditor: View {
     private var keys: [String] {
         let latest = libraries.filter { ["movies","tvshows"].contains($0.collectionType) }.map { "latest:" + $0.id }
         let all = ["watching","resume","nextup"] + latest + ["libraries"] + app.homeLayout.pins.map(\.key)
-        return Catalog.editableHomeKeys(keys: all, preferences: app.homeLayout)
+        let extra = HomePreferences.optionalHomeRows.map(\.0) + rows.filter { $0.id.hasPrefix("music:") }.map(\.id)
+        return Catalog.editableHomeKeys(keys: all + extra, preferences: app.homeLayout)
     }
     private var suggestedSeries: [MediaItem] {
         var seen = Set<String>()
@@ -53,9 +55,9 @@ struct HomeEditor: View {
                     ForEach(keys, id: \.self) { key in
                         let title = labels[key] ?? key
                         Menu {
-                            Button(app.homeLayout.hidden.contains(key) ? "Show row" : "Hide row") {
+                            Button(!app.homeLayout.isHomeRowVisible(key) ? "Show row" : "Hide row") {
                                 Task { await app.editHomeLayout { layout in
-                                    if layout.hidden.contains(key) { layout.hidden.removeAll { $0 == key } } else { layout.hidden.append(key) }
+                                    layout.toggleHomeRowVisibility(key)
                                 } }
                             }
                             Button("Move up") { move(key, by: -1) }.disabled(key == keys.first)
@@ -66,7 +68,7 @@ struct HomeEditor: View {
                                 } } }
                             }
                         } label: {
-                            HStack { Text(title); Spacer(); if app.homeLayout.hidden.contains(key) { Text("Hidden").foregroundStyle(.secondary) } }
+                            HStack { Text(title); Spacer(); if !app.homeLayout.isHomeRowVisible(key) { Text("Hidden").foregroundStyle(.secondary) } }
                         }
                     }
                 }
@@ -99,6 +101,8 @@ struct HomeEditor: View {
                 Button("Restore Home defaults", role: .destructive) { reset = true }
             }
         }
+        .onAppear { app.editingHome = true }
+        .onDisappear { app.editingHome = false }
         .navigationTitle("Customize Home")
         .disabled(app.homeLayoutSaving)
         .task { await load() }
