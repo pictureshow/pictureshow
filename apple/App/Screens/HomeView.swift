@@ -112,7 +112,7 @@ struct HomeView: View {
         .pageBackground()
         #if os(iOS)
         .navigationTitle("Home")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountMenu() } }
+        .toolbar { ToolbarItemGroup(placement: .topBarTrailing) { DevicesButton(remote: app.remote, sync: app.syncPlay); AccountMenu() } }
         #endif
         .task(id: app.catalogRevision) { await reload() }
         .onChange(of: focusedShelf) { _, id in

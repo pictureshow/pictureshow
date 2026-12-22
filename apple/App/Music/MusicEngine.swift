@@ -2,6 +2,8 @@
 // Copyright (c) Legitimate LLC.
 import AVFoundation
 import Foundation
+import PictureshowCore
+import SwiftUI
 
 /// One queue entry ready to play: the entry id the queue knows it by, and the stream the server gave for it.
 struct MusicEngineItem: Equatable {
@@ -227,5 +229,54 @@ enum MusicEngineFailure: Equatable { case revoked, network, media }
             if error.domain == AVFoundationErrorDomain, [AVError.Code.contentIsUnavailable.rawValue].contains(error.code), status == 0 { return .network }
         }
         return .media
+    }
+}
+
+/// SET-28: a film's or show's own theme, once and quietly, while its page is open. It ends when the page is left or covered by
+/// the player, and never plays over music that is already on. Nothing about it is reported to the server.
+struct ThemeMusic: ViewModifier {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.scenePhase) private var phase
+    @AppStorage(LookSettings.themeMusic) private var on = false
+    let item: MediaItem
+    @State private var visible = false
+    @State private var played: String?
+
+    private struct Moment: Equatable { let item: String; let quiet: Bool }
+    private static let volume: Float = 0.35
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { visible = true }
+            .onDisappear { visible = false }
+            .task(id: Moment(item: item.id, quiet: !on || !visible || phase != .active || app.player != nil)) { await play() }
+    }
+
+    private func play() async {
+        guard on, visible, phase == .active, app.player == nil, played != item.id, ["Movie", "Series", "Season"].contains(item.type),
+              let account = app.account, let client = app.client else { return }
+        // Passing through a page on the way elsewhere stays silent.
+        try? await Task.sleep(for: .milliseconds(1_200))
+        let session = AVAudioSession.sharedInstance()
+        func free() -> Bool { !Task.isCancelled && !app.music.isPlaying && !app.music.buffering && !session.isOtherAudioPlaying }
+        guard free(), let song = (try? await client.themeSongs(account: account, itemID: item.id))?.randomElement(),
+              let decision = try? await JellyfinMusicGateway(client: { _ in client }).prepare(account, media: song.id, ceiling: 320_000),
+              let place = try? await MediaRequests.settled(decision.url), free() else { return }
+        played = item.id
+        #if os(iOS)
+        // As a background sound it keeps to the silent switch. Films and music get their own kind of session back below.
+        try? session.setCategory(.ambient)
+        defer { if session.category == .ambient { try? session.setCategory(.playback, mode: .moviePlayback) } }
+        #endif
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: MediaRequests.asset(place)))
+        player.volume = 0
+        player.play()
+        while !Task.isCancelled, !app.music.isPlaying, player.currentItem?.status != .failed {
+            if player.timeControlStatus == .playing { player.volume = min(Self.volume, player.volume + 0.02) }
+            if let length = player.currentItem?.duration.seconds, length.isFinite, length > 0, player.currentTime().seconds >= length - 0.1 { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        player.replaceCurrentItem(with: nil)
+        if decision.method == .transcode { Task { try? await client.stopEncoding(account: account, decision: decision) } }
     }
 }

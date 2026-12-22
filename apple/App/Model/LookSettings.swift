@@ -7,6 +7,7 @@ import PictureshowCore
 enum LookSettings {
     static let logos = "look.logos"
     static let ticks = "look.ticks"
+    static let themeMusic = "look.themeMusic"
     static let libraryOpens = "look.libraryOpens"
     static let speed = "play.usualSpeed"
     /// SET-26: seconds the player's controls stay, 0 for its own timing.

@@ -24,6 +24,7 @@ public struct RemotePlaybackTarget: Identifiable, @unchecked Sendable {
     public var duplicateName: Bool { reducerValue["duplicateName"] as? Bool ?? false }
     public var viewerName: String? { reducerValue["viewerName"] as? String }
     public var playingTitle: String? { (reducerValue["now"] as? [String: Any])?["title"] as? String }
+    public var playing: Bool { reducerValue["now"] is [String: Any] }
 }
 
 extension JellyfinClient {
@@ -246,6 +247,10 @@ public final class JellyfinClient: @unchecked Sendable {
     /// Titles like this one, for the detail page.
     public func similar(account: Account, itemID: String, limit: Int = 16) async throws -> [MediaItem] {
         try decoder.decode(ItemPage.self, from: await request(account: account, path: "Items/\(ServerURLs.encode(itemID))/Similar", query: [URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "fields", value: fields)])).items
+    }
+    /// SET-28: a film's or show's own theme; a season has its show's.
+    public func themeSongs(account: Account, itemID: String) async throws -> [MediaItem] {
+        try await page(account: account, path: "Items/\(ServerURLs.encode(itemID))/ThemeSongs", query: [URLQueryItem(name: "inheritFromParent", value: "true")]).items
     }
     /// CAT-30: the library's own trailers for a title.
     public func localTrailers(account: Account, itemID: String) async throws -> [MediaItem] {

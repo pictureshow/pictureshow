@@ -172,6 +172,7 @@ struct DetailPage: View {
             #endif
         }
         .task(id: content.readRevision) { await choice.load(app: app, item: content.item) }
+        .modifier(ThemeMusic(item: item))
         #if os(tvOS)
         .fullScreenCover(isPresented: $showingMore) { more }
         #else
@@ -865,9 +866,7 @@ private struct PlayOnButton: View {
     @ObservedObject var remote: RemoteControl
     let item: MediaItem
     var body: some View {
-        Button { remote.playOn(item) } label: {
-            Label(remote.link == .attached ? "Play on \(remote.targetName)" : "Play on TV", systemImage: "tv")
-        }
+        Button { remote.choose(playing: item) } label: { Label("Play on TV", systemImage: "tv") }
         .titleIcon()
         .accessibilityIdentifier("play-on")
     }

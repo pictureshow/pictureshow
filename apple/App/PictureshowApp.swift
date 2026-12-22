@@ -405,8 +405,9 @@ struct RemoteSheets: ViewModifier {
     @ObservedObject var remote: RemoteControl
     func body(content: Content) -> some View {
         accessory(content)
-            .sheet(isPresented: $remote.choosing) { PlayOnSheet(remote: remote).environmentObject(app) }
+            .sheet(isPresented: $remote.choosing) { PlayOnSheet(remote: remote, sync: app.syncPlay).environmentObject(app) }
             .sheet(isPresented: $remote.showingRemote) { RemoteScreen(remote: remote).presentationDetents([.large]) }
+            .sheet(isPresented: $remote.watchingTogether) { WatchTogetherSheet(sync: app.syncPlay, item: nil).environmentObject(app) }
     }
 
     @ViewBuilder private func accessory(_ content: Content) -> some View {

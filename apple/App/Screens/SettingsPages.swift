@@ -196,6 +196,7 @@ private struct AppearanceRows: View {
     @ObservedObject private var viewing = ViewingSettings.shared
     @AppStorage(LookSettings.logos) private var logos = true
     @AppStorage(LookSettings.ticks) private var ticks = true
+    @AppStorage(LookSettings.themeMusic) private var themeMusic = false
 
     var body: some View {
         SettingsBlock {
@@ -206,6 +207,7 @@ private struct AppearanceRows: View {
             #endif
             SettingsToggle("Title logos", note: "Shows a title's own lettering when it has any. Off writes the name out.", isOn: $logos)
             SettingsToggle("Ticks and counts on posters", note: "Marks what you've watched and how many episodes are left.", isOn: $ticks)
+            SettingsToggle("Theme music", note: "Plays a show's or film's theme quietly on its page, if your server has it.", isOn: $themeMusic)
         }
         #if os(tvOS)
         // SAVER-01: Apple TV lets no app replace the system screensaver, so this one runs inside Pictureshow.
