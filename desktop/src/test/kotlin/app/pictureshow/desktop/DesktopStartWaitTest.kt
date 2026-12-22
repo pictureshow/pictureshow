@@ -43,6 +43,37 @@ class DesktopStartWaitTest {
         at = 120_000; assertTrue(requireNotNull(wait.poll(false, true, true).stop).startsWith("The video stopped loading"))
     }
 
+    /** To the player a lost connection and the end of a film look the same; only the relay can tell, and only of the title itself. */
+    @Test fun aServerThatBreaksOffIsNotTheEndOfTheTitle() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            when {
+                "/whole" in x.requestURI.path -> { x.sendResponseHeaders(200, 5); x.responseBody.write("hello".toByteArray()) }
+                "/past" in x.requestURI.path -> x.sendResponseHeaders(416, -1)
+                "/half" in x.requestURI.path -> { x.sendResponseHeaders(200, 5_000_000); x.responseBody.write(ByteArray(200_000)); x.responseBody.flush() }
+                else -> x.sendResponseHeaders(503, -1)
+            }
+            x.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val account = Account(Server("s", "Demo", base, "12.4.0"), User("u", "Viewer"), "secret")
+            val decision = PlayDecision("movie", MediaSourceInfo(id = "source"), PlayMethod.DirectPlay, "$base/whole", emptyMap(), "session")
+            DesktopMediaProxy(account, decision).use { proxy ->
+                fun ask(path: String) { runCatching { java.net.URI(proxy.url("$base/$path")).toURL().openStream().use { it.readBytes() } } }
+                ask("whole"); assertFalse(proxy.cut)
+                ask("half"); assertTrue(proxy.cut, "it stopped in the middle")
+                ask("whole"); assertFalse(proxy.cut, "it came back")
+                ask("past"); assertFalse(proxy.cut, "past the last byte is the end")
+                ask("Subtitles/1"); assertFalse(proxy.cut, "a subtitle isn't the film")
+                ask("gone"); assertTrue(proxy.cut)
+            }
+        } finally { server.stop(0) }
+        assertTrue(brokeOff(playedTo = 894.0, duration = 1354.0))
+        assertFalse(brokeOff(playedTo = 1345.0, duration = 1354.0))
+    }
+
     /** A subtitle file sits on another disk and answers at once; only the title's own bytes start its clock. */
     @Test fun onlyTheTitlesOwnBytesCountAsAnAnswer() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
