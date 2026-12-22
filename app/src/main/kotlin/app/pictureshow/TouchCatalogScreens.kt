@@ -147,6 +147,9 @@ internal fun TouchCatalogHome(
     onSwitchUser: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onHeaderSettings: (() -> Unit)? = null,
+    /** The one device button: other places to play on and control, and watching together. */
+    onDevices: (() -> Unit)? = null,
+    devicesActive: Boolean = false,
     /** HOME-24: false when the server has nothing to tune, or this viewer has no Live TV access. */
     liveTv: Boolean = true
 ) {
@@ -186,6 +189,15 @@ internal fun TouchCatalogHome(
                     var homeMenu by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         TouchCatalogHeading("Pictureshow", Modifier.weight(1f))
+                        if (onDevices != null) {
+                            IconButton(onClick = onDevices, modifier = Modifier.testTag("touch:devices")) {
+                                Icon(
+                                    touchActionIcon("cast"),
+                                    contentDescription = if (devicesActive) "Devices, connected" else "Devices",
+                                    tint = if (devicesActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                )
+                            }
+                        }
                         if (onSwitchUser != null && onSignOut != null) {
                             TouchAccountMenu(account.user.name, serverLabel, state.busy, onSwitchUser, onSignOut)
                         }

@@ -1521,7 +1521,8 @@ internal fun Pictureshow(
                             touch = false,
                             onFindSubtitles = { subtitleTarget = it },
                             onPlay = { playable, resume -> nav.navigate(playerRoute(playable, resume)) },
-                            onChanged = vm::reload
+                            onChanged = vm::reload,
+                            onWatchTogether = sync::show
                         )
                         CatalogDetail(
                             opened,

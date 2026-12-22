@@ -75,6 +75,9 @@ internal class PlayChoiceState(
         }
     }
 
+    /** The list the sheet opens at. */
+    val leading get() = groups.firstOrNull { it.tag == "audio" } ?: groups.last()
+
     /**
      * Where the sheet opens in a list of headings and rows: at the top while the chosen audio is near it, else a couple of
      * rows above that one.
@@ -84,7 +87,7 @@ internal class PlayChoiceState(
             var index = 0
             groups.forEach { group ->
                 val chosen = index + 1 + group.rows.indexOfFirst { it.first == group.selected }.coerceAtLeast(0)
-                if (group.tag == "audio" || groups.size == 1) return if (chosen > CHOICE_ROWS_IN_VIEW) chosen - 2 else 0
+                if (group === leading) return if (chosen > CHOICE_ROWS_IN_VIEW) chosen - 2 else 0
                 index += 1 + group.rows.size
             }
             return 0

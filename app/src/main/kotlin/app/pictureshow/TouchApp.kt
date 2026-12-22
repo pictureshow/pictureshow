@@ -175,7 +175,13 @@ internal fun TouchPictureshow(
         remotePending = then
         cast.openChooser(castRequest)
     }
-    LaunchedEffect(castState.chooserOpen) { remote.setPicker(castState.chooserOpen) }
+    // The header's button opens the same list with nothing waiting to play.
+    var everywhere by remember { mutableStateOf(false) }
+    val syncState by sync.state.collectAsStateWithLifecycle()
+    LaunchedEffect(castState.chooserOpen) {
+        remote.setPicker(castState.chooserOpen)
+        if (!castState.chooserOpen) everywhere = false
+    }
     if (castState.chooserOpen) {
         TouchPlayOnDialog(
             remoteState,
@@ -185,7 +191,11 @@ internal fun TouchPictureshow(
             pendingRemote = { remotePending },
             forgetPending = { remotePending = null },
             openRemote = { if (nav.currentBackStackEntry?.destination?.route != "remote") nav.navigate("remote") },
-            openCast = { nav.navigate("cast") { launchSingleTop = true } }
+            openCast = { nav.navigate("cast") { launchSingleTop = true } },
+            everywhere = everywhere,
+            onDetachRemote = remote::detach,
+            watchTogether = ChooserWatchTogether(syncState.groupName?.takeIf { syncState.groupId != null }, sync::show)
+                .takeIf { everywhere || cast.chooserRequest?.local != null }
         )
     }
     val music: MusicHost = koinInject()
@@ -530,6 +540,11 @@ internal fun TouchPictureshow(
                             screen.copy(busy = profileState.busy, error = headerRecovery?.message ?: screen.error ?: profileState.error),
                             profileState.account.copy(server = account.server),
                             onHeaderSettings = headerRecovery?.open,
+                            onDevices = {
+                                everywhere = true
+                                chooseRemote(then = null)
+                            },
+                            devicesActive = remoteState.controller?.target != null || castIsCasting(castState) || syncState.groupId != null,
                             onOpen = { nav.navigate(itemRoute(it)) },
                             onRetry = {
                                 profile.verify()

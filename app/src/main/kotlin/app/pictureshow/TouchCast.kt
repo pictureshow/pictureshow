@@ -85,7 +85,7 @@ internal fun castRouteLabel(route: CastRoute, all: List<CastRoute>): String =
 internal fun castCapabilityMessage(state: String): String? = when (state) {
     "os-too-old" -> "Google Cast needs a newer version of Android on this device."
     "browser-unsupported" -> "Google Cast doesn't work in this browser."
-    "services-missing" -> "Google Cast needs Google Play services, which this device doesn't have. Pictureshow TVs still work."
+    "services-missing" -> "Google Cast needs Google Play services, which this device doesn't have. TVs signed in to this server still work."
     "services-update-required" -> "Google Cast needs a newer version of Google Play services."
     "viewer-disabled" -> "Google Cast is turned off."
     "permission-denied" -> "Pictureshow needs permission to find devices on your local network."
@@ -213,7 +213,11 @@ internal fun TouchPlayOnDialog(
     pendingRemote: () -> (() -> Unit)?,
     forgetPending: () -> Unit,
     openRemote: () -> Unit,
-    openCast: () -> Unit
+    openCast: () -> Unit,
+    /** Set where the list is the whole answer to "where am I watching": the header's button. */
+    everywhere: Boolean = false,
+    onDetachRemote: () -> Unit = {},
+    watchTogether: ChooserWatchTogether? = null
 ) {
     val castRequest = cast.chooserRequest
     fun close() {
@@ -229,6 +233,13 @@ internal fun TouchPlayOnDialog(
                 cast.chooseThisDevice(request)
                 close()
             }
+        } ?: if (everywhere) {
+            {
+                onDetachRemote()
+                close()
+            }
+        } else {
+            null
         },
         onPickRemote = { target ->
             val picked = cast.pickJellyfin(castRequest) {
@@ -249,11 +260,53 @@ internal fun TouchPlayOnDialog(
         },
         onSetCastEnabled = cast::setEnabled,
         onDismiss = ::close,
-        title = stringResource(if (castRequest == null) R.string.remote_choose_tv else R.string.cast_play_on)
+        title = stringResource(
+            when {
+                everywhere -> R.string.devices_title
+                castRequest == null -> R.string.remote_choose_tv
+                else -> R.string.cast_play_on
+            }
+        ),
+        extras = ChooserExtras(
+            onRemote = if (everywhere && remoteState.controller?.target != null) {
+                {
+                    close()
+                    openRemote()
+                }
+            } else {
+                null
+            },
+            onCast = if (everywhere && castStatusLine(castState) != null) {
+                {
+                    close()
+                    openCast()
+                }
+            } else {
+                null
+            },
+            castHint = everywhere && castState.capability.canDiscover,
+            watchTogether = watchTogether?.let {
+                it.copy(onOpen = {
+                    close()
+                    it.onOpen()
+                })
+            }
+        )
     )
 }
 
-/** One list of everywhere this can play: this device, Pictureshow TVs and Cast devices. Picking is the only way to start. */
+/** Watching with other people, at the foot of the device list; [group] is the one this phone is in. */
+internal data class ChooserWatchTogether(val group: String?, val onOpen: () -> Unit)
+
+/** What the header's list adds to the places a title can play: what is already going on, and watching together. */
+internal class ChooserExtras(
+    val onRemote: (() -> Unit)? = null,
+    val onCast: (() -> Unit)? = null,
+    val castHint: Boolean = false,
+    val watchTogether: ChooserWatchTogether? = null
+)
+
+/** One list of everywhere this can play: this device, TVs and other devices, and Cast. Picking is the only way to start. */
 @Composable
 internal fun TouchCastChooser(
     remote: RemoteControllerUi,
@@ -288,7 +341,8 @@ internal fun TouchCastChooser(
     onPickCast: (CastRoute) -> Unit,
     onSetCastEnabled: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    title: String
+    title: String,
+    extras: ChooserExtras = ChooserExtras()
 ) {
     val castSection = showCast && ui.capability.visible
     // A short window can't stack the sections: the TVs and devices fall below the fold, where nothing says they are (CAST-01).
@@ -310,6 +364,9 @@ internal fun TouchCastChooser(
                             colors = chooserDestinationColors()
                         ) { Text("This device", modifier = Modifier.fillMaxWidth()) }
                     }
+                    extras.onRemote?.let { open ->
+                        ChooserRow(remote.controller?.target?.let(::remoteTargetLabel).orEmpty(), "Open the remote", "devices:remote", open)
+                    }
                     val first = onThisDevice == null
                     if (columns) {
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
@@ -319,6 +376,20 @@ internal fun TouchCastChooser(
                     } else {
                         ChooserTvs(remote, first, onPickRemote)
                         if (castSection) ChooserCast(ui, first = false, onPickCast, onSetCastEnabled)
+                    }
+                    if (extras.onCast != null || extras.castHint) {
+                        ChooserHeading("Google Cast")
+                        extras.onCast?.let { ChooserRow(castStatusLine(ui).orEmpty(), "Open its controls", "cast:open", it) }
+                            ?: Text("Open something to watch, then choose Play on TV to cast it.", Modifier.testTag("cast:hint"))
+                    }
+                    extras.watchTogether?.let {
+                        HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ChooserRow(
+                            stringResource(R.string.sync_title),
+                            it.group?.let { name -> "In $name" } ?: "Play in step with people elsewhere",
+                            "devices:watch-together",
+                            it.onOpen
+                        )
                     }
                 }
                 // The edge says there's more, and only at an edge that can still scroll.
@@ -345,7 +416,7 @@ private fun ChooserEdge(modifier: Modifier, top: Boolean) {
 
 @Composable
 private fun ChooserTvs(remote: RemoteControllerUi, first: Boolean, onPickRemote: (RemoteTarget) -> Unit) {
-    ChooserHeading("Pictureshow TVs", first)
+    ChooserHeading("TVs and other devices", first)
     when {
         remote.listing -> Text("Looking for TVs…")
 
@@ -363,8 +434,23 @@ private fun ChooserTvs(remote: RemoteControllerUi, first: Boolean, onPickRemote:
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(remoteTargetLabel(target))
                 RemoteTargetViewer(target)
+                remoteTargetApp(target)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Text(remoteTargetDetail(target), style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+}
+
+@Composable
+private fun ChooserRow(label: String, detail: String, tag: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+        colors = chooserDestinationColors()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(label)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

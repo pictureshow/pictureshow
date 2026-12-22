@@ -24,6 +24,7 @@
     <string name="supporter_back">Back</string>
 
     <string name="cast_play_on">Play on</string>
+    <string name="devices_title">Devices</string>
     <string name="remote_choose_tv">Choose a TV</string>
     <string name="remote_signed_in_as">Signed in as %1$s</string>
     <string name="remote_needs_attention">Needs attention</string>

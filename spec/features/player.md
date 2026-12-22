@@ -141,7 +141,7 @@ or a soft edge row never shows as a dark line. Zoomed, when in two samples in a
 row at least half the rows outside the band both changed since the sample before and are not plain black in the newest
 one, the picture zooms back out. A real vertical video (also one split into panels by black lines), a layout on white
 and a still image never zoom. The controls then offer "Whole frame" (or "Zoom to picture" after it): on TV a button,
-on phone and tablet an item in More playback options. The viewer's choice holds for the rest of that viewing and the
+on phone and tablet the Zoom row in Options, which says how it stands now. The viewer's choice holds for the rest of that viewing and the
 watch stops once it has a band; a quality change (the shape moving by up to 2%) keeps the band and the choice, and a new
 shape or a spell with zoom off drops the band but keeps the choice, which applies again when the watch finds the band.
 Subtitles keep to the part of the picture on screen. There is no zoom while subtitles are burned in by the server
@@ -149,6 +149,26 @@ Subtitles keep to the part of the picture on screen. There is no zoom while subt
 On Apple, where the system draws closed captions, the zoom stays off from the first closed-caption cue received for
 the rest of the viewing; when captions start mid-zoom, that first cue itself may be cut.
 `picture-band` vectors (operations `find`, `watch`, `zoom-frame`) freeze the rule.
+
+
+**PLAY-64 (audio delay, Android).** The sound can be moved against the picture in the same steps and bounds as
+subtitles (PLAY-11), for this viewing, without a restart. On phone and tablet each delay is one line under its own list
+in Audio & subtitles: the name, earlier, "In sync" or "+0.3 s", later, and Reset only when there is something to undo.
+On TV each is a row under its list that opens the timing card. Subtitles the server burned in have no delay.
+
+**PLAY-65 (what Play will open, Android).** A film's, episode's or video's page says in one quiet line under Play what
+will play ("4K · English · Subtitles off"), only when there is more than one version, audio track or any subtitles to
+choose from. It opens one sheet, What to play: Version, Audio, Subtitles, those that apply. The lists stand in the
+player's order (PLAY-32) and the sheet opens with the chosen audio in view. Before a pick the line is worked out as the
+player will: the series' carried tracks, the system's captions, and with several versions the server's answer for this
+device. A pick holds for that title and viewer on this device; picking the usual again forgets it. Another version keeps
+the languages picked where it has them. A version starts from its own place where the server keeps one. A pick whose file
+or track is gone plays as usual. Play stays one press. `play-choice` vectors freeze the rule.
+
+**The player's two sheets (Android).** Beside the transport and the seek bar the player has two buttons, with the same
+names on every screen: Audio & subtitles (tracks, both delays, how subtitles look, find subtitles) and Options (speed,
+quality, sleep timer, dialogue boost, zoom, chapters, playback info, watch together). Each Options row shows its value.
+While the server is converting, the Playback info row says why in a line, whatever the reason.
 
 
 PLAY-01/09 use SET-13/14/16/19/21 in each PlaybackInfo request and local output selection. A player Quality action

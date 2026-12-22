@@ -66,10 +66,10 @@ class TouchCastChooserTest {
     @Test
     fun theNoTvsLineSitsUnderItsOwnHeading() {
         chooser()
-        assertHeading("Pictureshow TVs")
+        assertHeading("TVs and other devices")
         assertHeading("Google Cast")
         val empty = text("None found. Open Pictureshow on your TV and sign in.")
-        val heading = text("Pictureshow TVs")
+        val heading = text("TVs and other devices")
         assertTrue(heading.bottom <= empty.top, "the line belongs to the heading above it")
         assertTrue(compose.onNodeWithTag("cast:this-device").getBoundsInRoot().bottom < heading.top)
     }
@@ -78,7 +78,7 @@ class TouchCastChooserTest {
     fun aSectionHeadingHasMoreAirAboveItThanInsideASection() {
         chooser()
         val thisDevice = compose.onNodeWithTag("cast:this-device").getBoundsInRoot()
-        val tvs = text("Pictureshow TVs")
+        val tvs = text("TVs and other devices")
         val empty = text("None found. Open Pictureshow on your TV and sign in.")
         val cast = text("Google Cast")
         assertEquals(16f, (tvs.top - thisDevice.bottom).value, 1f, "above the TVs")
@@ -90,7 +90,7 @@ class TouchCastChooserTest {
     fun withoutThisDeviceTheHeadingLeadsTheBody() {
         chooser(thisDevice = false)
         val title = text("Play on")
-        val tvs = text("Pictureshow TVs")
+        val tvs = text("TVs and other devices")
         assertEquals(0, compose.onAllNodes(hasTestTag("cast:this-device")).fetchSemanticsNodes().size)
         // AlertDialog already puts its own 16 dp under the title; the section spacer would double it.
         assertTrue(tvs.top - title.bottom <= 18.dp, "$title $tvs")
@@ -146,7 +146,7 @@ class TouchCastChooserTest {
             "Google Cast needs a newer version of Google Play services.",
             castCapabilityMessage("services-update-required")
         )
-        assertTrue(castCapabilityMessage("services-missing")!!.endsWith("Pictureshow TVs still work."))
+        assertTrue(castCapabilityMessage("services-missing")!!.endsWith("TVs signed in to this server still work."))
         chooser(RemoteControllerUi(listFailed = true))
         compose.onNodeWithText("Couldn't reach the server. Check your connection.").assertExists()
     }
@@ -169,9 +169,9 @@ class TouchCastChooserTest {
         assertEquals(thisDevice.right.value, castRow.right.value, 1f)
         assertEquals(24f, (castRow.left - tvRow.right).value, 1f, "the gutter")
         assertEquals((tvRow.right - tvRow.left).value, (castRow.right - castRow.left).value, 1f, "equal columns")
-        assertEquals(text("Pictureshow TVs").top.value, text("Google Cast").top.value, 1f, "the headings share a line")
-        assertEquals(16f, (text("Pictureshow TVs").top - thisDevice.bottom).value, 1f)
-        assertEquals(8f, (tvRow.top - text("Pictureshow TVs").bottom).value, 1f)
+        assertEquals(text("TVs and other devices").top.value, text("Google Cast").top.value, 1f, "the headings share a line")
+        assertEquals(16f, (text("TVs and other devices").top - thisDevice.bottom).value, 1f)
+        assertEquals(8f, (tvRow.top - text("TVs and other devices").bottom).value, 1f)
         compose.onNodeWithTag("cast:more-below").assertDoesNotExist()
         compose.onNodeWithTag("cast:more-above").assertDoesNotExist()
     }
@@ -189,14 +189,14 @@ class TouchCastChooserTest {
     @Test
     fun aShortNarrowWindowStaysOneColumn() {
         chooser(RemoteControllerUi(targets = listOf(tv)), CastUi(chooserOpen = true, routes = listOf(route)))
-        assertTrue(text("Google Cast").top > text("Pictureshow TVs").bottom)
+        assertTrue(text("Google Cast").top > text("TVs and other devices").bottom)
     }
 
     @Config(qualifiers = "w780dp-h500dp-land-xxhdpi")
     @Test
     fun aWideWindowWithHeightStaysOneColumn() {
         chooser(RemoteControllerUi(targets = listOf(tv)), CastUi(chooserOpen = true, routes = listOf(route)))
-        assertTrue(text("Google Cast").top > text("Pictureshow TVs").bottom)
+        assertTrue(text("Google Cast").top > text("TVs and other devices").bottom)
     }
 
     // The rule is about the window the app is in. Compose gives a dialog's content its own window info, so the
@@ -226,14 +226,14 @@ class TouchCastChooserTest {
     @Test
     fun theColumnsFollowTheAppsWindowEvenInsideANarrowRealOne() {
         chooserInWindow(780.dp, 360.dp)
-        assertEquals(text("Pictureshow TVs").top.value, text("Google Cast").top.value, 1f)
+        assertEquals(text("TVs and other devices").top.value, text("Google Cast").top.value, 1f)
     }
 
     @Config(qualifiers = "w780dp-h360dp-land-xxhdpi")
     @Test
     fun theColumnsDontFollowTheDialogsOwnWindow() {
         chooserInWindow(400.dp, 800.dp)
-        assertTrue(text("Google Cast").top > text("Pictureshow TVs").bottom)
+        assertTrue(text("Google Cast").top > text("TVs and other devices").bottom)
     }
 
     @Test

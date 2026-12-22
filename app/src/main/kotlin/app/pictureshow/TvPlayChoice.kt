@@ -76,7 +76,7 @@ private fun TvPlayChoiceSheet(choice: PlayChoiceState) {
         Text(PLAY_CHOICE_TITLE, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
         LazyColumn(state = rememberLazyListState(choice.opensAt), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // The remote starts on the chosen row of the list the sheet opens at.
-            val focused = choice.groups.firstOrNull { choice.opensAt > 0 && it.tag == "audio" } ?: choice.groups.first()
+            val focused = if (choice.opensAt > 0) choice.leading else choice.groups.first()
             choice.groups.forEach { group ->
                 item(key = group.tag) {
                     Text(

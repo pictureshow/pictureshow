@@ -10,6 +10,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,7 @@ internal class TitleMenuState(
     private val onFindSubtitles: (() -> Unit)?,
     private val onPlayAll: ((MediaItem) -> Unit)?,
     private val onOpenWith: (() -> Unit)?,
+    private val onWatchTogether: (() -> Unit)?,
     private val onShare: () -> Unit
 ) {
     enum class Place { Closed, Menu, Playlists, NewPlaylist, Collections, NewCollection, Rating, File }
@@ -79,6 +81,7 @@ internal class TitleMenuState(
         var note by mutableStateOf<String?>(null)
         var busy by mutableStateOf(false)
         var likes by mutableStateOf<Pair<String, Boolean?>?>(null)
+        var collections by mutableStateOf(false)
     }
 
     val isOpen get() = memory.place != Place.Closed
@@ -138,7 +141,7 @@ internal class TitleMenuState(
             )
         }
         add(TitleMenuRow("playlist", "Add to playlist", opens = true) { go(Place.Playlists) })
-        if (item.type in setOf("Movie", "Series", "Video")) {
+        if (memory.collections && item.type in setOf("Movie", "Series", "Video")) {
             add(TitleMenuRow("collection", "Add to collection", opens = true) { go(Place.Collections) })
         }
         val rated = when (likes) {
@@ -160,6 +163,14 @@ internal class TitleMenuState(
                 TitleMenuRow("open-with", "Open in another app") {
                     close()
                     open()
+                }
+            )
+        }
+        onWatchTogether?.takeIf { playable }?.let { show ->
+            add(
+                TitleMenuRow("watch-together", "Watch together") {
+                    close()
+                    show()
                 }
             )
         }
@@ -278,7 +289,9 @@ internal fun rememberTitleMenu(
     touch: Boolean,
     onFindSubtitles: ((MediaItem) -> Unit)?,
     onPlay: (MediaItem, Boolean) -> Unit,
-    onChanged: () -> Unit
+    onChanged: () -> Unit,
+    /** Null where watching together has a home of its own: the phone's device list. */
+    onWatchTogether: (() -> Unit)? = null
 ): TitleMenuState? {
     val http: HttpClient = koinInject()
     val identities: DeviceIdentityStore = koinInject()
@@ -309,16 +322,15 @@ internal fun rememberTitleMenu(
     // Episode one from the start is already what Play does on a show nobody has begun.
     val begun = app.pictureshow.core.detailPlayItem(item, screen.nextUp, screen.episodes)
         ?.let { it.parentIndexNumber != 1 || it.indexNumber != 1 || it.userData.playbackPositionTicks > 0 } == true
+    val client = remember(http, account.key) {
+        TitleClient(http, ClientIdentity(deviceDisplayName(context), account.deviceId.orEmpty(), BuildConfig.VERSION_NAME))
+    }
+    LaunchedEffect(client, memory) { memory.collections = client.managesCollections(account) }
     return TitleMenuState(
         shown,
         account,
         source,
-        remember(http, account.key) {
-            TitleClient(
-                http,
-                ClientIdentity(deviceDisplayName(context), account.deviceId.orEmpty(), BuildConfig.VERSION_NAME)
-            )
-        },
+        client,
         scope,
         memory,
         touch,
@@ -344,7 +356,8 @@ internal fun rememberTitleMenu(
             }
         } else {
             null
-        }
+        },
+        onWatchTogether
     ) { share(context, account, shown) }
 }
 

@@ -6,13 +6,28 @@ package app.pictureshow.core
 import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
+@Serializable
+internal data class Viewer(@SerialName("Policy") val policy: ViewerPolicy? = null)
+
+@Serializable
+internal data class ViewerPolicy(
+    @SerialName("IsAdministrator") val administrator: Boolean = false,
+    @SerialName("EnableCollectionManagement") val collections: Boolean = false
+)
+
 /** What a title's More menu asks of the server: the lists it can join, and this viewer's rating of it. */
 class TitleClient(http: HttpClient, identity: ClientIdentity) {
     private val catalog = CatalogClient(http, identity)
+
+    /** Whether the server lets this viewer change its collections. False when it won't say. */
+    suspend fun managesCollections(account: Account): Boolean =
+        (catalog.request<Viewer>(account, "Users/Me") as? ClientResult.Success)?.value?.policy?.let { it.administrator || it.collections } == true
 
     /** The viewer's playlists for video, or the server's collections, by name. */
     suspend fun lists(account: Account, collections: Boolean): ClientResult<List<MediaItem>> {
