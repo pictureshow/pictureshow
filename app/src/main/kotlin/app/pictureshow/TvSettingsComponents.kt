@@ -286,6 +286,9 @@ internal fun TvSettingsSectionHeader(title: String, modifier: Modifier = Modifie
     }
 }
 
+/** Off where Left and Right move between the settings groups and the open one instead of stepping a value. */
+internal val LocalTvChoiceStepping = staticCompositionLocalOf { true }
+
 /** OK opens all options; Left/Right are optional shortcuts that also work in a long main-page list. */
 @Composable
 internal fun <T> TvSettingsChoiceRow(
@@ -304,11 +307,12 @@ internal fun <T> TvSettingsChoiceRow(
     val opener = remember { FocusRequester() }
     var picker by remember { mutableStateOf(false) }
     var restoreOpener by remember { mutableStateOf(false) }
+    val steps = LocalTvChoiceStepping.current
     TvSettingsRow(
         title,
         supportingText,
         modifier = modifier.focusRequester(opener).onPreviewKeyEvent { event ->
-            if (!enabled || event.key !in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            if (!steps || !enabled || event.key !in listOf(Key.DirectionLeft, Key.DirectionRight)) {
                 false
             } else {
                 if (event.type == KeyEventType.KeyDown) {

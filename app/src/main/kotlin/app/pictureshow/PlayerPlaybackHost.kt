@@ -789,6 +789,7 @@ internal fun PlaybackHostEffects(host: PlaybackHostState, account: Account, cata
                 output.matchFrameRate = localPreferences.tuning.matchFrameRate
                 output.disabledPassthrough = localPreferences.tuning.disabledPassthrough
                 output.mpvSubtitles = localPreferences.appearance
+                output.tuning = localPreferences.tuning
                 output.setDialogueBoost(localPreferences.tuning.dialogueBoost)
                 // SET-27: live TV can't run faster than it's broadcast, and a group keeps one speed.
                 if (!isLive && sync?.participating != true) output.startSpeed(localPreferences.tuning.normalized().defaultSpeed)

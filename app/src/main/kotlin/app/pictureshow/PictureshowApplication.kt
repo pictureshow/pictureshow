@@ -40,7 +40,12 @@ import org.koin.dsl.module
 internal val Application.preferences by preferencesDataStore("pictureshow")
 
 /** Use the same physical TV name for catalog, reports and streaming requests. */
-internal fun deviceDisplayName(context: android.content.Context): String =
+internal fun deviceDisplayName(context: android.content.Context): String = DeviceChoices(context).name ?: systemDeviceName(context)
+
+/** This install as the server sees it now; asked for with each request, so a new name (SET-32) needs no restart. */
+private fun Context.clientIdentity(id: String) = ClientIdentity(deviceDisplayName(this), id, BuildConfig.VERSION_NAME)
+
+internal fun systemDeviceName(context: android.content.Context): String =
     runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
         .getOrNull()?.takeIf(String::isNotBlank) ?: Build.MODEL
 
@@ -119,12 +124,11 @@ class PictureshowApplication :
                     // Lazy on purpose: only the touch interface ever resolves it, and it reaches the Cast SDK later still.
                     single { castSenderHost(this@PictureshowApplication, get(), get()) }
                     single {
-                        val name = deviceDisplayName(this@PictureshowApplication)
                         val store = get<DeviceIdentityStore>()
                         val http = get<HttpClient>()
                         suspend fun remote() = app.pictureshow.core.control.RemoteClient(
                             http,
-                            app.pictureshow.core.ClientIdentity(name, store.getOrCreate(), BuildConfig.VERSION_NAME)
+                            clientIdentity(store.getOrCreate())
                         )
                         RemoteControllerHost(
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
@@ -137,11 +141,10 @@ class PictureshowApplication :
                         )
                     }
                     single {
-                        val name = deviceDisplayName(this@PictureshowApplication)
                         val store = get<DeviceIdentityStore>()
                         val http = get<HttpClient>()
                         suspend fun identity(account: Account) =
-                            app.pictureshow.core.ClientIdentity(name, store.getOrCreate(), BuildConfig.VERSION_NAME).forAccount(account)
+                            clientIdentity(store.getOrCreate()).forAccount(account)
                         val headers = get<ServerHeadersStore>()
                         // Custom headers ride on the upgrade request (network interceptors don't run for WebSockets);
                         // never follow a redirect with them (OkHttpRemoteSocketFactory enforces this too).
@@ -167,10 +170,9 @@ class PictureshowApplication :
                     single {
                         val http = get<HttpClient>()
                         val store = get<DeviceIdentityStore>()
-                        val name = deviceDisplayName(this@PictureshowApplication)
                         suspend fun client() = app.pictureshow.core.sync.SyncClient(
                             http,
-                            ClientIdentity(name, store.getOrCreate(), BuildConfig.VERSION_NAME)
+                            clientIdentity(store.getOrCreate())
                         )
                         SyncPlayHost(
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
@@ -195,13 +197,12 @@ class PictureshowApplication :
                         createApiHttpClient(get<ServerHeadersStore>())
                     }
                     single<JellyfinService> {
-                        val name = deviceDisplayName(this@PictureshowApplication)
-                        PersistentIdentityService(get(), get(), name)
+                        PersistentIdentityService(get(), get(), { deviceDisplayName(this@PictureshowApplication) })
                     }
                     single<app.pictureshow.core.livetv.LiveTvService> {
                         app.pictureshow.core.livetv.LiveTvClient(
                             get(),
-                            ClientIdentity(deviceDisplayName(this@PictureshowApplication), "live-tv", BuildConfig.VERSION_NAME),
+                            { ClientIdentity(deviceDisplayName(this@PictureshowApplication), "live-tv", BuildConfig.VERSION_NAME) },
                             LivePendingStore(this@PictureshowApplication)
                         )
                     }
@@ -211,35 +212,38 @@ class PictureshowApplication :
                     single<app.pictureshow.core.music.MusicService> { get<JellyfinService>() as app.pictureshow.core.music.MusicService }
                     single { MusicPhotoFinder(get()) }
                     single { MusicLyricsFinder(get()) }
-                    single {
+                    single<MusicGateway> {
                         val application = this@PictureshowApplication
-                        val name = deviceDisplayName(application)
                         val identity = get<DeviceIdentityStore>()
                         val http = get<HttpClient>()
-                        val playbackPreferences = get<PlaybackPreferencesStore>()
-                        val controller = get<RemoteControllerHost>()
                         val decoders by lazy {
                             DeviceCapabilityProbe(application).use { probe -> probe.snapshot().audioDecoders.map { it.codec }.toSet() }
                         }
+                        ClientMusicGateway(
+                            client = { account ->
+                                app.pictureshow.core.playback.PlaybackClient(
+                                    http,
+                                    app.pictureshow.core.ClientIdentity(
+                                        deviceDisplayName(application),
+                                        identity.getOrCreate(),
+                                        BuildConfig.VERSION_NAME
+                                    ).forAccount(account)
+                                )
+                            },
+                            music = get(),
+                            decoders = { decoders }
+                        )
+                    }
+                    single {
+                        val application = this@PictureshowApplication
+                        val playbackPreferences = get<PlaybackPreferencesStore>()
+                        val controller = get<RemoteControllerHost>()
                         MusicHost(
                             application,
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
                             get(),
                             MusicStore(application),
-                            ClientMusicGateway(
-                                client = { account ->
-                                    app.pictureshow.core.playback.PlaybackClient(
-                                        http,
-                                        app.pictureshow.core.ClientIdentity(
-                                            name,
-                                            identity.getOrCreate(),
-                                            BuildConfig.VERSION_NAME
-                                        ).forAccount(account)
-                                    )
-                                },
-                                music = get(),
-                                decoders = { decoders }
-                            ),
+                            get(),
                             preferences = playbackPreferences::read,
                             remoteAttached = { controller.state.value.controller?.target?.name },
                             remoteTarget = { get<RemoteTargetHost>() },
@@ -320,6 +324,7 @@ class PictureshowApplication :
         PlaybackMedia.headersLookup = headersStore
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { headersStore.load() } }
         val lock = koin.get<app.pictureshow.core.ProfileLockStore>()
+        followMotionSetting(this)
         if (usesTvInterface(this) && !BuildConfig.FIRE_TV) {
             watchNext = WatchNextCoordinator(
                 this,
@@ -327,7 +332,8 @@ class PictureshowApplication :
                 dependencyGraph.koin.get(),
                 admitted = { lock.admits(it.key) },
                 lockChanges = kotlinx.coroutines.flow.combine(lock.unlocked, lock.locks) { _, _ -> },
-                prepare = lock::load
+                prepare = lock::load,
+                titles = { DeviceChoices(this).launcher }
             ).also { it.start() }
         }
         // AUTH-18: five minutes with no Pictureshow screen visible locks again. The process lifecycle stops only when
@@ -358,7 +364,8 @@ internal fun profileRelocked(lock: app.pictureshow.core.ProfileLockStore, accoun
 internal class PersistentIdentityService(
     private val http: HttpClient,
     private val identity: DeviceIdentityStore,
-    private val deviceName: String,
+    /** Asked for with every request, so a new name (SET-32) needs no restart. */
+    private val deviceName: () -> String,
     private val createAuthHttp: (ServerHeadersLookup) -> HttpClient = ::createApiHttpClient
 ) : JellyfinService,
     CatalogService,
@@ -377,7 +384,7 @@ internal class PersistentIdentityService(
     private suspend fun client(deviceId: String? = null): JellyfinClient = withContext(Dispatchers.IO) {
         JellyfinClient(
             http,
-            ClientIdentity(deviceName, deviceId?.takeIf(String::isNotBlank) ?: identity.getOrCreate(), BuildConfig.VERSION_NAME)
+            ClientIdentity(deviceName(), deviceId?.takeIf(String::isNotBlank) ?: identity.getOrCreate(), BuildConfig.VERSION_NAME)
         )
     }
 
@@ -478,6 +485,9 @@ internal class PersistentIdentityService(
     override suspend fun saveDisplayPreferences(account: Account, document: kotlinx.serialization.json.JsonObject) =
         call(account.deviceId) { it.saveDisplayPreferences(account, document) }
     override suspend fun facets(account: Account, parentId: String) = call(account.deviceId) { it.facets(account, parentId) }
+
+    override suspend fun languages(account: Account, library: app.pictureshow.core.MediaItem) =
+        call(account.deviceId) { it.languages(account, library) }
     override suspend fun namedItems(account: Account, kind: String, parentId: String, term: String, startIndex: Int) =
         call(account.deviceId) { it.namedItems(account, kind, parentId, term, startIndex) }
 
@@ -486,6 +496,11 @@ internal class PersistentIdentityService(
     override suspend fun libraryResume(account: Account, parentId: String) = call(account.deviceId) { it.libraryResume(account, parentId) }
     override suspend fun nextUp(account: Account, seriesId: String?) = call(account.deviceId) { it.nextUp(account, seriesId) }
     override suspend fun libraryNextUp(account: Account, parentId: String) = call(account.deviceId) { it.libraryNextUp(account, parentId) }
+    override suspend fun nextUpRow(account: Account, rule: app.pictureshow.core.NextUpRule, parentId: String) =
+        call(account.deviceId) { it.nextUpRow(account, rule, parentId) }
+
+    override suspend fun themeSongs(account: Account, itemId: String) = call(account.deviceId) { it.themeSongs(account, itemId) }
+
     override suspend fun favoritePeople(account: Account, limit: Int) = call(account.deviceId) { it.favoritePeople(account, limit) }
     override suspend fun latest(account: Account, parentId: String) = call(account.deviceId) { it.latest(account, parentId) }
     override suspend fun items(account: Account, query: BrowseQuery) = call(account.deviceId) { it.items(account, query) }

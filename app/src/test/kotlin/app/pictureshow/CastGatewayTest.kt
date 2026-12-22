@@ -45,7 +45,7 @@ class CastGatewayTest {
             val (status, body) = respond(request)
             respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
         }
-        return ClientCastGateway(HttpClient(engine), identity(), "Phone")
+        return ClientCastGateway(HttpClient(engine), identity()) { "Phone" }
     }
 
     private fun identity() = DeviceIdentityStore(
@@ -113,7 +113,7 @@ class CastGatewayTest {
         listOf(HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable).forEach {
             assertFalse(answering(it).revokeSession(session), it.toString())
         }
-        val offline = ClientCastGateway(HttpClient(MockEngine { throw IOException("offline") }), identity(), "Phone")
+        val offline = ClientCastGateway(HttpClient(MockEngine { throw IOException("offline") }), identity()) { "Phone" }
         assertFalse(offline.revokeSession(session))
     }
 
@@ -236,7 +236,7 @@ class CastGatewayTest {
             }
         )
         try {
-            val gateway = ClientCastGateway(http, identity(), "Phone")
+            val gateway = ClientCastGateway(http, identity()) { "Phone" }
             val prepare = async { prepareLive(gateway) }
             opened.await()
             val revoke = async { gateway.revokeSession(account) }

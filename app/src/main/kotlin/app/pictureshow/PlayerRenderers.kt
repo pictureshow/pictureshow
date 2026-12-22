@@ -32,6 +32,8 @@ open class PictureshowRenderersFactory internal constructor(
     private val disabledPassthrough: Set<app.pictureshow.core.playback.PassthroughEncoding> = emptySet(),
     /** PLAY-35: when set, decoded audio passes through the dialogue boost (passthrough never does). */
     private val dialogueBoost: DialogueBoostControl? = null,
+    /** SET-34: ask for a software video decoder first; the device's own stays the fallback. */
+    private val softwareVideo: Boolean = false,
     private val onEncodedAudio: (Boolean) -> Unit = {}
 ) : DefaultRenderersFactory(context) {
     init {
@@ -50,10 +52,11 @@ open class PictureshowRenderersFactory internal constructor(
         out: ArrayList<Renderer>
     ) {
         val first = out.size
+        val videoSelector = if (softwareVideo) MediaCodecSelector.PREFER_SOFTWARE else mediaCodecSelector
         super.buildVideoRenderers(
             context,
             extensionRendererMode,
-            mediaCodecSelector,
+            videoSelector,
             enableDecoderFallback,
             eventHandler,
             eventListener,
@@ -67,7 +70,7 @@ open class PictureshowRenderersFactory internal constructor(
                 out[index] = EndVideoRenderer(
                     MediaCodecVideoRenderer.Builder(context)
                         .setCodecAdapterFactory(probe)
-                        .setMediaCodecSelector(mediaCodecSelector)
+                        .setMediaCodecSelector(videoSelector)
                         .setEnableDecoderFallback(enableDecoderFallback)
                         .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
                         .setEventHandler(eventHandler)
@@ -215,6 +218,8 @@ internal fun flacInputSize(format: Format): Int {
 
 /** Retaining the keyframe prevents an unbound HLS sample queue discarding it during resume. */
 @UnstableApi
-fun createPictureshowLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
+fun createPictureshowLoadControl(longer: Boolean = false): DefaultLoadControl = DefaultLoadControl.Builder()
     .setBackBuffer(0, true)
+    // SET-34: the size limit stays Media3's own, so a longer buffer never costs a small TV more memory.
+    .apply { if (longer) setBufferDurationsMs(180_000, 180_000, 5_000, 15_000) }
     .build()

@@ -47,6 +47,7 @@ internal fun rememberMinute(): State<Long> = produceState(System.currentTimeMill
  */
 @Composable
 internal fun HomeClock(modifier: Modifier = Modifier) {
+    if (!appearance().clock) return
     val context = LocalContext.current
     val now by rememberMinute()
     Text(
@@ -69,6 +70,7 @@ internal fun BoxScope.BrowseClockOverlay(
     /** Above what the page draws next. Home turns this off: its title starts inside the shade, which dimmed the name. */
     scrimOver: Boolean = true
 ) {
+    if (!appearance().clock) return
     if (scrim) {
         Box(
             Modifier

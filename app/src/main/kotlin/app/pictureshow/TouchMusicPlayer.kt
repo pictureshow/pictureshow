@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -278,6 +279,19 @@ internal fun TouchMusicPlayer(
     catalog: CatalogSession?,
     onOpen: (MediaItem, ArtistRole?) -> Unit
 ) {
+    // SET-28: the page grows out of a bar in the app's own theme, and is dark itself.
+    val bar = MaterialTheme.colorScheme.surfaceContainerHigh
+    app.pictureshow.ui.PictureshowTheme { MusicPlayerPage(host, sheet, catalog, bar, onOpen) }
+}
+
+@Composable
+private fun MusicPlayerPage(
+    host: MusicHost,
+    sheet: MusicPlayerSheet,
+    catalog: CatalogSession?,
+    closedColor: Color,
+    onOpen: (MediaItem, ArtistRole?) -> Unit
+) {
     val ui by host.state.collectAsStateWithLifecycle()
     val row = ui.current
     // Asked for before the first song is in place, as from Downloads: it waits closed, then opens on the song.
@@ -299,7 +313,7 @@ internal fun TouchMusicPlayer(
     }
     var cover by remember { mutableStateOf<Rect?>(null) }
     val moving by remember { derivedStateOf { sheet.open < 1f } }
-    val closedColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    if (shown) BarsFollow(false)
     val openColor = MaterialTheme.colorScheme.background
     // Built while the bar is up, but neither placed nor drawn, so the first pull finds it ready with its photo loaded.
     Box(

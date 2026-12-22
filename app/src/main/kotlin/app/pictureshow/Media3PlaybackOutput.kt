@@ -126,6 +126,15 @@ internal class Media3PlaybackOutput(
 
     /** PLAY-35: read by every player this output builds, so a change applies to the audio playing now. */
     val dialogueBoost = DialogueBoostControl()
+
+    /** SET-33 and SET-34: read by every player this output builds. */
+    var tuning: app.pictureshow.core.playback.PlaybackTuning = app.pictureshow.core.playback.PlaybackTuning()
+        set(value) {
+            field = value.normalized()
+            dialogueBoost.gainDb = if (field.downmix) field.downmixBoostDb else 0
+        }
+    private val softwareVideo get() = tuning.decoder == app.pictureshow.core.playback.DecoderChoice.Software
+    private val longerBuffer get() = tuning.buffer == app.pictureshow.core.playback.BufferChoice.Longer
     private val fdDiagnostics = PlaybackFdDiagnostics()
     private var activePlayer: ExoPlayer? = null
 
@@ -243,7 +252,7 @@ internal class Media3PlaybackOutput(
     /** PLAY-35: applies at once to the engine playing now and to every one this output opens later. */
     fun setDialogueBoost(mode: app.pictureshow.core.playback.DialogueBoostMode) {
         dialogueBoost.mode = mode
-        mpv?.dialogueBoost(mode)
+        mpv?.dialogueBoost(mode, dialogueBoost.gainDb)
     }
 
     fun setSubtitleDelayMs(milliseconds: Int) {
@@ -404,7 +413,8 @@ internal class Media3PlaybackOutput(
                     passthroughEnabled,
                     captions,
                     disabledPassthrough,
-                    dialogueBoost
+                    dialogueBoost,
+                    softwareVideo
                 ) { encoded ->
                     loadHandler.post {
                         onSourceAudioOutput(decision, sourceGeneration, next, encoded)
@@ -437,7 +447,7 @@ internal class Media3PlaybackOutput(
                 .setPlaybackLooper(playbackThread.looper)
                 .setTrackSelector(selector)
                 .setMediaSourceFactory(sourceWrapper?.invoke(sourceFactory) ?: sourceFactory)
-                .setLoadControl(createPictureshowLoadControl())
+                .setLoadControl(createPictureshowLoadControl(longerBuffer))
                 .setSeekBackIncrementMs(10_000)
                 .setSeekForwardIncrementMs(10_000)
                 .build()
@@ -765,7 +775,9 @@ internal class Media3PlaybackOutput(
             externalSubtitles = subtitles,
             transcoding = decision.method == PlayMethod.Transcode,
             spdif = spdif,
-            subtitles = mpvSubtitles
+            subtitles = mpvSubtitles,
+            softwareVideo = softwareVideo,
+            longerBuffer = longerBuffer
         )
         val next = try {
             MpvPlayer(context, source)
@@ -778,7 +790,9 @@ internal class Media3PlaybackOutput(
         }
         mpv = next
         next.subtitleDelayMs(subtitleDelay.milliseconds)
-        if (dialogueBoost.mode != app.pictureshow.core.playback.DialogueBoostMode.Off) next.dialogueBoost(dialogueBoost.mode)
+        if (dialogueBoost.mode != app.pictureshow.core.playback.DialogueBoostMode.Off || dialogueBoost.gainDb > 0) {
+            next.dialogueBoost(dialogueBoost.mode, dialogueBoost.gainDb)
+        }
         PlaybackDiagnostics.write(
             decision,
             "open",
