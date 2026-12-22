@@ -1,4 +1,5 @@
-import { chosenOpening } from "./play-choice";
+import { chosenOpening, savePlayChoice } from "./play-choice";
+import { playChoiceOf, type PlayChoice } from "../core/src/play-choice";
 import type { DialogueMode } from "../core/src/dialogue-boost";
 import {
     SyncPlaybackApplication,
@@ -541,11 +542,15 @@ export function Player({
             ? following
             : null;
     }
-    const resumeStart =
-        tuning.resumePosition(start * 1000, preferences.rewindSeconds) / 1000;
-    const initialPosition = plausibleDuration(itemDuration)
-        ? Math.min(resumeStart, itemDuration)
-        : resumeStart;
+    const openAt = (seconds: number) => {
+        const from =
+            tuning.resumePosition(seconds * 1000, preferences.rewindSeconds) /
+            1000;
+        return plausibleDuration(itemDuration)
+            ? Math.min(from, itemDuration)
+            : from;
+    };
+    const initialPosition = openAt(start);
     const video = useRef<HTMLVideoElement>(null),
         root = useRef<HTMLElement>(null),
         playButton = useRef<HTMLButtonElement>(null),
@@ -582,6 +587,10 @@ export function Player({
         /** When the decoder was last sent somewhere (performance.now()). */
         seekAskedAt = useRef(0),
         trackOrigins = useRef({ audio: false, subtitle: false }),
+        /** The choice saved for this title before it opened, and where a track was picked since that hasn't played yet. */
+        ownChoice = useRef<PlayChoice | undefined>(undefined),
+        choiceRead = useRef(false),
+        pickedAt = useRef<number | undefined>(undefined),
         subtitleSelection = useRef(0),
         reportSequence = useRef(0),
         trackCommands = useRef<Promise<void>>(Promise.resolve()),
@@ -946,6 +955,8 @@ export function Player({
             !el ||
             !d ||
             replacing.current ||
+            // A stream that failed before its picture came stands at 0: the viewer's place is the last one known.
+            playbackFailed.current ||
             pendingSeek.current !== undefined ||
             pausedAtPhysicalEnd.current
         )
@@ -956,6 +967,23 @@ export function Player({
         if (alive.current) setPosition(s.position);
         return s.position;
     };
+    /**
+     * PLAY-65: a title with a choice of its own follows what the viewer changes while watching it, once that has played:
+     * a track that can't would fail again next time.
+     */
+    function keepPick() {
+        const before = ownChoice.current,
+            { decision, audio, subtitle } = viewing.current;
+        pickedAt.current = undefined;
+        if (!before || !decision) return;
+        ownChoice.current = playChoiceOf(
+            decision.source,
+            audio ?? null,
+            subtitle ?? -1,
+            { version: before.picked?.version, ...trackOrigins.current },
+        );
+        savePlayChoice(client.account!, item.Id, ownChoice.current);
+    }
     async function stop(failed = false, keepalive = false) {
         pendingPanel.current = undefined;
         if (alive.current) setPanel(undefined);
@@ -963,6 +991,15 @@ export function Player({
         const s = viewing.current;
         if (s.stopped) return s.queue;
         sample();
+        // Leaving soon after a pick keeps it, as long as it was ready to play.
+        if (
+            pickedAt.current !== undefined &&
+            s.started &&
+            !failed &&
+            !replacing.current &&
+            !playbackFailed.current
+        )
+            keepPick();
         s.stopped = true;
         const d = s.decision;
         stopStages.current = { reported: !s.started, encodingStopped: !d };
@@ -1419,6 +1456,7 @@ export function Player({
         if (audio && index < 0) return;
         const currentStreams = d.source.MediaStreams ?? [];
         trackOrigins.current[audio ? "audio" : "subtitle"] = true;
+        pickedAt.current = viewing.current.position;
         const current = audio
             ? video.current?.muted
                 ? -1
@@ -2365,6 +2403,11 @@ export function Player({
                 // media data catches up. A moving decoder clock proves recovery.
                 clearWaiting();
                 setBuffering(false);
+                if (
+                    pickedAt.current !== undefined &&
+                    Math.abs(el.currentTime - pickedAt.current) >= 1
+                )
+                    keepPick();
                 setNotice((value) =>
                     value === STILL_WAITING ||
                     value === SERVER_SILENT ||
@@ -2672,25 +2715,38 @@ export function Player({
                 : undefined;
             const detail = await client.detail(item.Id);
             // PLAY-65: what was picked on the title's page opens, from wherever it is played.
-            const chosen =
-                request.revision === 0
-                    ? await chosenOpening(client, detail)
-                    : undefined;
+            const opens = choiceRead.current
+                ? undefined
+                : await chosenOpening(client, detail, Math.floor(start * 1e7));
             if (disposed || leaving.current) return;
-            if (chosen) {
-                // The opening request is still the only one; it is the object `desired` holds.
-                request.sourceId = chosen.source;
-                request.audio = chosen.audio;
-                request.subtitle = chosen.subtitle;
-                trackOrigins.current = {
-                    audio: chosen.audio !== undefined,
-                    subtitle: chosen.subtitle !== undefined,
-                };
-                // Play from start stays at the start.
-                if (chosen.ticks !== undefined && request.position > 0) {
-                    request.position = chosen.ticks / 1e7;
+            choiceRead.current = true;
+            if (opens) {
+                const { source: sourceId, choice: chosen } = opens,
+                    picks = {
+                        sourceId,
+                        ...(chosen && {
+                            audio: chosen.audio ?? undefined,
+                            subtitle: chosen.subtitle ?? undefined,
+                        }),
+                    };
+                Object.assign(request, picks);
+                // A seek while this was read asks again, for the same file and tracks.
+                Object.assign(desired.current, picks);
+                if (
+                    desired.current.revision === 0 &&
+                    !together.host.participating
+                ) {
+                    request.position = openAt(opens.ticks / 1e7);
                     viewing.current.position = request.position;
                     setPosition(request.position);
+                }
+                if (chosen) {
+                    ownChoice.current = chosen;
+                    // Only what the viewer changed is theirs; the rest plays the same and stays out of the server's memory.
+                    trackOrigins.current = {
+                        audio: !!chosen.picked?.audio,
+                        subtitle: !!chosen.picked?.subtitle,
+                    };
                 }
             }
             const source =
@@ -2734,7 +2790,7 @@ export function Player({
             }
             if (
                 history &&
-                !chosen &&
+                !ownChoice.current &&
                 desired.current.revision === request.revision
             ) {
                 const input = await Promise.race([
@@ -5519,6 +5575,8 @@ export function Player({
                                             return;
                                         closePanel();
                                         trackOrigins.current.subtitle = true;
+                                        pickedAt.current =
+                                            viewing.current.position;
                                         change(
                                             added.audioIndex < 0
                                                 ? undefined

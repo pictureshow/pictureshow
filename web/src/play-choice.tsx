@@ -8,11 +8,16 @@ import {
     type Source,
 } from "@pictureshow/core";
 import {
+    choosableVersions,
     playChoiceLine,
     playChoiceOf,
     playChoiceOffered,
+    playChoiceOnAudio,
+    playChoiceOnSubtitle,
     playChoiceOnVersion,
     playChoicePosition,
+    playChoiceStart,
+    playsTheSame,
     resolvePlayChoice,
     usualPlayChoice,
     versionName,
@@ -28,12 +33,18 @@ import { missing } from "../core/src/discovery";
 import { accountKey } from "./accounts";
 import { mediaFacts } from "./detail-facts";
 import { Icon } from "./icons";
-import { playerTrackLabels, trackLanguage } from "./player-track-labels";
+import {
+    orderedTracks,
+    playerTrackLabels,
+    trackLanguage,
+} from "./player-track-labels";
 import { Sheet } from "./sheet";
 
 /** PLAY-65: the version, audio and subtitles picked before playing, for one title and one viewer, in this browser. */
 const storageKey = "pictureshow.play-choices",
-    LIMIT = 200;
+    LIMIT = 200,
+    /** A version's own place is waited for this long; then the one the page showed stands. */
+    PLACE_MS = 2500;
 type Saved = [key: string, choice: PlayChoice][];
 const keyOf = (account: Account, item: string) =>
     accountKey(account) + "|" + item;
@@ -48,7 +59,11 @@ function readAll(): Saved {
 const read = (account: Account, item: string) =>
     readAll().find(([key]) => key === keyOf(account, item))?.[1];
 /** Undefined goes back to the usual rules. The newest titles are kept. */
-function save(account: Account, item: string, choice?: PlayChoice) {
+export function savePlayChoice(
+    account: Account,
+    item: string,
+    choice?: PlayChoice,
+) {
     const key = keyOf(account, item),
         all = readAll().filter(([k]) => k !== key);
     if (choice) all.push([key, choice]);
@@ -69,6 +84,7 @@ export function forgetPlayChoices(account: Account) {
     }
 }
 
+/** Read by itself: a list of items leaves out every version but the title's own. */
 const place = async (client: Jellyfin, version: string) =>
     (
         await client.catalog<{ UserData?: VersionPlace }>(
@@ -77,22 +93,35 @@ const place = async (client: Jellyfin, version: string) =>
     ).UserData ?? {};
 
 /**
- * What a saved choice opens: the file and tracks, and that version's own place where the server keeps one. Nothing when
- * nothing was picked, or the picked version is gone from the server.
+ * What this title opens with: the viewer's choice, checked against the files it has now, or the file it always opens.
+ * `page` is the place a resume was asked for, in ticks, and 0 plays from the start. A resume goes on from the place of the
+ * version that plays, whether it was picked or is the usual one: each may have a place of its own.
  */
-export async function chosenOpening(client: Jellyfin, item: Item) {
-    const saved = read(client.account!, item.Id),
-        choice = saved && resolvePlayChoice(saved, item.MediaSources ?? []);
-    if (!choice) return undefined;
-    const version =
-        choice.source === item.Id
-            ? undefined
-            : await place(client, choice.source).catch(() => undefined);
+export async function chosenOpening(
+    client: Jellyfin,
+    item: Item,
+    page: number,
+) {
+    const sources = choosableVersions(item.MediaSources),
+        saved = read(client.account!, item.Id),
+        choice = (saved && resolvePlayChoice(saved, sources)) ?? undefined,
+        // A choice whose version is gone plays as usual.
+        source = choice?.source ?? sources[0]?.Id;
+    if (!choice && sources.length < 2) return undefined;
+    const own =
+        page > 0 && source !== item.Id
+            ? await Promise.race([
+                  place(client, source).catch(() => undefined),
+                  new Promise<undefined>((done) => setTimeout(done, PLACE_MS)),
+              ])
+            : undefined;
     return {
-        source: choice.source,
-        audio: choice.audio ?? undefined,
-        subtitle: choice.subtitle ?? undefined,
-        ticks: version && playChoicePosition(item.UserData ?? {}, version),
+        source,
+        choice,
+        ticks:
+            page > 0 && source !== item.Id
+                ? playChoiceStart(page, item.UserData ?? {}, own)
+                : page,
     };
 }
 
@@ -105,9 +134,10 @@ type Group = {
 /**
  * What Play will open on a title's page, and everything it could open instead. Nothing while there is nothing to choose.
  * The usual pick is worked out the way the player will: the first file, and the show's last choice for an episode.
+ * `ready` is false while the page waits for its data, and for the last viewing's report after a return from the player.
  */
-export function usePlayChoice(client: Jellyfin, item?: Item) {
-    const sources = item?.MediaSources ?? [],
+export function usePlayChoice(client: Jellyfin, item?: Item, ready = true) {
+    const sources = choosableVersions(item?.MediaSources),
         offered =
             !!item &&
             ["Movie", "Episode", "Video"].includes(item.Type) &&
@@ -118,35 +148,37 @@ export function usePlayChoice(client: Jellyfin, item?: Item) {
         language = navigator.language;
     const [saved, setSaved] = useState<PlayChoice>(),
         [usual, setUsual] = useState<PlayChoice>(),
+        [viewer, setViewer] = useState<ViewerConfiguration>(),
         [version, setVersion] = useState<{ id: string; at: VersionPlace }>();
     useEffect(() => {
         if (!id || !item) return;
         let live = true;
         setSaved(read(client.account!, id));
-        const plain = usualPlayChoice(sources[0], language);
-        setUsual(item.Type === "Episode" ? undefined : plain);
-        if (item.Type === "Episode")
-            loadTrackHistory(client, item)
-                .catch(() => [])
-                .then((history) => {
-                    if (!live) return;
-                    const carried = chooseForViewer(
-                        history,
-                        sources[0],
-                        (
-                            client.account!.user as {
-                                Configuration?: ViewerConfiguration;
-                            }
-                        ).Configuration,
-                    );
-                    setUsual(
-                        playChoiceOf(
-                            sources[0],
-                            carried.audio ?? plain.audio,
-                            carried.subtitle ?? plain.subtitle,
-                        ),
-                    );
-                });
+        const plain = usualPlayChoice(sources[0], language),
+            episode = item.Type === "Episode";
+        setUsual(episode ? undefined : plain);
+        const history = episode
+            ? loadTrackHistory(client, item).catch(() => [])
+            : [];
+        void Promise.all([
+            history,
+            client
+                .request<{ Configuration?: ViewerConfiguration }>("Users/Me")
+                .then((me) => me.Configuration)
+                .catch(() => undefined),
+        ]).then(([before, configuration]) => {
+            if (!live) return;
+            setViewer(configuration);
+            if (!episode) return;
+            const carried = chooseForViewer(before, sources[0], configuration);
+            setUsual(
+                playChoiceOf(
+                    sources[0],
+                    carried.audio ?? plain.audio,
+                    carried.subtitle ?? plain.subtitle,
+                ),
+            );
+        });
         return () => {
             live = false;
         };
@@ -161,12 +193,15 @@ export function usePlayChoice(client: Jellyfin, item?: Item) {
             source,
             chosen.audio ?? own.audio,
             chosen.subtitle ?? own.subtitle,
+            chosen.picked,
         );
     }, [saved, usual, files, language]);
     const other =
-        id && current && current.source !== id ? current.source : undefined;
+        id && current && sources.length > 1 && current.source !== id
+            ? current.source
+            : undefined;
     useEffect(() => {
-        if (!other) return;
+        if (!other || !ready) return;
         let live = true;
         place(client, other).then(
             (at) => live && setVersion({ id: other, at }),
@@ -175,53 +210,70 @@ export function usePlayChoice(client: Jellyfin, item?: Item) {
         return () => {
             live = false;
         };
-    }, [client, other]);
+    }, [client, other, ready]);
     const source = current && sources.find((s) => s.Id === current.source);
     if (!id || !item || !current || !source) return undefined;
-    const groups: Group[] = [],
-        streams = (type: string) =>
-            (source.MediaStreams ?? []).filter((s) => s.Type === type),
-        rows = (type: string) => {
-            const own = streams(type),
+    /** Worked out when the sheet asks: a file can hold dozens of tracks. */
+    const groups = () => {
+        const all: Group[] = [];
+        // The viewer's own languages lead each list, as in the player.
+        const rows = (type: string, languages: (string | undefined)[]) => {
+            const own = orderedTracks(
+                    (source.MediaStreams ?? []).filter((s) => s.Type === type),
+                    languages.filter((l) => !!l) as string[],
+                ),
                 labels = playerTrackLabels(own);
             return own.map((s, i): [string, string] => [
                 String(s.Index),
                 labels[i],
             ]);
         };
-    if (sources.length > 1)
-        groups.push({
-            title: "Version",
-            rows: sources.map((s, i) => [s.Id, versionLabel(s, sources, i)]),
-            selected: source.Id,
-        });
-    if (streams("Audio").length > 1)
-        groups.push({
-            title: "Audio",
-            rows: rows("Audio"),
-            selected: String(current.audio),
-        });
-    if (streams("Subtitle").length)
-        groups.push({
-            title: "Subtitles",
-            rows: [["-1", "Off"], ...rows("Subtitle")],
-            selected: String(current.subtitle ?? -1),
-        });
+        if (sources.length > 1)
+            all.push({
+                title: "Version",
+                rows: sources.map((s, i) => [
+                    s.Id,
+                    versionLabel(s, sources, i),
+                ]),
+                selected: source.Id,
+            });
+        const audio = rows("Audio", [
+                viewer?.AudioLanguagePreference,
+                language,
+            ]),
+            subtitles = rows("Subtitle", [
+                viewer?.SubtitleLanguagePreference,
+                viewer?.AudioLanguagePreference,
+                language,
+            ]);
+        if (audio.length > 1)
+            all.push({
+                title: "Audio",
+                rows: audio,
+                selected: String(current.audio),
+            });
+        if (subtitles.length)
+            all.push({
+                title: "Subtitles",
+                rows: [["-1", "Off"], ...subtitles],
+                selected: String(current.subtitle ?? -1),
+            });
+        return all;
+    };
     return {
         line: playChoiceLine(current, sources, trackLanguage),
         groups,
-        /** The file as it will open, so the page's facts say what plays. */
-        source: {
-            ...source,
-            DefaultAudioStreamIndex: current.audio ?? undefined,
-            DefaultSubtitleStreamIndex: current.subtitle ?? undefined,
-        } as Source,
+        /** The file as it will open, so File details says what plays. */
+        source,
         /** Where Play goes on, when this version has a place of its own. */
         ticks:
             version && version.id === other
                 ? playChoicePosition(item.UserData ?? {}, version.at)
                 : undefined,
-        /** One pick saves all three as the page shows them, so what the line says is what opens. */
+        /**
+         * One pick saves all three as the page shows them, so what the line says is what opens, and marks the one that
+         * was picked: only that one is the viewer's.
+         */
         choose(group: Group["title"], key: string) {
             const next =
                 group === "Version"
@@ -231,11 +283,12 @@ export function usePlayChoice(client: Jellyfin, item?: Item) {
                           sources.find((s) => s.Id === key)!,
                           language,
                       )
-                    : group === "Audio"
-                      ? playChoiceOf(source, Number(key), current.subtitle)
-                      : playChoiceOf(source, current.audio, Number(key));
-            const plain = JSON.stringify(next) === JSON.stringify(usual);
-            save(client.account!, item.Id, plain ? undefined : next);
+                    : (group === "Audio"
+                          ? playChoiceOnAudio
+                          : playChoiceOnSubtitle)(current, source, Number(key));
+            if (playsTheSame(next, current)) return;
+            const plain = playsTheSame(next, usual);
+            savePlayChoice(client.account!, item.Id, plain ? undefined : next);
             setSaved(plain ? undefined : next);
         },
     };
@@ -276,7 +329,7 @@ export function PlayChoiceLine({
             </button>
             {open && (
                 <Sheet title="What to play" close={() => setOpen(false)}>
-                    {choice.groups.map((group, g) => (
+                    {choice.groups().map((group, g) => (
                         <div
                             key={group.title}
                             role="radiogroup"

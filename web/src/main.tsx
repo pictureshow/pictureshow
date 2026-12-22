@@ -1118,7 +1118,7 @@ function App() {
                                     item,
                                     start:
                                         (item.UserData?.PlaybackPositionTicks ??
-                                            0) / 10000,
+                                            0) / 1e7,
                                 })
                             }
                         />

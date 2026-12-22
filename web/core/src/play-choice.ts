@@ -14,6 +14,16 @@ export type PlayChoice = {
     subtitle: number | null;
     audioTrack?: string;
     subtitleTrack?: string;
+    /**
+     * Which of the three the viewer changed; the others are kept only so that the page and the player agree. A choice
+     * saved before this was written down says nothing about it, and then nothing counts as the viewer's.
+     */
+    picked?: PickedRows;
+};
+export type PickedRows = {
+    version?: boolean;
+    audio?: boolean;
+    subtitle?: boolean;
 };
 export type VersionPlace = {
     PlaybackPositionTicks?: number;
@@ -34,6 +44,12 @@ const signature = (s: Stream & { Channels?: number }) =>
         !!s.IsExternal,
     ].join("|");
 
+/** The versions a list can offer: one without an ID can't be asked for, and two with the same one are the same file. */
+export const choosableVersions = (sources: Source[] = []) =>
+    sources.filter(
+        (s, i) => s.Id?.trim() && sources.findIndex((o) => o.Id === s.Id) === i,
+    );
+
 /** Something to choose: a second version, a second language or commentary, or any subtitles at all. */
 export const playChoiceOffered = (sources: Source[]) =>
     sources.length > 1 ||
@@ -46,6 +62,7 @@ export function playChoiceOf(
     source: Source,
     audio: number | null,
     subtitle: number | null,
+    picked?: PickedRows,
 ): PlayChoice {
     const spoken = tracks(source, "Audio").find((s) => s.Index === audio),
         shown = tracks(source, "Subtitle").find((s) => s.Index === subtitle);
@@ -55,8 +72,26 @@ export function playChoiceOf(
         subtitle,
         ...(spoken && { audioTrack: signature(spoken) }),
         ...(shown && { subtitleTrack: signature(shown) }),
+        ...(picked && { picked }),
     };
 }
+/** The same file and tracks, whoever chose them. */
+export const playsTheSame = (a: PlayChoice, b?: PlayChoice) =>
+    !!b &&
+    a.source === b.source &&
+    a.audio === b.audio &&
+    a.subtitle === b.subtitle;
+
+export const playChoiceOnAudio = (
+    now: PlayChoice,
+    source: Source,
+    index: number,
+) => playChoiceOf(source, index, now.subtitle, { ...now.picked, audio: true });
+export const playChoiceOnSubtitle = (
+    now: PlayChoice,
+    source: Source,
+    index: number,
+) => playChoiceOf(source, now.audio, index, { ...now.picked, subtitle: true });
 
 /** What plays when nothing was picked: the player's own rule for a freshly opened source. */
 export const usualPlayChoice = (source: Source, language: string) =>
@@ -93,19 +128,21 @@ function find(list: Stream[], index: number | null, track?: string) {
  */
 export function resolvePlayChoice(saved: PlayChoice, sources: Source[]) {
     const source = sources.find((s) => s.Id === saved.source);
-    return source
-        ? playChoiceOf(
-              source,
-              find(tracks(source, "Audio"), saved.audio, saved.audioTrack),
-              saved.subtitle === -1
-                  ? -1
-                  : find(
-                        tracks(source, "Subtitle"),
-                        saved.subtitle,
-                        saved.subtitleTrack,
-                    ),
-          )
-        : null;
+    if (!source) return null;
+    const audio = find(tracks(source, "Audio"), saved.audio, saved.audioTrack),
+        subtitle =
+            saved.subtitle === -1
+                ? -1
+                : find(
+                      tracks(source, "Subtitle"),
+                      saved.subtitle,
+                      saved.subtitleTrack,
+                  );
+    return playChoiceOf(source, audio, subtitle, {
+        version: !!saved.picked?.version,
+        audio: !!saved.picked?.audio && audio !== null,
+        subtitle: !!saved.picked?.subtitle && subtitle !== null,
+    });
 }
 
 /**
@@ -131,14 +168,16 @@ export function playChoiceOnVersion(
                 : undefined)
         )?.Index;
     };
-    return playChoiceOf(
-        to,
-        carried("Audio", now.audio, now.audioTrack) ?? usual.audio,
-        now.subtitle === -1
-            ? -1
-            : (carried("Subtitle", now.subtitle, now.subtitleTrack) ??
-                  usual.subtitle),
-    );
+    const audio = carried("Audio", now.audio, now.audioTrack),
+        subtitle =
+            now.subtitle === -1
+                ? -1
+                : carried("Subtitle", now.subtitle, now.subtitleTrack);
+    return playChoiceOf(to, audio ?? usual.audio, subtitle ?? usual.subtitle, {
+        version: true,
+        audio: !!now.picked?.audio && audio !== undefined,
+        subtitle: !!now.picked?.subtitle && subtitle !== undefined,
+    });
 }
 
 /**
@@ -152,6 +191,16 @@ export function playChoicePosition(title: VersionPlace, version: VersionPlace) {
             version.LastPlayedDate >= (title.LastPlayedDate ?? "");
     return newer || own > 0 ? own : (title.PlaybackPositionTicks ?? 0);
 }
+
+/**
+ * Where a version other than the title's own file resumes. Without both places read there is nothing to compare, and the
+ * one the page showed stands: the title's own could be another version's.
+ */
+export const playChoiceStart = (
+    page: number,
+    title?: VersionPlace | null,
+    version?: VersionPlace | null,
+) => (title && version ? playChoicePosition(title, version) : page);
 
 function size(source: Source) {
     const video = tracks(source, "Video")[0],

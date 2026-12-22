@@ -3317,30 +3317,81 @@ for (const file of files) {
         continue;
     }
     if (suite.suite === "play-choice") {
+        const by = (sources: any[], id: string) =>
+            sources.find((s) => s.Id === id);
         const picked = (i: any, sources: any[]) =>
             playChoice.playChoiceOf(
-                sources.find((s) => s.Id === i.pick.source),
+                by(sources, i.pick.source),
                 i.pick.audio,
                 i.pick.subtitle,
+                i.picked,
             );
         const shown = (c: playChoice.PlayChoice | null) =>
             c && { source: c.source, audio: c.audio, subtitle: c.subtitle };
+        const marks = ({ picked }: playChoice.PlayChoice) => ({
+            version: !!picked?.version,
+            audio: !!picked?.audio,
+            subtitle: !!picked?.subtitle,
+        });
+        // What another player is told: only the viewer's rows, and the file they belong to.
+        const handed = (c: playChoice.PlayChoice) => {
+            const m = marks(c);
+            return {
+                source: m.version || m.audio || m.subtitle ? c.source : null,
+                audio: m.audio ? c.audio : null,
+                subtitle: m.subtitle ? c.subtitle : null,
+            };
+        };
         const run: Record<string, (i: any) => unknown> = {
             offered: (i) => playChoice.playChoiceOffered(i.sources),
+            choosable: (i) =>
+                playChoice.choosableVersions(i.sources).map((s) => s.Id),
             line: (i) =>
-                playChoice.playChoiceLine(picked(i, i.sources), i.sources, (l) => l),
+                playChoice.playChoiceLine(
+                    picked(i, i.sources),
+                    i.sources,
+                    (l) => l,
+                ),
             resolve: (i) =>
                 shown(playChoice.resolvePlayChoice(picked(i, [i.was]), i.now)),
             "on-version": (i) =>
                 shown(
                     playChoice.playChoiceOnVersion(
                         picked(i, i.sources),
-                        i.sources.find((s: any) => s.Id === i.pick.source),
-                        i.sources.find((s: any) => s.Id === i.to),
+                        by(i.sources, i.pick.source),
+                        by(i.sources, i.to),
                         "eng",
                     ),
                 ),
+            pick: (i) => {
+                const from = picked(i, i.sources),
+                    file = by(i.sources, from.source);
+                const next =
+                    i.row === "version"
+                        ? playChoice.playChoiceOnVersion(
+                              from,
+                              file,
+                              by(i.sources, i.key),
+                              "eng",
+                          )
+                        : (i.row === "audio"
+                              ? playChoice.playChoiceOnAudio
+                              : playChoice.playChoiceOnSubtitle)(
+                              from,
+                              file,
+                              +i.key,
+                          );
+                return {
+                    ...shown(next),
+                    picked: marks(next),
+                    handed: handed(next),
+                };
+            },
+            handed: (i) => handed(picked(i, i.sources)),
+            saved: (i) => marks(i.saved),
             position: (i) => playChoice.playChoicePosition(i.title, i.version),
+            start: (i) =>
+                playChoice.playChoiceStart(i.page, i.title, i.version),
         };
         describe("shared " + file, () => {
             for (const c of suite.cases)

@@ -1823,7 +1823,7 @@ export function Detail({
         // What the page shows: on a return from the player, the stop it just
         // reported stands over the data until the server's answer is in.
         view = useMemo(() => data && presentReturn(data, hint), [data, hint]),
-        choice = usePlayChoice(client, view?.item);
+        choice = usePlayChoice(client, view?.item, ready);
     const chosenTicks = useRef<number>(undefined);
     chosenTicks.current = choice?.ticks;
     if (!shown)
@@ -1945,7 +1945,7 @@ export function Detail({
                         kind: "player",
                         item,
                         start:
-                            (item.UserData?.PlaybackPositionTicks ?? 0) / 10000,
+                            (item.UserData?.PlaybackPositionTicks ?? 0) / 1e7,
                     })
                 }
             />
@@ -2005,10 +2005,7 @@ export function Detail({
         remainingTime =
             known && target && !isContainer ? timeLeft(target) : undefined,
         headerItem = shown.Type === "Season" && target ? target : shown,
-        facts = mediaFacts(
-            choice?.source ?? headerItem.MediaSources?.[0],
-            navigator.language,
-        ),
+        facts = mediaFacts(headerItem.MediaSources?.[0], navigator.language),
         credits = creditsChoices(shown.People ?? [])[0],
         slots = actionSlots({
             itemType: shown.Type,
@@ -2539,7 +2536,8 @@ export function Detail({
                             {credits && (
                                 <p className="title-credits">{credits}</p>
                             )}
-                            {facts.spoken && (
+                            {/* The line under Play says what plays; the codecs are in File details. */}
+                            {facts.spoken && !choice && (
                                 <p
                                     className="title-formats"
                                     role="img"

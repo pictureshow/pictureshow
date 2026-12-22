@@ -21,13 +21,18 @@ const small = { ...movie.MediaSources[0], Id: "source", Name: "Small" },
     };
 
 /** One title with these files, and what the player asked the server for. */
-async function title(page: Page, item: typeof movie, sources: any[]) {
+async function title(
+    page: Page,
+    item: typeof movie,
+    sources: () => any[],
+    unplayable: (body: any) => boolean = () => false,
+) {
     const f = await fixture(page),
         asked: any[] = [];
     await page.route(`https://jellyfin.example/Items/${item.Id}?**`, (route) =>
         route.fulfill({
             headers,
-            body: JSON.stringify({ ...item, MediaSources: sources }),
+            body: JSON.stringify({ ...item, MediaSources: sources() }),
         }),
     );
     await page.route(
@@ -36,13 +41,17 @@ async function title(page: Page, item: typeof movie, sources: any[]) {
             if (route.request().method() !== "POST") return route.fallback();
             const body = route.request().postDataJSON();
             asked.push(body);
+            if (unplayable(body))
+                return route.fulfill({ status: 500, headers });
             return route.fulfill({
                 headers,
                 body: JSON.stringify({
                     PlaySessionId: "chosen",
                     MediaSources: [
                         {
-                            ...sources.find((s) => s.Id === body.MediaSourceId),
+                            ...(sources().find(
+                                (s) => s.Id === body.MediaSourceId,
+                            ) ?? sources()[0]),
                             SupportsDirectPlay: body.EnableDirectPlay,
                             TranscodingUrl:
                                 "/Videos/movie/master.m3u8?ApiKey=server-token",
@@ -54,45 +63,79 @@ async function title(page: Page, item: typeof movie, sources: any[]) {
     );
     return { ...f, asked };
 }
-const line = (page: Page) => page.locator(".play-choice");
-const play = (page: Page) =>
-    page.getByRole("button", { name: /^(Resume from|Play)/ }).first();
+type Title = Awaited<ReturnType<typeof title>>;
+const line = (page: Page) => page.locator(".play-choice"),
+    play = (page: Page) => page.locator('[data-focus="play"]'),
+    sheet = (page: Page) => page.getByRole("dialog", { name: "What to play" });
+async function openMovie(page: Page) {
+    await signIn(page);
+    await page.locator('[data-focus="resume:movie"]').click();
+    await expect(line(page)).toBeVisible();
+}
+async function pick(page: Page, ...rows: RegExp[]) {
+    await line(page).click();
+    for (const name of rows)
+        await sheet(page).getByRole("radio", { name }).click();
+    await page.keyboard.press("Escape");
+}
+/** The start report of the newest viewing, which says whose choice each track is. */
+const start = (f: Title) =>
+    f.reports.filter((r) => r.path === "/Sessions/Playing").at(-1)?.body;
+const progress = (f: Title) =>
+    f.reports.filter((r) => r.path === "/Sessions/Playing/Progress").at(-1)
+        ?.body;
+async function started(page: Page, f: Title) {
+    await play(page).click();
+    await expect.poll(() => start(f)).toBeTruthy();
+}
+async function pickInPlayer(page: Page, name: RegExp | string) {
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
+    await page
+        .getByRole("radio", { name, exact: typeof name === "string" })
+        .first()
+        .click();
+}
+const clock = (page: Page) =>
+    page.locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
+async function playsOn(page: Page, seconds: number) {
+    const from = await clock(page);
+    await expect
+        .poll(() => clock(page), { timeout: 20000 })
+        .toBeGreaterThan(from + seconds);
+}
+async function leave(page: Page) {
+    await expect(async () => {
+        await page.keyboard.press("Escape");
+        await expect(line(page)).toBeVisible({ timeout: 500 });
+    }).toPass();
+}
 
 test("what was picked before playing opens, after a reload too, until the usual is picked again", async ({
     page,
 }) => {
-    const f = await title(page, movie, [small, large]);
-    await signIn(page);
-    await page.locator('[data-focus="resume:movie"]').click();
+    const f = await title(page, movie, () => [small, large]);
+    await openMovie(page);
     await expect(line(page)).toContainText("English");
-    await line(page).click();
-    const sheet = page.getByRole("dialog", { name: "What to play" });
-    await sheet.getByRole("radio", { name: /^4K/ }).click();
-    await sheet.getByRole("radio", { name: /^Spanish/ }).click();
-    await page.keyboard.press("Escape");
+    await pick(page, /^4K/, /^Spanish/);
     await expect(line(page)).toHaveText(/^4K · Spanish · Subtitles off/);
     await page.reload();
     await expect(line(page)).toHaveText(/^4K · Spanish · Subtitles off/);
-    await play(page).click();
-    await expect.poll(() => f.asked.length).toBeGreaterThan(0);
+    await started(page, f);
     expect(f.asked[0]).toMatchObject({
         MediaSourceId: "large",
         AudioStreamIndex: 6,
         SubtitleStreamIndex: -1,
     });
+    // Only the audio was picked. The subtitles play as shown and stay out of the server's memory.
+    expect(start(f).AudioStreamIndex).toBe(6);
+    expect(start(f)).not.toHaveProperty("SubtitleStreamIndex");
     // The usual again is no choice at all: the server's own rules are back.
-    await expect(page.locator("video")).toBeVisible();
-    await expect(async () => {
-        await page.keyboard.press("Escape");
-        await expect(line(page)).toBeVisible({ timeout: 500 });
-    }).toPass();
-    await line(page).click();
-    await sheet
-        .getByRole("radio", { name: /^(?!4K).*H/ })
-        .first()
-        .click();
-    await sheet.getByRole("radio", { name: /^English · AAC/ }).click();
-    await page.keyboard.press("Escape");
+    await leave(page);
+    await pick(page, /^(?!4K).*H/, /^English · AAC/);
     f.asked.length = 0;
     await play(page).click();
     await expect.poll(() => f.asked.length).toBeGreaterThan(0);
@@ -100,10 +143,25 @@ test("what was picked before playing opens, after a reload too, until the usual 
     expect(f.asked[0]).not.toHaveProperty("AudioStreamIndex");
 });
 
+test("a picked version alone makes neither track the viewer's, until the selected one is tapped in the player", async ({
+    page,
+}) => {
+    const f = await title(page, movie, () => [small, large]);
+    await openMovie(page);
+    await pick(page, /^4K/);
+    await started(page, f);
+    expect(f.asked[0].MediaSourceId).toBe("large");
+    expect(start(f)).not.toHaveProperty("AudioStreamIndex");
+    expect(start(f)).not.toHaveProperty("SubtitleStreamIndex");
+    await pickInPlayer(page, /^English · AAC/);
+    await expect.poll(() => progress(f)?.AudioStreamIndex).toBe(5);
+    expect(progress(f)).not.toHaveProperty("SubtitleStreamIndex");
+});
+
 test("an episode's own pick wins over the track carried from the show", async ({
     page,
 }) => {
-    const f = await title(page, episode, [small]);
+    const f = await title(page, episode, () => [small]);
     // The last episode was watched in Spanish.
     await page.route(
         (url) =>
@@ -132,20 +190,156 @@ test("an episode's own pick wins over the track carried from the show", async ({
     await signIn(page);
     await page.locator('[data-focus$=":episode"]').first().click();
     await expect(line(page)).toContainText("Spanish");
-    await line(page).click();
-    await page
-        .getByRole("dialog", { name: "What to play" })
-        .getByRole("radio", { name: /^English · AAC/ })
-        .click();
-    await page.keyboard.press("Escape");
+    await pick(page, /^English · AAC/);
     await expect(line(page)).toContainText("English");
-    await play(page).click();
+    await started(page, f);
     // The carried track would arrive after the first request, so what starts is what counts.
-    await expect
-        .poll(
-            () =>
-                f.reports.find((r) => r.path === "/Sessions/Playing")?.body
-                    .AudioStreamIndex,
-        )
-        .toBe(1);
+    expect(start(f).AudioStreamIndex).toBe(1);
+});
+
+/** The first listed file is another version than the title's own, with a place of its own at 0:20. */
+async function anotherPlace(page: Page, answers: (time: number) => boolean) {
+    const f = await title(page, movie, () => [
+        large,
+        { ...small, Id: "movie" },
+    ]);
+    let reads = 0;
+    await page.route(
+        (url) => url.pathname === "/Items/large",
+        (route) =>
+            route.request().method() === "OPTIONS"
+                ? route.fallback()
+                : answers(++reads)
+                  ? route.fulfill({
+                        headers,
+                        body: JSON.stringify({
+                            ...movie,
+                            Id: "large",
+                            UserData: { PlaybackPositionTicks: 20e7 },
+                        }),
+                    })
+                  : route.fulfill({ status: 500, headers }),
+    );
+    return f;
+}
+test("a resume starts at the place of the version that plays, though nobody picked it", async ({
+    page,
+}) => {
+    // The page couldn't read that place and shows the title's own.
+    const f = await anotherPlace(page, (time) => time > 1);
+    await openMovie(page);
+    await expect(play(page)).toContainText("Resume from 0:10");
+    await started(page, f);
+    expect(f.asked[0]).toMatchObject({
+        MediaSourceId: "large",
+        StartTimeTicks: 20e7,
+    });
+});
+test("a resume keeps the place the page showed when it can't be read again", async ({
+    page,
+}) => {
+    const f = await anotherPlace(page, (time) => time === 1);
+    await openMovie(page);
+    await expect(play(page)).toContainText("Resume from 0:20");
+    await started(page, f);
+    expect(f.asked[0].StartTimeTicks).toBe(20e7);
+});
+
+test("a version without an ID is not offered, and never saved", async ({
+    page,
+}) => {
+    await title(page, movie, () => [small, { ...large, Id: undefined }]);
+    await openMovie(page);
+    await line(page).click();
+    await expect(sheet(page).getByRole("radiogroup")).toHaveCount(2);
+    await expect(
+        sheet(page).getByRole("radiogroup", { name: "Version" }),
+    ).toHaveCount(0);
+});
+
+test("a track changed in the player replaces the pick once it has played, and one that can't play doesn't", async ({
+    page,
+}) => {
+    let broken = false;
+    const f = await title(
+        page,
+        movie,
+        () => [small],
+        (body) => broken && body.AudioStreamIndex === 1,
+    );
+    await openMovie(page);
+    await pick(page, /^English captions|SRT/);
+    await expect(line(page)).toHaveText(/English · Subtitles on/);
+    await started(page, f);
+    await playsOn(page, 0.5);
+    await pickInPlayer(page, /^Spanish/);
+    await expect.poll(() => f.asked.at(-1).AudioStreamIndex).toBe(2);
+    await playsOn(page, 1.5);
+    await leave(page);
+    await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
+    broken = true;
+    await play(page).click();
+    await expect.poll(() => f.asked.at(-1).AudioStreamIndex).toBe(2);
+    await playsOn(page, 0.5);
+    await pickInPlayer(page, /^English · AAC/);
+    await expect.poll(() => f.asked.at(-1).AudioStreamIndex).toBe(1);
+    await leave(page);
+    await expect(line(page)).toHaveText(/Spanish · Subtitles on/);
+});
+
+test("a subtitle downloaded in the player replaces an older pick", async ({
+    page,
+}) => {
+    let added = false;
+    const refreshed = {
+        ...small,
+        DefaultAudioStreamIndex: 2,
+        MediaStreams: [
+            {
+                Type: "Subtitle",
+                Index: 0,
+                Language: "fra",
+                IsExternal: true,
+                Codec: "subrip",
+                IsTextSubtitleStream: true,
+            },
+            ...small.MediaStreams.map((s) => ({ ...s, Index: s.Index + 1 })),
+        ],
+    };
+    const f = await title(page, movie, () => [added ? refreshed : small]);
+    await page.route(
+        "https://jellyfin.example/Items/movie/RemoteSearch/Subtitles/**",
+        (route) => {
+            if (route.request().method() === "GET")
+                return route.fulfill({
+                    headers,
+                    body: JSON.stringify([
+                        {
+                            Id: "result",
+                            Name: "French captions",
+                            ThreeLetterISOLanguageName: "fra",
+                            Format: "srt",
+                        },
+                    ]),
+                });
+            added ||= route.request().method() === "POST";
+            return route.fulfill({ status: 204, headers });
+        },
+    );
+    await openMovie(page);
+    await pick(page, /^Spanish/);
+    await expect(line(page)).toHaveText(/Spanish · Subtitles off/);
+    await started(page, f);
+    await playsOn(page, 0.5);
+    await page.mouse.move(300, 300);
+    await page.mouse.move(320, 320);
+    await page
+        .getByRole("button", { name: "Audio & subtitles", exact: true })
+        .click();
+    await page.getByRole("button", { name: "Find subtitles" }).click();
+    await page.getByRole("button", { name: /French captions/ }).click();
+    await expect.poll(() => f.asked.at(-1).SubtitleStreamIndex).toBe(0);
+    await playsOn(page, 1.5);
+    await leave(page);
+    await expect(line(page)).toHaveText(/Spanish · French subtitles/);
 });
