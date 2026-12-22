@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -100,16 +102,17 @@ internal fun TvSettings(env: SettingsEnv, start: SettingsGroup = SettingsGroup.A
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             TvSettingsList(
                 Modifier.width(272.dp).testTag("settings:groups"),
-                // Tight enough that every group is on screen at once.
                 contentTopPadding = 4.dp,
                 fill = AppBackground,
                 spacing = 0.dp
             ) {
+                // All nine fit above the edge of the screen; larger type takes the height it needs and scrolls.
+                val height = if (LocalDensity.current.fontScale > 1.1f) Modifier else Modifier.height(48.dp)
                 groups.forEach { group ->
                     TvSettingsRow(
                         group.title,
                         null,
-                        Modifier.focusRequester(rows.getValue(group)).testTag("settings:group:${group.name}")
+                        height.focusRequester(rows.getValue(group)).testTag("settings:group:${group.name}")
                             .semantics { role = Role.Tab }
                             .onFocusChanged { if (it.isFocused && !returning.travelling) open = group }
                             .onPreviewKeyEvent { event ->
