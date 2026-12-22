@@ -435,6 +435,11 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
             }
         }
         guard current else { await discard(next); throw CancellationError() }
+        #if os(tvOS)
+        // Before the new stream takes the old one's place, so a close during this wait finds the old one to stop.
+        let previews = await makeScrubPreviews(next)
+        guard current else { previews?.stop(); await discard(next); throw CancellationError() }
+        #endif
         let previous = decision
         let wasPaused = previous != nil && !isUnpaused && !forceTranscode
         decision = next
@@ -449,18 +454,21 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
         let url = try ServerPlaybackURL.make(decisionURL: next.url, server: account.server.url, token: account.accessToken,
                                              requiredHeaders: next.isLive ? [:] : next.headers)
         #if os(tvOS)
-        let opened = await addingScrubPreviews(to: url, next)
-        guard current else { await discard(next); throw CancellationError() }
+        // The server's own headers go with the film, whichever address its playlist was read from.
+        let playerItem = AVPlayerItem(asset: MediaRequests.asset(previews?.address ?? url, fields: HeaderStore.fields(for: url)))
         #else
-        let opened = url
+        let playerItem = AVPlayerItem(asset: MediaRequests.asset(url))
         #endif
-        let playerItem = AVPlayerItem(asset: MediaRequests.asset(opened))
         playerItem.externalMetadata = metadata()
         installChapters(playerItem)
         applySubtitleStyle(playerItem)
         pendingSeek = next.initialSeekSeconds > 1 ? next.initialSeekSeconds : nil
         observe(playerItem)
         player.replaceCurrentItem(with: playerItem)
+        #if os(tvOS)
+        scrubPreviews?.stop()
+        scrubPreviews = previews
+        #endif
         liveOpened = Date(); liveReopens = 0
         // A live remux names no audio track (AudioStreamIndex=-1) yet copies the tuner's audio (OBSERVED), so only a
         // recorded item's "no audio" choice mutes.
@@ -487,16 +495,14 @@ private let log = Logger(subsystem: "app.pictureshow", category: "Playback")
     /// they can't be had in time it opens as it is.
     private var scrubPreviews: ScrubPreviews?
     var systemPreviews: Bool { scrubPreviews != nil }
-    private func addingScrubPreviews(to url: URL, _ decision: PlayDecision) async -> URL {
-        scrubPreviews?.stop(); scrubPreviews = nil
-        guard decision.method != .directPlay, !decision.isLive, local == nil, let source = decision.source.id else { return url }
-        for _ in 0..<60 where !extrasRead { try? await Task.sleep(for: .milliseconds(25)) }
+    private func makeScrubPreviews(_ decision: PlayDecision) async -> ScrubPreviews? {
+        guard decision.method != .directPlay, !decision.isLive, local == nil, let source = decision.source.id,
+              let url = try? ServerPlaybackURL.make(decisionURL: decision.url, server: account.server.url, token: account.accessToken, requiredHeaders: decision.headers) else { return nil }
+        for _ in 0..<20 where !extrasRead { try? await Task.sleep(for: .milliseconds(25)) }
         guard let info = PlaybackExtras.chooseTrickplay(item: item, mediaSourceID: source, preferredWidth: 320),
-              let ticks = decision.source.runTimeTicks ?? item.runTimeTicks, ticks > 0 else { return url }
+              let ticks = decision.source.runTimeTicks ?? item.runTimeTicks, ticks > 0 else { return nil }
         let previews = ScrubPreviews(master: url, pictures: .init(item: item, source: source, info: info, seconds: Ticks.seconds(ticks), account: account, client: client))
-        guard let address = await previews.start() else { return url }
-        scrubPreviews = previews
-        return address
+        return await previews.start() ? previews : nil
     }
     #endif
 

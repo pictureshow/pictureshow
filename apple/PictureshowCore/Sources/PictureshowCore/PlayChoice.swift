@@ -68,7 +68,8 @@ public enum PlayChoices {
         let spoken = source.tracks("Audio").first { $0.index == choice.audio }.flatMap { track -> String? in
             let name = languageName(track.language)
             guard [track.title, track.displayTitle].compactMap({ $0 }).contains(where: { $0.lowercased().contains("commentary") }) else { return name }
-            return name.map { $0 + " commentary" } ?? "Commentary"
+            let words = [name, "commentary"].compactMap { $0 }.joined(separator: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
         }
         var words: String?
         if !subtitles.isEmpty {

@@ -555,6 +555,7 @@ enum WindowControls {
 }
 
 struct PlayerContent: View {
+    @Environment(\.horizontalSizeClass) private var room
     @ObservedObject var controller: PlaybackController
     @ObservedObject var zoom: PictureZoomModel
     @State private var controlsVisible = true
@@ -858,7 +859,7 @@ struct PlayerContent: View {
 
     private func sheetButton(_ title: String, _ symbol: String, _ sheet: PlayerSheet) -> some View {
         Button { hideTask?.cancel(); self.sheet = sheet } label: {
-            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Label(title, systemImage: symbol).font(room == .regular ? .body.weight(.semibold) : .subheadline.weight(.semibold)).lineLimit(1)
                 .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

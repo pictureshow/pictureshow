@@ -30,6 +30,9 @@ final class ScrubPreviews: @unchecked Sendable {
     /// Other apps on this device could reach a local port; without this they get nothing.
     private let secret = UUID().uuidString
     private var listener: NWListener?
+    /// What to play instead of the server's own address, once `start` has said yes.
+    private(set) var address: URL?
+    private static let session = URLSession(configuration: .ephemeral, delegate: OriginRedirects(), delegateQueue: nil)
     private var playlist = Data(), header = Data()
     private var frames: [Int: Data] = [:]
     private var latest: UIImage?
@@ -44,24 +47,25 @@ final class ScrubPreviews: @unchecked Sendable {
     deinit { listener?.cancel() }
     func stop() { queue.async { [self] in listener?.cancel(); listener = nil; frames = [:] } }
 
-    /// The address to play instead, or nil when the stream should open as it is.
-    func start() async -> URL? {
-        guard let blank = await encode(nil, at: 0), let codec = Self.codec(blank.header) else { return nil }
-        var request = MediaRequests.adding(URLRequest(url: master, timeoutInterval: 4))
+    /// False when the stream should open as it is.
+    func start() async -> Bool {
+        guard let blank = await encode(nil, at: 0), let codec = Self.codec(blank.header) else { return false }
+        var request = MediaRequests.adding(URLRequest(url: master, timeoutInterval: 2))
         request.setValue("application/vnd.apple.mpegurl", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
-              let text = String(data: data, encoding: .utf8), let named = Self.adding(to: text, base: response.url ?? master, codec: codec, size: size) else { return nil }
+        guard let (data, response) = try? await Self.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+              let text = String(data: data, encoding: .utf8), let named = Self.adding(to: text, base: response.url ?? master, codec: codec, size: size) else { return false }
         playlist = Data(named.utf8)
         header = blank.header
-        guard let port = await listen() else { return nil }
+        guard let port = await listen() else { return false }
         Self.log.notice("Scrubber pictures ready codec=\(codec, privacy: .public) frames=\(self.pictures.info.thumbnailCount)")
-        return URL(string: "http://127.0.0.1:\(port)/\(secret)/master.m3u8")
+        address = URL(string: "http://127.0.0.1:\(port)/\(secret)/master.m3u8")
+        return address != nil
     }
 
     /// The server's master with every address made whole, since it is read from here, and the frame track named.
     static func adding(to master: String, base: URL, codec: String, size: CGSize) -> String? {
         guard master.hasPrefix("#EXTM3U"), master.contains("#EXT-X-STREAM-INF") else { return nil }
-        let lines = master.split(separator: "\n", omittingEmptySubsequences: false).compactMap { line -> String? in
+        let lines = master.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).compactMap { line -> String? in
             let line = String(line).trimmingCharacters(in: .newlines)
             if line.hasPrefix("#EXT-X-IMAGE-STREAM-INF") { return nil }
             if line.isEmpty { return line }
