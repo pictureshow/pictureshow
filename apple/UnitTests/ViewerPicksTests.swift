@@ -18,11 +18,13 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var refusals = 0
     /// How long the server takes over a start report, and the reports it has answered, in order.
     nonisolated(unsafe) static var startDelay = 0.0
+    /// How many reports get no answer.
+    nonisolated(unsafe) static var lost = 0
     nonisolated(unsafe) private(set) static var answered: [String] = []
     nonisolated(unsafe) private static var seen: [Request] = []
     private static let lock = NSLock()
 
-    static func reset(item: String, version: String?) { lock.lock(); self.item = item; self.version = version; refusals = 0; startDelay = 0; answered = []; seen = []; lock.unlock() }
+    static func reset(item: String, version: String?) { lock.lock(); self.item = item; self.version = version; refusals = 0; startDelay = 0; lost = 0; answered = []; seen = []; lock.unlock() }
     static func bodies(_ line: String) -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return seen.filter { $0.line == line }.map(\.body) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -54,14 +56,17 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
             let file = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["MediaSourceId"] as? String ?? "film"
             answer(200, #"{"PlaySessionId":"play","MediaSources":[\#(ViewerPicksTests.file(file, ready: true))]}"#)
         case "POST /Sessions/Playing": reported(line, after: Self.startDelay)
-        case "POST /Sessions/Playing/Stopped": reported(line, after: 0)
+        case "POST /Sessions/Playing/Progress", "POST /Sessions/Playing/Stopped": reported(line, after: 0)
         default: line.hasPrefix("GET /MediaSegments/") ? answer(200, #"{"Items":[]}"#) : answer(204, "")
         }
     }
     private func reported(_ line: String, after delay: Double) {
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
-            Self.lock.lock(); Self.answered.append(line); Self.lock.unlock()
-            answer(204, "")
+            Self.lock.lock()
+            let gone = Self.lost > 0
+            if gone { Self.lost -= 1 } else { Self.answered.append(line) }
+            Self.lock.unlock()
+            if gone { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { answer(204, "") }
         }
     }
     private func answer(_ status: Int, _ body: String) {
@@ -112,6 +117,10 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         await controller.start()
         return controller
     }
+    /// Its clock moves for a third of a second.
+    private func play(_ controller: PlaybackController, from seconds: Double = 0) {
+        for step in 0...3 { controller.looked(at: seconds + Double(step) * 0.1, playing: true) }
+    }
     private func wait(_ ready: () -> Bool) async { for _ in 0..<300 where !ready() { try? await Task.sleep(for: .milliseconds(10)) } }
 
     override func setUp() async throws { PlayChoiceStore.save(account, "film", nil) }
@@ -122,7 +131,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
         let controller = await open(try app())
         defer { controller.close() }
-        controller.opened()
+        play(controller)
         await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         let start = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing").first)
         XCTAssertNil(start["AudioStreamIndex"]); XCTAssertNil(start["SubtitleStreamIndex"])
@@ -144,7 +153,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         PlayChoiceStore.save(account, "film", PlayChoices.onAudio(PlayChoices.of(source, audio: 1, subtitle: 3), source, 2))
         let controller = await open(try app())
         defer { controller.close() }
-        controller.opened()
+        play(controller)
         await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         let start = try XCTUnwrap(FilmServer.bodies("POST /Sessions/Playing").first)
         XCTAssertEqual(start["AudioStreamIndex"] as? Int, 2)
@@ -188,7 +197,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
     func testAFilmThatPlayedReportsWhereItStopped() async throws {
         FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
         let controller = await open(try app(), page: 12 * Self.minute)
-        controller.opened()
+        play(controller)
         await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         controller.close()
         await wait { FilmServer.bodies("POST /Sessions/Playing/Stopped").contains { $0["Failed"] as? Bool != true } }
@@ -201,10 +210,41 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
         FilmServer.startDelay = 0.6
         let controller = await open(try app(), page: 12 * Self.minute)
-        controller.opened()
+        play(controller)
         controller.close()
         await wait { FilmServer.answered.count == 2 }
         XCTAssertEqual(FilmServer.answered, ["POST /Sessions/Playing", "POST /Sessions/Playing/Stopped"])
+    }
+
+    /// Opened paused by a group, or sent away while it loaded: ready, and nothing was ever shown.
+    func testAFilmThatIsReadyButNeverMovedReportsNothing() async throws {
+        FilmServer.reset(item: Self.film(place: 12 * Self.minute, watched: "2026-01-01T00:00:00Z", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app(), page: 12 * Self.minute)
+        controller.arrived(at: 12 * 60, landed: false)
+        for _ in 0..<8 { controller.looked(at: 720, playing: false) }
+        for _ in 0..<8 { controller.looked(at: 720, playing: true) }
+        controller.close()
+        await wait { !FilmServer.bodies("DELETE /Videos/ActiveEncodings").isEmpty }
+        XCTAssertTrue(FilmServer.bodies("POST /Sessions/Playing").isEmpty)
+        for stop in FilmServer.bodies("POST /Sessions/Playing/Stopped") { XCTAssertEqual(stop["Failed"] as? Bool, true) }
+    }
+
+    /// A Wi-Fi blip: the film goes on without a word, the next report says where it is, and a lost stop is said again.
+    func testLostReportsNeverStopTheFilm() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        let controller = await open(try app())
+        FilmServer.lost = 2
+        play(controller)
+        controller.selectSubtitle(-1)
+        await wait { FilmServer.bodies("POST /Sessions/Playing/Progress").count == 1 }
+        XCTAssertNil(controller.error)
+        controller.selectSubtitle(-1)
+        await wait { FilmServer.answered.contains("POST /Sessions/Playing/Progress") }
+        XCTAssertNil(controller.error)
+        FilmServer.lost = 1
+        controller.close()
+        await wait { FilmServer.answered.contains("POST /Sessions/Playing/Stopped") }
+        XCTAssertEqual(FilmServer.bodies("POST /Sessions/Playing/Stopped").filter { $0["Failed"] as? Bool != true }.count, 2)
     }
 
     /// The system player's own bar can take over the seek to a resume's place. The film plays, so it is reported.
@@ -213,6 +253,7 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         let controller = await open(try app(), page: 12 * Self.minute)
         defer { controller.close() }
         controller.arrived(at: 12 * 60, landed: false)
+        play(controller, from: 1_000)
         await wait { !FilmServer.bodies("POST /Sessions/Playing").isEmpty }
         XCTAssertEqual(FilmServer.bodies("POST /Sessions/Playing").count, 1)
     }
@@ -248,27 +289,57 @@ private final class FilmServer: URLProtocol, @unchecked Sendable {
         let source = try JSONDecoder().decode(MediaSource.self, from: Data(Self.file("film").utf8))
         let saved = PlayChoices.onSubtitle(PlayChoices.of(source, audio: 1, subtitle: 3), source, -1)
         var picks = ViewerPicks(saved)
-        picks.pick(.audio, at: 100, reopens: true)
-        XCTAssertNil(picks.settled(at: 100, leaving: true, source: source, audio: 2, subtitle: -1), "its stream never opened")
+        picks.pick(.audio, at: 100, reopens: true, current: 3)
+        XCTAssertNil(picks.settled(at: 100, leaving: true, source: source, audio: 2, subtitle: -1, arrived: true), "its stream never opened")
         picks.opened(at: 100)
-        XCTAssertNil(picks.settled(at: 100.4, source: source, audio: 2, subtitle: -1))
-        let kept = try XCTUnwrap(picks.settled(at: 101.2, source: source, audio: 2, subtitle: -1))
+        XCTAssertNil(picks.settled(at: 100.4, source: source, audio: 2, subtitle: -1, arrived: true))
+        let kept = try XCTUnwrap(picks.settled(at: 101.2, source: source, audio: 2, subtitle: -1, arrived: true))
         XCTAssertEqual(kept.audio, 2); XCTAssertEqual(kept.subtitle, -1)
         XCTAssertTrue(kept.audioPicked && kept.subtitlePicked); XCTAssertFalse(kept.versionPicked)
-        XCTAssertNil(picks.settled(at: 110, source: source, audio: 2, subtitle: -1), "saved once")
+        XCTAssertNil(picks.settled(at: 110, source: source, audio: 2, subtitle: -1, arrived: true), "saved once")
 
         // A downloaded subtitle wins over the older choice, also when the viewer leaves at once.
-        picks.pick(.subtitle, at: 120, reopens: true); picks.opened(at: 120)
-        XCTAssertEqual(picks.settled(at: 120.2, leaving: true, source: source, audio: 2, subtitle: 3)?.subtitle, 3)
+        picks.pick(.subtitle, at: 120, reopens: true, current: 3); picks.opened(at: 120)
+        XCTAssertEqual(picks.settled(at: 120.2, leaving: true, source: source, audio: 2, subtitle: 3, arrived: true)?.subtitle, 3)
 
         var failing = ViewerPicks(PlayChoices.of(source, audio: 1, subtitle: 3, versionPicked: true))
-        failing.pick(.audio, at: 5, reopens: true); failing.failed()
+        failing.pick(.audio, at: 5, reopens: true, current: 3); failing.failed()
         XCTAssertFalse(failing.audio, "a track that can't open isn't the viewer's")
-        XCTAssertNil(failing.settled(at: 60, leaving: true, source: source, audio: 2, subtitle: 3))
+        XCTAssertNil(failing.settled(at: 60, leaving: true, source: source, audio: 2, subtitle: 3, arrived: true))
 
         var plain = ViewerPicks()
-        plain.pick(.audio, at: 5, reopens: false)
-        XCTAssertNil(plain.settled(at: 60, source: source, audio: 1, subtitle: 3), "nothing was picked on its page")
+        plain.pick(.audio, at: 5, reopens: false, current: 3)
+        XCTAssertNil(plain.settled(at: 60, source: source, audio: 1, subtitle: 3, arrived: true), "nothing was picked on its page")
         XCTAssertTrue(plain.audio)
+    }
+
+    /// A subtitle whose file never comes plays like none at all: the sound picked with it is kept, beside the one before.
+    func testASubtitleThatNeverArrivesIsNotKept() throws {
+        let source = try JSONDecoder().decode(MediaSource.self, from: Data(Self.file("film").utf8))
+        let saved = PlayChoices.of(source, audio: 1, subtitle: -1, versionPicked: true)
+        var picks = ViewerPicks(saved)
+        picks.pick(.subtitle, at: 100, reopens: false, current: -1)
+        XCTAssertNil(picks.settled(at: 130, source: source, audio: 1, subtitle: 3, arrived: false))
+        picks.pick(.audio, at: 130, reopens: false, current: 3)
+        let kept = try XCTUnwrap(picks.settled(at: 132, source: source, audio: 2, subtitle: 3, arrived: false))
+        XCTAssertEqual(kept.audio, 2); XCTAssertEqual(kept.subtitle, -1); XCTAssertFalse(kept.subtitlePicked)
+        XCTAssertNil(picks.settled(at: 140, leaving: true, source: source, audio: 2, subtitle: 3, arrived: false), "still not here when the viewer leaves")
+        XCTAssertEqual(picks.settled(at: 150, source: source, audio: 2, subtitle: 3, arrived: true)?.subtitle, 3, "here after all")
+    }
+
+    func testASubtitleThatNeverArrivesLeavesTheFilmAlone() async throws {
+        FilmServer.reset(item: Self.film(place: 0, watched: "", files: [Self.file("film")]), version: nil)
+        PlaybackController.subtitleTries = 1
+        defer { PlaybackController.subtitleTries = 5 }
+        let controller = await open(try app())
+        defer { controller.close() }
+        play(controller)
+        await wait { controller.subtitleLine != nil }
+        XCTAssertNotNil(controller.subtitleLine, "a short line says so")
+        XCTAssertNil(controller.error)
+        controller.selectSubtitle(-1)
+        await wait { FilmServer.answered.contains("POST /Sessions/Playing/Progress") }
+        XCTAssertEqual(FilmServer.answered, ["POST /Sessions/Playing", "POST /Sessions/Playing/Progress"], "the server still hears of the film")
+        XCTAssertNil(controller.subtitleLine)
     }
 }

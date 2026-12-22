@@ -19,6 +19,9 @@ struct ViewerPicks {
     /// What was marked before a pick whose stream hasn't opened yet; it holds again if that one can't open.
     private var before: (audio: Bool, subtitle: Bool)?
     private var from: Double?
+    /// The subtitle, and whether the viewer had picked it, before a pick whose file hasn't arrived.
+    private var lastSubtitle: (index: Int, picked: Bool)?
+    private var audioOwed = false
 
     init(_ saved: PlayChoice? = nil) {
         self.saved = saved
@@ -33,9 +36,10 @@ struct ViewerPicks {
     }
 
     /// `reopens`: the track needs a new stream, and counts from where that one starts.
-    mutating func pick(_ kind: Kind, at seconds: Double, reopens: Bool) {
+    /// `current` is the subtitle until now.
+    mutating func pick(_ kind: Kind, at seconds: Double, reopens: Bool, current: Int) {
         before = reopens ? before ?? (audio, subtitle) : nil
-        if kind == .audio { audio = true } else { subtitle = true }
+        if kind == .audio { audio = true; audioOwed = true } else { lastSubtitle = lastSubtitle ?? (current, subtitle); subtitle = true }
         from = reopens ? nil : seconds
     }
 
@@ -46,15 +50,21 @@ struct ViewerPicks {
 
     mutating func failed() {
         if let before { audio = before.audio; subtitle = before.subtitle }
-        before = nil; from = nil
+        before = nil; from = nil; lastSubtitle = nil; audioOwed = false
     }
 
-    /// What to save now, once: the picked tracks have played, or the viewer left while they were playing.
-    mutating func settled(at seconds: Double, leaving: Bool = false, source: MediaSource, audio index: Int?, subtitle subtitleIndex: Int) -> PlayChoice? {
+    /// What to save now, once: the picked tracks have played, or the viewer left while they were playing. A subtitle whose
+    /// file hasn't arrived plays like none at all, so it waits; the sound picked with it is saved beside the subtitle before.
+    mutating func settled(at seconds: Double, leaving: Bool = false, source: MediaSource, audio index: Int?, subtitle subtitleIndex: Int,
+                          arrived: Bool) -> PlayChoice? {
         guard let from, leaving || abs(seconds - from) >= Self.played else { return nil }
-        self.from = nil
+        let missing = arrived ? nil : lastSubtitle
+        if missing != nil, !audioOwed { return nil }
+        audioOwed = false
+        if missing == nil { self.from = nil; lastSubtitle = nil }
         guard let before = saved else { return nil }
-        let now = PlayChoices.of(source, audio: index, subtitle: subtitleIndex, versionPicked: before.versionPicked, audioPicked: audio, subtitlePicked: subtitle)
+        let now = PlayChoices.of(source, audio: index, subtitle: missing?.index ?? subtitleIndex, versionPicked: before.versionPicked,
+                                 audioPicked: audio, subtitlePicked: missing?.picked ?? subtitle)
         saved = now
         return now
     }

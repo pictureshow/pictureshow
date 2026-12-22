@@ -86,6 +86,18 @@ struct PlayerOverlays: View {
                 .allowsHitTesting(false)
                 .onChange(of: controller.waitingLine) { _, line in if let line { AccessibilityNotification.Announcement(line).post() } }
             }
+            if let line = controller.subtitleLine, controller.error == nil {
+                Text(line).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(maxWidth: platformValue(tv: 900, touch: 340))
+                    // Where the subtitles would have been.
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, controlsVisible ? platformValue(tv: 220, touch: 176) : platformValue(tv: 80, touch: 36))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .onAppear { AccessibilityNotification.Announcement(line).post() }
+            }
             if let error = controller.error {
                 PlayerError(message: error, retry: controller.retry, close: { controller.close(reason: .ERROR_BACK) })
             }

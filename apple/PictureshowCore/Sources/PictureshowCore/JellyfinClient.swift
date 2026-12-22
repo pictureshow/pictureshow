@@ -529,7 +529,18 @@ public final class JellyfinClient: @unchecked Sendable {
     }
     public func reportStart(account: Account, decision: PlayDecision, positionTicks: Int64, paused: Bool = false, isMuted: Bool? = nil) async throws { try await sendReport(account: account, kind: "start", body: PlaybackReports.progress(decision: decision, positionTicks: max(0,positionTicks), paused: paused, audioIndex: decision.audioIndex, subtitleIndex: decision.subtitleIndex, isMuted: isMuted ?? (decision.audioIndex == -1))) }
     public func reportProgress(account: Account, decision: PlayDecision, positionTicks: Int64, paused: Bool = false, isMuted: Bool? = nil) async throws { try await sendReport(account: account, kind: "progress", body: PlaybackReports.progress(decision: decision, positionTicks: max(0,positionTicks), paused: paused, audioIndex: decision.audioIndex, subtitleIndex: decision.subtitleIndex, isMuted: isMuted ?? (decision.audioIndex == -1))) }
-    public func reportStopped(account: Account, decision: PlayDecision, positionTicks: Int64, failed: Bool = false) async throws { try await sendReport(account: account, kind: "stopped", body: PlaybackReports.stopped(decision: decision, positionTicks: max(0,positionTicks), failed: failed)) }
+    /// The last word on a viewing, so one that is lost is said once more (PLAY-20).
+    public func reportStopped(account: Account, decision: PlayDecision, positionTicks: Int64, failed: Bool = false) async throws {
+        let body = PlaybackReports.stopped(decision: decision, positionTicks: max(0,positionTicks), failed: failed)
+        do { try await sendReport(account: account, kind: "stopped", body: body) }
+        catch where !(error is CancellationError) { try await sendReport(account: account, kind: "stopped", body: body) }
+    }
+    /// Says that a conversion is still wanted, and nothing about the viewer: the server ends one it hasn't heard about for a
+    /// minute, and a viewing that hasn't played yet sends no progress.
+    public func keepEncoding(account: Account, decision: PlayDecision) async throws {
+        guard decision.method == .transcode, let id = decision.playSessionId else { return }
+        _ = try await request(account: account, path: "Sessions/Playing/Ping", method: "POST", query: [URLQueryItem(name: "playSessionId", value: id)], includeUserID: false)
+    }
     public func stopEncoding(account: Account, decision: PlayDecision) async throws { guard decision.method == .transcode, let id = decision.playSessionId else { return }; try await stopEncoding(account: account, playSessionID: id) }
     public func stopEncoding(account: Account, playSessionID: String) async throws {
         _ = try await request(account: account, path: "Videos/ActiveEncodings", method: "DELETE", query: [URLQueryItem(name: "deviceId", value: account.deviceID), URLQueryItem(name: "playSessionId", value: playSessionID)], includeUserID: false)

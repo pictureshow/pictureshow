@@ -2,7 +2,7 @@
 // Copyright (c) Legitimate LLC.
 import Foundation
 
-/// PLAY-20: leaving a player that never got going leaves the viewer's place alone.
+/// PLAY-20: leaving a player that never got going leaves the viewer's place alone. `PlayedClock` says what counts as started.
 public enum PlaybackStops {
     /// A resume that lands this near the end can honestly finish without playing first.
     private static let endTicks: Int64 = 100_000_000
@@ -17,5 +17,24 @@ public enum PlaybackStops {
         guard !played, requestedTicks > 0 else { return false }
         guard let runtimeTicks, runtimeTicks > 0 else { return true }
         return requestedTicks < runtimeTicks - endTicks
+    }
+}
+
+/// PLAY-20: a viewing has played once its picture or sound has really moved. Being ready isn't that: a title opened paused,
+/// or sent away while it loaded, is ready too. Fed with the clock four times a second; only steps between two looks at a
+/// playing clock count, and one longer than playback can make in that time is a seek.
+public struct PlayedClock: Equatable, Sendable {
+    private var atMs: Int64?
+    private var movedMs: Int64 = 0
+    public init() {}
+    public var played: Bool { movedMs >= 250 }
+
+    public func next(positionMs: Int64, playing: Bool) -> PlayedClock {
+        var clock = self
+        guard playing else { clock.atMs = nil; return clock }
+        let step = atMs.map { positionMs - $0 } ?? 0
+        if (1...2_000).contains(step) { clock.movedMs += step }
+        clock.atMs = positionMs
+        return clock
     }
 }
