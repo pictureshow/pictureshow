@@ -53,7 +53,7 @@ internal class PlaybackSettingsViewModel(
         if (mutable.value.saving) return
         mutable.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            when (val result = service.configuration(account)) {
+            when (val result = ServerSettings.read(service, account)) {
                 is ClientResult.Success -> mutable.update { it.copy(configuration = result.value, loading = false) }
 
                 is ClientResult.Failure -> {
@@ -83,12 +83,12 @@ internal class PlaybackSettingsViewModel(
     private fun server(change: (UserConfiguration) -> UserConfiguration) {
         val current = mutable.value
         if (current.saving || current.loading) return
-        val next = current.configuration?.let(change) ?: return
+        if (current.configuration == null) return
         mutable.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             // Leaving the page doesn't take back what was picked on it.
-            when (val result = withContext(NonCancellable) { service.saveConfiguration(account, next) }) {
-                is ClientResult.Success -> mutable.update { it.copy(configuration = next, saving = false) }
+            when (val result = ServerSettings.change(service, account, change)) {
+                is ClientResult.Success -> mutable.update { it.copy(configuration = result.value, saving = false) }
 
                 is ClientResult.Failure -> {
                     if (result.error.kind == ErrorKind.INVALID_CREDENTIALS) accounts.expire(account.key, account.accessToken)
