@@ -37,4 +37,16 @@ final class PlayerExtrasAppTests: XCTestCase {
             XCTAssertFalse(SubtitleDownloadOffer.offered(item), type)
         }
     }
+
+    func testComputedCaptionsPlayWithoutBecomingASavedSelection() throws {
+        var item = PlayDecision(itemID: "episode", url: URL(fileURLWithPath: "/movie"),
+                                method: .directPlay, source: MediaSource(id: "source"),
+                                audioIndex: 8, subtitleIndex: 3)
+        let report = item.forReporting(computedSubtitle: true)
+        XCTAssertEqual(report.audioIndex, 8)
+        XCTAssertNil(report.subtitleIndex)
+        XCTAssertEqual(item.subtitleIndex, 3)
+        item.subtitleIndex = -1
+        XCTAssertEqual(item.forReporting(computedSubtitle: false).subtitleIndex, -1)
+    }
 }
