@@ -588,9 +588,13 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         .also { StartupProbe.mark("home:configuration") }
                 }
                 val resume = async { session.call(account) { resume(account) }.also { StartupProbe.mark("home:resume") } }
+                val preferencesRead = async { session.homePreferences.read(account) }
                 val next = async {
+                    // Asked with this device's rule so the row needn't wait, and again when the one Home just loaded differs.
                     val rule = session.homePreferences.saved(account).nextUp
-                    session.call(account) { nextUpRow(account, rule) }.also { page ->
+                    val early = session.call(account) { nextUpRow(account, rule) }
+                    val loaded = preferencesRead.await().preferences.nextUp
+                    (if (loaded == rule) early else session.call(account) { nextUpRow(account, loaded) }).also { page ->
                         StartupProbe.mark("home:nextUp")
                         // HOME-12: Continue watching waits for these dates, or a show watched last night would sit
                         // behind every older half-watched title until the next reload.
@@ -617,7 +621,7 @@ class CatalogHomeViewModel(private val account: Account, private val session: Ca
                         }
                     }
                 }
-                val preferences = session.homePreferences.read(account)
+                val preferences = preferencesRead.await()
                 StartupProbe.mark("home:preferences")
                 val context = HomeRowContext(account, session, preferences.preferences, libraryRead)
                 val sources = (preferences.preferences.pins.distinctBy { it.key }.map(::pinRowSource) + homeRowSources())
