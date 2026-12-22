@@ -120,6 +120,7 @@ import * as syncTiming from "./sync-timing";
 import * as syncProtocol from "./sync-protocol";
 import * as syncPresentation from "./sync-presentation";
 import * as syncDeparture from "./sync-departure";
+import * as syncHost from "./sync-host";
 function decodeLuma(rows: string[]): LumaFrame {
     const width = rows[0].length / 2;
     const luma = new Uint8Array(width * rows.length);
@@ -149,8 +150,6 @@ const spec =
 // Frozen by the Android reference and owed by this runner: visible as todos, never as passes.
 const pendingPortSuites = new Set([
     "cast-queue",
-    // SYN-01 create-with-item queues on GroupJoined (Apple/Android); web SyncPlay create owed.
-    "sync-create-queue",
     "frame-rate-match",
     // PLAY-60 player engine choice (Android leg 164): web has one engine; owed only if it gains a second.
     "playback-engine",
@@ -172,29 +171,15 @@ const pendingPortSuites = new Set([
     "cast-handoff",
     "cast-capability",
     "cast-session",
-    "sync-application",
-    "sync-completion-reporting",
-    "sync-membership-registration",
     "sync-phone-player-chrome",
     "sync-phone-quality-cue",
-    // Native remote identity/chrome and structural scroll-position UI remain owed.
     "sync-phone-remote-chrome",
-    // Native search layout and deliberate keyboard-submit UI remain owed.
     "sync-phone-remote-search",
     "sync-phone-surfaces",
-    "sync-rate-presentation",
-    "sync-route-consent",
-    "sync-socket-readiness",
-    "sync-speed-intent-origin",
     "sync-tv-surfaces",
-    // Native TV geometry/typography profiles remain an explicit Web UI port obligation.
     "sync-tv-rhythm",
-    "sync-tv-player-coherence",
     "sync-tv-attention",
     "sync-tv-structure-discovery",
-    "sync-group-social-summary-and-picker-role",
-
-    // Measured Android Compose bitmap pixel-ink and TV overflow specs with no core rule function.
     "player-control-affordances",
 ]);
 const catalogSuites = new Set([
@@ -239,6 +224,18 @@ const syncCoreSuites = new Set([
     "sync-chip-name",
     "sync-local-display",
     "sync-player-intent-presentation",
+]);
+const syncHostSuites = new Set([
+    "sync-application",
+    "sync-completion-reporting",
+    "sync-create-queue",
+    "sync-membership-registration",
+    "sync-route-consent",
+    "sync-socket-readiness",
+    "sync-rate-presentation",
+    "sync-speed-intent-origin",
+    "sync-group-social-summary-and-picker-role",
+    "sync-tv-player-coherence",
 ]);
 const homeBrowse: Record<string, (i: any) => unknown> = {
     ...homeVectorOperations,
@@ -324,6 +321,7 @@ for (const file of files) {
             ...musicSuites,
             ...remoteSuites,
             ...syncCoreSuites,
+            ...syncHostSuites,
             ...controlSuites,
             ...pendingPortSuites,
             ...playerSuites,
@@ -974,6 +972,816 @@ for (const file of files) {
                                     c.profile,
                             );
                         }
+                        return;
+                    }
+                });
+            }
+        });
+        continue;
+    }
+    if (syncHostSuites.has(suite.suite)) {
+        const makeUpdate = (type: string, data: unknown = null): string =>
+            JSON.stringify({
+                MessageType: "SyncPlayGroupUpdate",
+                Data: { GroupId: "g", Type: type, Data: data },
+            });
+        const makeJoined = (
+            state = "Paused",
+            participants: string[] = ["Ana", "Bea"],
+        ): string =>
+            makeUpdate("GroupJoined", {
+                GroupId: "g",
+                GroupName: "Evening",
+                State: state,
+                Participants: participants,
+                LastUpdatedAt: "2026-11-10T12:00:00.0000000Z",
+            });
+        const makeQueue = (
+            entries: Array<{ ItemId: string; PlaylistItemId: string }> = [
+                { ItemId: "local-item", PlaylistItemId: "entry-a" },
+            ],
+            index = 0,
+            repeatMode = "RepeatNone",
+            ticks = 55_000_000,
+        ): string =>
+            makeUpdate("PlayQueue", {
+                Reason: "NewPlaylist",
+                LastUpdate: "2026-11-10T12:00:00.0000000Z",
+                Playlist: entries,
+                PlayingItemIndex: index,
+                StartPositionTicks: ticks,
+                IsPlaying: false,
+                RepeatMode: repeatMode,
+                ShuffleMode: "Sorted",
+            });
+        const makeStop = (): string =>
+            JSON.stringify({
+                MessageType: "SyncPlayCommand",
+                Data: {
+                    GroupId: "g",
+                    PlaylistItemId: "entry-a",
+                    Command: "Stop",
+                    PositionTicks: 90_000_000,
+                    When: "2026-11-10T12:00:00.0000000Z",
+                    EmittedAt: "2026-11-10T12:00:00.0000000Z",
+                },
+            });
+        const flush = () =>
+            new Promise<void>((resolve) => {
+                setTimeout(resolve, 0);
+            });
+        const makeHostRig = () => {
+            const account: syncHost.SyncAccount = {
+                key: "s|a",
+                accessToken: "token-a",
+            };
+            const other: syncHost.SyncAccount = {
+                key: "s|b",
+                accessToken: "token-b",
+            };
+            const sent: Array<{
+                account: syncHost.SyncAccount;
+                request: syncProtocol.SyncRequest;
+            }> = [];
+            let httpStatus = 204;
+            let sendGate: Promise<void> | null = null;
+            let releaseSendGate: (() => void) | null = null;
+            const timers: Array<{
+                at: number;
+                fn: () => void;
+                cancelled: boolean;
+            }> = [];
+            let nowMs = 0;
+            const scheduleTimer: syncHost.SyncHostTimer = (delayMs, fn) => {
+                const entry = { at: nowMs + delayMs, fn, cancelled: false };
+                timers.push(entry);
+                return () => {
+                    entry.cancelled = true;
+                };
+            };
+            const advanceMs = async (ms: number) => {
+                nowMs += ms;
+                for (const t of [...timers]) {
+                    if (!t.cancelled && t.at <= nowMs) {
+                        t.cancelled = true;
+                        t.fn();
+                    }
+                }
+                await flush();
+            };
+            const rendererState: syncHost.SyncHostRendererState = {
+                itemId: "local-item",
+                positionTicks: 123_456_789n,
+                durationTicks: 9_000_000_000n,
+                ready: true,
+                buffering: false,
+                playing: true,
+                seekable: true,
+                playlistItemId: null,
+                playWhenReady: true,
+            };
+            const renderer: syncHost.SyncHostRenderer = {
+                sourceIdentity: {},
+                snapshot: () => ({ ...rendererState }),
+                apply: (ticks, playing) => {
+                    if (ticks !== null) rendererState.positionTicks = ticks;
+                    if (playing !== null) {
+                        rendererState.playing = playing;
+                        rendererState.playWhenReady = playing;
+                    }
+                    return ticks !== null;
+                },
+            };
+            const host = new syncHost.SyncPlayHost(
+                {
+                    send: async (acc, req) => {
+                        sent.push({ account: acc, request: req });
+                        if (sendGate) await sendGate;
+                        return httpStatus;
+                    },
+                },
+                scheduleTimer,
+            );
+            host.bind(account);
+            host.socket(true);
+            host.bindRenderer(renderer, renderer);
+            return {
+                account,
+                other,
+                sent,
+                renderer,
+                rendererState,
+                host,
+                setStatus: (s: number) => {
+                    httpStatus = s;
+                },
+                holdSend: () => {
+                    sendGate = new Promise<void>((r) => {
+                        releaseSendGate = r;
+                    });
+                },
+                releaseSend: async () => {
+                    const r = releaseSendGate;
+                    sendGate = null;
+                    releaseSendGate = null;
+                    r?.();
+                    await flush();
+                },
+                operations: () => sent.map((s) => s.request.operation),
+                advanceMs,
+            };
+        };
+
+        describe(file, () => {
+            for (const c of suite.cases as any[]) {
+                if (
+                    suite.suite === "sync-group-social-summary-and-picker-role" &&
+                    !(
+                        (c.profile === "authoritative-directional-transport" &&
+                            c.id !== "native-direction-none-middle") ||
+                        c.id === "remote-only-picker" ||
+                        c.id === "media-play-picker"
+                    )
+                ) {
+                    it.todo(
+                        `${c.id} (Android Compose measured layout/baseline/focus spec with no browser rule)`,
+                    );
+                    continue;
+                }
+                if (
+                    suite.suite === "sync-tv-player-coherence" &&
+                    c.profile !== "native-tv-roster"
+                ) {
+                    it.todo(
+                        `${c.id} (Android TV Compose 1 px row/safe-edge/glyph layout spec with no browser rule)`,
+                    );
+                    continue;
+                }
+                it(c.id, async () => {
+                    if (suite.suite === "sync-socket-readiness") {
+                        const readiness = new syncHost.SyncSocketReadiness();
+                        const signals: boolean[] = [];
+                        readiness.onConnectionChange = (v) => signals.push(v);
+                        const original = readiness.open();
+                        let current = original;
+                        for (const step of c.steps) {
+                            switch (step.action) {
+                                case "open":
+                                    break;
+                                case "renew":
+                                    current = readiness.renew();
+                                    break;
+                                case "close":
+                                    readiness.close(current);
+                                    break;
+                                case "ready":
+                                    readiness.message(
+                                        current,
+                                        JSON.stringify({
+                                            MessageType: "ForceKeepAlive",
+                                            Data: 60,
+                                        }),
+                                    );
+                                    break;
+                                case "invalid":
+                                    readiness.message(
+                                        current,
+                                        JSON.stringify({
+                                            MessageType: "ForceKeepAlive",
+                                            Data: 0,
+                                        }),
+                                    );
+                                    break;
+                                case "old-ready":
+                                    readiness.message(
+                                        original,
+                                        JSON.stringify({
+                                            MessageType: "ForceKeepAlive",
+                                            Data: 60,
+                                        }),
+                                    );
+                                    break;
+                                default:
+                                    throw new Error(
+                                        "Unknown socket readiness action: " +
+                                            step.action,
+                                    );
+                            }
+                            expect(readiness.ready).toBe(step.ready);
+                            expect(signals[signals.length - 1] === true).toBe(
+                                step.ready,
+                            );
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-application") {
+                        if (c.operation === "deferred-seek") {
+                            const native =
+                                syncHost.createSyncNativeTransportPlayer({
+                                    seekable: false,
+                                });
+                            const output = new syncHost.SyncPlaybackOutput();
+                            const requests: Array<[string, number | null]> = [];
+                            output.syncRequest = (cmd, pos) => {
+                                requests.push([cmd, pos]);
+                                return true;
+                            };
+                            const app = new syncHost.SyncPlaybackApplication(
+                                native,
+                                output,
+                            );
+                            if (c.source === "server") {
+                                app.applySyncTimeline(
+                                    BigInt(c.targetMs) * 10_000n,
+                                    false,
+                                );
+                            } else {
+                                app.seekToLocal(c.targetMs, false);
+                            }
+                            expect(app.pendingSeek).toBe(c.targetMs);
+                            expect(requests).toEqual([]);
+                            native.seekable = true;
+                            app.applyPendingSeek();
+                            expect(native.seeks).toEqual(c.expectedNativeSeeks);
+                            const expectedRequests: Array<
+                                [string, number | null]
+                            > = c.expectedGroupSeekAfterCompletion
+                                ? [["seek", c.targetMs]]
+                                : [];
+                            expect(requests).toEqual(expectedRequests);
+                            expect(app.seekPreview).toBeNull();
+                            app.exposedSeekTo(c.nextViewerSeekMs);
+                            expect(requests).toEqual([
+                                ...expectedRequests,
+                                ["seek", c.nextViewerSeekMs],
+                            ]);
+                            expect(native.seeks).toEqual(c.expectedNativeSeeks);
+                            return;
+                        }
+                        if (c.operation === "readiness-unpaused") {
+                            const native =
+                                syncHost.createSyncNativeTransportPlayer({
+                                    playWhenReady: c.playWhenReady,
+                                    buffering: c.buffering,
+                                    suppressed: c.suppressed,
+                                });
+                            const app = new syncHost.SyncPlaybackApplication(
+                                native,
+                                new syncHost.SyncPlaybackOutput(),
+                            );
+                            const snap = app.readinessSnapshot();
+                            expect(snap.playing).toBe(c.expectedRendering);
+                            const req = syncProtocol.syncReadiness(
+                                snap.ready,
+                                1234n,
+                                snap.positionTicks,
+                                snap.unpaused,
+                                "entry",
+                            );
+                            expect(req.body?.IsPlaying).toBe(
+                                c.expectedIsPlaying,
+                            );
+                            return;
+                        }
+                        if (c.operation === "pause-feedback") {
+                            const result = syncHost.evaluateSyncPauseFeedback(
+                                c.participating,
+                                c.origin,
+                            );
+                            expect(result.revealed).toBe(c.expectedReveal);
+                            const awaitingServer =
+                                c.participating &&
+                                (c.origin === "viewer" ||
+                                    c.origin === "remote");
+                            expect(result.paused).toBe(!awaitingServer);
+                            return;
+                        }
+                        throw new Error(
+                            "Unknown sync-application operation: " +
+                                c.operation,
+                        );
+                    }
+                    if (suite.suite === "sync-rate-presentation") {
+                        const speed = new syncHost.ViewingPlaybackSpeed();
+                        speed.select(c.viewerSpeed, null);
+                        for (const rate of c.temporaryRates) {
+                            speed.syncRate(rate, null);
+                            speed.observed(rate);
+                            speed.observed(0.97);
+                            expect(speed.state.speed).toBe(c.viewerSpeed);
+                            expect(speed.state.message).toBeNull();
+                        }
+                        speed.endSyncRate(null);
+                        speed.observed(0.97, c.viewerSpeed);
+                        expect(speed.state.speed).toBe(c.viewerSpeed);
+                        expect(speed.state.message).toBeNull();
+                        if (c.genuineAdjustedSpeed != null) {
+                            speed.observed(c.genuineAdjustedSpeed);
+                            expect(speed.state.speed).toBe(
+                                c.genuineAdjustedSpeed,
+                            );
+                            expect(speed.state.message).not.toBeNull();
+                        }
+                        speed.audioOutput(true, null);
+                        expect(speed.state.speed).toBe(1);
+                        expect(speed.state.message).toBe(
+                            syncHost.ENCODED_AUDIO_SPEED_MESSAGE,
+                        );
+                        return;
+                    }
+                    if (suite.suite === "sync-speed-intent-origin") {
+                        const i = c.input;
+                        const output = new syncHost.SyncPlaybackOutput();
+                        const decision = {};
+                        const native: syncHost.SpeedPlayerTarget = {
+                            canSetSpeedAndPitch: true,
+                            playbackRate: 1,
+                            playbackPitch: 1,
+                            setPlaybackParameters(speed, pitch) {
+                                native.playbackRate = speed;
+                                native.playbackPitch = pitch;
+                            },
+                        };
+                        const { generation } = output.open(decision, native);
+                        output.setSpeed(i.initialViewerSpeed);
+                        const groupRequests: string[] = [];
+                        output.syncRequest = (cmd) => {
+                            if (i.participating) groupRequests.push(cmd);
+                            return i.participating;
+                        };
+                        if (i.origin === "viewer") {
+                            output.setSpeed(i.selectedSpeed);
+                        } else if (i.origin === "audio-output-maintenance") {
+                            output.onSourceAudioOutput(
+                                decision,
+                                generation,
+                                native,
+                                i.encoded,
+                            );
+                        } else {
+                            throw new Error("Unknown origin: " + i.origin);
+                        }
+                        expect(groupRequests).toEqual(c.expected.groupRequests);
+                        expect(native.playbackRate).toBe(c.expected.nativeRate);
+                        expect(output.speed.speed).toBe(c.expected.viewerSpeed);
+                        expect(output.supportsSyncRate()).toBe(
+                            c.expected.pcmObserved,
+                        );
+                        expect(native.playbackPitch).toBe(1);
+                        return;
+                    }
+                    if (suite.suite === "sync-create-queue") {
+                        const rig = makeHostRig();
+                        if (c.prior === "joined-then-left") {
+                            await rig.host.join("g");
+                            rig.host.receive(makeJoined());
+                            rig.host.receive(makeQueue());
+                            await rig.host.leave();
+                        }
+                        if (c.item === null) {
+                            rig.host.clearRenderer(rig.renderer);
+                        } else {
+                            rig.rendererState.itemId = c.item.itemId;
+                            rig.rendererState.positionTicks = BigInt(
+                                c.item.startTicks,
+                            );
+                            rig.rendererState.playlistItemId = null;
+                        }
+                        rig.sent.length = 0;
+                        await rig.host.create("Evening");
+                        for (const ev of c.events) {
+                            switch (ev) {
+                                case "joined-idle":
+                                    rig.host.receive(makeJoined("Idle"));
+                                    break;
+                                case "joined-waiting":
+                                    rig.host.receive(makeJoined("Waiting"));
+                                    break;
+                                case "stop":
+                                    rig.host.receive(makeStop());
+                                    break;
+                                case "queue-empty":
+                                    rig.host.receive(
+                                        makeQueue([], -1, "RepeatNone", 0),
+                                    );
+                                    break;
+                                case "viewer-leave":
+                                    await rig.host.leave();
+                                    break;
+                                default:
+                                    throw new Error(
+                                        "Unknown create-queue event: " + ev,
+                                    );
+                            }
+                            await flush();
+                        }
+                        const membershipOps = new Set([
+                            "New",
+                            "Join",
+                            "Leave",
+                            "SetNewQueue",
+                        ]);
+                        const posted = rig
+                            .operations()
+                            .filter((op) => membershipOps.has(op));
+                        expect(posted).toEqual(c.posted);
+                        if (c.item !== null && c.posted.includes("SetNewQueue")) {
+                            const req = rig.sent.find(
+                                (s) => s.request.operation === "SetNewQueue",
+                            )!.request;
+                            expect(req.body?.PlayingQueue).toEqual([
+                                c.item.itemId,
+                            ]);
+                            expect(String(req.body?.StartPositionTicks)).toBe(
+                                c.item.startTicks,
+                            );
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-membership-registration") {
+                        const rig = makeHostRig();
+                        if (c.priorMembership) {
+                            rig.setStatus(c.priorHttp ?? 204);
+                            await rig.host.join("g");
+                            if ((c.priorHttp ?? 204) === 204) {
+                                rig.host.receive(makeJoined());
+                                rig.host.receive(makeQueue());
+                            }
+                            rig.setStatus(204);
+                            if (c.priorLeft) {
+                                rig.host.receive(makeUpdate("GroupLeft"));
+                            }
+                            rig.sent.length = 0;
+                        }
+                        rig.host.socket(false);
+                        const rotations: Array<[number, boolean]> = [];
+                        rig.host.membershipSocket = (gen, joining) => {
+                            rotations.push([gen, joining]);
+                        };
+                        const pendingOp =
+                            c.intent === "create"
+                                ? rig.host.create("Evening")
+                                : rig.host.join("g");
+                        await flush();
+                        expect(rig.host.membership.phase).toBe("Joining");
+                        expect(rotations).toEqual([
+                            [Number(rig.host.membership.generation), true],
+                        ]);
+                        expect(rig.operations()).toEqual([]);
+                        await rig.advanceMs(9_999);
+                        expect(rig.operations()).toEqual([]);
+                        let routes = 0;
+                        switch (c.terminal) {
+                            case "ready":
+                                rig.host.socket(true);
+                                break;
+                            case "leave":
+                                await rig.host.leave();
+                                rig.host.socket(true);
+                                await rig.advanceMs(10_001);
+                                break;
+                            case "route":
+                                expect(
+                                    rig.host.confirmExternalRoute(() => {
+                                        routes += 1;
+                                    }),
+                                ).toBe(true);
+                                await rig.host.leaveForExternalRoute();
+                                rig.host.socket(true);
+                                await rig.advanceMs(10_001);
+                                break;
+                            case "timeout":
+                                await rig.advanceMs(2);
+                                break;
+                            default:
+                                throw new Error(
+                                    "Unknown registration terminal: " +
+                                        c.terminal,
+                                );
+                        }
+                        await pendingOp;
+                        await flush();
+                        expect(rig.operations()).toEqual(c.posted);
+                        expect(routes).toBe(c.terminal === "route" ? 1 : 0);
+                        expect(rig.host.membership.phase).toBe(c.phase);
+                        expect(rig.rendererState.playing).toBe(false);
+                        return;
+                    }
+                    if (suite.suite === "sync-route-consent") {
+                        const rig = makeHostRig();
+                        await rig.host.join("g");
+                        rig.host.receive(makeJoined());
+                        rig.host.receive(makeQueue());
+                        rig.sent.length = 0;
+                        let oldRoutes = 0;
+                        let newRoutes = 0;
+                        expect(
+                            rig.host.confirmExternalRoute(() => {
+                                oldRoutes += 1;
+                            }),
+                        ).toBe(true);
+                        if ("rebind" in c) {
+                            const replacement: syncHost.SyncAccount | null =
+                                c.rebind === "account"
+                                    ? rig.other
+                                    : c.rebind === "token"
+                                      ? {
+                                            ...rig.account,
+                                            accessToken:
+                                                "replacement-test-token",
+                                        }
+                                      : c.rebind === "logout"
+                                        ? null
+                                        : { ...rig.account };
+                            rig.host.bind(replacement);
+                            await flush();
+                            expect(
+                                rig.host.pendingExternalRoute !== null,
+                            ).toBe(c.expectedPending);
+                            await rig.host.leaveForExternalRoute();
+                            expect(oldRoutes).toBe(c.expectedRoutes);
+                            await rig.host.leaveForExternalRoute();
+                            expect(oldRoutes).toBe(c.expectedRoutes);
+                            return;
+                        }
+                        const old = rig.host.externalRouteConsent!;
+                        if (c.id === "duplicate") {
+                            await rig.host.leaveForExternalRoute(
+                                old.scope,
+                                old.id,
+                            );
+                            await rig.host.leaveForExternalRoute(
+                                old.scope,
+                                old.id,
+                            );
+                        } else if (c.id === "scope-change-during-leave") {
+                            rig.holdSend();
+                            const leaving = rig.host.leaveForExternalRoute(
+                                old.scope,
+                                old.id,
+                            );
+                            await flush();
+                            expect(oldRoutes).toBe(0);
+                            rig.host.bind({
+                                ...rig.account,
+                                accessToken: "rotated-inflight-test-token",
+                            });
+                            await rig.releaseSend();
+                            await leaving;
+                        } else {
+                            expect(
+                                rig.host.confirmExternalRoute(() => {
+                                    newRoutes += 1;
+                                }),
+                            ).toBe(true);
+                            const fresh = rig.host.externalRouteConsent!;
+                            expect(fresh.id).toBeGreaterThan(old.id);
+                            if (c.id === "stale-confirm") {
+                                await rig.host.leaveForExternalRoute(
+                                    old.scope,
+                                    old.id,
+                                );
+                            } else if (c.id === "stale-cancel") {
+                                rig.host.cancelExternalRoute(old.scope, old.id);
+                            } else if (c.id === "wrong-scope-confirm") {
+                                await rig.host.leaveForExternalRoute(
+                                    fresh.scope - 1n,
+                                    fresh.id,
+                                );
+                            } else if (c.id === "wrong-scope-cancel") {
+                                rig.host.cancelExternalRoute(
+                                    fresh.scope - 1n,
+                                    fresh.id,
+                                );
+                            }
+                            expect(
+                                rig.host.pendingExternalRoute !== null,
+                            ).toBe(c.expectedPendingAfterObsolete);
+                            expect(oldRoutes + newRoutes).toBe(
+                                c.expectedRoutesAfterObsolete,
+                            );
+                            expect(rig.host.participating).toBe(true);
+                            expect(rig.sent).toEqual([]);
+                            await rig.host.leaveForExternalRoute(
+                                fresh.scope,
+                                fresh.id,
+                            );
+                            expect(oldRoutes).toBe(0);
+                        }
+                        expect(oldRoutes + newRoutes).toBe(
+                            c.expectedFinalRoutes,
+                        );
+                        expect(
+                            rig
+                                .operations()
+                                .filter((op) => op === "Leave").length,
+                        ).toBe(c.expectedLeaveRequests);
+                        expect(rig.host.pendingExternalRoute).toBeNull();
+                        expect(rig.host.externalRouteConsent).toBeNull();
+                        return;
+                    }
+                    if (suite.suite === "sync-completion-reporting") {
+                        const rig = makeHostRig();
+                        await rig.host.join("g");
+                        rig.host.receive(makeJoined("Playing"));
+                        const entries = Array.from(
+                            { length: c.queueCount },
+                            (_, idx) => ({
+                                ItemId: "same-media",
+                                PlaylistItemId: `entry-${idx}`,
+                            }),
+                        );
+                        rig.host.receive(
+                            makeQueue(entries, c.currentIndex, c.repeatMode, 0),
+                        );
+                        rig.rendererState.itemId = "same-media";
+                        rig.rendererState.playlistItemId = `entry-${c.currentIndex}`;
+                        rig.rendererState.playing = true;
+                        rig.rendererState.playWhenReady = true;
+                        rig.sent.length = 0;
+                        const queueBefore = rig.host.membership.queue;
+                        const reports: string[] = [];
+                        let exits = 0;
+                        if (c.currentDecision) {
+                            const handled = rig.host.rendererEnded(
+                                rig.renderer,
+                                rig.renderer,
+                                rig.renderer.sourceIdentity,
+                                rig.host.membership.generation,
+                                `entry-${c.currentIndex}`,
+                                () => {
+                                    reports.push(
+                                        "/Sessions/Playing/Stopped",
+                                        "catalog:played",
+                                    );
+                                    return true;
+                                },
+                            );
+                            if (!handled) exits += 1;
+                        }
+                        await flush();
+                        const readinessOps = new Set([
+                            "Ping",
+                            "Ready",
+                            "Buffering",
+                        ]);
+                        const wire = rig
+                            .operations()
+                            .filter((op) => !readinessOps.has(op));
+                        expect(wire).toEqual(c.expectedWire);
+                        expect(reports).toEqual(c.expectedReports);
+                        expect(exits).toBe(c.expectedExits);
+                        expect(c.expectedLocalNext).toEqual([]);
+                        expect(rig.host.participating).toBe(
+                            c.expectedMembership,
+                        );
+                        expect(rig.host.departureState.pending).toBeNull();
+                        expect(rig.host.membership.queue).toEqual(queueBefore);
+                        return;
+                    }
+                    if (
+                        suite.suite ===
+                        "sync-group-social-summary-and-picker-role"
+                    ) {
+                        if (c.profile === "authoritative-directional-transport") {
+                            const rig = makeHostRig();
+                            await rig.host.join("g");
+                            rig.host.receive(makeJoined("Paused"));
+                            rig.host.receive(
+                                makeUpdate("PlayQueue", {
+                                    Reason: "NewPlaylist",
+                                    ...c.input.snapshot,
+                                }),
+                            );
+                            const queueBefore = rig.host.membership.queue;
+                            expect(queueBefore).not.toBeNull();
+                            rig.sent.length = 0;
+                            const nav = rig.host.navigationAuthority();
+                            expect(nav.previous).toBe(
+                                c.expected.previousEnabled,
+                            );
+                            expect(nav.next).toBe(c.expected.nextEnabled);
+                            expect(
+                                syncPresentation.syncTransportAvailable(
+                                    true,
+                                    queueBefore!.entries.length,
+                                ),
+                            ).toBe(c.expected.playEnabled);
+                            rig.host.requestPrevious();
+                            rig.host.requestNext();
+                            await flush();
+                            const expectedSent = [
+                                ...(nav.previous ? ["PreviousItem"] : []),
+                                ...(nav.next ? ["NextItem"] : []),
+                            ];
+                            expect(rig.operations()).toEqual(expectedSent);
+                            expect(rig.host.membership.queue).toEqual(
+                                queueBefore,
+                            );
+                            expect(rig.host.participating).toBe(
+                                c.expected.membershipRetained,
+                            );
+                            return;
+                        }
+                        const picker =
+                            syncPresentation.remotePickerPresentation(
+                                c.input.mediaRequestPresent,
+                            );
+                        expect(picker.dialogTitle).toBe(c.expected.dialogTitle);
+                        expect(picker.titleIsHeading).toBe(
+                            c.expected.titleIsHeading,
+                        );
+                        if ("thisDeviceOption" in c.expected) {
+                            expect(picker.thisDeviceOption).toBe(
+                                c.expected.thisDeviceOption,
+                            );
+                        }
+                        return;
+                    }
+                    if (suite.suite === "sync-tv-player-coherence") {
+                        const rig = makeHostRig();
+                        await rig.host.join("g");
+                        const snapshots: string[][] =
+                            c.input.participantSnapshots;
+                        rig.host.receive(
+                            makeJoined(c.input.phase, snapshots[0] ?? []),
+                        );
+                        rig.sent.length = 0;
+                        const texts: string[] = [];
+                        let prev = snapshots[0] ?? [];
+                        for (let idx = 0; idx < snapshots.length; idx++) {
+                            const names = snapshots[idx];
+                            if (idx > 0) {
+                                for (const gone of prev) {
+                                    if (!names.includes(gone)) {
+                                        rig.host.receive(
+                                            makeUpdate("UserLeft", gone),
+                                        );
+                                    }
+                                }
+                                for (const added of names) {
+                                    if (!prev.includes(added)) {
+                                        rig.host.receive(
+                                            makeUpdate("UserJoined", added),
+                                        );
+                                    }
+                                }
+                            }
+                            expect(
+                                rig.host.membership.group?.participants ?? [],
+                            ).toEqual(names);
+                            texts.push(
+                                syncPresentation.syncWatchingCount(
+                                    rig.host.membership.group?.participants
+                                        .length ?? 0,
+                                ),
+                            );
+                            prev = names;
+                        }
+                        expect(texts).toEqual(c.expected.countTexts);
+                        expect(rig.operations().length).toBe(
+                            c.expected.groupCommands,
+                        );
                         return;
                     }
                 });

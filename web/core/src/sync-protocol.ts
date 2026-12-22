@@ -781,3 +781,184 @@ export function syncCompletionAction(
             return "HOLD";
     }
 }
+
+const SYNC_OPERATIONS = new Set([
+    "New",
+    "Join",
+    "Leave",
+    "SetNewQueue",
+    "Queue",
+    "MovePlaylistItem",
+    "RemoveFromPlaylist",
+    "SetPlaylistItem",
+    "NextItem",
+    "PreviousItem",
+    "SetRepeatMode",
+    "SetShuffleMode",
+    "Pause",
+    "Unpause",
+    "Seek",
+    "Stop",
+    "Buffering",
+    "Ready",
+    "Ping",
+    "SetIgnoreWait",
+]);
+
+export type SyncRequest = {
+    operation: string;
+    body: Record<string, unknown> | null;
+};
+
+function makeSyncRequest(
+    operation: string,
+    body: Record<string, unknown> | null = null,
+): SyncRequest {
+    if (!SYNC_OPERATIONS.has(operation)) {
+        throw new Error(`Invalid sync operation: ${operation}`);
+    }
+    return { operation, body };
+}
+
+export function syncUtcTimestamp(epochMs: bigint | number): string {
+    return new Date(Number(epochMs)).toISOString();
+}
+
+export function syncCreate(name: string): SyncRequest {
+    if (!name.trim() || name.length > 200) throw new Error("Invalid group name");
+    return makeSyncRequest("New", { GroupName: name });
+}
+
+export function syncJoin(groupId: string): SyncRequest {
+    if (!groupId.trim()) throw new Error("Invalid groupId");
+    return makeSyncRequest("Join", { GroupId: groupId });
+}
+
+export function syncTransport(
+    command: string,
+    positionTicks: bigint | null = null,
+    playlistItemId: string | null = null,
+): SyncRequest {
+    if (
+        !["Pause", "Unpause", "Seek", "Stop", "NextItem", "PreviousItem"].includes(
+            command,
+        )
+    ) {
+        throw new Error(`Invalid transport command: ${command}`);
+    }
+    let body: Record<string, unknown> | null = null;
+    if (command === "Seek") {
+        if (positionTicks === null || positionTicks < 0n) {
+            throw new Error("Invalid seek ticks");
+        }
+        body = { PositionTicks: positionTicks };
+    } else if (command === "NextItem" || command === "PreviousItem") {
+        if (!playlistItemId || !playlistItemId.trim()) {
+            throw new Error("Missing playlistItemId");
+        }
+        body = { PlaylistItemId: playlistItemId };
+    }
+    return makeSyncRequest(command, body);
+}
+
+export function syncNewQueue(
+    items: string[],
+    currentIndex = 0,
+    startPositionTicks = 0n,
+): SyncRequest {
+    if (
+        items.length === 0 ||
+        items.some((i) => !i.trim()) ||
+        currentIndex < 0 ||
+        currentIndex >= items.length ||
+        startPositionTicks < 0n
+    ) {
+        throw new Error("Invalid new queue");
+    }
+    return makeSyncRequest("SetNewQueue", {
+        PlayingQueue: items,
+        PlayingItemPosition: currentIndex,
+        StartPositionTicks: startPositionTicks,
+    });
+}
+
+export function syncEnqueue(items: string[], next: boolean): SyncRequest {
+    if (items.length === 0 || items.some((i) => !i.trim())) {
+        throw new Error("Invalid enqueue");
+    }
+    return makeSyncRequest("Queue", {
+        ItemIds: items,
+        Mode: next ? "QueueNext" : "Queue",
+    });
+}
+
+export function syncMove(playlistItemId: string, index: number): SyncRequest {
+    if (!playlistItemId.trim() || index < 0) throw new Error("Invalid move");
+    return makeSyncRequest("MovePlaylistItem", {
+        PlaylistItemId: playlistItemId,
+        NewIndex: index,
+    });
+}
+
+export function syncRemove(
+    playlistItemIds: string[],
+    clearPlaylist = false,
+    clearPlayingItem = false,
+): SyncRequest {
+    if (
+        playlistItemIds.some((i) => !i.trim()) ||
+        (playlistItemIds.length === 0 && !clearPlaylist)
+    ) {
+        throw new Error("Invalid remove");
+    }
+    return makeSyncRequest("RemoveFromPlaylist", {
+        PlaylistItemIds: playlistItemIds,
+        ClearPlaylist: clearPlaylist,
+        ClearPlayingItem: clearPlayingItem,
+    });
+}
+
+export function syncSelect(playlistItemId: string): SyncRequest {
+    if (!playlistItemId.trim()) throw new Error("Invalid playlistItemId");
+    return makeSyncRequest("SetPlaylistItem", {
+        PlaylistItemId: playlistItemId,
+    });
+}
+
+export function syncRepeat(mode: string): SyncRequest {
+    if (!REPEAT_MODES.has(mode)) throw new Error("Invalid repeat mode");
+    return makeSyncRequest("SetRepeatMode", { Mode: mode });
+}
+
+export function syncShuffle(shuffled: boolean): SyncRequest {
+    return makeSyncRequest("SetShuffleMode", {
+        Mode: shuffled ? "Shuffle" : "Sorted",
+    });
+}
+
+export function syncIgnoreWait(ignore: boolean): SyncRequest {
+    return makeSyncRequest("SetIgnoreWait", { IgnoreWait: ignore });
+}
+
+export function syncPing(roundTripMs: number): SyncRequest {
+    if (roundTripMs < 0 || roundTripMs > 1000) throw new Error("Invalid ping");
+    return makeSyncRequest("Ping", { Ping: roundTripMs });
+}
+
+export function syncReadiness(
+    ready: boolean,
+    whenMs: bigint | number,
+    positionTicks: bigint,
+    isPlaying: boolean,
+    playlistItemId: string,
+): SyncRequest {
+    if (positionTicks < 0n || !playlistItemId.trim()) {
+        throw new Error("Invalid readiness");
+    }
+    return makeSyncRequest(ready ? "Ready" : "Buffering", {
+        When: syncUtcTimestamp(whenMs),
+        PositionTicks: positionTicks,
+        IsPlaying: isPlaying,
+        PlaylistItemId: playlistItemId,
+    });
+}

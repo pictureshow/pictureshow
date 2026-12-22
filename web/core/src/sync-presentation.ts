@@ -189,3 +189,23 @@ export function syncPlayerSpeedSelection(participating: boolean): {
         explanationRequired: participating,
     };
 }
+
+export function syncWatchingCount(count: number): string {
+    return count === 1 ? "1 person watching" : `${count} people watching`;
+}
+
+export type RemotePickerPresentation = {
+    dialogTitle: string;
+    titleIsHeading: boolean;
+    thisDeviceOption: boolean;
+};
+
+export function remotePickerPresentation(
+    mediaRequestPresent: boolean,
+): RemotePickerPresentation {
+    return {
+        dialogTitle: mediaRequestPresent ? "Play on" : "Choose a TV",
+        titleIsHeading: true,
+        thisDeviceOption: mediaRequestPresent,
+    };
+}

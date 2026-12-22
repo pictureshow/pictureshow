@@ -348,11 +348,11 @@ export function syncScheduledPlaying(
     return intendedPlaying && phase === "Playing";
 }
 
-export function seekStepPreview(
-    previousMs: bigint | number | null | undefined,
-    targetMs: bigint | number,
+export function seekStepPreview<T extends bigint | number>(
+    previousMs: T | null | undefined,
+    targetMs: T,
     showFeedback: boolean,
-): bigint | number | null {
+): T | null {
     return showFeedback ? targetMs : (previousMs ?? null);
 }
 
