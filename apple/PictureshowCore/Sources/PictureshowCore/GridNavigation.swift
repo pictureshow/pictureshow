@@ -36,9 +36,13 @@ public enum GridNavigation {
 }
 
 public enum ServerLabels {
+    static func isMachineName(_ name: String) -> Bool {
+        let pattern = #"^(?:[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$"#
+        return name.lowercased().range(of: pattern, options: .regularExpression) != nil
+    }
     public static func label(_ server: Server, all: [Server]) -> String {
         let name = server.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty { return server.url.absoluteString }
+        if name.isEmpty || isMachineName(name) { return server.url.absoluteString }
         var seen = Set<String>()
         let repeats = all.filter { seen.insert("\($0.id)\u{0}\($0.url.absoluteString)").inserted }
             .filter { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame }.count > 1

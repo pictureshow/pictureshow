@@ -179,8 +179,11 @@ public struct HomeNotice: Equatable, Sendable {
         watchDownloads = unreachable && hasDownloads
         if unreachable && hasContent {
             kind = .showingEarlier
-            let name = serverName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            text = "Can't reach \(name.flatMap { $0.isEmpty ? nil : $0 } ?? "the server"). Showing what was loaded earlier."
+            let name = (serverName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let id = name.filter { $0 != "-" }
+            let machine = id.count >= 12 && id.allSatisfy(\.isHexDigit) && id.contains(where: \.isNumber)
+            let spoken = name.isEmpty ? "the server" : (machine ? "your server" : name)
+            text = "Can't reach \(spoken). Showing what was loaded earlier."
         } else if watchDownloads {
             kind = .downloadsFirst
             text = "Could not reach the server. Your downloads still play."
@@ -195,8 +198,7 @@ extension Server {
     /// A viewer choosing between accounts needs a host only when the saved names would be ambiguous.
     public func displayName(among servers: [Server]) -> String? {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = #"^(?:[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$"#
-        let named = !title.isEmpty && title.lowercased().range(of: pattern, options: .regularExpression) == nil
+        let named = !title.isEmpty && !ServerLabels.isMachineName(title)
         var seen = Set<String>()
         let others = servers.filter { $0.id != id && seen.insert($0.id).inserted }
         if named && !others.contains(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(title) == .orderedSame }) { return title }

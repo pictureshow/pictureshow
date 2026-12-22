@@ -13,12 +13,31 @@ extension SharedPorts {
         audio-track-viewer-choice|application/audio-track-index
         audio-track-zero-is-valid|application/audio-track-index
         audio.server-minus-one-falls-back|application/default-stream
+        hero-switch-art-ready-early-still-waits-the-settle|hero-switch/hero-switch
+        hero-switch-budget-switches-without-the-missing-art|hero-switch/hero-switch
+        hero-switch-first-focus-shows-at-once|hero-switch/hero-switch
+        hero-switch-focus-back-to-shown-cancels|hero-switch/hero-switch
+        hero-switch-item-without-art-switches-at-the-settle|hero-switch/hero-switch
+        hero-switch-same-pending-keeps-its-clock-and-art|hero-switch/hero-switch
+        hero-switch-travel-restarts-the-clock-and-ignores-stale-art|hero-switch/hero-switch
+        hero-switch-waits-for-backdrop-and-logo-then-switches-whole|hero-switch/hero-switch
+        home-hero-summary-drops-importer-ids|home-hero/hero-summary
+        home-hero-summary-id-only-falls-back-to-genres|home-hero/home-hero-summary
+        home-hero-summary-only-an-id-is-none|home-hero/hero-summary
+        home-notice-container-id-is-your-server|home-browse/home-notice
+        home-notice-short-number-is-a-name|home-browse/home-notice
+        home-notice-uuid-is-your-server|home-browse/home-notice
+        home-notice-word-of-hex-letters-is-a-name|home-browse/home-notice
         language-option-fre|track-lists/language-preference-option
         language-option-fr|track-lists/language-preference-option
         language-option-ger|track-lists/language-preference-option
         language-option-jpn|track-lists/language-preference-option
         language-option-pt-br|track-lists/language-preference-option
         language-option-und|track-lists/language-preference-option
+        runtime-label-short-clip-keeps-seconds|application/runtime-label
+        server-label.a-container-hostname-is-its-address|application/server-label
+        server-label.a-guid-name-is-its-address|application/server-label
+        server-label.a-word-of-hex-letters-stays-a-name|application/server-label
         source-layouts-before-transcoded-count|track-lists/track-menu-rows
         track-carry-source.entries-without-sources-are-skipped|application/track-carry-source
         track-carry-source.latest-other-episode|application/track-carry-source
@@ -88,5 +107,12 @@ extension SharedPorts {
         track-lists.subtitles-preferred-sub-before-preferred-audio-undetermined-last|track-lists/track-menu-rows
         track-lists.subtitles-untitled-pgs-and-flag-titles|track-lists/track-menu-rows
         untitled-subtitles-use-metadata-before-numbers|track-lists/track-menu-rows
+        watching-empty|catalog-return/watching-place
+        watching-first-showing-keeps-card|catalog-return/watching-place
+        watching-held-while-viewer-along-row|catalog-return/watching-place
+        watching-just-watched-moves-first|catalog-return/watching-place
+        watching-left-card-gone-same-position|catalog-return/watching-place
+        watching-next-episode-replaces-left|catalog-return/watching-place
+        watching-same-first-keeps-card|catalog-return/watching-place
         """)
 }
