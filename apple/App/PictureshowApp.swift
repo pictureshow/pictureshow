@@ -93,20 +93,21 @@ struct RootView: View {
             }
             .environmentObject(app)
         }
-        .sheet(isPresented: $app.addingAccount) {
-            NavigationStack { SignInFlowView(isAddingAccount: true) }
-                .environmentObject(app)
-        }
         #if os(tvOS)
+        // The compact TV sheet clips the code and instructions when adding a second viewer.
+        .fullScreenCover(isPresented: $app.addingAccount) { accountSignIn }
         .onOpenURL { url in Task { await WatchingShelf.open(url, app: app) } }
-        .fullScreenCover(item: lockedPlayer) { request in
-            PlayerScreen(request: request).environmentObject(app)
-        }
         #else
+        .sheet(isPresented: $app.addingAccount) { accountSignIn }
+        #endif
         .fullScreenCover(item: lockedPlayer) { request in
             PlayerScreen(request: request).environmentObject(app)
         }
-        #endif
+    }
+
+    private var accountSignIn: some View {
+        NavigationStack { SignInFlowView(isAddingAccount: true) }
+            .environmentObject(app)
     }
 
     /// AUTH-16: the player is shown only for the viewer past the PIN gate, whatever route set the request.
