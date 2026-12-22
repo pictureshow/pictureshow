@@ -20,20 +20,29 @@ public func homeReachRetryMillis(attempt: Int) -> Int64 {
 /// An HTTP refusal counts as an answer. Retry the page read and let it update the notice.
 @MainActor public final class HomeReachRetry {
     private var attempt = 0
-    public init() {}
+    private let wait: (Int64) async throws -> Void
+    public init() {
+        wait = { try await Task.sleep(for: .milliseconds($0)) }
+    }
+
+    init(wait: @escaping (Int64) async throws -> Void) {
+        self.wait = wait
+    }
 
     public func run(inFront: Bool, unreachable: Bool,
                     serverAnswers: () async -> Bool, retry: () -> Void) async throws {
         guard inFront else { return }
         if !unreachable {
-            try await Task.sleep(for: .seconds(60))
+            try await wait(60_000)
+            try Task.checkCancellation()
             attempt = 0
             return
         }
         while !Task.isCancelled {
             let delay = homeReachRetryMillis(attempt: attempt)
             attempt = min(4, attempt + 1)
-            try await Task.sleep(for: .milliseconds(delay))
+            try await wait(delay)
+            try Task.checkCancellation()
             if await serverAnswers(), !Task.isCancelled { retry() }
         }
     }
