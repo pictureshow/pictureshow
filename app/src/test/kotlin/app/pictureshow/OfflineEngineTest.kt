@@ -20,7 +20,9 @@ import app.pictureshow.core.offline.OfflineLabels
 import app.pictureshow.core.offline.OfflineManifest
 import app.pictureshow.core.offline.OfflineMediaKind
 import app.pictureshow.core.offline.OfflinePhase
+import app.pictureshow.core.offline.OfflinePolicy
 import app.pictureshow.core.offline.OfflinePreset
+import app.pictureshow.core.offline.OfflinePresetChoice
 import app.pictureshow.core.offline.OfflineUserData
 import app.pictureshow.core.offline.OfflineUserDataWrite
 import app.pictureshow.core.offline.collectionPlayOrder
@@ -239,6 +241,47 @@ class OfflineEngineTest {
 
     @Volatile
     private var cardsAsked: () -> Unit = {}
+
+    /** Holds the engine on its first question about cards, until the returned latch is let go. */
+    private fun holdEngine(): Pair<java.util.concurrent.CountDownLatch, java.util.concurrent.CountDownLatch> {
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        cardsAsked = {
+            reached.countDown()
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        return reached to gate
+    }
+
+    @Test
+    fun `leaving the page right after Download still downloads the whole season`() = runBlocking<Unit> {
+        signIn(viewerA)
+        val card = kotlin.io.path.createTempDirectory("card").toFile()
+        cardsIn = listOf(card)
+        val engine = started()
+        engine.savePlace(card)
+        val season = (1..6).map { OfflineApiItem("e$it", "Episode $it", "Episode", sources = listOf(OfflineApiSource(size = 1000))) }
+        val screen = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val controller = OfflinePreviewController(viewerA, engine, { error("not asked in this test") }, screen).apply {
+            state = OfflinePreviewState.Ready(
+                OfflinePreview(
+                    "Season 1",
+                    season,
+                    listOf(OfflinePresetChoice(OfflinePreset.original, true, estimateBytes = 1000, exactSize = true)),
+                    OfflinePolicy(enableDownloads = true, enablePlayback = true, videoTranscoding = true, audioTranscoding = true)
+                )
+            )
+            episodes = season.map(OfflineApiItem::id).toSet()
+            preset = OfflinePreset.original
+        }
+        val (reached, gate) = holdEngine()
+        controller.start {}
+        assertTrue("the first episode is on its way in", reached.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        screen.cancel() // Back.
+        gate.countDown()
+        val all = withTimeoutOrNull(10_000) { engine.libraries.first { it[viewerA.key]?.manifest?.entries?.size == season.size } }
+        assertTrue("only ${engine.libraries.value[viewerA.key]?.manifest?.entries?.map { it.itemId }}", all != null)
+    }
 
     @Test
     fun `a download on a card that is taken out stays ready and plays again when the card is back`() = runBlocking<Unit> {
@@ -566,6 +609,39 @@ class OfflineEngineTest {
         network = OfflineNetwork.unmetered
         engine.networkChanged()
         engine.awaitPhase(viewerA, "1", OfflinePhase.ready)
+    }
+
+    /** A download stopped part-way, whose card is then taken out: removing it gives back all it took, not only its finished files. */
+    @Test
+    fun `an unfinished download removed while its card is out gives its space back`() = runBlocking<Unit> {
+        signIn(viewerA)
+        fun used(of: OfflineEngine) = of.libraries.value.getValue(viewerA.key).manifest.budget.usedBytes
+        for (restarted in listOf(false, true)) {
+            val card = kotlin.io.path.createTempDirectory("card").toFile()
+            cardsIn = listOf(card)
+            slow = true
+            val first = started()
+            first.savePlace(card)
+            first.enqueue(viewerA, item("1"), choice("1"))
+            withTimeout(10_000) { while (File(mediaFile(first, viewerA, "1").path + ".part").length() == 0L) delay(5) }
+            first.pause(viewerA.key, entryId("1"))
+            first.awaitPhase(viewerA, "1", OfflinePhase.paused)
+            delay(300)
+            val engine = if (restarted) {
+                scopes.last().cancel()
+                started()
+            } else {
+                first
+            }
+            assertTrue("something of it counts, restarted=$restarted", used(engine) > 0)
+            assertTrue(card.renameTo(File(card.parentFile, card.name + "-out")))
+            cardsIn = emptyList()
+            engine.refresh()
+            engine.delete(viewerA.key, entryId("1"))
+            assertNull(engine.entry(viewerA, "1"))
+            assertEquals("restarted=$restarted", 0L, used(engine))
+            scopes.last().cancel()
+        }
     }
 
     @Test

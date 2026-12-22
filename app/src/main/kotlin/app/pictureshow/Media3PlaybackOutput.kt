@@ -108,6 +108,9 @@ internal class Media3PlaybackOutput(
     var subtitleDiagnostics: SubtitleCueDiagnostics? = null
         private set
     var onReady: (PlayDecision, PlaybackPosition, Long) -> Unit = { _, _, _ -> }
+
+    /** The picture or sound of this stream has really moved; told once for each stream, by either engine. */
+    var onMoved: (PlayDecision) -> Unit = {}
     var onBuffering: (Boolean, PlayDecision) -> Unit = { _, _ -> }
     var onProgress: (PlayDecision) -> Unit = {}
     var onFailure: (Boolean, PlayDecision) -> Unit = { _, _ -> }
@@ -186,6 +189,17 @@ internal class Media3PlaybackOutput(
             if (loadDiagnostics != null) loadHandler.postDelayed(this, 10_000)
         }
     }
+
+    private var playedWatch: PlayedWatch? = null
+
+    /** Server indices of the subtitle files that arrived for the stream opened last; filled on its playback thread. */
+    private var subtitlesLoaded: Set<Int> = emptySet()
+
+    override fun subtitleLoaded(index: Int): Boolean {
+        val stream = current?.mediaSource?.mediaStreams?.firstOrNull { it.index == index } ?: return true
+        return !PlaybackMedia.sideloadedSubtitle(stream) || index in (mpv?.loadedSubtitles ?: subtitlesLoaded)
+    }
+
     private var playback: PlaybackReleaseFence.Playback? = null
     private var reopenState: ReopeningPlayer? = null
     private var livePlayer: LivePlaybackPlayer? = null
@@ -299,6 +313,13 @@ internal class Media3PlaybackOutput(
         subtitle = subtitleIndex
         saved = PlaybackPosition(positionMs, paused || mutablePauseIntent.value || !mutableForeground.value)
         completedPosition = null
+        playedWatch = PlayedWatch(loadHandler) { onMoved(decision) }
+        val arrived = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        subtitlesLoaded = arrived
+        val subtitleArrived = { stream: Int, attempts: Int ->
+            arrived += stream
+            captions.loaded(stream, attempts)
+        }
         if (decision.engine == app.pictureshow.core.playback.PlaybackEngine.Mpv && MpvAvailability.available) {
             openMpv(decision, positionMs, paused)
             return
@@ -574,6 +595,7 @@ internal class Media3PlaybackOutput(
                 if (activePlayer === next) {
                     traceNative("events", "eventCount=${events.size()}")
                     playing.set(player.isPlaying)
+                    playedWatch?.look(player)
                     livePlayer?.observe()
                     onBuffering(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady, decision)
                 }
@@ -715,14 +737,14 @@ internal class Media3PlaybackOutput(
             val segments = androidx.media3.datasource.DataSource.Factory {
                 segmentData.createDataSource().also { it.addTransferListener(loads) }
             }
-            val hls = HlsPreparationSource.create(media, dataSources, segments, captions::loaded) { requestedUs, prepareUs ->
+            val hls = HlsPreparationSource.create(media, dataSources, segments, subtitleArrived) { requestedUs, prepareUs ->
                 PlaybackDiagnostics.write(decision, "hls-bootstrap", "requestedUs=$requestedUs prepareUs=$prepareUs")
             }
             next.setMediaSource(hls, if (decision.isLive) C.TIME_UNSET else positionMs)
         } else {
             val unclipped = media.buildUpon().setSubtitleConfigurations(emptyList()).build()
             val primary = sourceFactory.createMediaSource(unclipped)
-            val merged = IndependentSubtitleSource.merge(primary, media, dataSources, captions::loaded)
+            val merged = IndependentSubtitleSource.merge(primary, media, dataSources, subtitleArrived)
             val source = if (serverSeek && positionMs > startMs) {
                 androidx.media3.exoplayer.source.ClippingMediaSource.Builder(merged)
                     .setStartPositionMs(positionMs - startMs).setAllowUnseekableMedia(true).build()
@@ -839,7 +861,9 @@ internal class Media3PlaybackOutput(
         var initialReady = false
         listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                if (mpv === next) onBuffering(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady, decision)
+                if (mpv !== next) return
+                playedWatch?.look(player)
+                onBuffering(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady, decision)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1013,6 +1037,8 @@ internal class Media3PlaybackOutput(
         syncPcmOutput = null
         viewingSpeed.endSyncRate(null)
         traceNative("release", "closeSession=$closeSession")
+        playedWatch?.stop()
+        playedWatch = null
         loadHandler.removeCallbacks(loadSummary)
         loadDiagnostics?.summary(final = true)
         loadDiagnostics = null
@@ -1025,6 +1051,7 @@ internal class Media3PlaybackOutput(
             val exposed = mutablePlayer.value
             saved = position()
             mutablePlayer.value = null
+            subtitlesLoaded = engine.loadedSubtitles
             mpv = null
             listener?.let { exposed?.removeListener(it) }
             listener = null

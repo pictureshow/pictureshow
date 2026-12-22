@@ -16,6 +16,7 @@ import app.pictureshow.core.control.TemporaryState
 import app.pictureshow.core.playback.MediaSourceInfo
 import app.pictureshow.core.playback.MediaStream
 import app.pictureshow.core.playback.MediaStreamType
+import app.pictureshow.core.playback.PlayChoice
 import app.pictureshow.core.playback.PlayDecision
 import app.pictureshow.core.playback.PlayMethod
 import app.pictureshow.core.playback.PlayOutcome
@@ -228,6 +229,10 @@ private class FakeGateway(private val log: MutableList<String>) : CastMediaGatew
         return outcome ?: ClientResult.Success(PlayOutcome.Play(decision(itemId)))
     }
 
+    /** The place of whichever version the receiver plays. */
+    var place: Long? = null
+    override suspend fun placeOf(account: Account, itemId: String, versionId: String, shownMs: Long) = place
+
     override suspend fun reportStart(account: Account, report: CastReport) {
         callers += account.accessToken
         items += report.itemId
@@ -404,6 +409,61 @@ class CastSenderHostTest {
         runCurrent()
     }
 
+    /** The phone would play its own version, 55 minutes in. The receiver gets another file, and that one has its own place. */
+    private fun TestScope.castVersion(host: CastSenderHost, shown: String, place: Long?, startMs: Long = 3_300_000) {
+        gateway.place = place
+        val choice = PlayChoice(shown, 1, -1, "eng", "off")
+        host.openChooser(castTitleRequest(CastPlayItem(ITEM, "A film"), startMs, choice) {})
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnecting()
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+    }
+
+    @Test fun theReceiversVersionStartsAtItsOwnPlace() = runTest {
+        val host = host()
+        castVersion(host, shown = "uhd", place = 720_000)
+        assertEquals(listOf("prepare:3300000", "prepare:720000"), log.filter { it.startsWith("prepare") })
+        assertEquals("source", gateway.requests.last().mediaSourceId, "Held to the version whose place it is")
+        assertEquals(720_000, link.request!!.startMs)
+        link.sink!!.onStatus(status("playing", positionMs = 721_000, generation = host.generation()))
+        runCurrent()
+        assertEquals("cast", host.state.value.cast!!.owner.owner.kind, "Its own place is the one the handoff waits for")
+        assertEquals(listOf("start:7210000000"), gateway.reports)
+    }
+
+    @Test fun aHandoffThatFailsGoesBackToThePhonesPlace() = runTest {
+        val host = host()
+        castVersion(host, shown = "uhd", place = 720_000)
+        link.sink!!.onStatus(status("idle", generation = host.generation(), reason = "error"))
+        runCurrent()
+        assertEquals("failed", host.state.value.cast!!.owner.phase)
+        assertEquals(33_000_000_000, host.state.value.cast!!.owner.intent.ticks)
+    }
+
+    @Test fun thePlaceStandsForTheSameVersionAndWhenTheOtherCannotBeRead() = runTest {
+        for ((shown, place) in listOf("source" to 720_000L, "uhd" to null)) {
+            log.clear()
+            val host = host()
+            castVersion(host, shown, place)
+            assertEquals(listOf("prepare:3300000"), log.filter { it.startsWith("prepare") }, shown)
+            assertEquals(3_300_000, link.request!!.startMs, shown)
+        }
+    }
+
+    @Test fun fromTheStartIsFromTheStartWhicheverVersionPlays() = runTest {
+        val host = host()
+        gateway.place = 720_000
+        host.openChooser(castTitleRequest(CastPlayItem(ITEM, "A film"), null, PlayChoice("uhd", 1, -1, "eng", "off")) {})
+        runCurrent()
+        host.pick(ROUTE)
+        link.sink!!.onConnecting()
+        link.sink!!.onConnected("Living room")
+        runCurrent()
+        assertEquals(0, link.request!!.startMs)
+    }
+
     @Test fun deviceVolumeUsesCapabilityClampsAndNeverTouchesTheLocalOutput() = runTest {
         val host = host()
         casting(host)
@@ -438,6 +498,41 @@ class CastSenderHostTest {
         assertEquals("source-one", gateway.requests.first().mediaSourceId)
         assertNull(gateway.requests.last().mediaSourceId)
         assertNull(gateway.requests.last().audioStreamIndex)
+    }
+
+    @Test fun theNextItemIsReportedOnlyOnceItPlays() = runTest {
+        val host = host()
+        gateway.followingItems = listOf(CastPlayItem("next", "Next episode"))
+        casting(host)
+        gateway.reports.clear()
+        val next = link.request!!.items[1]
+        fun nextStatus(state: String, positionMs: Long) = status(state, positionMs = positionMs, generation = host.generation())
+            .copy(mediaSession = 8, customData = next.customData, contentUrl = next.url, queue = listOf("0:item-1", "1:next"))
+        link.sink!!.onStatus(nextStatus("loading", 0))
+        runCurrent()
+        assertEquals(listOf("stopped:50000000", "encoding:play-session"), gateway.reports, "The old one ended; the next hasn't started")
+        link.sink!!.onStatus(nextStatus("playing", 25))
+        runCurrent()
+        link.sink!!.onStatus(nextStatus("paused", 4_000))
+        runCurrent()
+        assertEquals(listOf("start:250000", "progress:40000000:true"), gateway.reports.drop(2))
+    }
+
+    @Test fun stoppingWhileTheNextItemStillLoadsNeverStartsIt() = runTest {
+        val host = host()
+        gateway.followingItems = listOf(CastPlayItem("next", "Next episode"))
+        casting(host)
+        gateway.reports.clear()
+        val next = link.request!!.items[1]
+        link.sink!!.onStatus(
+            status("loading", positionMs = 0, generation = host.generation())
+                .copy(mediaSession = 8, customData = next.customData, contentUrl = next.url, queue = listOf("0:item-1", "1:next"))
+        )
+        runCurrent()
+        host.stop()
+        link.sink!!.onStatus(status("idle", generation = host.generation(), reason = "cancelled", session = 8))
+        runCurrent()
+        assertTrue(gateway.reports.none { it.startsWith("start") }, gateway.reports.toString())
     }
 
     @Test fun queueTransitionChangesReportsTitleAndPlayHereIdentityTogether() = runTest {

@@ -268,6 +268,9 @@ internal class MpvPlayer(
     private var trackList: List<MpvTrack> = emptyList()
     private val externalIds = mutableMapOf<Int, Int>()
 
+    /** Server indices of the subtitle files mpv could open. */
+    val loadedSubtitles: Set<Int> get() = externalIds.keys.toSet()
+
     /** Server stream index the viewer chose, applied once mpv has published its tracks. */
     private var wantedAudio: Int? = null
     private var wantedSubtitle: Int? = null

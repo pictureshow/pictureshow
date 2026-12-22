@@ -240,6 +240,168 @@
         "runtimeTicks": 72000000000
       },
       "expected": false
+    },
+    {
+      "id": "playback-start.ready-and-paused-has-not-played",
+      "operation": "played",
+      "note": "Sent away while it loaded, or opened paused by a group: the clock stands at the start.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": false
+          },
+          {
+            "positionMs": 60000,
+            "playing": false
+          },
+          {
+            "positionMs": 60000,
+            "playing": false
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-moving-clock-has-played",
+      "operation": "played",
+      "note": "Looked at every 250 ms.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": true
+          },
+          {
+            "positionMs": 60240,
+            "playing": true
+          },
+          {
+            "positionMs": 60490,
+            "playing": true
+          }
+        ]
+      },
+      "expected": true
+    },
+    {
+      "id": "playback-start.a-playing-clock-that-stands-still-has-not-played",
+      "operation": "played",
+      "note": "Ready and told to play, but no picture or sound comes out.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": true
+          },
+          {
+            "positionMs": 60000,
+            "playing": true
+          },
+          {
+            "positionMs": 60000,
+            "playing": true
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-seek-while-paused-has-not-played",
+      "operation": "played",
+      "note": "The position changes, nothing is shown.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": false
+          },
+          {
+            "positionMs": 120000,
+            "playing": false
+          },
+          {
+            "positionMs": 121000,
+            "playing": false
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-seek-while-playing-is-not-movement",
+      "operation": "played",
+      "note": "One step longer than playback can make.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": true
+          },
+          {
+            "positionMs": 120000,
+            "playing": true
+          },
+          {
+            "positionMs": 120000,
+            "playing": true
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.a-pause-between-two-looks-starts-over",
+      "operation": "played",
+      "note": "What happened while it was paused doesn't count.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": true
+          },
+          {
+            "positionMs": 60000,
+            "playing": false
+          },
+          {
+            "positionMs": 61000,
+            "playing": true
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "id": "playback-start.slow-playback-adds-up",
+      "operation": "played",
+      "note": "Half speed, around a stall.",
+      "input": {
+        "clock": [
+          {
+            "positionMs": 60000,
+            "playing": true
+          },
+          {
+            "positionMs": 60120,
+            "playing": true
+          },
+          {
+            "positionMs": 60120,
+            "playing": false
+          },
+          {
+            "positionMs": 60120,
+            "playing": true
+          },
+          {
+            "positionMs": 60250,
+            "playing": true
+          }
+        ]
+      },
+      "expected": true
     }
   ]
 }

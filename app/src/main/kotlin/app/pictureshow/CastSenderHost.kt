@@ -34,6 +34,7 @@ import app.pictureshow.core.control.castReach
 import app.pictureshow.core.control.castReattach
 import app.pictureshow.core.control.castReattachState
 import app.pictureshow.core.control.castSubtitles
+import app.pictureshow.core.control.castUnplayed
 import app.pictureshow.core.control.castUrlBase
 import app.pictureshow.core.control.reduceCast
 import app.pictureshow.core.control.reduceCastSession
@@ -80,6 +81,8 @@ internal class CastPlayRequest(
     val startIndex: Int = 0,
     /** Where to start when there is no local player to ask. */
     val startMs: Long = 0,
+    /** The version whose saved place [startMs] is. Null when it is the viewer's own: from the start, or where a player stands. */
+    val placeOf: String? = null,
     val paused: Boolean = false,
     val mediaSourceId: String? = null,
     val audioStreamIndex: Int? = null,
@@ -94,18 +97,31 @@ internal class CastPlayRequest(
     val continueEpisodes: Boolean = true
 )
 
-/** A title from its page. The receiver decides whatever the viewer left alone, so it can play the file as it is. */
-internal fun castTitleRequest(item: CastPlayItem, startMs: Long, choice: PlayChoice?, onThisDevice: () -> Unit): CastPlayRequest {
+/**
+ * A title from its page, at the place the page showed, or null from the start. The receiver decides whatever the viewer left
+ * alone, so it can play the file as it is.
+ */
+internal fun castTitleRequest(item: CastPlayItem, placeMs: Long?, choice: PlayChoice?, onThisDevice: () -> Unit): CastPlayRequest {
     val picked = choice?.let(PlayChoices::picked)
     return CastPlayRequest(
         listOf(item),
-        startMs = startMs,
+        startMs = placeMs ?: 0,
+        placeOf = (choice?.sourceId ?: item.id).takeIf { placeMs != null },
         mediaSourceId = picked?.sourceId,
         audioStreamIndex = picked?.audioIndex,
         subtitleStreamIndex = picked?.subtitleIndex,
         onThisDevice = onThisDevice
     )
 }
+
+/** The same request for [item] alone, held to the version whose place was read. */
+private fun CastPlayRequest.onVersion(item: CastPlayItem, versionId: String) = CastPlayRequest(
+    listOf(item),
+    mediaSourceId = versionId,
+    audioStreamIndex = audioStreamIndex,
+    subtitleStreamIndex = subtitleStreamIndex,
+    continueEpisodes = false
+)
 
 internal data class CastPlayItem(
     val id: String,
@@ -179,6 +195,9 @@ internal interface CastMediaGateway {
     suspend fun restoreLiveSources(session: Account, items: List<CastViewedItem>) = Unit
     suspend fun revokeSession(session: Account): Boolean
     suspend fun prepare(account: Account, itemId: String, request: CastPlayRequest, startMs: Long): ClientResult<PlayOutcome>
+
+    /** Where [versionId] of [itemId] resumes, or null when that can't be read. [shownMs] is the place the page showed. */
+    suspend fun placeOf(account: Account, itemId: String, versionId: String, shownMs: Long): Long? = null
     suspend fun reportStart(account: Account, report: CastReport)
     suspend fun reportProgress(account: Account, report: CastReport)
     suspend fun reportStopped(account: Account, report: CastReport)
@@ -298,6 +317,9 @@ internal class CastSenderHost(
     private var foreground = false
     private var loadedUrls: Map<String, String> = emptyMap()
     private var reported: CastReport? = null
+
+    /** The queue moved on to an item that is still loading: the server hears of it when it plays (CAST-04b). */
+    private var startOwed = false
     private var localAlive = false
     private var reconnectJob: Job? = null
 
@@ -972,7 +994,7 @@ internal class CastSenderHost(
         val playRequest = handoff ?: return dispatch(CastEvent("load-failed"))
         val state = cast ?: return
         val target = state.owner.candidate ?: return
-        val startMs = state.owner.intent.ticks / MS_TO_TICKS
+        var startMs = state.owner.intent.ticks / MS_TO_TICKS
         val serial = target.generation
         scope.launch {
             val (temporary, binding) = provision(active, target) ?: return@launch
@@ -1001,7 +1023,13 @@ internal class CastSenderHost(
                 } else {
                     CastPlayRequest(listOf(item), continueEpisodes = false)
                 }
-                val outcome = gateway.prepare(temporary, item.id, itemRequest, if (index == playRequest.startIndex) startMs else 0)
+                var outcome = gateway.prepare(temporary, item.id, itemRequest, if (index == playRequest.startIndex) startMs else 0)
+                val place = if (index == playRequest.startIndex) receiversPlace(temporary, playRequest, item, outcome, startMs) else null
+                if (place != null && cast?.owner?.candidate?.generation == serial) {
+                    startMs = place.second
+                    dispatch(CastEvent("start-moved", ticks = startMs * MS_TO_TICKS))
+                    outcome = gateway.prepare(temporary, item.id, itemRequest.onVersion(item, place.first), startMs)
+                }
                 val decision = ((outcome as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision
                 if (decision != null) rememberLiveSource(binding, item.entry ?: entryId(index, item.id), item.id, decision)
                 if (cast?.owner?.candidate?.generation != serial) {
@@ -1076,6 +1104,24 @@ internal class CastSenderHost(
     }
 
     /**
+     * The receiver may play another version than this phone would, and each has a place of its own: its version and where that
+     * resumes, or null when the place asked for stands. That includes a place that can't be read, as on this phone (PLAY-65).
+     */
+    private suspend fun receiversPlace(
+        temporary: Account,
+        playRequest: CastPlayRequest,
+        item: CastPlayItem,
+        outcome: ClientResult<PlayOutcome>,
+        startMs: Long
+    ): Pair<String, Long>? {
+        val shown = playRequest.placeOf ?: return null
+        val decision = ((outcome as? ClientResult.Success)?.value as? PlayOutcome.Play)?.decision ?: return null
+        val version = decision.mediaSourceId?.takeIf { it != shown && !decision.isLive } ?: return null
+        val place = withTimeoutOrNull(FRESH_START_TIMEOUT_MS) { gateway.placeOf(temporary, item.id, version, startMs) }
+        return place?.takeIf { it != startMs }?.let { version to it }
+    }
+
+    /**
      * Only what a reattach compares goes in custom data: anything on the receiver's network can read it, and can write it
      * too, so nothing is ever taken from it.
      */
@@ -1141,6 +1187,7 @@ internal class CastSenderHost(
         val active = session
         val report = reportFor()
         reported = report
+        startOwed = false
         if (active != null && report != null) {
             queueReport {
                 gateway.reportStart(active, report)
@@ -1175,8 +1222,10 @@ internal class CastSenderHost(
         val active = session ?: return
         val value = reportFor() ?: return
         reported = value
+        val start = startOwed
+        startOwed = false
         queueReport {
-            gateway.reportProgress(active, value)
+            if (start) gateway.reportStart(active, value) else gateway.reportProgress(active, value)
             rememberClosedLiveSources(active)
         }
     }
@@ -1406,6 +1455,7 @@ internal class CastSenderHost(
         handoff = null
         prepared = emptyMap()
         reported = null
+        startOwed = false
         mutable.update { CastUi(capability = it.capability, routes = it.routes, chooserOpen = it.chooserOpen, localStart = it.localStart) }
     }
 
@@ -1971,13 +2021,15 @@ internal class CastSenderHost(
                 val active = session
                 val nextReport = reportFor()
                 reported = nextReport
+                val owed = cast?.observed?.let(::castUnplayed) == true
+                startOwed = owed
                 if (active != null && nextReport != null) {
                     queueReport {
                         if (oldReport != null) {
                             gateway.reportStopped(active, oldReport)
                             oldReport.playSessionId?.let { gateway.stopEncoding(active, it) }
                         }
-                        gateway.reportStart(active, nextReport)
+                        if (!owed) gateway.reportStart(active, nextReport)
                     }
                 }
             }

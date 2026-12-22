@@ -90,6 +90,8 @@ class PlaybackSessionTest {
         var locallySwitchable = true
         var released = false
         var openThrows = false
+        var subtitleArrived = true
+        override fun subtitleLoaded(index: Int) = index < 0 || subtitleArrived
         override fun position() = snapshot
         override fun open(decision: PlayDecision, positionMs: Long, audioIndex: Int, subtitleIndex: Int, paused: Boolean) {
             snapshot = PlaybackPosition(positionMs, paused)
@@ -172,7 +174,7 @@ class PlaybackSessionTest {
         assertEquals(listOf("session-one"), gateway.encodes)
         assertEquals(2, session.state.value.audioIndex)
         assertEquals(-1, session.state.value.subtitleIndex)
-        session.ready()
+        session.plays()
         runCurrent()
         // The carried Off is the viewer's (the server remembers it for this episode); audio stays automatic.
         assertEquals(-1, gateway.starts.single().subtitleStreamIndex)
@@ -194,7 +196,7 @@ class PlaybackSessionTest {
         assertEquals(1, gateway.requests[1].audioStreamIndex)
         assertEquals(-1, gateway.requests[1].subtitleStreamIndex)
         assertEquals(-1, session.state.value.subtitleIndex)
-        session.ready()
+        session.plays()
         runCurrent()
         // The carried audio is the viewer's; the subtitle the rule gave it plays like a default and is left out.
         assertEquals(1, gateway.starts.single().audioStreamIndex)
@@ -214,7 +216,7 @@ class PlaybackSessionTest {
         session.start(0)
         runCurrent()
         assertEquals(3, gateway.requests[1].subtitleStreamIndex)
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
     }
@@ -238,7 +240,7 @@ class PlaybackSessionTest {
         assertEquals(3, session.state.value.subtitleIndex)
         assertTrue(gateway.encodes.isEmpty())
         assertTrue(gateway.stops.isEmpty())
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
 
@@ -273,7 +275,7 @@ class PlaybackSessionTest {
         assertEquals(1, asked)
         assertEquals(1, gateway.requests.size)
         assertEquals(1, output.opens)
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
         assertEquals(null, gateway.starts.single().audioStreamIndex)
@@ -302,7 +304,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en", onFinished = { gateway.events += "refresh" })
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(60_000, false)
         session.ended(chosen)
@@ -347,7 +349,7 @@ class PlaybackSessionTest {
             val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             when (exit) {
                 "error" -> session.failed(false, chosen)
@@ -372,7 +374,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.ended(chosen)
         session.ended(chosen)
@@ -396,7 +398,7 @@ class PlaybackSessionTest {
             val session = PlaybackSession(gateway, Output(), backgroundScope, "en")
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             session.ended(chosen)
             session.close()
@@ -418,7 +420,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(95_000, false)
         session.close {
@@ -445,7 +447,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "fr")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(null, gateway.starts.single().audioStreamIndex)
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
@@ -472,8 +474,8 @@ class PlaybackSessionTest {
         assertEquals(90.seconds, gateway.requests.single().startPosition)
         assertEquals(2, session.state.value.audioIndex) // server preference beats device locale
         assertEquals(-1, session.state.value.subtitleIndex)
-        session.ready()
-        session.ready()
+        session.plays()
+        session.plays()
         runCurrent()
         assertEquals(1, gateway.starts.size)
         assertEquals(900_000_000L, gateway.starts.single().positionTicks)
@@ -524,7 +526,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(42_125, true)
         session.select(MediaStreamType.Audio, 1)
@@ -535,7 +537,7 @@ class PlaybackSessionTest {
         assertEquals(listOf("session-one"), gateway.encodes)
         assertEquals(listOf("start", "delete"), gateway.events)
         assertEquals(PlaybackPosition(42_125, true), output.snapshot)
-        session.ready()
+        session.plays()
         runCurrent()
         session.close()
         runCurrent()
@@ -589,7 +591,7 @@ class PlaybackSessionTest {
         gateway.gate = gate
         session.select(MediaStreamType.Subtitle, 3)
         runCurrent() // replacement PlaybackInfo is suspended
-        session.ready(old)
+        session.plays(old)
         session.failed(true, old)
         session.progress(old)
         gate.complete(Unit)
@@ -599,7 +601,7 @@ class PlaybackSessionTest {
         assertEquals(2, gateway.requests.size)
         assertEquals(null, session.state.value.error)
         assertTrue(session.state.value.preparing)
-        session.ready(replacement)
+        session.plays(replacement)
         runCurrent()
         assertEquals("replacement", gateway.starts.single().playSessionId)
         session.close()
@@ -667,7 +669,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         output.snapshot = PlaybackPosition(73_000, false)
         session.routeChanged()
@@ -687,7 +689,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en")
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         // Hold the queue in one route change's preparation, then queue a server-side audio switch and a second route
         // change behind it. The switch's preparation starts after the second change was asked for, so it already reads
@@ -726,7 +728,7 @@ class PlaybackSessionTest {
             )
             session.start(0)
             runCurrent()
-            session.ready()
+            session.plays()
             runCurrent()
             if (failure) {
                 session.failed(false)
@@ -786,7 +788,7 @@ class PlaybackSessionTest {
         session.start(0, PlaybackStartTracks("source-one", 1, -1, audioChosen = true, subtitleChosen = false))
         runCurrent()
         assertEquals(-1, gateway.requests.single().subtitleStreamIndex, "It still plays as the page said")
-        session.ready()
+        session.plays()
         runCurrent()
         assertEquals(1, gateway.starts.single().audioStreamIndex)
         assertEquals(null, gateway.starts.single().subtitleStreamIndex)
@@ -802,12 +804,12 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en", onPicked = { picked += it })
         session.start(0, PlaybackStartTracks("source-one", 2, -1, audioChosen = false, subtitleChosen = false))
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
 
         session.select(MediaStreamType.Audio, 1)
         runCurrent()
-        session.ready()
+        session.plays()
         session.progress()
         runCurrent()
         assertTrue(picked.isEmpty(), "Opened, but nothing of it has played")
@@ -832,6 +834,49 @@ class PlaybackSessionTest {
         assertEquals(1, picked.size, "A pick that never played would fail again next time")
     }
 
+    /** The film plays on without a subtitle whose file never comes, which used to look like a pick that worked. */
+    @Test
+    fun aSubtitleThatNeverArrivesIsNotRemembered() = runTest {
+        for (leave in listOf(false, true)) {
+            val picked = mutableListOf<PlayChoice>()
+            val gateway = Gateway().apply { outcomes += ClientResult.Success(PlayOutcome.Play(decision())) }
+            val output = Output().apply { subtitleArrived = false }
+            val session = PlaybackSession(gateway, output, backgroundScope, "en", onPicked = { picked += it })
+            session.start(0, PlaybackStartTracks("source-one", 2, -1, audioChosen = false, subtitleChosen = false))
+            runCurrent()
+            session.plays()
+            session.select(MediaStreamType.Subtitle, 3)
+            runCurrent()
+            output.snapshot = PlaybackPosition(30_000, false)
+            session.progress()
+            runCurrent()
+            assertTrue(picked.isEmpty(), "Its file hasn't come")
+            if (leave) {
+                session.close()
+                runCurrent()
+                assertTrue(picked.isEmpty(), "Nor did it by the end")
+                continue
+            }
+            session.select(MediaStreamType.Audio, 1)
+            runCurrent()
+            output.snapshot = PlaybackPosition(60_000, false)
+            session.progress()
+            runCurrent()
+            assertEquals(1, picked.single().audioIndex, "The sound picked meanwhile did play")
+            assertTrue(picked.single().audioPicked)
+            assertEquals(-1, picked.single().subtitleIndex, "Beside the subtitles from before")
+            assertFalse(picked.single().subtitlePicked)
+            output.subtitleArrived = true
+            session.progress()
+            runCurrent()
+            assertEquals(3, picked.last().subtitleIndex, "Late, but it came")
+            assertTrue(picked.last().subtitlePicked)
+            session.close()
+            runCurrent()
+            assertEquals(2, picked.size)
+        }
+    }
+
     @Test
     fun leavingRightAfterAPickKeepsIt() = runTest {
         val picked = mutableListOf<PlayChoice>()
@@ -839,7 +884,7 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, Output(), backgroundScope, "en", onPicked = { picked += it })
         session.start(0)
         runCurrent()
-        session.ready()
+        session.plays()
         // The row that is already playing counts too: it becomes the viewer's own.
         session.select(MediaStreamType.Subtitle, -1)
         session.select(MediaStreamType.Audio, 1)
@@ -859,11 +904,11 @@ class PlaybackSessionTest {
         val session = PlaybackSession(gateway, output, backgroundScope, "en", onPicked = { picked += it })
         session.start(0, PlaybackStartTracks("source-one", 2, -1))
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         session.adoptDownloadedSubtitle(2, 3)
         runCurrent()
-        session.ready()
+        session.plays()
         runCurrent()
         assertTrue(picked.isEmpty())
         output.snapshot = PlaybackPosition(5_000, false)
